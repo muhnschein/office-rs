@@ -9,3 +9,6 @@ took and how much memory it needed. It is not part of the product.
   (lautta's `tools/ci/lift-sdk.sh`); `PROFILE=small` optimises for size.
 - `harbour-officespike --bench FILE [--pages N] [--width PX] [--out DIR]`
   measures one document. Without `--bench` it starts the app.
+- `align.sh DIR` makes a copy in `DIR/spike` in which all three engines use one
+  revision of craft-libs (d525cf0) instead of three. deckcraft needs the small
+  patch beside it for that.

@@ -27,7 +27,7 @@ impl Doc {
             #[cfg(feature = "word")]
             "docx" | "doc" | "odt" | "rtf" => crate::word::WordDoc::open(&name, &bytes).map(Doc::Word),
             #[cfg(feature = "grid")]
-            "xlsx" | "xls" | "ods" | "csv" => crate::grid::GridDoc::open(&name, &bytes).map(Doc::Grid),
+            "xlsx" | "xls" | "ods" | "csv" => crate::grid::GridDoc::open(&name).map(Doc::Grid),
             #[cfg(feature = "deck")]
             "pptx" | "ppt" => crate::deck::DeckDoc::open(&name, &bytes).map(|d| Doc::Deck(Box::new(d))),
             other => Err(format!("no engine for .{other}")),

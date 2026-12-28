@@ -1,6 +1,7 @@
 use crate::doc::Raster;
 use gridcraft_chart::{HAlign as ChartH, Measure, Prim, VAlign as ChartV};
 use gridcraft_engine::cf::CfCache;
+use gridcraft_engine::Session;
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::model::{
     BorderLine, BorderStyle, Color, HAlign, PatternType, Sheet, Style, Underline, VAlign, Visibility, Workbook,
@@ -23,7 +24,7 @@ struct Tile {
 }
 
 pub struct GridDoc {
-    wb: Workbook,
+    session: Session,
     tiles: Vec<Tile>,
     pub parse_ms: f64,
 }
@@ -217,9 +218,11 @@ fn wrap(text: &str, max: f64, measure: impl Fn(&str) -> f64) -> Vec<String> {
 }
 
 impl GridDoc {
-    pub fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
+    pub fn open(path: &str) -> Result<Self, String> {
         let start = std::time::Instant::now();
-        let (wb, _warnings) = gridcraft_engine::io::open_bytes(name, bytes).map_err(|e| e.to_string())?;
+        let mut session = Session::new();
+        session.execute("file.open", serde_json::json!({"path": path})).map_err(|e| e.to_string())?;
+        let wb = &session.doc().map_err(|e| e.to_string())?.wb;
         let mut tiles = Vec::new();
         for (sheet, sh) in wb.sheets.iter().enumerate() {
             if sh.visibility != Visibility::Visible {
@@ -233,7 +236,11 @@ impl GridDoc {
                 }
             }
         }
-        Ok(Self { wb, tiles, parse_ms: start.elapsed().as_secs_f64() * 1e3 })
+        Ok(Self { session, tiles, parse_ms: start.elapsed().as_secs_f64() * 1e3 })
+    }
+
+    fn wb(&self) -> &Workbook {
+        &self.session.documents()[0].wb
     }
 
     pub fn page_count(&self) -> usize {
@@ -245,7 +252,7 @@ impl GridDoc {
     }
 
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        gridcraft_engine::io::save_bytes(&self.wb, "out.xlsx").map_err(|e| e.to_string())
+        gridcraft_engine::io::save_bytes(self.wb(), "out.xlsx").map_err(|e| e.to_string())
     }
 
     pub fn render(&self, page: usize, width: u32) -> Raster {
@@ -263,7 +270,7 @@ impl GridDoc {
         let mut p = Painter { ctx, view: Affine::scale(scale) * Affine::translate((-left, -top)) };
         let (vw, vh) = (f64::from(width) / scale, f64::from(height) / scale);
         p.fill(Rect::new(left, top, left + vw, top + vh), rgb([255; 3]));
-        if let Some(sh) = self.wb.sheet(si) {
+        if let Some(sh) = self.wb().sheet(si) {
             self.paint(&mut p, si, sh, Rect::new(left, top, left + vw, top + vh));
         }
         p.ctx.flush();
@@ -320,7 +327,7 @@ impl GridDoc {
         let mut cf = CfCache::new();
         let mut cells = Vec::new();
         for m in &merges {
-            cells.push(Cell { at: m.start, rect: rect_of(*m), look: look(&self.wb, si, sh, m.start, &mut cf) });
+            cells.push(Cell { at: m.start, rect: rect_of(*m), look: look(self.wb(), si, sh, m.start, &mut cf) });
         }
         let reach = c0.saturating_sub(12);
         for r in first_row..last_row {
@@ -332,7 +339,7 @@ impl GridDoc {
                 if sh.col_width(c) <= 0.0 || merges.iter().any(|m| m.contains(at)) {
                     continue;
                 }
-                cells.push(Cell { at, rect: rect_of(RangeRef::new(at, at)), look: look(&self.wb, si, sh, at, &mut cf) });
+                cells.push(Cell { at, rect: rect_of(RangeRef::new(at, at)), look: look(self.wb(), si, sh, at, &mut cf) });
             }
         }
         for c in &cells {
@@ -354,7 +361,7 @@ impl GridDoc {
             let (x, y) = (x_of(ch.anchor.cell.col) + f64::from(ch.anchor.dx), y_of(ch.anchor.cell.row) + f64::from(ch.anchor.dy));
             let (w, h) = (ch.anchor.width, ch.anchor.height);
             if Rect::new(x, y, x + f64::from(w), y + f64::from(h)).overlaps(view) {
-                let data = gridcraft_chart::resolve(&self.wb, si, ch);
+                let data = gridcraft_chart::resolve(self.wb(), si, ch);
                 let prims = gridcraft_chart::render(ch, &data, w, h, &FontDbMeasure);
                 let outer = p.view;
                 p.view = outer * Affine::translate((x, y));
@@ -371,13 +378,13 @@ impl GridDoc {
             return;
         }
         let st = &c.look.style;
-        let shown = gridcraft_engine::display::format(&v, st.num_fmt.as_str(), &self.wb);
+        let shown = gridcraft_engine::display::format(&v, st.num_fmt.as_str(), self.wb());
         if shown.text.is_empty() {
             return;
         }
         let size = f64::from(st.font.size) * PT_TO_PX;
         let set = |t: &str| set_line(t, &st.font.name, size, st.font.bold, st.font.italic);
-        let ink = shown.color.and_then(|k| k.rgb()).or_else(|| st.font.color.resolve(&self.wb.theme)).unwrap_or([0; 3]);
+        let ink = shown.color.and_then(|k| k.rgb()).or_else(|| st.font.color.resolve(&self.wb().theme)).unwrap_or([0; 3]);
         let room = c.rect.width() - 2.0 * PAD;
         let numeric = matches!(v, Value::Number(_));
         let mut lines: Vec<Line> = if st.align.wrap && !numeric {
@@ -390,7 +397,7 @@ impl GridDoc {
             let digit = set("0").width.max(1.0);
             let chars = (room / digit).floor().max(1.0) as usize;
             let short = (st.num_fmt.as_str() == "General")
-                .then(|| gridcraft_engine::numfmt::format_general_fit_in(n, chars.min(11), self.wb.region))
+                .then(|| gridcraft_engine::numfmt::format_general_fit_in(n, chars.min(11), self.wb().region))
                 .flatten();
             lines = vec![set(&short.unwrap_or_else(|| "#".repeat(chars)))];
         }
@@ -464,7 +471,7 @@ impl GridDoc {
                 BorderStyle::Thick | BorderStyle::Double => 3.0,
                 _ => 1.0,
             };
-            (w / 2.0, rgb(l.color.resolve(&self.wb.theme).unwrap_or([0; 3])))
+            (w / 2.0, rgb(l.color.resolve(&self.wb().theme).unwrap_or([0; 3])))
         };
         for (line, from, to) in [
             (&b.left, (r.x0, r.y0), (r.x0, r.y1)),
