@@ -32,8 +32,7 @@ Item {
             smooth: false
             asynchronous: true
             visible: near
-            source: !near ? "" : Qt.resolvedUrl("img/" + layer.prefix + "-"
-                                                + (layer.grid ? column + "-" + row : row) + ".png")
+            source: !near ? "" : "img/" + layer.prefix + "-" + (layer.grid ? column + "-" + row : row) + ".png"
         }
     }
 }
