@@ -17,6 +17,7 @@ What office-rs is: `PROJECT.md`.
 - Reader of file bytes → cargo-fuzz target in same PR. None yet.
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
 - CodeQL scans shipped code: no `crates/*/tests`, no `third_party`. `rust/access-invalid-pointer` is our copy (`.github/codeql/rust-queries`): silent on `#[derive(QObject)]` signal offsets; its query test runs in same job.
+- Rulesets require jobs "CI passed" and "SonarQube passed" (`tools/ci/passed.sh`): red unless every job they need is green or skipped for a named reason. New job → add to `needs` there. Fork PR can't scan, so "SonarQube passed" stays red on it.
 - Actions pinned to commit, version in trailing comment. `zizmor` audits workflows.
 - SPDX line 1 of every source file (line 2 after a shebang). `third_party/` keeps own licences; `PATCH.md` beside each says origin and changes.
 
@@ -31,4 +32,4 @@ tests/qml/host               QML tests without Silica (make check)
 tests/qml                    QML tests on SDK target (make check-rpm)
 ```
 
-`harbour-office-rs --qml-check FILE...` loads QML files, prints every warning, exits 1 on any. A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran.
+`harbour-office-rs --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).

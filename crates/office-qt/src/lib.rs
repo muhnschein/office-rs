@@ -5,6 +5,7 @@
 pub mod app;
 mod qml_check;
 mod start;
+mod translation;
 
 pub use qml_check::qml_check;
 pub use start::run;

@@ -52,5 +52,11 @@ event false "a PR touching Rust alone skips it" pull_request
 event true "a push to main runs it" push
 event true "the weekly run runs it" schedule
 
+mkdir -p "$work/.github/codeql"
+echo q > "$work/.github/codeql/a.ql"
+git_ add . && git_ commit -qm query
+git_ mv .github/codeql/a.ql a.ql && git_ commit -qm move
+event true "a PR moving a query away runs it" pull_request
+
 echo "$cases case(s)"
 exit "$status"

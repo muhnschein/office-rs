@@ -3,43 +3,28 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import OfficeRs 1.0
 import "../../qml/pages"
+import "find.js" as Find
 
 Item {
     id: root
 
     property bool reachedEnd
 
-    function find(item, name) {
-        for (var i = 0; i < item.children.length; ++i) {
-            var child = item.children[i]
-            var found = child.objectName === name ? child : find(child, name)
-            if (found)
-                return found
-        }
-        return null
-    }
-
-    function same(found, wanted, what) {
-        if (found !== wanted)
-            console.error("FAILED: " + what + " is \"" + found + "\", not \"" + wanted + "\"")
-    }
-
     AboutPage { id: about }
     DocumentPage { id: document }
 
     Component.onCompleted: {
-        var version = find(about, "appVersion").text
-        same(version.slice(-App.version.length - 1), " " + App.version, "end of the version line")
-        var notYet = find(document, "notYet")
+        Find.same(Find.named(about, "appVersion").text, "office-rs " + App.version, "version line")
+        var notYet = Find.named(document, "notYet")
         var expected = {
-            "a.docx": "office-document-text-not-yet",
-            "a.xlsx": "office-document-sheet-not-yet",
-            "a.pptx": "office-document-slides-not-yet",
-            "a.jpg": "office-document-unknown"
+            "a.docx": "Text documents can't be shown yet",
+            "a.xlsx": "Spreadsheets can't be shown yet",
+            "a.pptx": "Presentations can't be shown yet",
+            "a.jpg": "This is not a document office-rs knows"
         }
         for (var name in expected) {
             document.fileName = name
-            same(notYet.text, expected[name], "text for " + name)
+            Find.same(notYet.text, expected[name], "text for " + name)
         }
         reachedEnd = true
     }

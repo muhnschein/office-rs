@@ -18,7 +18,14 @@ Page {
     }
 
     allowedOrientations: Orientation.All
-    onStatusChanged: openPicked()
+    onStatusChanged: openLater.restart()
+
+    Timer {
+        id: openLater
+
+        interval: 0
+        onTriggered: page.openPicked()
+    }
 
     Component {
         id: picker
@@ -39,6 +46,7 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("AboutPage.qml"))
             }
             MenuItem {
+                objectName: "openDocument"
                 //% "Open document"
                 text: qsTrId("office-home-menu-open")
                 onClicked: pageStack.push(picker)

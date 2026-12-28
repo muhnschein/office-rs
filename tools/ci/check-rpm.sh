@@ -75,8 +75,10 @@ mkdir -p "$work/home"
 shipped=$(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name '*.qml' | sort | sed 's|^|/|')
 qml_check $shipped || fail "shipped QML does not load on the target"
 qml_check "$PWD"/tests/qml/tst_*.qml || fail "QML tests fail on the target"
-if qml_check "$PWD/tests/qml/canary/tst_must_fail.qml" > /dev/null 2>&1; then
-    fail "the QML check passes a test that reports a failure"
-fi
+for canary in "$PWD"/tests/qml/canary/tst_*.qml; do
+    if qml_check "$canary" > /dev/null 2>&1; then
+        fail "the QML check passes $(basename "$canary"), which must fail"
+    fi
+done
 rm -rf "$work"
 exit $status

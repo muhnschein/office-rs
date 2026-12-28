@@ -30,7 +30,7 @@ if [ "${EVENT:-}" != pull_request ]; then
     exit 0
 fi
 
-if ! files=$(git diff --name-only HEAD^1 HEAD); then
+if ! files=$(git diff --no-renames --name-only HEAD^1 HEAD); then
     echo "codeql-query-tests: diff unreadable; testing the queries" >&2
     answer true
     exit 0

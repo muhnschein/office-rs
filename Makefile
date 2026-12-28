@@ -44,6 +44,7 @@ test:
 
 ci-scripts-check:
 	./tools/ci/changes-test.sh
+	./tools/ci/passed-test.sh
 	./tools/ci/codeql-query-tests-test.sh
 	./tools/ci/apt-install-selftest.sh
 	./tools/ci/memory-cap-selftest.sh

@@ -21,7 +21,10 @@ src=$work/src
 mkdir -p "$src"
 (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 cp --parents -t "$src")
 sdk=${SDK_CROSS_DIR:-$root/build-sdk-cross}
-[ -x "$sdk/bin/aarch64-meego-linux-gnu-gcc" ] || "$root/tools/ci/lift-sdk.sh" "$SDK_IMAGE" "$TARGET" "$sdk"
+if [ "$(cat "$sdk/lifted-from" 2>/dev/null)" != "$SDK_IMAGE $TARGET" ]; then
+    "$root/tools/ci/lift-sdk.sh" "$SDK_IMAGE" "$TARGET" "$sdk"
+    echo "$SDK_IMAGE $TARGET" > "$sdk/lifted-from"
+fi
 "$root/tools/ci/cross-build.sh" "$sdk" "$root/prebuilt"
 mkdir -p "$src/prebuilt"
 cp "$root/prebuilt/harbour-office-rs" "$src/prebuilt/"

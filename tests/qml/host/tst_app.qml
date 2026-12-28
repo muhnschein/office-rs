@@ -16,7 +16,6 @@ QtObject {
         same(App.kindOf("talk.pptx"), "slides", "kind of a pptx")
         same(App.kindOf("photo.jpg"), "", "kind of a photo")
         same(App.fileFilters.join(" "), "*.docx *.xlsx *.pptx", "file filter")
-        same(/^\d+\.\d+\.\d+$/.test(App.version), true, "version shape check")
         reachedEnd = true
     }
 }

@@ -28,3 +28,15 @@ impl QSingletonInit for App {
             .collect();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_is_the_package_version() {
+        let mut app = App::default();
+        app.init();
+        assert_eq!(app.version.to_string(), env!("CARGO_PKG_VERSION"));
+    }
+}

@@ -5,30 +5,19 @@ use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
 
 cpp! {{
-    #include <QtCore/QLocale>
-    #include <QtCore/QTranslator>
     #include <QtGui/QGuiApplication>
     #include <QtQuick/QQuickView>
 #ifdef OFFICE_SAILFISH
     #include <sailfishapp.h>
 
-    static void officeInstallTranslation(QCoreApplication *app, const QString &directory)
-    {
-        const QString name = QStringLiteral("harbour-office-rs");
-        QTranslator *english = new QTranslator(app);
-        if (english->load(name, directory))
-            app->installTranslator(english);
-        QTranslator *local = new QTranslator(app);
-        if (local->load(QLocale(), name, QStringLiteral("-"), directory))
-            app->installTranslator(local);
-    }
+    static void officeInstallTranslation(QCoreApplication *app);
 
     static int officeShowApp(int argc, char **argv)
     {
         static int count = 0;
         count = argc;
         QScopedPointer<QGuiApplication> app(SailfishApp::application(count, argv));
-        officeInstallTranslation(app.data(), SailfishApp::pathTo(QStringLiteral("translations")).toLocalFile());
+        officeInstallTranslation(app.data());
         QScopedPointer<QQuickView> view(SailfishApp::createView());
         view->setSource(SailfishApp::pathToMainQml());
         view->show();

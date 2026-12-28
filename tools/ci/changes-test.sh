@@ -67,5 +67,8 @@ echo b > "$work/README.md"
 g add . && g commit -qm docs
 event true "a push with code, then docs, runs" push "$code"
 
+g mv main.rs notes.md && g commit -qm rename
+event true "code renamed to a docs name runs" pull_request
+
 echo "$cases cases"
 exit "$status"

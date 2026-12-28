@@ -8,6 +8,8 @@ pub const CHECK_FLAG: &CStr = c"--qml-check";
 
 cpp! {{
     #include <QtCore/QCoreApplication>
+    #include <QtCore/QElapsedTimer>
+    #include <QtCore/QEventLoop>
     #include <QtCore/QFileInfo>
     #include <QtCore/QLibraryInfo>
     #include <QtCore/QStringList>
@@ -18,12 +20,21 @@ cpp! {{
     #include <cstdio>
     #include <memory>
 
+    static void officeInstallTranslation(QCoreApplication *app);
     static QStringList *officeProblems = nullptr;
+    static QString officeFolder;
+
+    static qint64 officeHangSeconds()
+    {
+        bool given = false;
+        const int seconds = qEnvironmentVariableIntValue("OFFICE_QML_CHECK_SECONDS", &given);
+        return given ? seconds : 20;
+    }
 
     static void officeNote(bool problem, const QString &where, const QString &text)
     {
         static const QString qt = QLibraryInfo::location(QLibraryInfo::Qml2ImportsPath) + QLatin1Char('/');
-        const bool ours = !where.isEmpty() && !where.contains(qt);
+        const bool ours = (!where.isEmpty() && !where.contains(qt)) || text.contains(officeFolder);
         if (officeProblems && problem && ours)
             *officeProblems << text;
         else
@@ -40,6 +51,7 @@ cpp! {{
     {
         QStringList problems;
         officeProblems = &problems;
+        officeFolder = QFileInfo(file).absolutePath() + QLatin1Char('/');
         {
             QQmlEngine engine;
             engine.setOutputWarningsToStandardError(false);
@@ -51,13 +63,18 @@ cpp! {{
             while (component.isLoading())
                 QCoreApplication::processEvents();
             std::unique_ptr<QObject> object(component.isReady() ? component.create() : nullptr);
+            const bool isTest = QFileInfo(file).fileName().startsWith(QLatin1String("tst_"));
             for (int spin = 0; spin < 10; ++spin)
                 QCoreApplication::processEvents();
+            QElapsedTimer hang;
+            hang.start();
+            while (object && isTest && !object->property("reachedEnd").toBool() && problems.isEmpty()
+                   && hang.elapsed() < officeHangSeconds() * 1000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
             for (const QQmlError &error : component.errors())
                 problems << error.toString();
             if (!object && problems.isEmpty())
                 problems << QStringLiteral("could not be created");
-            const bool isTest = QFileInfo(file).fileName().startsWith(QLatin1String("tst_"));
             if (object && isTest && !object->property("reachedEnd").toBool())
                 problems << QStringLiteral("checks unproven: root reachedEnd is not true");
         }
@@ -70,6 +87,7 @@ cpp! {{
         static int count = 0;
         count = argc;
         QGuiApplication app(count, argv);
+        officeInstallTranslation(&app);
         const QStringList files = QCoreApplication::arguments().mid(2);
         const QtMessageHandler previous = qInstallMessageHandler(officeCheckMessage);
         int failures = 0;

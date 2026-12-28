@@ -15,7 +15,6 @@ EXCLUDED_PREFIXES = (
     "doc/",
     "translations/",
 )
-EXCLUDED_PARTS = ()
 NAMED = {"Makefile": "make", ".gitignore": "line"}
 EXTENSIONS = {
     ".rs": "rust", ".qml": "js", ".js": "js", ".sh": "sh", ".py": "py",
@@ -388,7 +387,7 @@ def tidy_blank(lines, gaps):
 
 
 def checked(path):
-    return not path.startswith(EXCLUDED_PREFIXES) and not any(p in "/" + path for p in EXCLUDED_PARTS)
+    return not path.startswith(EXCLUDED_PREFIXES)
 
 
 def tracked():
