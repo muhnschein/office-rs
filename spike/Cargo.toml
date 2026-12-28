@@ -1,0 +1,107 @@
+[package]
+name = "harbour-officespike"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[features]
+default = ["word", "grid", "deck"]
+word = ["dep:wordcraft-engine", "dep:wordcraft-layout", "dep:wordcraft-render"]
+grid = ["dep:gridcraft-engine", "dep:gridcraft-chart", "dep:wordcraft-fonts", "dep:vello_cpu", "dep:kurbo"]
+deck = ["dep:deckcraft-engine"]
+sailfish = ["dep:cc"]
+
+[dependencies]
+wordcraft-engine = { git = "https://github.com/storytold/wordcraft", rev = "6cfc308a1feeafa88d2f1f9c552e34f53a4c9625", optional = true }
+wordcraft-layout = { git = "https://github.com/storytold/wordcraft", rev = "6cfc308a1feeafa88d2f1f9c552e34f53a4c9625", optional = true }
+wordcraft-render = { git = "https://github.com/storytold/wordcraft", rev = "6cfc308a1feeafa88d2f1f9c552e34f53a4c9625", optional = true }
+wordcraft-fonts = { git = "https://github.com/storytold/wordcraft", rev = "6cfc308a1feeafa88d2f1f9c552e34f53a4c9625", optional = true }
+gridcraft-engine = { git = "https://github.com/storytold/gridcraft", rev = "62c8582939ce6075146e50decd190b2e40c366e0", optional = true }
+gridcraft-chart = { git = "https://github.com/storytold/gridcraft", rev = "62c8582939ce6075146e50decd190b2e40c366e0", optional = true }
+deckcraft-engine = { git = "https://github.com/storytold/deckcraft", rev = "4daa5f9d6bddae84be5801a2f7ee5b58aa0d57c5", optional = true }
+vello_cpu = { version = "0.2", optional = true }
+kurbo = { version = "0.13", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+
+[profile.small]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+[profile.small.package.vello_cpu]
+opt-level = 3
+
+[profile.small.package.vello_common]
+opt-level = 3
+
+[profile.small.package.fearless_simd]
+opt-level = 3
+
+[profile.small.package.kurbo]
+opt-level = 3
+
+[profile.small.package.skrifa]
+opt-level = 3
+
+[profile.small.package.read-fonts]
+opt-level = 3
+
+[profile.small.package.harfrust]
+opt-level = 3
+
+[profile.small.package.wordcraft-render]
+opt-level = 3
+
+[profile.small.package.wordcraft-layout]
+opt-level = 3
+
+[profile.small.package.deckcraft-render]
+opt-level = 3
+
+[profile.small.package.deckcraft-text]
+opt-level = 3
+
+[profile.small.package.image]
+opt-level = 3
+
+[profile.small.package.png]
+opt-level = 3
+
+[profile.small.package.zune-jpeg]
+opt-level = 3
+
+[profile.small.package.miniz_oxide]
+opt-level = 3
+
+[profile.small.package.flate2]
+opt-level = 3
+
+[profile.small.package.fdeflate]
+opt-level = 3
+
+[profile.small.package.quick-xml]
+opt-level = 3
+
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
+linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "d525cf04982a102cd219b437c96f4823b831d436" }
