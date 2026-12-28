@@ -1,0 +1,7 @@
+disable-default-queries: true
+queries:
+  - uses: ./.github/codeql/rust-queries/code-scanning.qls
+paths-ignore:
+  - .github/codeql/rust-queries-tests
+  - crates/*/tests
+  - third_party

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::c_string;
+use cpp::cpp;
+use std::ffi::CStr;
+use std::os::raw::{c_char, c_int};
+
+pub const CHECK_FLAG: &CStr = c"--qml-check";
+
+cpp! {{
+    #include <QtCore/QCoreApplication>
+    #include <QtCore/QFileInfo>
+    #include <QtCore/QLibraryInfo>
+    #include <QtCore/QStringList>
+    #include <QtCore/QUrl>
+    #include <QtGui/QGuiApplication>
+    #include <QtQml/QQmlComponent>
+    #include <QtQml/QQmlEngine>
+    #include <cstdio>
+    #include <memory>
+
+    static QStringList *officeProblems = nullptr;
+
+    static void officeNote(bool problem, const QString &where, const QString &text)
+    {
+        static const QString qt = QLibraryInfo::location(QLibraryInfo::Qml2ImportsPath) + QLatin1Char('/');
+        const bool ours = !where.isEmpty() && !where.contains(qt);
+        if (officeProblems && problem && ours)
+            *officeProblems << text;
+        else
+            std::fprintf(stderr, "note    %s\n", qPrintable(text));
+    }
+
+    static void officeCheckMessage(QtMsgType type, const QMessageLogContext &context, const QString &text)
+    {
+        const QString where = QString::fromUtf8(context.file ? context.file : "");
+        officeNote(type != QtDebugMsg && type != QtInfoMsg, where, where + QStringLiteral(": ") + text);
+    }
+
+    static QStringList officeCheckFile(const QString &file)
+    {
+        QStringList problems;
+        officeProblems = &problems;
+        {
+            QQmlEngine engine;
+            engine.setOutputWarningsToStandardError(false);
+            QObject::connect(&engine, &QQmlEngine::warnings, [](const QList<QQmlError> &errors) {
+                for (const QQmlError &error : errors)
+                    officeNote(true, error.url().toString(), error.toString());
+            });
+            QQmlComponent component(&engine, QUrl::fromLocalFile(file), QQmlComponent::PreferSynchronous);
+            while (component.isLoading())
+                QCoreApplication::processEvents();
+            std::unique_ptr<QObject> object(component.isReady() ? component.create() : nullptr);
+            for (int spin = 0; spin < 10; ++spin)
+                QCoreApplication::processEvents();
+            for (const QQmlError &error : component.errors())
+                problems << error.toString();
+            if (!object && problems.isEmpty())
+                problems << QStringLiteral("could not be created");
+            const bool isTest = QFileInfo(file).fileName().startsWith(QLatin1String("tst_"));
+            if (object && isTest && !object->property("reachedEnd").toBool())
+                problems << QStringLiteral("checks unproven: root reachedEnd is not true");
+        }
+        officeProblems = nullptr;
+        return problems;
+    }
+
+    static int officeQmlCheck(int argc, char **argv)
+    {
+        static int count = 0;
+        count = argc;
+        QGuiApplication app(count, argv);
+        const QStringList files = QCoreApplication::arguments().mid(2);
+        const QtMessageHandler previous = qInstallMessageHandler(officeCheckMessage);
+        int failures = 0;
+        for (const QString &file : files) {
+            const QStringList problems = officeCheckFile(file);
+            for (const QString &problem : problems)
+                std::printf("ERROR   %s\n", qPrintable(problem));
+            std::printf("%s %s\n", problems.isEmpty() ? "ok     " : "FAILED ", qPrintable(file));
+            failures += problems.isEmpty() ? 0 : 1;
+        }
+        qInstallMessageHandler(previous);
+        std::printf("%d of %d files failed\n", failures, static_cast<int>(files.size()));
+        return failures || files.isEmpty() ? 1 : 0;
+    }
+}}
+
+pub(crate) unsafe fn qml_check_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
+    cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeQmlCheck(argc, argv); })
+}
+
+pub fn qml_check(files: &[&str]) -> c_int {
+    crate::register_types();
+    let owned: Vec<_> = std::iter::once(c"harbour-office-rs".to_owned())
+        .chain(std::iter::once(CHECK_FLAG.to_owned()))
+        .chain(files.iter().map(|file| c_string(file)))
+        .collect();
+    let mut arguments: Vec<*mut c_char> = owned.iter().map(|text| text.as_ptr().cast_mut()).collect();
+    let argc = c_int::try_from(arguments.len()).unwrap_or(c_int::MAX);
+    arguments.push(std::ptr::null_mut());
+    unsafe { qml_check_main(argc, arguments.as_mut_ptr()) }
+}

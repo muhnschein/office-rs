@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/office-core",
+    "crates/office-qt",
+    "crates/harbour-office-rs",
+]
+default-members = ["crates/office-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "LGPL-2.1-or-later"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.release]
+panic = "unwind"
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = "symbols"
+debug = false
+
+[patch.crates-io]
+cpp_common = { path = "third_party/cpp_common" }
+qttypes = { path = "third_party/qttypes" }
