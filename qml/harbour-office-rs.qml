@@ -3,7 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 
 ApplicationWindow {
-    initialPage: Qt.resolvedUrl("pages/HomePage.qml")
+    initialPage: Qt.resolvedUrl("proto/StartPage.qml")
     cover: Qt.resolvedUrl("cover/CoverPage.qml")
     allowedOrientations: defaultAllowedOrientations
 }
