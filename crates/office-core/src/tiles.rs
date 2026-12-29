@@ -242,6 +242,19 @@ mod tests {
     }
 
     #[test]
+    fn a_window_moved_right_shows_the_paper_from_there() {
+        let pieces = scene(Area::new(600.0, 0.0, 300.0, 200.0), NO_GAP).pieces();
+        assert_eq!(
+            pieces,
+            [Piece {
+                tile: tile(1, 0),
+                source: Area::new(88.0, 0.0, 300.0, 200.0),
+                target: Area::new(0.0, 0.0, 300.0, 200.0)
+            }]
+        );
+    }
+
+    #[test]
     fn a_window_above_the_paper_leaves_room_for_the_title() {
         let pieces = scene(Area::new(0.0, -200.0, 1080.0, 700.0), NO_GAP).pieces();
         assert_eq!(covered(&pieces), 1080.0 * 500.0);
@@ -311,6 +324,7 @@ mod tests {
             }]
         );
         assert_eq!(below.wanted(0.0), [tile(0, 2)]);
+        assert_eq!(below.wanted(600.0)[0], tile(0, 2));
         assert_eq!(
             below.wanted(100.0),
             [tile(0, 2), tile(1, 2), tile(0, 1), tile(1, 1)]

@@ -253,6 +253,7 @@ mod tests {
                 .collect::<Vec<Tile>>()
         };
         wishes.set(1, stamp(1, 0, 1.0), "a", rows(100));
+        assert!(wishes.under_way.capacity() >= 100);
         wishes.set(2, stamp(1, 0, 1.0), "b", rows(70));
         let room = wishes.under_way.capacity();
         assert!(room >= 170);
