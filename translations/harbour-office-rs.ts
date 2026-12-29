@@ -237,5 +237,21 @@
         <source>More</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-sheet-protected">
+        <source>This cell is protected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-values">
+        <source>Check the values: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-mistake">
+        <source>There is a mistake in this formula</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-refused">
+        <source>This change is not possible here</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

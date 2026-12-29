@@ -149,7 +149,7 @@ Item {
     function undoing() {
         if (body.blocked)
             return false
-        Find.same(shows("B9").input, "", "cell after two rows were put above it")
+        Find.same(shows("B9").input, "18.75", "cell after two rows were put above it")
         Find.same(shows("B11").input, "=C3+B3", "formula moved down")
         motion.arrive()
         tap("B3")

@@ -159,6 +159,7 @@ Item {
         motion.size = 2 * numbers.chunk * numbers.zoom
         grid.contentY = motion.at + motion.size + 5
         Find.same(numbers.lines[0].name, "1", "first row number looked up below an open gap")
+        motion.size = motion.fullSize
         checkLargerSheet(body, grid, motion, numbers)
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
