@@ -7,6 +7,7 @@ mod following;
 mod lines;
 mod looks;
 mod marks;
+mod moved;
 mod parts;
 mod sheets;
 mod slides;

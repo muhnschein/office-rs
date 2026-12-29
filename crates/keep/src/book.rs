@@ -191,9 +191,33 @@ impl Looks {
         self.strings.get(at).copied()
     }
 
+    pub fn value(&self, tree: &Tree, cell: Id) -> Option<u64> {
+        let value = tree.kid(cell, "v").filter(|_| tree.local(cell) == "c")?;
+        let text = self.text(tree, value);
+        Some(text.unwrap_or_else(|| hash_of(tree.leaf_text(value))))
+    }
+
+    fn cell(&self, tree: &Tree, cell: Id) -> Option<(u64, u64)> {
+        let look = self.cells.get(style(tree, cell)?).copied().unwrap_or(0);
+        Some((look, self.value(tree, cell)?))
+    }
+
     pub fn of(package: &Package) -> Result<Looks, Error> {
         Ok(Sheetful::read(package)?.looks())
     }
+}
+
+type Homes<K> = HashMap<K, Option<usize>>;
+
+fn note<K: std::hash::Hash + Eq>(homes: &mut Homes<K>, key: K, home: usize) {
+    let known = homes.entry(key).or_insert(Some(home));
+    if *known != Some(home) {
+        *known = None;
+    }
+}
+
+fn style(tree: &Tree, cell: Id) -> Option<usize> {
+    tree.get(cell, "s").map_or(Some(0), |s| s.parse().ok())
 }
 
 pub struct Book {
@@ -204,6 +228,8 @@ pub struct Book {
     cells: HashMap<usize, usize>,
     rules: HashMap<usize, usize>,
     strings: HashMap<usize, usize>,
+    by_text: Homes<u64>,
+    by_cell: Homes<(u64, u64)>,
     formats: HashMap<String, usize>,
     known_strings: HashMap<u64, usize>,
     added: BTreeMap<&'static str, Vec<String>>,
@@ -253,6 +279,8 @@ impl Book {
             cells: HashMap::new(),
             rules: HashMap::new(),
             strings: HashMap::new(),
+            by_text: HashMap::new(),
+            by_cell: HashMap::new(),
             formats: HashMap::new(),
             known_strings: known
                 .strings
@@ -269,10 +297,14 @@ impl Book {
         })
     }
 
-    pub fn enter(&mut self, o: &Tree, b: &Tree) {
-        let style = |tree: &Tree, id: Id| tree.get(id, "s").map_or(Some(0), |s| s.parse::<usize>().ok());
-        for (from, to) in Cells::of(b).shared(&Cells::of(o)) {
-            if let (Some(from), Some(to)) = (style(b, from), style(o, to)) {
+    pub fn enter(&mut self, o: &Tree, b: &Tree, finely: bool) {
+        self.by_text.clear();
+        self.by_cell.clear();
+        for (b_cell, o_cell) in Cells::of(b).shared(&Cells::of(o)) {
+            if finely {
+                self.settle(o, o_cell, b, b_cell);
+            }
+            if let (Some(from), Some(to)) = (style(b, b_cell), style(o, o_cell)) {
                 self.b_to_o.entry(from).or_insert(to);
                 let Some(look) = self.looks.0.cells.get(from) else {
                     continue;
@@ -282,6 +314,23 @@ impl Book {
                     .extend((self.own_looks.get(first) != self.own_looks.get(to)).then_some(*look));
             }
         }
+    }
+
+    fn settle(&mut self, o: &Tree, o_cell: Id, b: &Tree, b_cell: Id) {
+        let looks = &self.looks.0;
+        let own = |tree: &Tree, cell: Id| tree.kid(cell, "v").filter(|v| is_string(tree, *v));
+        if let (Some(from), Some(to)) = (own(b, b_cell), own(o, o_cell)) {
+            let text = looks.text(b, from).zip(o.leaf_text(to).trim().parse().ok());
+            text.into_iter()
+                .for_each(|(text, home)| note(&mut self.by_text, text, home));
+        }
+        if let Some((key, home)) = looks.cell(b, b_cell).zip(style(o, o_cell)) {
+            note(&mut self.by_cell, key, home);
+        }
+    }
+
+    pub fn home(&self, n: &Tree, cell: Id) -> Option<usize> {
+        *self.by_cell.get(&self.looks.1.cell(n, cell)?)?
     }
 
     pub fn moved(&mut self, steady: &Steady) {
@@ -298,7 +347,10 @@ impl Book {
             return Ok(None);
         };
         let new = match index {
-            Index::Cell => self.cell_look(at)?,
+            Index::Cell => match self.home(tree, id) {
+                Some(home) => home,
+                None => self.cell_look(at)?,
+            },
             Index::Rule => self.rule_look(at)?,
         };
         Ok(Some(new.to_string()))
@@ -314,23 +366,18 @@ impl Book {
         if let Some(known) = self.strings.get(&at) {
             return Ok(Some(known.to_string()));
         }
-        let old = self
-            .looks
-            .1
-            .strings
-            .get(at)
-            .and_then(|h| self.known_strings.get(h))
-            .copied();
-        let new = match old {
-            Some(old) => old,
-            None => {
-                let theirs = self.n.strings.as_ref().ok_or(Error::Conflict)?;
-                let id = *self.n.entries.get(at).ok_or(Error::Conflict)?;
-                self.added_strings
-                    .push(graft(theirs, id, self.o.strings.as_ref(), Vec::new())?);
-                self.o.entries.len() + self.added_strings.len() - 1
-            }
-        };
+        let old = self.looks.1.strings.get(at).and_then(|text| {
+            let home = self.by_text.get(text).copied().flatten();
+            home.or_else(|| self.known_strings.get(text).copied())
+        });
+        if let Some(old) = old {
+            return Ok(Some(old.to_string()));
+        }
+        let theirs = self.n.strings.as_ref().ok_or(Error::Conflict)?;
+        let id = *self.n.entries.get(at).ok_or(Error::Conflict)?;
+        let xml = graft(theirs, id, self.o.strings.as_ref(), Vec::new())?;
+        self.added_strings.push(xml);
+        let new = self.o.entries.len() + self.added_strings.len() - 1;
         self.strings.insert(at, new);
         Ok(Some(new.to_string()))
     }

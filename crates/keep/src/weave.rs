@@ -18,6 +18,9 @@ pub trait Refs {
     fn attr(&mut self, n: &Tree, id: Id, a: &Attr) -> Result<Option<String>, Error>;
     fn text(&mut self, n: &Tree, id: Id) -> Result<Option<String>, Error>;
     fn learn(&mut self, o: &Tree, o_id: Id, b: &Tree, b_id: Id);
+    fn home(&self, _: &Tree, _: Id) -> Option<String> {
+        None
+    }
 }
 
 pub struct Weave<'t> {
@@ -800,6 +803,11 @@ impl<'t> Weave<'t> {
 
     fn translate(&mut self, n: Id, edits: &mut Edits) -> Result<(), Error> {
         let tree = self.n;
+        let home = self.refs.home(tree, n).filter(|_| tree.get(n, "s").is_none());
+        if let Some(home) = home.filter(|home| home != "0") {
+            let at = tree.name_end(n);
+            edits.push((at..at, format!(" s=\"{home}\"")));
+        }
         for a in tree.attrs(n).iter().filter(|a| !tree.is_binding(a)) {
             if let Some(new) = self.refs.attr(tree, n, a)? {
                 let new = format!("{}=\"{}\"", tree.attr_name(a), new.replace('"', "&quot;"));

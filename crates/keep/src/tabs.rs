@@ -40,13 +40,8 @@ fn listed(package: &Package, book: &str) -> Vec<Tab> {
 
 fn contents(tree: &Tree, looks: &Looks) -> HashMap<u64, usize> {
     let mut out = HashMap::new();
-    for cell in (0..tree.len()).filter(|id| tree.local(*id) == "c") {
-        let value = tree.kid(cell, "v").or_else(|| tree.kids(cell).next());
-        if let Some(value) = value {
-            let known = looks.text(tree, value);
-            let key = known.unwrap_or_else(|| hash_of(tree.leaf_text(value)));
-            *out.entry(key).or_default() += 1;
-        }
+    for value in (0..tree.len()).filter_map(|id| looks.value(tree, id)) {
+        *out.entry(value).or_default() += 1;
     }
     out
 }

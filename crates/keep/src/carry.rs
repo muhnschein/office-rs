@@ -48,6 +48,10 @@ impl Refs for Carrier<'_, '_, '_> {
         self.book.as_mut().map_or(Ok(None), |book| book.text(n, id))
     }
 
+    fn home(&self, n: &Tree, cell: Id) -> Option<String> {
+        Some(self.book.as_ref()?.home(n, cell)?.to_string())
+    }
+
     fn learn(&mut self, o: &Tree, o_id: Id, b: &Tree, b_id: Id) {
         self.ids.learn(o, o_id, b, b_id);
     }
@@ -253,7 +257,7 @@ impl Job<'_, '_> {
         let sheet = n.name_key(ROOT) == hash_of((hash_of(SHEET), "worksheet"));
         self.ids.enter(&o, &n);
         if let Some(book) = self.book.as_mut().filter(|_| sheet) {
-            book.enter(&o, &b);
+            book.enter(&o, &b, self.how != How::PartsReplaced);
         }
         let looks = self.looks.clone();
         let twins = self.parts.b_of_n.clone();
