@@ -69,6 +69,11 @@ Item {
         Find.same(Find.named(header, "partHeader").title, wanted.name + " " + wanted.version, "title of a part")
         Find.same(Find.named(header, "partHeader").description, wanted.licence, "licence of a part")
         Find.same(Find.named(header, "partSource").description, wanted.source, "source of a part")
+        var list = Find.named(part, "text")
+        list.forceLayout()
+        header.height += 100
+        list.forceLayout()
+        Find.same(list.contentY, -header.height, "a part opens at its title when the title grows")
         var text = Find.named(part, "text").model.join("\n")
         Find.same(text.indexOf("Olivier Goffart") >= 0, true, "Qt binding's copyright line")
     }

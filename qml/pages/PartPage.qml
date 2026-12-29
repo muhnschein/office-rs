@@ -18,6 +18,10 @@ Page {
         objectName: "text"
         anchors.fill: parent
         model: App.partText(page.notices, page.number)
+        onOriginYChanged: {
+            if (page.status !== PageStatus.Active)
+                contentY = originY
+        }
         header: Column {
             width: parent.width
 
