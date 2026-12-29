@@ -18,8 +18,14 @@ Item {
     property bool stretching
     property real stretchedZoom
     readonly property alias writing: keys.focus
+    readonly property alias scrolling: scroller.running
+    property bool editing
+    property bool resting
+    property bool warned
+    property var heldSpot
+    property real pulledFrom
     readonly property bool selecting: document.writing && document.selecting
-    readonly property bool pulling: startHandle.pressed || endHandle.pressed || caretHandle.pressed || touch.holding
+    readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
     readonly property bool dragging: pulling || pinch.active
     readonly property real band: Screen.height / Math.max(0.01, zoom)
     readonly property int firstBand: Math.floor(flick.contentY / Screen.height) - 1
@@ -44,11 +50,14 @@ Item {
     function tap(px, py) {
         if (motion.covers(py))
             return
-        var at = spot(px, py)
+        write(spot(px, py))
+    }
+
+    function write(at) {
         Qt.inputMethod.commit()
         document.tap(at.x, at.y)
         caretHandle.wanted = true
-        write()
+        type()
     }
 
     function hold(px, py) {
@@ -56,8 +65,11 @@ Item {
             return false
         var at = spot(px, py)
         rest()
+        tools.editing = editing
         motion.close(py > motion.at)
+        pullFrom(py)
         document.holdWord(at.x, at.y)
+        heldSpot = at
         return true
     }
 
@@ -74,7 +86,20 @@ Item {
         var y = py - flick.contentY
         scroller.px = px
         scroller.py = py
-        scroller.speed = y < Theme.itemSizeLarge ? -1 : y > flick.height - Theme.itemSizeLarge ? 1 : 0
+        scroller.speed = towardsEdge(y, y - pulledFrom)
+    }
+
+    function towardsEdge(y, travelled) {
+        if (Math.abs(travelled) <= Theme.startDragDistance)
+            return 0
+        if (travelled < 0)
+            return y < Theme.itemSizeLarge ? -1 : 0
+        return y > flick.height - Theme.itemSizeLarge ? 1 : 0
+    }
+
+    function pullFrom(py) {
+        pulledFrom = py - flick.contentY
+        heldSpot = undefined
     }
 
     function grab(end) {
@@ -90,7 +115,7 @@ Item {
         document.letGo()
     }
 
-    function write() {
+    function type() {
         motion.close()
         keys.forceActiveFocus()
         Qt.inputMethod.show()
@@ -99,9 +124,27 @@ Item {
     function rest() {
         if (!writing)
             return
+        resting = true
         Qt.inputMethod.commit()
         keys.focus = false
+        resting = false
         Qt.inputMethod.hide()
+    }
+
+    function refuse(problem) {
+        if (!/protected|only comments|is limited|is locked/.test(problem))
+            return
+        keys.focus = false
+        Qt.inputMethod.hide()
+        if (warned)
+            return
+        warned = true
+        //% "This document is protected against this change"
+        Notices.show(qsTrId("office-text-protected"), Notice.Long)
+    }
+
+    function holdsWord() {
+        return selecting && !/^\s+$/.test(document.selectedText())
     }
 
     function lowest() {
@@ -119,7 +162,14 @@ Item {
         if (dragging || stretching || document.moving)
             return
         var wanted = unfolding
+        var held = heldSpot
         unfolding = false
+        if (wanted)
+            heldSpot = undefined
+        if (wanted && held && !holdsWord()) {
+            write(held)
+            return
+        }
         if (!selecting) {
             motion.close()
             return
@@ -183,6 +233,7 @@ Item {
         refold()
     }
 
+    onWritingChanged: editing = writing || resting
     onPullingChanged: {
         if (pulling)
             motion.close()
@@ -213,6 +264,7 @@ Item {
             keys.refresh()
         }
         onLostWord: Qt.inputMethod.reset()
+        onAnswered: body.refuse(problem)
     }
 
     SilicaFlickable {
@@ -282,32 +334,11 @@ Item {
                 Touch {
                     id: touch
 
-                    property bool holding
-                    property bool stretching
-                    property point from
-
-                    function hasMoved(x, y) {
-                        var now = mapToItem(body, x, y)
-                        return Math.max(Math.abs(now.x - from.x), Math.abs(now.y - from.y)) > Theme.startDragDistance
-                    }
-
                     objectName: "touch"
                     anchors.fill: parent
-                    preventStealing: holding
                     onTapped: body.tap(px, py)
-                    onHeld: {
-                        var now = mapToItem(body, px, py)
-                        from = Qt.point(now.x, now.y)
-                        stretching = false
-                        holding = body.hold(px, py)
-                    }
-                    onPositionChanged: {
-                        stretching = stretching || holding && hasMoved(mouse.x, mouse.y)
-                        if (stretching)
-                            body.pull(mouse.x, mouse.y)
-                    }
-                    onReleased: holding = false
-                    onCanceled: holding = false
+                    onHeld: holding = body.hold(px, py)
+                    onDragged: body.pull(px, py)
                 }
                 Areas {
                     objectName: "marks"
@@ -358,10 +389,12 @@ Item {
                     Component.onCompleted: motion.fullSize = fullHeight
 
                     TextTools {
+                        id: tools
+
                         objectName: "tools"
                         width: parent.width
                         document: body.document
-                        onWrite: body.write()
+                        onWrite: body.type()
                     }
                 }
                 Handle {
@@ -370,13 +403,14 @@ Item {
                     property bool wanted
 
                     objectName: "caretHandle"
-                    visible: pressed || wanted && body.writing && !body.selecting
+                    visible: held || wanted && body.writing && !body.selecting
                     space: space
                     motion: motion
                     zoom: body.zoom
                     area: keys.area
-                    onPressed: {
+                    onTaken: {
                         Qt.inputMethod.commit()
+                        body.pullFrom(py)
                         body.document.grab(true)
                     }
                     onMovedTo: body.pull(px, py)
@@ -386,12 +420,15 @@ Item {
 
                     objectName: "startHandle"
                     above: true
-                    visible: pressed || body.selecting
+                    visible: held || body.selecting
                     space: space
                     motion: motion
                     zoom: body.zoom
-                    area: !body.selecting ? null : pressed ? body.heldEnd : endHandle.pressed ? body.fixedEnd : body.document.start
-                    onPressed: body.grab(false)
+                    area: !body.selecting ? null : held ? body.heldEnd : endHandle.held ? body.fixedEnd : body.document.start
+                    onTaken: {
+                        body.pullFrom(py)
+                        body.grab(false)
+                    }
                     onMovedTo: body.pull(px, py)
                 }
                 Handle {
@@ -399,12 +436,15 @@ Item {
 
                     objectName: "endHandle"
                     height: motion.open ? gap.paperAbove + Theme.paddingSmall : Theme.itemSizeSmall
-                    visible: pressed || body.selecting
+                    visible: held || body.selecting
                     space: space
                     motion: motion
                     zoom: body.zoom
-                    area: !body.selecting ? null : pressed ? body.heldEnd : startHandle.pressed ? body.fixedEnd : body.document.end
-                    onPressed: body.grab(true)
+                    area: !body.selecting ? null : held ? body.heldEnd : startHandle.held ? body.fixedEnd : body.document.end
+                    onTaken: {
+                        body.pullFrom(py)
+                        body.grab(true)
+                    }
                     onMovedTo: body.pull(px, py)
                 }
             }
@@ -428,6 +468,7 @@ Item {
                 if (!active)
                     return
                 motion.arrive()
+                body.heldSpot = undefined
                 body.stretchedZoom = body.zoom
                 body.stretching = true
             }
@@ -460,7 +501,7 @@ Item {
 
         interval: 16
         repeat: true
-        running: speed !== 0
+        running: speed !== 0 && body.pulling
         onTriggered: {
             var y = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + speed * Theme.paddingMedium))
             var moved = y - flick.contentY

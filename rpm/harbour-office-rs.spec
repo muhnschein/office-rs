@@ -17,6 +17,7 @@ BuildRequires: qt5-qttools-linguist
 BuildRequires: desktop-file-utils
 
 Requires:   sailfishsilica-qt5 >= 0.10.9
+Requires:   qt5-qtsvg-plugin-imageformat-svg
 
 %define debug_package %{nil}
 %define use_source_date_epoch_as_buildtime 1

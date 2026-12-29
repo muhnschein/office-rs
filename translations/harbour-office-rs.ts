@@ -118,32 +118,12 @@
         <source>Justified</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-type">
-        <source>Type</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-text-cut">
         <source>Cut</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-paste">
         <source>Paste</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-bold-letter">
-        <source>B</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-italic-letter">
-        <source>I</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-underline-letter">
-        <source>U</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-color-letter">
-        <source>A</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-style">
@@ -415,6 +395,90 @@
     </message>
     <message id="office-lost-explanation">
         <source>Your changes are saved. The saved file no longer has:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-document">
+        <source>In this document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-others">
+        <source>Other fonts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-missing">
+        <source>Not on this phone, shown in another font</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight">
+        <source>Highlight</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-clear">
+        <source>Clear formatting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-paragraph">
+        <source>Paragraph</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-table">
+        <source>Table</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-above">
+        <source>Add row above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-below">
+        <source>Add row below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-delete">
+        <source>Delete row</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-any">
+        <source>Any size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-limits">
+        <source>From 1 to 1638, in halves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-protected">
+        <source>This document is protected against this change</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-share">
+        <source>Share</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bold">
+        <source>Bold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-italic">
+        <source>Italic</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-underline">
+        <source>Underline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bullets">
+        <source>Bullets</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

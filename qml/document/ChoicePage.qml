@@ -20,22 +20,10 @@ Page {
         header: PageHeader {
             title: page.title
         }
-        delegate: BackgroundItem {
-            highlighted: down || modelData.name === page.current
-            onClicked: {
-                page.chosen(modelData.id)
-                pageStack.pop()
-            }
-
-            Label {
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                anchors.verticalCenter: parent.verticalCenter
-                color: parent.highlighted ? Theme.highlightColor : Theme.primaryColor
-                textFormat: Text.PlainText
-                truncationMode: TruncationMode.Fade
-                text: modelData.name
-            }
+        delegate: ChoiceRow {
+            name: modelData.name
+            current: name === page.current
+            onClicked: page.chosen(modelData.id)
         }
 
         VerticalScrollDecorator { }

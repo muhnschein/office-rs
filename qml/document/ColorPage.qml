@@ -6,13 +6,11 @@ Page {
     id: page
 
     property string current
+    property string title
+    property string none
+    property var colors: []
 
     signal chosen(string color)
-
-    function choose(color) {
-        chosen(color)
-        pageStack.pop()
-    }
 
     allowedOrientations: Orientation.All
 
@@ -26,28 +24,20 @@ Page {
             width: parent.width
 
             PageHeader {
-                //% "Text color"
-                title: qsTrId("office-text-color")
+                title: page.title
             }
-            BackgroundItem {
-                objectName: "automatic"
-                highlighted: down || page.current.length === 0
-                onClicked: page.choose("")
-
-                Label {
-                    x: Theme.horizontalPageMargin
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: parent.highlighted ? Theme.highlightColor : Theme.primaryColor
-                    //% "Automatic"
-                    text: qsTrId("office-text-color-automatic")
-                }
+            ChoiceRow {
+                objectName: "none"
+                name: page.none
+                current: page.current.length === 0
+                onClicked: page.chosen("")
             }
             ColorPicker {
                 objectName: "colors"
                 isPortrait: page.isPortrait
-                columns: page.isPortrait ? 3 : 6
-                onColorClicked: page.choose(String(color))
-                Component.onCompleted: colors = ["#000000", "#666666", "#ffffff"].concat(colors)
+                columns: page.isPortrait ? 3 : Math.ceil(colors.length / 3)
+                onColorClicked: page.chosen(String(color))
+                Component.onCompleted: colors = page.colors.length > 0 ? page.colors : ["#000000", "#666666", "#ffffff"].concat(colors)
             }
         }
 

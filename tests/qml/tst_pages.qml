@@ -15,8 +15,87 @@ Item {
     DocumentPage { id: document }
     LossPage { id: losses }
     Saving { id: saving }
+    MorePage {
+        id: more
 
-    Component.onCompleted: {
+        property string question
+        property string given
+
+        visible: true
+        document: QtObject { property var look: ({ highlight: "#ffff00", table: true }) }
+        alignment: "Right"
+        onAsked: question = name
+        onChosen: given = name + " " + value
+    }
+    SizePage {
+        id: sizes
+
+        property string given
+
+        current: "10.5"
+        onChosen: given = size
+    }
+    FontPage {
+        id: fonts
+
+        current: "Aptos"
+    }
+    ColorPage {
+        id: colors
+
+        property string given: "nothing"
+
+        none: "None"
+        colors: ["#ffff00", "#00ff00"]
+        onChosen: given = color
+    }
+
+    function checkMore() {
+        var highlight = Find.named(more, "highlight")
+        Find.same(Find.named(highlight, "value").text, "", "word beside a highlight colour")
+        Find.same(String(Find.named(highlight, "swatch").color), "#ffff00", "shown highlight colour")
+        Find.same(Find.named(Find.named(more, "align"), "value").text, "Right", "shown alignment")
+        highlight.clicked(null)
+        Find.same(more.question, "highlight", "page asked for")
+        var given = ["clear", "above", "below", "delete"].map(function(name) {
+            var row = Find.named(more, name)
+            Find.same(row.visible, true, name + " in a table")
+            row.clicked(null)
+            return more.given
+        })
+        Find.same(given.join(","), "clear ,row above,row below,row delete", "what the rows do")
+        more.document.look = { highlight: "", table: false }
+        Find.same(Find.named(highlight, "value").text, "None", "word for no highlight")
+        Find.same(Find.named(more, "delete").visible, false, "rows of a table outside a table")
+    }
+
+    function checkSizes() {
+        var sizesRead = ["1", "10,5", "10.5", "11.", "1638", "0.5", "1638.5", "10.25", "", ".", "-3"].map(sizes.size)
+        Find.same(sizesRead.join(" "), "1 10.5 10.5 11 1638      ", "sizes read from the field")
+    }
+
+    function checkFonts() {
+        fonts.fill(["Sail Sans Pro", "Arial"])
+        var list = Find.named(fonts, "choices")
+        var names = []
+        for (var i = 0; i < list.count; ++i) {
+            var font = list.model.get(i)
+            names.push([font.name, font.place, font.missing].join(" "))
+        }
+        Find.same(names.join(", "), "Aptos document true, Arial others false, Calibri others true, Cambria others true, "
+            + "Courier New others true, Sail Sans Pro others false, Times New Roman others true", "fonts in the list")
+    }
+
+    function checkColors() {
+        var picker = Find.named(colors, "colors")
+        Find.same(picker.colors.length, 2, "colours to pick from")
+        picker.colorClicked("#00ff00")
+        Find.same(colors.given, "#00ff00", "picked colour")
+        Find.named(colors, "none").clicked(null)
+        Find.same(colors.given, "", "picked no colour")
+    }
+
+    function checkWords() {
         Find.same(Find.named(about, "appVersion").text, "office-rs " + App.version, "version line")
         var expected = {
             "unknown": "This is not a document office-rs knows",
@@ -48,6 +127,18 @@ Item {
         Find.same(saving.words("full"), "Not saved: no space left", "full storage")
         Find.same(saving.words("unwritable"), "Not saved: the file can't be written", "file that can't be written")
         Find.same(saving.words("refused"), "Not saved: something went wrong", "refused save")
-        reachedEnd = true
+    }
+
+    Timer {
+        interval: 0
+        running: true
+        onTriggered: {
+            checkMore()
+            checkSizes()
+            checkFonts()
+            checkColors()
+            checkWords()
+            root.reachedEnd = true
+        }
     }
 }
