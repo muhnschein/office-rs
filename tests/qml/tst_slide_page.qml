@@ -62,6 +62,14 @@ Item {
         list.width = 960
         list.width = 540
         Find.same(flick.contentY, 0, "place after turning once the list was scrolled")
+        pager.moveTo(0, PagedView.Immediate)
+        pager.moveTo(3, PagedView.Immediate)
+        list.enlarged = 5
+        list.enlarged = 1
+        flick.contentY = 0
+        list.width = 960
+        list.width = 540
+        Find.same(flick.contentY, 0, "place after turning once the list was enlarged")
         list.enlarged = 5
         list.reveal(1)
         Find.same(flick.contentY, list.top(1), "place of a slide taller than the screen")
