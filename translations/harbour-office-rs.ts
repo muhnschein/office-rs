@@ -86,5 +86,81 @@
         <source>Opening document</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-text-color">
+        <source>Text color</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-color-automatic">
+        <source>Automatic</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-edit-undo">
+        <source>Undo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-edit-redo">
+        <source>Redo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-left">
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-center">
+        <source>Center</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-right">
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-justify">
+        <source>Justified</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-type">
+        <source>Type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-cut">
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-paste">
+        <source>Paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bold-letter">
+        <source>B</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-italic-letter">
+        <source>I</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-underline-letter">
+        <source>U</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-color-letter">
+        <source>A</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-style">
+        <source>Style</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size">
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font">
+        <source>Font</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align">
+        <source>Alignment</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

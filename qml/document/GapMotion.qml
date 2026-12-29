@@ -14,6 +14,8 @@ Item {
     property real reserved
     property bool open
     property real next: -1
+    property real inset
+    property real room: flick ? flick.height : 0
     readonly property bool moving: animation.running
 
     function toView(y) {
@@ -45,14 +47,30 @@ Item {
         at = cut
         reserved = fullSize
         open = true
-        var bottom = offset + cut + fullSize + Theme.paddingLarge
-        run(fullSize, Math.max(flick.contentY, bottom - flick.height))
+        run(fullSize, Math.max(flick.contentY, lowestView()))
     }
 
-    function close() {
+    function lowestView() {
+        return offset + at + fullSize + Theme.paddingLarge - room
+    }
+
+    function moveTo(cut) {
+        if (next >= 0)
+            next = cut
+        if (!open || Math.abs(cut - at) < 1)
+            return
+        at = cut
+        var target = Math.max(0, lowestView(), Math.min(flick.contentY, offset + at - inset))
+        if (moving)
+            run(fullSize, target)
+        else
+            flick.contentY = target
+    }
+
+    function close(keepBelow) {
         next = -1
         if (open)
-            shut(false)
+            shut(!!keepBelow)
     }
 
     function reset() {

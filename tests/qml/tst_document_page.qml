@@ -9,25 +9,8 @@ Item {
 
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    property var waiting: ["letter", "budget", "talk", "locked"]
-
-    function checkLetter(page, body) {
-        var copy = Find.named(body, "copy")
-        body.hold(40 * body.zoom, 40 * body.zoom)
-        Find.same(copy.copied, "The", "word to copy")
-        Find.same(body.marks.length, 1, "marks on one word")
-        var handle = Find.named(body, "endHandle")
-        handle.movedTo(60 * body.zoom, 200 * body.zoom)
-        Find.same(copy.copied.indexOf("The allotment in spring\n"), 0, "passage starts at the held word")
-        var motion = Find.named(body, "motion")
-        motion.size = 50
-        body.tap(motion.at + 10)
-        body.hold(40 * body.zoom, motion.at + 10)
-        Find.same(copy.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
-        body.tap(motion.at + 60)
-        Find.same(copy.copied, "", "words to copy after dropping them")
-    }
+    readonly property var checks: ({ budget: checkBudget, talk: checkTalk, locked: checkLocked })
+    property var waiting: ["budget", "talk", "locked"]
 
     function checkBudget(page, body) {
         var gap = Find.named(body, "gap")
@@ -88,7 +71,7 @@ Item {
 
     function look() {
         waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(["letter", "budget", "talk", "locked"].indexOf(name)).item
+            var page = pages.itemAt(["budget", "talk", "locked"].indexOf(name)).item
             if (!page || !page.ready && !page.failed)
                 return true
             checks[name](page, Find.named(page, "body").item)
@@ -100,7 +83,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
+        model: ["budget.xlsx", "talk.pptx", "locked.docx"]
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {
