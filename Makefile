@@ -74,7 +74,7 @@ coverage: engines
 
 MUTANTS_DIFF ?= mutants.diff
 MUTANTS_PATHS = crates/office-core/src crates/keep/src
-MUTANTS_ARGS = --gitignore false --no-shuffle -j 2 --timeout 300 --test-tool nextest -p office-core -p keep --in-diff $(MUTANTS_DIFF)
+MUTANTS_ARGS = --gitignore false --no-shuffle -j 4 --timeout 300 --test-tool nextest -p office-core -p keep --in-diff $(MUTANTS_DIFF)
 
 mutants-diff: engines
 	@test -s $(MUTANTS_DIFF) || { echo "mutants-diff: nothing to mutate in $(MUTANTS_DIFF)"; exit 0; }; \

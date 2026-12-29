@@ -169,12 +169,41 @@ fn count(tree: &Tree, sign: i64, sheet: bool, facts: &mut Facts) {
     }
 }
 
-fn measure(package: &Package, other: &Package, sign: i64, dropped: bool, facts: &mut Facts) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Missing {
+    Counts,
+    CountsBelowKept,
+    Ignored,
+}
+
+const HOLDERS: &[&str] = &["drawing", "vmlDrawing"];
+
+fn below_kept(package: &Package, other: &Package) -> HashSet<String> {
+    let mut homes: Vec<String> = package.reach().into_keys().filter(|p| other.has(p)).collect();
+    homes.push(String::new());
+    let mut out = HashSet::new();
+    while let Some(home) = homes.pop() {
+        for rel in package.rels(&home).iter() {
+            let Some(part) = &rel.part else { continue };
+            if out.insert(part.clone()) && !other.has(part) && HOLDERS.contains(&rel.short()) {
+                homes.push(part.clone());
+            }
+        }
+    }
+    out
+}
+
+fn measure(package: &Package, other: &Package, sign: i64, missing: Missing, facts: &mut Facts) {
     let mut met = HashSet::new();
+    let kept = match missing {
+        Missing::CountsBelowKept => below_kept(package, other),
+        _ => HashSet::new(),
+    };
     let shared = |part: &str| package.print(part).is_some() && package.print(part) == other.print(part);
     let read = |part: &str, short: &str| short != "sharedStrings" && is_xml(part) && !shared(part);
     for (part, short) in package.reach() {
-        if dropped && short != "signature" && !other.has(&part) {
+        let gone = missing != Missing::Counts && !other.has(&part);
+        if gone && short != "signature" && !kept.contains(&part) {
             continue;
         }
         if let Some(kind) =
@@ -182,22 +211,41 @@ fn measure(package: &Package, other: &Package, sign: i64, dropped: bool, facts: 
         {
             *facts.entry(kind).or_default() += sign;
         }
-        match read(&part, &short).then(|| package.tree(&part)) {
-            Some(Ok(tree)) => count(&tree, sign, short == "worksheet", facts),
-            Some(Err(_)) if sign > 0 => *facts.entry(Kind::Unknown).or_default() += 1,
-            _ => {}
+        if (!gone || HOLDERS.contains(&short.as_str())) && read(&part, &short) {
+            count_part(package, &part, short == "worksheet", sign, facts);
         }
     }
 }
 
-fn gone(from: &Package, to: &Package, dropped: bool) -> Facts {
+fn count_part(package: &Package, part: &str, sheet: bool, sign: i64, facts: &mut Facts) {
+    match package.tree(part) {
+        Ok(tree) => count(&tree, sign, sheet, facts),
+        Err(_) if sign > 0 => *facts.entry(Kind::Unknown).or_default() += 1,
+        Err(_) => {}
+    }
+}
+
+fn gone(from: &Package, to: &Package, missing: Missing) -> Facts {
     let mut facts = Facts::new();
-    measure(from, to, 1, dropped, &mut facts);
-    measure(to, from, -1, false, &mut facts);
+    measure(from, to, 1, missing, &mut facts);
+    measure(to, from, -1, Missing::Counts, &mut facts);
     let turned = facts.get(&Kind::Links).copied().unwrap_or(0).min(0);
     facts.entry(Kind::Fields).and_modify(|fields| *fields += turned);
-    facts.retain(|_, count| *count > 0);
     facts
+}
+
+fn chart_sheets(package: &Package) -> usize {
+    let all = package.reach().into_values();
+    all.filter(|kind| kind == "chartsheet").count()
+}
+
+fn wish(baseline: &Package, edited: &Package, missing: Missing) -> (Facts, usize) {
+    let mut facts = gone(baseline, edited, Missing::Counts);
+    facts.remove(&Kind::Unknown);
+    if missing == Missing::Ignored {
+        facts.retain(|_, count| *count > 0);
+    }
+    (facts, chart_sheets(baseline).saturating_sub(chart_sheets(edited)))
 }
 
 pub fn lost(
@@ -219,18 +267,30 @@ pub fn lost(
     let (Ok(o), Ok(m)) = (Package::open(original, most), Package::open(result, most)) else {
         return unknown;
     };
-    let opened = baseline.map(|bytes| Package::open(bytes, most));
-    let mut wanted = match (opened, Package::open(edited, most)) {
-        (Some(Ok(b)), Ok(n)) => gone(&b, &n, false),
-        _ => Facts::new(),
+    let missing = match how {
+        How::EngineOnly => Missing::Counts,
+        How::PartsReplaced => Missing::CountsBelowKept,
+        _ => Missing::Ignored,
     };
-    wanted.remove(&Kind::Unknown);
-    let mut out: Vec<Loss> = gone(&o, &m, how != How::EngineOnly)
+    let opened = baseline.map(|bytes| Package::open(bytes, most));
+    let (wanted, sheets) = match (opened, Package::open(edited, most)) {
+        (Some(Ok(b)), Ok(n)) => wish(&b, &n, missing),
+        _ => (Facts::new(), 0),
+    };
+    let mut facts = gone(&o, &m, missing);
+    for (kind, count) in wanted {
+        *facts.entry(kind).or_default() -= count;
+    }
+    if o.hides_links() {
+        *facts.entry(Kind::Unknown).or_default() += 1;
+    }
+    let left = |(kind, count): (Kind, i64)| Some((kind, usize::try_from(count).ok()?));
+    let mut counts: BTreeMap<Kind, usize> = facts.into_iter().filter_map(left).collect();
+    *counts.entry(Kind::Charts).or_default() += sheets;
+    counts.retain(|_, count| *count > 0);
+    let mut out: Vec<Loss> = counts
         .into_iter()
-        .filter_map(|(kind, count)| {
-            let count = usize::try_from(count - wanted.get(&kind).copied().unwrap_or(0)).ok()?;
-            (count > 0).then_some(Loss { kind, count })
-        })
+        .map(|(kind, count)| Loss { kind, count })
         .collect();
     if rough {
         out.push(Loss {
@@ -308,7 +368,7 @@ mod tests {
             ])
         };
         let (from, to) = (file(from), file(to));
-        gone(&opened(&from), &opened(&to), false)
+        gone(&opened(&from), &opened(&to), Missing::Counts)
     }
 
     #[test]
@@ -317,7 +377,7 @@ mod tests {
         let body = |inside: &[&str]| format!("<body>{}</body>", inside.concat());
         let fields = |from: &[&str], to: &[&str]| {
             let facts = missing(&body(from), &body(to));
-            facts.get(&Kind::Fields).copied()
+            facts.get(&Kind::Fields).copied().filter(|left| *left > 0)
         };
         assert_eq!(fields(&[field], &[]), Some(1));
         assert_eq!(fields(&[field], &[link]), None);
@@ -330,5 +390,39 @@ mod tests {
         let hidden = Facts::from([(Kind::Unknown, 1)]);
         assert_eq!(missing("<a", "<a/>"), hidden);
         assert_eq!(missing("<a/>", "<a"), Facts::new());
+    }
+
+    #[test]
+    fn what_a_kept_part_held_is_missed_unless_its_holder_went_too() {
+        let links = |all: &[(&str, &str)]| {
+            let row = |(at, (kind, target)): (usize, &(&str, &str))| {
+                format!("<Relationship Id=\"r{at}\" Type=\"x/{kind}\" Target=\"{target}\"/>")
+            };
+            let rows: String = all.iter().enumerate().map(row).collect();
+            format!("<Relationships>{rows}</Relationships>")
+        };
+        let file = |slides: &[(&str, &str)], controls: &[&str]| {
+            let main = links(&[("officeDocument", "main.xml")]);
+            let (own, control) = (links(slides), links(&[("control", "control.xml")]));
+            let mut parts = vec![
+                ("[Content_Types].xml", "<Types/>"),
+                ("_rels/.rels", &main),
+                ("main.xml", "<a/>"),
+            ];
+            parts.push(("_rels/main.xml.rels", &own));
+            parts.extend(slides.iter().map(|(_, at)| (*at, "<hyperlink/>")));
+            parts.extend(controls.iter().map(|at| (*at, control.as_str())));
+            parts.extend(controls.first().map(|_| ("control.xml", "<c/>")));
+            zipped(&parts)
+        };
+        let (one, two) = (("slide", "one.xml"), ("slide", "two.xml"));
+        let original = file(&[one, two], &["_rels/one.xml.rels"]);
+        let of = |left: Vec<u8>, missing: Missing| gone(&opened(&original), &opened(&left), missing);
+        let control = Facts::from([(Kind::Controls, 1)]);
+        assert_eq!(of(file(&[one, two], &[]), Missing::CountsBelowKept), control);
+        assert_eq!(of(file(&[one, two], &[]), Missing::Ignored), Facts::new());
+        assert_eq!(of(file(&[two], &[]), Missing::CountsBelowKept), Facts::new());
+        let all = Facts::from([(Kind::Controls, 1), (Kind::Links, 1)]);
+        assert_eq!(of(file(&[two], &[]), Missing::Counts), all);
     }
 }
