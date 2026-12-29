@@ -106,9 +106,18 @@ fn names_under_columns_leave_room_between_each_other() {
 }
 
 #[test]
+fn the_first_name_under_a_column_is_as_whole_as_the_next() {
+    let guests = Picture::of_slide(4);
+    let foot = |x: Range<usize>| (300..450).rfind(|y| guests.count(x.clone(), *y..y + 1, dark) > 0);
+    assert_eq!(foot(0..30), foot(0..100));
+    assert_eq!(foot(0..30), foot(30..90));
+}
+
+#[test]
 fn a_point_far_outside_a_scatter_chart_leaves_the_rest_drawn() {
     let far = Picture::of_slide(5);
     assert!(far.count(100..400, 200..380, |p| p == LINE) > 800);
+    assert_eq!(far.count(0..50, 0..450, |p| p != WHITE && p[0] > p[1]), 0);
 }
 
 #[test]

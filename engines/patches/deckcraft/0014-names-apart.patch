@@ -1,8 +1,8 @@
 diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
-index 92631a1f..1416fe6a 100644
+index 92631a1f..44fbc739 100644
 --- a/crates/render/src/chart.rs
 +++ b/crates/render/src/chart.rs
-@@ -202,6 +202,163 @@ fn split_label(name: &str) -> String {
+@@ -202,6 +202,177 @@ fn split_label(name: &str) -> String {
      }
  }
  
@@ -155,6 +155,20 @@ index 92631a1f..1416fe6a 100644
 +        NameLayout { every, room: None, drop: reach / self.base + 1.4 }
 +    }
 +
++    /// `gutter`, or as much more left of the plot as the turned names of the first categories need
++    /// to start inside the chart. `share` is where in the plot's width a category's middle lies.
++    fn gutter(&self, layout: NameLayout, gutter: f64, area: Rect, share: impl Fn(usize) -> f64) -> f64 {
++        if layout.room.is_some() {
++            return gutter;
++        }
++        let needed = |i: usize| {
++            let reach = (self.straight(i).1 * std::f64::consts::FRAC_1_SQRT_2).min(area.height() * TURNED_SHARE);
++            (reach + self.base * 0.5 - area.x0 - area.width() * share(i)) / (1.0 - share(i)).max(1e-6)
++        };
++        let widest = (0..self.chart.categories.len()).step_by(layout.every).map(needed).fold(gutter, f64::max);
++        widest.min(gutter.max(area.width() * 0.3))
++    }
++
 +    /// The names beside horizontal bars in an area `height` tall.
 +    fn beside(&self, height: f64) -> NameLayout {
 +        let band = (height - self.base * 1.6) / self.chart.categories.len().max(1) as f64;
@@ -166,7 +180,7 @@ index 92631a1f..1416fe6a 100644
  pub(crate) struct LabelStyle {
      pub(crate) size: f64,
      pub(crate) align: Align,
-@@ -549,14 +706,19 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+@@ -549,14 +720,19 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
      area = draw_axis_titles(ctx, rctx, &AxisTitleDrawing { chart: c, transform: m, base, text_color: text_col, horiz }, area);
      // For horizontal bar charts, size the left gutter from the measured category labels first so
      // the value-axis tick count and plot area reflect the real remaining width.
@@ -188,7 +202,7 @@ index 92631a1f..1416fe6a 100644
      let max_intervals = (axis_len / if horiz { base * 6.0 } else { base * 1.9 }).floor().clamp(2.0, 12.0) as usize;
      // A logarithmic axis is scaled in exponents of its base.
      let log = c.log_axis_scale(max_intervals).map(|sc| (c.y_log_base.unwrap_or(10.0), sc));
-@@ -585,10 +747,16 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+@@ -585,10 +761,29 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
          clamp_soft(label_w(false, (min, max, step)), base * 1.5, area.width() * 0.3)
      };
      let gutter_r = second.filter(|_| !c.y2_hidden).map(|sc| clamp_soft(label_w(true, sc), base * 1.5, area.width() * 0.3)).unwrap_or(0.0);
@@ -197,7 +211,20 @@ index 92631a1f..1416fe6a 100644
 +    // forecast keep the old band.
 +    let (back, fwd) = forecast_pad(c);
 +    let nspan = ncat as f64 + back + fwd;
-+    let names = if horiz { beside } else { category_names.under((area.width() - gutter - gutter_r) / nspan, area.height()) };
++    // Where category `i`'s band starts along its axis: left to right, or bottom to top on a
++    // horizontal bar chart, unless the axis is reversed. The forecast's empty slots stay on
++    // their own side of the data.
++    let backwards = horiz != c.cat_reversed;
++    let slot = |i: usize| if backwards { ncat.saturating_sub(i + 1) as f64 + fwd } else { i as f64 + back };
++    let names_under = |gutter: f64| category_names.under((area.width() - gutter - gutter_r) / nspan, area.height());
++    let mut gutter = gutter;
++    let mut names = beside;
++    if !horiz {
++        names = names_under(gutter);
++        let room = Rect::new(area.x0, area.y0, area.x1 - gutter_r, area.y1);
++        gutter = category_names.gutter(names, gutter, room, |i| (slot(i) + 0.5) / nspan);
++        names = names_under(gutter);
++    }
      let plot = if horiz {
          Rect::new(area.x0 + gutter, area.y0, area.x1, auto_plot_bottom(area, base, 1.6))
      } else {
@@ -206,7 +233,7 @@ index 92631a1f..1416fe6a 100644
      };
      if let Some(f) = &c.plot_fill {
          crate::paint::fill_path(ctx, rctx, f, None, &plot.to_path(0.1), plot, m, deckcraft_geom::preset::FillMode::Norm, 1.0, rctx.pres);
-@@ -632,11 +800,6 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+@@ -632,24 +827,28 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
              to_axis: &to_axis,
          },
      );
@@ -216,9 +243,14 @@ index 92631a1f..1416fe6a 100644
 -    let (back, fwd) = forecast_pad(c);
 -    let nspan = ncat as f64 + back + fwd;
      let band = if horiz { plot.height() / nspan } else { plot.width() / nspan };
-     // Where category `i`'s band starts along its axis: left to right, or bottom to top on a
-     // horizontal bar chart, unless the axis is reversed. The forecast's empty slots stay on
-@@ -649,7 +812,21 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+-    // Where category `i`'s band starts along its axis: left to right, or bottom to top on a
+-    // horizontal bar chart, unless the axis is reversed. The forecast's empty slots stay on
+-    // their own side of the data.
+-    let backwards = horiz != c.cat_reversed;
+-    let slot = |i: usize| if backwards { ncat.saturating_sub(i + 1) as f64 + fwd } else { i as f64 + back };
+     // Scatter and bubble charts have a value x axis: one scale over every series' x values, with its
+     // own tick labels in place of category names.
+     let xscale = if horiz { None } else { value_x_scale(c, (plot.width() / (base * 2.5)).floor().clamp(2.0, 12.0) as usize) };
      let to_x = |v: f64| xscale.map(|(lo, hi, _)| plot.x0 + (v - lo) / positive_span(hi - lo) * plot.width());
      draw_category_labels(
          ctx,
@@ -241,7 +273,7 @@ index 92631a1f..1416fe6a 100644
      );
      if let Some(b) = boxes {
          crate::chartex::draw_boxes(ctx, rctx, c, b, m, plot, band, horiz, &to_v);
-@@ -982,6 +1159,8 @@ struct CategoryLabelDrawing<'a, 'ctx> {
+@@ -982,6 +1181,8 @@ struct CategoryLabelDrawing<'a, 'ctx> {
      band: f64,
      slot: &'a dyn Fn(usize) -> f64,
      xscale: Option<(f64, f64, f64)>,
@@ -250,7 +282,7 @@ index 92631a1f..1416fe6a 100644
      base: f64,
      text_color: Rgba,
  }
-@@ -1012,34 +1191,46 @@ fn draw_category_labels(ctx: &mut RenderContext, draw: &CategoryLabelDrawing<'_,
+@@ -1012,34 +1213,46 @@ fn draw_category_labels(ctx: &mut RenderContext, draw: &CategoryLabelDrawing<'_,
              );
          }
      }
@@ -313,7 +345,7 @@ index 92631a1f..1416fe6a 100644
              );
          }
      }
-@@ -1807,6 +1998,86 @@ mod tests {
+@@ -1807,6 +2020,101 @@ mod tests {
  
      const AREA: Rect = Rect::new(0.0, 0.0, 400.0, 300.0);
  
@@ -360,6 +392,21 @@ index 92631a1f..1416fe6a 100644
 +        assert_eq!(plan.room, None);
 +        let apart = plan.every as f64 * 2.0 * std::f64::consts::FRAC_1_SQRT_2;
 +        assert!((12.5..14.0).contains(&apart), "{plan:?}");
++    }
++
++    #[test]
++    fn a_first_name_that_starts_left_of_the_chart_widens_the_gutter() {
++        let area = Rect::new(0.0, 0.0, 400.0, 300.0);
++        let gutter = |first: &str, band: f64| {
++            let names = [first, "Two", "Three", "Four"];
++            with_names(&names, |n| n.gutter(n.under(band, 300.0), 20.0, area, |i| (i as f64 + 0.5) / 4.0))
++        };
++        assert_eq!(gutter("One", 15.0), 20.0);
++        assert_eq!(gutter("Table by the window", 400.0), 20.0);
++        let wide = gutter("A table for twenty by the window", 15.0);
++        assert!(wide > 40.0 && wide < 120.0, "{wide}");
++        let most = gutter(&"Table by the window ".repeat(5), 15.0);
++        assert!(most > wide && most <= 120.0, "{most}");
 +    }
 +
 +    #[test]

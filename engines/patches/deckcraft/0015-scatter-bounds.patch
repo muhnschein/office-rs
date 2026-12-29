@@ -1,19 +1,28 @@
 diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
-index 1416fe6a..ec6b51bb 100644
+index 44fbc739..8d80f8c3 100644
 --- a/crates/render/src/chart.rs
 +++ b/crates/render/src/chart.rs
-@@ -499,13 +499,60 @@ fn value_x_scale(c: &Chart, max_intervals: usize) -> Option<(f64, f64, f64)> {
+@@ -513,13 +513,69 @@ fn value_x_scale(c: &Chart, max_intervals: usize) -> Option<(f64, f64, f64)> {
      Some(axis_scale(lo, hi, c.x_min, c.x_max, c.x_major, max_intervals, false))
  }
  
++/// The farthest past the plot, in plot sizes, a point is taken to lie: where a line comes back from
++/// farther off, rounding would put its end on the wrong side.
++const LINE_REACH: f64 = 1e6;
 +/// How far past the plot, in plot sizes, a scatter point may lie for its line to stay smooth.
 +const SMOOTH_REACH: f64 = 16.0;
 +
 +/// A scatter series' line. One with a point far past the axes' fixed bounds is joined straight:
 +/// flattening a curve takes work that grows with its length, without limit.
 +fn scatter_path(pts: &[Point], smooth: bool, plot: Rect) -> BezPath {
-+    let near = plot.inflate(plot.width() * SMOOTH_REACH, plot.height() * SMOOTH_REACH);
-+    if smooth && pts.len() > 2 && pts.iter().all(|p| near.contains(*p)) { smooth_path(pts) } else { polyline(pts) }
++    let within = |reach: f64| plot.inflate(plot.width() * reach, plot.height() * reach);
++    let near = within(SMOOTH_REACH);
++    if smooth && pts.len() > 2 && pts.iter().all(|p| near.contains(*p)) {
++        return smooth_path(pts);
++    }
++    let far = within(LINE_REACH);
++    let reached: Vec<Point> = pts.iter().map(|p| Point::new(clamp_soft(p.x, far.x0, far.x1), clamp_soft(p.y, far.y0, far.y1))).collect();
++    polyline(&reached)
 +}
 +
 +/// The most points a chart's scatter lines join together, and the fewest each series keeps.
@@ -65,7 +74,7 @@ index 1416fe6a..ec6b51bb 100644
          kurbo::PathEl::MoveTo(p) => {
              cur = Some(p);
              end = None;
-@@ -1343,6 +1390,7 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+@@ -1365,6 +1421,7 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
      let zero = draw.zero;
      let base = draw.base;
      let err_marks = &mut draw.error_marks;
@@ -73,7 +82,7 @@ index 1416fe6a..ec6b51bb 100644
      let mut acc = vec![0.0; ncat];
      for (si, s) in c.series.iter().enumerate() {
          let kind = c.series_kind(s);
-@@ -1382,7 +1430,9 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+@@ -1404,7 +1461,9 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
                  }
                  _ => plot.x0 + band * (slot(i) + 0.5),
              };
@@ -84,7 +93,7 @@ index 1416fe6a..ec6b51bb 100644
                  err_marks.push((x, to_axis(sec, lo), to_axis(sec, hi), base * 0.4, s.error_bars.as_ref().is_some_and(|e| e.end_cap)));
              }
              // A scatter point keeps its true place, so its line can be cut at the plot's edge.
-@@ -1399,18 +1449,21 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+@@ -1421,18 +1480,21 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
              // stop at the plot's edge: the x axis' bounds (#2829) and the y axis' cut them off.
              ctx.set_transform(m);
              if c.scatter_series_line(s) && pts.len() > 1 {
@@ -109,7 +118,7 @@ index 1416fe6a..ec6b51bb 100644
                      ctx.fill_path(&kurbo::Circle::new(*q, r).to_path(0.1));
                  }
              }
-@@ -2078,6 +2131,40 @@ mod tests {
+@@ -2115,6 +2177,51 @@ mod tests {
          });
      }
  
@@ -144,6 +153,17 @@ index 1416fe6a..ec6b51bb 100644
 +            let path = scatter_path(&line(far), true, plot);
 +            assert_eq!(curves(&path), 0, "{far}");
 +            assert!(clip_path(&path, plot, 0.25).elements().len() <= 6, "{far}");
++        }
++    }
++
++    #[test]
++    fn a_line_back_from_a_far_point_ends_on_the_side_it_came_from() {
++        let plot = Rect::new(20.0, 0.0, 400.0, 300.0);
++        for far in [1e9, 1e300, f64::INFINITY] {
++            let path = scatter_path(&[Point::new(200.0, 100.0), Point::new(far, 100.0), Point::new(400.0, 250.0)], false, plot);
++            let shown = clip_path(&path, plot, 0.25);
++            let points: Vec<Point> = shown.elements().iter().filter_map(|e| e.end_point()).collect();
++            assert!(points.iter().all(|p| p.x >= 200.0 && p.x <= 400.0 + 1e-6), "{far}: {points:?}");
 +        }
 +    }
 +
