@@ -207,11 +207,17 @@ fn measure(package: &Package, other: &Package, sign: i64, missing: Missing, fact
         {
             *facts.entry(kind).or_default() += sign;
         }
-        match (!gone && read(&part, &short)).then(|| package.tree(&part)) {
-            Some(Ok(tree)) => count(&tree, sign, short == "worksheet", facts),
-            Some(Err(_)) if sign > 0 => *facts.entry(Kind::Unknown).or_default() += 1,
-            _ => {}
+        if !gone && read(&part, &short) {
+            count_part(package, &part, short == "worksheet", sign, facts);
         }
+    }
+}
+
+fn count_part(package: &Package, part: &str, sheet: bool, sign: i64, facts: &mut Facts) {
+    match package.tree(part) {
+        Ok(tree) => count(&tree, sign, sheet, facts),
+        Err(_) if sign > 0 => *facts.entry(Kind::Unknown).or_default() += 1,
+        Err(_) => {}
     }
 }
 
