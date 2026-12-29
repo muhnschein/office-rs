@@ -13,8 +13,8 @@ What office-rs is: `PROJECT.md`.
 
 - No `unwrap()`/`expect()`/`panic!` outside tests (clippy denies). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function.
 - `unsafe` only in `office-qt` and `harbour-office-rs`.
-- Logic in `office-core`, without Qt: CI runs `cargo-mutants` on its changed lines. New code ≥ 90 % line coverage (Sonar gates 80 %).
-- Reader of file bytes → cargo-fuzz target in same PR. None yet.
+- Logic in `office-core`, `keep`, without Qt: CI runs `cargo-mutants` on their changed lines (nextest profile `mutants` ends a hanging mutant early). New code ≥ 90 % line coverage (Sonar gates 80 %).
+- Reader of file bytes → cargo-fuzz target in same PR. `fuzz/`: own workspace, needs nightly and `cargo-fuzz`, `make fuzz` runs it 60 s. Not in CI.
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
 - CodeQL scans shipped code: no `crates/*/tests`, no `third_party`. `rust/access-invalid-pointer` is our copy (`.github/codeql/rust-queries`): silent on `#[derive(QObject)]` signal offsets; its query test runs in same job.
 - RPM ships notices of every linked crate and Rust's library (`tools/third_party_notices.py`, `licenses/` in package). Crate without licence text → build fails.
@@ -26,8 +26,10 @@ What office-rs is: `PROJECT.md`.
 
 ```
 crates/office-core           no Qt; what the app knows about documents
+crates/keep                  saves an edit into the original file, engine-free
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/harbour-office-rs     binary (exported C main)
+fuzz/                        cargo-fuzz targets
 qml/                         pages/, cover/
 tests/qml/host               QML tests without Silica (make check)
 tests/qml                    QML tests on SDK target (make check-rpm)

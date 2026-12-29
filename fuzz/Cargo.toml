@@ -1,0 +1,23 @@
+[package]
+name = "office-rs-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "LGPL-2.1-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+keep = { path = "../crates/keep" }
+zip = { version = "9", default-features = false }
+
+[[bin]]
+name = "save"
+path = "fuzz_targets/save.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

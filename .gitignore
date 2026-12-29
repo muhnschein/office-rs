@@ -7,3 +7,6 @@ mutants.out*
 __pycache__/
 /.claude
 /prebuilt
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts

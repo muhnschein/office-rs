@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/office-core",
+    "crates/keep",
     "crates/office-qt",
     "crates/harbour-office-rs",
 ]

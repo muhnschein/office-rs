@@ -20,6 +20,18 @@ Today: skeleton. Picks a file, names its kind, shows nothing of it.
   - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-office-rs/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
 
+## Saving
+
+- Engines write whole file anew from their own model: what model does not know is gone, even far from edit. So app never stores an engine's save as is.
+- `keep::save(original, edited, room, reopen)`: `original` = bytes as first opened (stays so over repeated saves), `room` = bytes of memory `keep` may take, `reopen` = open in engine and save again. Difference between `reopen(original)` and `edited` = person's edit; only that goes into `original`. Result must open in engine as same document as `edited`.
+- `Saved.how`, best first: `Untouched`, `Woven` (letters, runs, cells), `Coarse` (whole changed paragraphs), `PartsReplaced` (changed parts anew), `EngineOnly`. `Saved.lost` names what is missing in result, for a warning before saving over original.
+- Digital signatures go on any edit, reported as lost. Calculation order (`calcChain`) goes on any sheet edit; office programs rebuild it.
+- Strict OOXML file: open and keep `keep::transitional(bytes)`; strict original is never woven.
+- Encrypted or damaged original, or part too large for `room`: `EngineOnly`, loss kind `Unknown`. Memory taken: about 14 times XML of largest part.
+- Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
+- Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
+- Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`.
+
 ## Sandbox
 
 | Permission | Why |
