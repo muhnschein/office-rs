@@ -114,7 +114,13 @@ mod tests {
     #[test]
     fn two_changes_at_once_are_shown_too() {
         let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
-        let mut session = Session::from_bytes("budget.xlsx", bytes.to_vec(), Limits::for_memory(0), &Locale::default()).unwrap();
+        let mut session = Session::from_bytes(
+            "budget.xlsx",
+            bytes.to_vec(),
+            Limits::for_memory(0),
+            &Locale::default(),
+        )
+        .unwrap();
         let change = |cell: &str| {
             Job::Change(Change::Cell {
                 page: 0,

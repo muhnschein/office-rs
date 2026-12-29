@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::ink::{opaque, Font, Ink, Line};
 use super::objects::polygon;
-use super::words::{wrap, PIXELS_PER_POINT};
+use super::row::PIXELS_PER_POINT;
+use super::wrap::wrap;
 use gridcraft_engine::model::{Color, Shape, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Workbook};
 use kurbo::{Affine, BezPath, Ellipse, Rect, Shape as _};
 

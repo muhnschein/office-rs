@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::cell::Cell;
 use super::ink::{opaque, Ink};
-use super::words::PIXELS_PER_POINT;
+use super::row::PIXELS_PER_POINT;
 use gridcraft_engine::cf::icon_count;
 use gridcraft_engine::model::{HAlign, VAlign};
 use kurbo::{Affine, BezPath, Circle, Point, Rect, Shape};
