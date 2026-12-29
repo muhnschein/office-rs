@@ -18,8 +18,10 @@ Item {
     property string nextPlace
 
     function openAt(cut, place) {
-        if (open && Math.abs(cut - split.cut) < 1)
+        if (open && Math.abs(cut - split.cut) < 1) {
+            gap.place = place
             return
+        }
         if (split.gap > 0) {
             next = cut
             nextPlace = place
