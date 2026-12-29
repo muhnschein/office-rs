@@ -31,6 +31,20 @@ fn write_png(path: &Path, r: &doc::Raster) -> Result<(), String> {
     image::save_buffer(path, &r.rgba, r.width, r.height, image::ColorType::Rgba8).map_err(|e| e.to_string())
 }
 
+fn edits(d: &mut Doc, width: u32, mut edit: impl FnMut(&mut Doc, usize) -> Result<(), String>) -> serde_json::Value {
+    let one = |i| {
+        let t = Instant::now();
+        edit(d, i)?;
+        let changed = ms(t);
+        drop(d.render(0, width));
+        Ok::<_, String>([changed, ms(t)])
+    };
+    match (0..5).map(one).collect::<Result<Vec<_>, _>>() {
+        Ok(v) => json!(v),
+        Err(e) => json!(e),
+    }
+}
+
 fn bench(file: &Path, width: u32, pages: usize, out: Option<&Path>) -> Result<serde_json::Value, String> {
     let rss0 = status_mib("VmRSS");
     let t = Instant::now();
@@ -56,7 +70,17 @@ fn bench(file: &Path, width: u32, pages: usize, out: Option<&Path>) -> Result<se
         warm.push(ms(t));
     }
     let peak_view = status_mib("VmHWM");
-    let mut extra = json!({});
+    let drawn = edits(&mut d, width, |d, i| match d {
+        #[cfg(feature = "word")]
+        Doc::Word(w) => w.type_character().map(drop),
+        #[cfg(feature = "grid")]
+        Doc::Grid(g) => g.set_cell(i),
+        #[cfg(feature = "deck")]
+        Doc::Deck(k) if i == 0 => k.start_typing(),
+        #[cfg(feature = "deck")]
+        Doc::Deck(k) => k.type_character(),
+    });
+    let mut extra = json!({ "edit_ms_then_with_redraw_ms": drawn });
     match &mut d {
         #[cfg(feature = "word")]
         Doc::Word(w) => {

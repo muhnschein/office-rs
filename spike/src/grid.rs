@@ -15,6 +15,7 @@ const TILE_W: f32 = 540.0;
 const TILE_H: f32 = 1000.0;
 const PT_TO_PX: f64 = 96.0 / 72.0;
 const PAD: f64 = 3.0;
+const MAX_CHARS: usize = 1024;
 const MAX_ROWS: u32 = 1_048_576;
 
 struct Tile {
@@ -57,6 +58,7 @@ impl Measure for FontDbMeasure {
 struct FontDbMeasure;
 
 fn set_line(text: &str, family: &str, size: f64, bold: bool, italic: bool) -> Line {
+    let text = text.char_indices().nth(MAX_CHARS).map_or(text, |(end, _)| &text[..end]);
     let main = resolve(family, bold, italic);
     let mut faces = vec![main];
     let mut glyphs = Vec::new();
@@ -218,6 +220,11 @@ fn wrap(text: &str, max: f64, measure: impl Fn(&str) -> f64) -> Vec<String> {
 }
 
 impl GridDoc {
+    pub fn set_cell(&mut self, n: usize) -> Result<(), String> {
+        let edit = serde_json::json!({"cell": "D5", "input": n.to_string()});
+        self.session.execute("cell.set", edit).map(drop).map_err(|e| e.to_string())
+    }
+
     pub fn open(path: &str) -> Result<Self, String> {
         let start = std::time::Instant::now();
         let mut session = Session::new();
