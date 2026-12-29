@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod borders;
 mod cell;
 mod ink;
+mod look;
 mod objects;
+mod shapes;
+mod words;
 
 use crate::raster::Raster;
 use crate::view::{Line, Place};
-use cell::{Cell, Look, Room};
+use cell::Cell;
 use gridcraft_chart::Prim;
 use gridcraft_engine::cf::CfCache;
 use gridcraft_engine::core::{col_to_letters, CellRef, RangeRef, Value, MAX_COLS, MAX_ROWS};
 use gridcraft_engine::model::{Anchor, LineIndex, LineInfo, Shape, Sheet, Visibility, Workbook};
 use ink::{opaque, Ink};
 use kurbo::{Affine, Rect};
+use look::Look;
 use office_core::tiles::Area;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use vello_cpu::Pixmap;
+use words::Room;
 
 const GRID_LINE: [u8; 3] = [0xD9; 3];
 const GRID_LINE_WIDTH: f64 = 0.5;
@@ -336,7 +342,7 @@ impl BookView {
         for shape in &sheet.shapes {
             let rect = axes.anchored(&shape.anchor);
             if turned(shape, rect).overlaps(area) {
-                objects::paint_shape(ink, &self.book, shape, rect);
+                shapes::paint_shape(ink, &self.book, shape, rect);
             }
         }
     }
@@ -377,7 +383,7 @@ fn merges_near(sheet: &Sheet, range: RangeRef) -> Vec<RangeRef> {
 
 fn turned(shape: &Shape, rect: Rect) -> Rect {
     let turn = Affine::rotate_about(f64::from(shape.rotation).to_radians(), rect.center());
-    let edge = objects::line_width(shape);
+    let edge = shapes::line_width(shape);
     let turned = turn.transform_rect_bbox(rect).inflate(edge, edge);
     if turned.is_finite() {
         turned
