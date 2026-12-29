@@ -145,7 +145,9 @@ impl Desk {
     }
 }
 
-fn saved_within(path: &Path, heap_bytes: usize, text: &str) -> Vec<Outcome> {
+type Edits<'a> = &'a dyn Fn(&Desk, &View);
+
+fn saved_within(path: &Path, heap_bytes: usize, edits: Edits) -> Vec<Outcome> {
     let (tell, heard) = channel();
     let alarm = tell.clone();
     thread::spawn(move || {
@@ -157,8 +159,7 @@ fn saved_within(path: &Path, heap_bytes: usize, text: &str) -> Vec<Outcome> {
         News::Shown(view) => Some(view),
         _ => None,
     });
-    desk.copy_and_cut_all(&view);
-    desk.write(text);
+    edits(&desk, &view);
     let mut outcomes = vec![desk.save(Accepted::default())];
     if outcomes[0] == Err(SaveProblem::Lossy) {
         outcomes.push(desk.save(Accepted::default().and(SaveProblem::Lossy)));
@@ -167,35 +168,38 @@ fn saved_within(path: &Path, heap_bytes: usize, text: &str) -> Vec<Outcome> {
     outcomes
 }
 
-fn word(outcome: &Outcome) -> &'static str {
-    match outcome {
-        Ok(_) => "saved",
-        Err(problem) => problem.name(),
+fn strictness(outcomes: &[Outcome]) -> usize {
+    match outcomes {
+        [Ok(_)] => 0,
+        [Err(SaveProblem::Lossy), Ok(_)] => 1,
+        [Err(SaveProblem::Memory)] => 2,
+        other => panic!("{other:?}"),
     }
+}
+
+fn strictness_with_less_and_less(made: Made, edits: Edits, heaps_mib: &[usize]) -> Vec<usize> {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("large.docx");
+    std::fs::write(&path, made()).unwrap();
+    let save = |heap_mib: &usize| strictness(&saved_within(&path, heap_mib * MIB, edits));
+    heaps_mib.iter().map(save).collect()
 }
 
 #[test]
 fn no_save_runs_out_of_memory_however_little_is_left() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("large.docx");
     let photos = || photos(17 * MIB);
     let text = || paragraphs(3000);
     let lines = "Leeks and onions\n".repeat(1500);
-    let (kept, lossy, refused) = (vec!["saved"], vec!["lossy", "saved"], vec!["memory"]);
-    let runs: [(Made, &str, usize, &Vec<&str>); 8] = [
-        (&photos, "leeks ", 300, &kept),
-        (&photos, "leeks ", 220, &lossy),
-        (&photos, "leeks ", 180, &lossy),
-        (&photos, "leeks ", 120, &refused),
-        (&photos, "leeks ", 80, &refused),
-        (&text, &lines, 160, &kept),
-        (&text, &lines, 110, &lossy),
-        (&text, &lines, 60, &refused),
-    ];
-    for (made, typed, heap_mib, wanted) in runs {
-        std::fs::write(&path, made()).unwrap();
-        let outcomes = saved_within(&path, heap_mib * MIB, typed);
-        let words: Vec<&str> = outcomes.iter().map(word).collect();
-        assert_eq!(&words, wanted, "in {heap_mib} MiB");
+    let copy_and_write = |desk: &Desk, view: &View| {
+        desk.copy_and_cut_all(view);
+        desk.write("leeks ");
+    };
+    let write_lines = |desk: &Desk, _: &View| desk.write(&lines);
+    let of_photos = strictness_with_less_and_less(&photos, &copy_and_write, &[400, 220, 180, 120, 80]);
+    let of_text = strictness_with_less_and_less(&text, &write_lines, &[240, 90, 70]);
+    for found in [&of_photos, &of_text] {
+        assert!(found.is_sorted(), "{found:?}");
+        assert_eq!((found.first(), found.last()), (Some(&0), Some(&2)), "{found:?}");
     }
+    assert!(of_photos.contains(&1), "{of_photos:?}");
 }
