@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 pub const MOST_FILES: usize = 50;
-const CUTS: usize = 4 * MOST_FILES;
+const CUTS: usize = 200;
 const FOLDER: &str = "io.github.muhnschein/kirjo";
 const FILE: &str = "recent.json";
 const PICTURES: &str = "pictures";
@@ -418,6 +418,7 @@ mod tests {
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
         assert!(!recent.clear());
         assert_eq!(paths(recent.files()), ["/a"]);
+        assert!(!recent.put_picture("/a", 6, b"picture"));
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
         std::fs::remove_dir(&list).unwrap();
         assert!(recent.clear());
