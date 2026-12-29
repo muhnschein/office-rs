@@ -292,10 +292,11 @@ pub fn wrap(text: &str, room: f64, measure: impl Fn(&str) -> f64) -> Vec<String>
             if line.is_empty() || measure(joined.trim_end()) <= room {
                 line = joined;
             } else {
-                lines.push(std::mem::replace(&mut line, word.to_owned()));
+                lines.push(line.trim_end().to_owned());
+                line = word.to_owned();
             }
         }
-        lines.push(line);
+        lines.push(line.trim_end().to_owned());
     }
     lines
 }
@@ -307,13 +308,13 @@ mod tests {
     #[test]
     fn words_wrap_where_the_room_ends() {
         let lines = wrap("one two three\nfour", 7.0, |text| text.chars().count() as f64);
-        assert_eq!(lines, ["one two ", "three", "four"]);
+        assert_eq!(lines, ["one two", "three", "four"]);
     }
 
     #[test]
     fn a_word_wider_than_the_room_gets_its_own_line() {
         let lines = wrap("a incomprehensible b", 5.0, |text| text.chars().count() as f64);
-        assert_eq!(lines, ["a ", "incomprehensible ", "b"]);
+        assert_eq!(lines, ["a", "incomprehensible", "b"]);
     }
 
     #[test]

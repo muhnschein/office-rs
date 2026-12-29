@@ -15,10 +15,6 @@ Item {
 
     clip: true
 
-    MouseArea {
-        objectName: "gapTouch"
-        anchors.fill: parent
-    }
     Rectangle {
         width: parent.width
         height: gap.paperAbove

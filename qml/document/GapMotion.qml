@@ -24,6 +24,10 @@ Item {
         return y < at ? y : Math.max(at, y - size)
     }
 
+    function covers(y) {
+        return y >= at && y < at + size
+    }
+
     function openAt(cut) {
         if (open && Math.abs(cut - at) < 1)
             return

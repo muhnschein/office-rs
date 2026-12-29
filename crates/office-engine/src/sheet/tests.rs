@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use super::ink::Font;
 use super::*;
-use gridcraft_engine::model::{BorderLine, BorderStyle, Color, ShapeFormat, ShapeKind, Style};
+use gridcraft_engine::model::{BorderLine, BorderStyle, Color, HAlign, ShapeFormat, ShapeKind, Style};
 use office_core::tiles::{Tile, TILE};
 
 const SIDE: f64 = TILE as f64;
@@ -79,6 +80,8 @@ fn a_label_over_merged_rows_stays_in_its_cell_in_every_tile() {
         sheet.default_col_width = 175.0;
     });
     assert_eq!(whole_equals_tiles(&book, 2.0), 0);
+    let beside = book.paint(0, 2.0, &Area::new(360.0, 0.0, 300.0, 60.0));
+    assert!(beside.rgba.chunks_exact(4).all(|pixel| pixel[0] > 200));
 }
 
 #[test]
@@ -215,4 +218,62 @@ fn hidden_lines_stay_hidden() {
         .map(|line| line.name)
         .collect();
     assert_eq!(names[..3], ["A", "C", "E"]);
+}
+
+#[test]
+fn text_reaching_left_into_a_tile_stops_at_a_merge() {
+    let book = view(|book| {
+        let mut style = Style::default();
+        style.align.h = HAlign::Right;
+        let style = book.styles.intern(style);
+        let sheet = sheet(book);
+        sheet.default_col_width = 8.0;
+        text(sheet, "CZ1", &"Long remark ".repeat(200));
+        sheet.set_style(at("CZ1"), style);
+        sheet.merges.push(range("BZ1:CA2"));
+    });
+    let dark = |x: f64| {
+        let part = book.paint(0, 2.0, &Area::new(x, 0.0, 64.0, 30.0));
+        part.rgba.chunks_exact(4).any(|pixel| pixel[0] < 60)
+    };
+    assert!(dark(103.0 * 16.0 - 80.0));
+    assert!(!dark(62.0 * 16.0));
+}
+
+#[test]
+fn a_thick_outline_reaches_into_the_next_tile() {
+    let anchor = Anchor {
+        dx: 40.0,
+        dy: 40.0,
+        width: 210.0,
+        height: 60.0,
+        ..Anchor::default()
+    };
+    let mut framed = shape("", 0.0, anchor);
+    framed.line = Color::rgb(0, 0, 0);
+    framed.format.line_width_pt = Some(30.0);
+    let book = view(|book| sheet(book).shapes.push(framed));
+    let beside = book.paint(0, 2.0, &Tile { column: 1, row: 0 }.area());
+    assert!(beside.pixel(5, 140).unwrap()[0] < 60);
+}
+
+#[test]
+fn a_wrapped_line_in_a_shape_is_centred_without_its_space() {
+    let font = Font {
+        family: "Calibri",
+        size: 11.0 * cell::PIXELS_PER_POINT,
+        bold: false,
+        italic: false,
+    };
+    let anchor = Anchor {
+        width: ink::Line::set("aaaaaaa        bbbbbbb", &font, 99).width as f32 + 6.0,
+        height: 60.0,
+        ..Anchor::default()
+    };
+    let picture = |words: &str| {
+        let book = view(|book| sheet(book).shapes.push(shape(words, 0.0, anchor)));
+        book.paint(0, 2.0, &Tile { column: 0, row: 0 }.area())
+    };
+    assert!(picture("aaaaaaa        bbbbbbb") == picture("aaaaaaa\nbbbbbbb"));
+    assert!(picture("aaaaaaa") != picture("aaaaaaa\nbbbbbbb"));
 }

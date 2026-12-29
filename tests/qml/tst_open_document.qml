@@ -22,7 +22,7 @@ ApplicationWindow {
         } else if (current.selectedContentProperties !== undefined || current.nameFilters !== undefined) {
             pickerSeen = true
             Find.same(current.nameFilters.join(" "), "*.docx *.xlsx *.pptx", "picker's file filter")
-            current._handleSelectionProperties({ fileName: "budget.xlsx", filePath: "/x/budget.xlsx" })
+            current._handleSelectionProperties({ fileName: "budget.xlsx", filePath: "/x/budget.xlsx", url: "file:///x/budget.xlsx" })
         } else if (!pickerSeen) {
             Find.named(current, "openDocument").clicked()
         }

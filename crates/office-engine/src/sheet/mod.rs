@@ -281,9 +281,11 @@ impl BookView {
             .map(|merge| cell(*merge, true))
             .collect();
         for row in page.axes.rows.visible(range.start.row, range.end.row) {
+            let across = |merge: &&RangeRef| (merge.start.row..=merge.end.row).contains(&row);
+            let here: Vec<&RangeRef> = near.iter().filter(across).collect();
             for column in columns_with_ink(page, sheet, row, range) {
                 let at = CellRef::new(row, column);
-                if !near.iter().any(|merge| merge.contains(at)) {
+                if !here.iter().any(|merge| merge.contains(at)) {
                     cells.push(cell(RangeRef::new(at, at), false));
                 }
             }
@@ -365,10 +367,9 @@ fn lines(index: &LineIndex, last: u32, from: f64, to: f64, name: impl Fn(u32) ->
 }
 
 fn merges_near(sheet: &Sheet, range: RangeRef) -> Vec<RangeRef> {
-    let reach = 2 * SPILL_REACH;
     let wide = RangeRef::new(
-        CellRef::new(range.start.row, range.start.col.saturating_sub(reach)),
-        CellRef::new(range.end.row, range.end.col.saturating_add(reach)),
+        CellRef::new(range.start.row, range.start.col.saturating_sub(SPILL_REACH)),
+        CellRef::new(range.end.row, range.end.col.saturating_add(SPILL_REACH)),
     );
     let near = sheet.merges.iter().filter(|merge| merge.intersects(&wide));
     near.copied().collect()

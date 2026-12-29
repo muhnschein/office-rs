@@ -107,15 +107,15 @@ impl TextView {
     }
 }
 
+fn most(sizes: impl Iterator<Item = f32>) -> f32 {
+    sizes.fold(0.0, f32::max)
+}
+
 fn overhang(paragraph: &ParaLayout) -> f32 {
-    let largest = paragraph
-        .styles
-        .iter()
-        .map(|style| style.size)
-        .fold(0.0, f32::max);
-    let first_line = paragraph.lines.first().map_or(0.0, |line| line.height);
-    let dropped_lines = paragraph.drop_cap.as_ref().map_or(0, |(_, lines, _)| *lines);
-    2.0 * largest + f32::from(dropped_lines) * largest.max(first_line)
+    let largest = most(paragraph.styles.iter().map(|style| style.size));
+    let raised = most(paragraph.styles.iter().map(|style| style.shift.abs()));
+    let pictures = most(paragraph.clusters.iter().map(|c| c.obj_h.abs() + c.obj_d.abs()));
+    raised + pictures + 2.0 * largest
 }
 
 fn items_near(page: &Page, top: f32, bottom: f32) -> Page {

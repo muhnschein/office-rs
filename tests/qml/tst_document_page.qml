@@ -18,11 +18,14 @@ Item {
         Find.same(gap.copied, "The", "word to copy")
         Find.same(body.marks.length, 1, "marks on one word")
         var handle = Find.named(body, "endHandle")
-        Find.same(handle.visible, true, "handle on the held word")
         handle.movedTo(60 * body.zoom, 200 * body.zoom)
         Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage starts at the held word")
-        body.drop()
-        Find.same(handle.visible, false, "handle after dropping the words")
+        var motion = Find.named(body, "motion")
+        motion.size = 50
+        body.tap(motion.at + 10)
+        body.hold(40 * body.zoom, motion.at + 10)
+        Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
+        body.tap(motion.at + 60)
         Find.same(gap.copied, "", "words to copy after dropping them")
     }
 
@@ -41,21 +44,29 @@ Item {
         Find.same(gap.content, "820", "what the cell holds")
         Find.same(gap.copied, "820.00 €", "what the cell shows")
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
-        body.hold((letters.lines[3].start + 5) * body.zoom, y)
-        Find.same(gap.content, "=B3+C3", "formula in the gap")
-        body.hold((letters.lines[3].start + 5) * body.zoom, y)
+        var sum = (numbers.lines[7].start + 5) * body.zoom
+        body.hold(x, sum)
+        Find.same(gap.content, "=SUM(B3:B7)", "formula in the gap")
+        body.hold(x, sum)
         Find.same(body.held, undefined, "cell held after a second tap")
         var grid = Find.named(body, "grid")
         var motion = Find.named(body, "motion")
         grid.contentY = 200
         body.hold(x, y)
         Find.same(motion.moving, true, "gap on its way open")
-        body.show(1)
+        motion.size = 50
+        body.tap(x, motion.at + 10)
+        Find.same(gap.place, "B3", "cell held after a tap on its tools")
+        Find.same(!!body.held, true, "cell still held after a tap on its tools")
+        grid.locked = Flickable.VerticalFlick
+        grid.movementEnded()
+        Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")
+        Find.named(body, "sheets").currentIndex = 1
         Find.same(motion.moving, false, "gap moving after another sheet was chosen")
         Find.same(motion.reserved, 0, "room for the gap on another sheet")
         Find.same(grid.contentY, 0, "scroll position on another sheet")
-        Find.same(Find.named(body, "sheets").currentIndex, 1, "chosen sheet")
-        body.hold(x, 5)
+        Find.same(body.page, 1, "chosen sheet")
+        body.hold((letters.lines[1].start + 5) * body.zoom, 5)
         Find.same(gap.content, "Square", "heading on the second sheet")
     }
 

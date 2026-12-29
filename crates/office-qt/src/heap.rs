@@ -86,18 +86,13 @@ fn count(change: i64) -> bool {
         UNCOUNTED.with(|cell| cell.set(uncounted));
         return true;
     }
-    UNCOUNTED.with(|cell| cell.set(0));
-    let used = USED.fetch_add(uncounted, Ordering::Relaxed) + uncounted;
-    uncounted < 0 || fits(used, uncounted)
-}
-
-fn fits(used: i64, uncounted: i64) -> bool {
     let budget = BUDGET.load(Ordering::Relaxed);
-    if used > budget && LIMITED.with(Cell::get) {
-        USED.fetch_sub(uncounted, Ordering::Relaxed);
+    if uncounted > 0 && used() + uncounted > budget && LIMITED.with(Cell::get) {
         stop_for_good();
     }
-    used <= budget + budget / 2
+    UNCOUNTED.with(|cell| cell.set(0));
+    let used = USED.fetch_add(uncounted, Ordering::Relaxed) + uncounted;
+    uncounted < 0 || used <= budget + budget / 2
 }
 
 fn stop_for_good() -> ! {

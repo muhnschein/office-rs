@@ -21,7 +21,14 @@ Item {
         return { x: px / zoom, y: motion.toPaper(py) / zoom }
     }
 
+    function tap(py) {
+        if (!motion.covers(py))
+            drop()
+    }
+
     function hold(px, py) {
+        if (motion.covers(py))
+            return
         var at = spot(px, py)
         if (!document.place(0, at.x, at.y, at.x, at.y).text)
             return
@@ -85,7 +92,7 @@ Item {
             MouseArea {
                 objectName: "touch"
                 anchors.fill: parent
-                onClicked: body.drop()
+                onClicked: body.tap(mouse.y)
                 onPressAndHold: body.hold(mouse.x, mouse.y)
             }
             Repeater {
@@ -138,6 +145,7 @@ Item {
     GapMotion {
         id: motion
 
+        objectName: "motion"
         flick: flick
         offset: header.height
         paperHeight: paper.fullHeight

@@ -29,8 +29,11 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 | Heap, any other thread | 1.5 × that | app ends; phone doesn't |
 | File | quarter of heap limit; regular files only | refused before reading |
 | Text drawn per cell | 1024 characters | rest left out |
+| Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
 
 Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one.
+
+Text more than about 370,000 points down (thousands of pages): line crossing a tile edge can show a one-pixel step; engine places lines in 32-bit numbers.
 
 ## Platform
 

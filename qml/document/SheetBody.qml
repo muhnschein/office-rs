@@ -15,6 +15,11 @@ Item {
     readonly property var area: held ? held.areas[0] : null
     readonly property bool dragging: false
 
+    function tap(px, py) {
+        if (!motion.covers(py))
+            hold(px, py)
+    }
+
     function hold(px, py) {
         var x = px / zoom
         var y = motion.toPaper(py) / zoom
@@ -171,12 +176,13 @@ Item {
             seenY = contentY
         }
         onDraggingChanged: {
-            if (dragging)
-                locked = Flickable.HorizontalAndVerticalFlick
             startX = contentX
             startY = contentY
         }
-        onMovementEnded: touch.leftwards = false
+        onMovementEnded: {
+            touch.leftwards = false
+            locked = Flickable.HorizontalAndVerticalFlick
+        }
 
         Item {
             width: paper.fullWidth
@@ -196,7 +202,7 @@ Item {
                     pressX = mouse.x
                 }
                 onPositionChanged: leftwards = mouse.x < pressX
-                onClicked: body.hold(mouse.x, mouse.y)
+                onClicked: body.tap(mouse.x, mouse.y)
             }
             Rectangle {
                 visible: !!body.area
