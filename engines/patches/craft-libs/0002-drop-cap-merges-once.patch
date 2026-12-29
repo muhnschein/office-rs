@@ -1,0 +1,30 @@
+diff --git a/crates/docx/src/read/story/blocks.rs b/crates/docx/src/read/story/blocks.rs
+index 6170b43..76c03c8 100644
+--- a/crates/docx/src/read/story/blocks.rs
++++ b/crates/docx/src/read/story/blocks.rs
+@@ -10,12 +10,15 @@ impl Reader<'_> {
+         if depth > crate::xml::MAX_DEPTH {
+             return;
+         }
++        let mut merged = 0;
+         for e in parent.els() {
+             match e.name.as_str() {
+                 "w:p" => {
+                     let p = self.read_para(sc, e, rels, depth);
+-                    // A framed drop-cap paragraph merges into the paragraph it starts.
+-                    if let Some(Block::Para(prev)) = out.last().map(|b| &**b)
++                    // A framed drop-cap paragraph merges into the paragraph it starts, and only
++                    // into that one, however short it is.
++                    if merged != out.len()
++                        && let Some(Block::Para(prev)) = out.last().map(|b| &**b)
+                         && prev.props.drop_cap.is_some()
+                         && prev.section.is_none()
+                         && prev.text.len() <= 16
+@@ -39,6 +42,7 @@ impl Reader<'_> {
+                         first.append(p);
+                         first.props = props;
+                         out.push(para_block(first));
++                        merged = out.len();
+                         continue;
+                     }
+                     out.push(para_block(p));

@@ -1,0 +1,109 @@
+diff --git a/crates/layout/src/ctx.rs b/crates/layout/src/ctx.rs
+index f6669de..06266d5 100644
+--- a/crates/layout/src/ctx.rs
++++ b/crates/layout/src/ctx.rs
+@@ -588,10 +588,10 @@ impl Ctx<'_> {
+         }
+     }
+ 
+-    /// Text boxes and reading columns fit oversized inline drawings to their available width.
++    /// Text boxes, reading columns and the web view fit oversized inline drawings to their available width.
+     /// Keep the same choice in the paragraph cache key and layout environment.
+     fn fit_inline_objects(&self) -> bool {
+-        self.boxes.inside() || self.opts.view == ViewMode::Read
++        self.boxes.inside() || matches!(self.opts.view, ViewMode::Read | ViewMode::Web)
+     }
+ }
+ 
+diff --git a/crates/layout/src/floats.rs b/crates/layout/src/floats.rs
+index 25ac11e..c901255 100644
+--- a/crates/layout/src/floats.rs
++++ b/crates/layout/src/floats.rs
+@@ -101,6 +101,18 @@ pub(crate) fn float_rect(frame: Option<PageFrame>, col: (f32, f32), y0: f32, w:
+     Rect::new(align_in(hx, float.x, w, h_align), align_in(vy, float.y, h, v_align), w, h)
+ }
+ 
++/// Where the web view puts a floating object of `size` anchored in a paragraph starting at `y0`:
++/// there is no paper to place it on, so it stays at or below its paragraph, inside the column `col`
++/// and no wider than it.
++fn web_rect(col: (f32, f32), y0: f32, (w, h): (f32, f32), float: &Float) -> Rect {
++    let k = if w > col.1 && w > 0.0 { col.1 / w } else { 1.0 };
++    let (w, h) = (w * k, h * k);
++    let by_text = matches!(float.v_rel, Anchor::Column | Anchor::Paragraph);
++    let x = align_in(col, float.x, w, float.h_align).clamp(col.0, (col.0 + col.1 - w).max(col.0));
++    let y = y0 + if by_text { wordcraft_geom::finite(float.y).clamp(0.0, 31_680.0) } else { 0.0 };
++    Rect::new(x, y, w, h)
++}
++
+ /// The size of an object `w` by `h` on the page `f`: a width or height given as a share of the page
+ /// or a margin (`wp14:sizeRelH`, `wp14:sizeRelV`) is that share of it, any other its own. As
+ /// measured in Word for Windows (#6770): the page's width or height, the text area's (the page less
+@@ -591,7 +603,7 @@ fn anchor_floats_but(
+     let (col_x, width) = (pb.col_x(), pb.col_w());
+     let mut rects = HashMap::new();
+     let mut areas = HashMap::new();
+-    if !pb.web && place {
++    if place {
+         // (A mark from a page before may be short of the areas this page started with.)
+         pb.excl.truncate(excl_mark.max(pb.seeded));
+         let page = pb.pages.len().saturating_sub(1);
+@@ -614,10 +626,17 @@ fn anchor_floats_but(
+             }
+             let (w, h) = drawn_size(ctx, Some(&frame), o, w, h, float);
+             // Positions relative to the paragraph start above its space before (Word for Windows).
+-            let mut r = float_rect(Some(frame), (col_x, width), y0 - before, w, h, float);
++            let mut r = if pb.web { web_rect((col_x, width), y0, (w, h), float) } else { float_rect(Some(frame), (col_x, width), y0 - before, w, h, float) };
+             let outline = ctx.wrap_outline(o, (r.w, r.h));
+             let outline = outline.as_deref().map(Vec::as_slice);
+-            let wrap = drawing_wrap(ctx.doc, float);
++            let mut wrap = drawing_wrap(ctx.doc, float);
++            if pb.web && matches!(o, InlineObject::Image { .. }) {
++                // Placed for another width, a picture would hide text or another picture here.
++                if wrap.wrap == Wrap::InFrontOfText {
++                    wrap = Cow::Owned(Float { wrap: Wrap::TopAndBottom, ..float.clone() });
++                }
++                r.y = pb.excl.iter().filter(|a| a.0.intersects(&r)).map(|a| a.0.bottom()).fold(r.y, f32::max);
++            }
+             let mut area = wrap_area(r, &wrap, outline);
+             if pb.settle && text_before {
+                 let seed = early.and_then(|v| v.iter().find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
+diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
+index e03e838..97f222f 100644
+--- a/crates/layout/src/table.rs
++++ b/crates/layout/src/table.rs
+@@ -738,8 +738,8 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
+         grid.iter_mut().for_each(|w| *w *= k);
+         total = avail;
+     }
+-    // The reading view reflows to its column, so even a table with its own width fits it (#7988).
+-    if ctx.opts.view == ViewMode::Read && total > avail && avail > 0.0 {
++    // The reading and web views reflow to their column, so even a table with its own width fits it (#7988).
++    if matches!(ctx.opts.view, ViewMode::Read | ViewMode::Web) && total > avail && avail > 0.0 {
+         let k = avail / total;
+         grid.iter_mut().for_each(|w| *w *= k);
+         total = avail;
+@@ -797,10 +797,10 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
+         // moved ([`float_offset_shift`]).
+         indent - legacy_outdent(t, style, margins_def)
+     };
+-    // The reading view fits the table into what the start offset leaves of the column, mirrored or not (#7988).
++    // The reading and web views fit the table into what the start offset leaves of the column, mirrored or not (#7988).
+     // Keep at least half the fitted width so the position clamp can reduce an excessive indent (#8063).
+     let room = (avail - start_offset.max(0.0)).max(acc.min(avail) / 2.0).max(1.0);
+-    if ctx.opts.view == ViewMode::Read && acc > room && !matches!(t.props.align, Some(Align::Center | Align::Right)) {
++    if matches!(ctx.opts.view, ViewMode::Read | ViewMode::Web) && acc > room && !matches!(t.props.align, Some(Align::Center | Align::Right)) {
+         let k = room / acc;
+         colx.iter_mut().for_each(|c| *c *= k);
+         acc = room;
+@@ -814,9 +814,9 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
+         (_, true) => avail - total - start_offset,
+         (_, false) => start_offset,
+     };
+-    // The reading view has no margin to hang a negative indent into: keep the table inside the column (#8020).
++    // The reading and web views have no margin to hang a negative indent into: keep the table inside the column (#8020).
+     // The clamp also pulls in an over-large positive indent. A table wider than the column keeps its start edge.
+-    let x = if ctx.opts.view == crate::ViewMode::Read {
++    let x = if matches!(ctx.opts.view, ViewMode::Read | ViewMode::Web) {
+         if total > avail { if rtl { avail - total } else { 0.0 } } else { x.clamp(0.0, avail - total) }
+     } else {
+         x
