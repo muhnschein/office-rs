@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx. No cell or slide editing in UI yet; engine side already takes cell changes and saves.
+Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx and .xlsx. No slide editing yet.
 
 ## How a file gets on screen
 
@@ -45,6 +45,17 @@ Text:
 - Word being composed is in the engine's text already, underlined in page.
 - Selection's tools open in gap below last selected line; keyboard and gap never together. Handles: finger's offset kept, line above finger; drag to edge scrolls.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
+
+Sheets:
+
+- gridcraft recalculates inside every change, up to seconds in a slow sheet. So second thread, "sketch" (`office-engine/src/sketching.rs`, `sheet/sketch.rs`), keeps copy of workbook that calculates nothing by itself: shows typed value at once, answers `Question`s (`News::Told`: result of half-typed formula, text to copy). Real view replaces sketch when done.
+- All news of a sheet pass sketch thread; it numbers `revision`, puts steps not yet in real view back on top. Panic there → fresh sketch, real view shown.
+- Rows moved, sort, paste, undo, redo can't be sketched: page takes no taps until answered (`blockedBy`), busy sign after 0.6 s.
+- Steps not taken together: ten quick entries in a slow sheet = ten recalculations, save waits for them.
+- Tap = type, hold = select. Typing: `FormulaField` in gap below row, own `NumberPad` (beside sheet in landscape), Sailfish keyboard behind "abc". Selecting: `SheetTools` in gap, rarer ones on `SheetMorePage`.
+- Formulas typed and shown American way (dot, comma between values); plain numbers, dates in phone's region. Tapped cell goes into formula when caret stands where a value may (`office_core::formula::point`), replaces reference under caret. Other sheets' cells: only by typing.
+- `commit()` takes typed text over, or refuses and names mistake. Save, undo, other cell, other sheet all go through it. Text not taken over yet counts as unsaved.
+- Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
 
 ## Limits
 
