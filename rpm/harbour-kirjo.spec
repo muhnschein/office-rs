@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
-Name:       harbour-office-rs
+Name:       harbour-kirjo
 Summary:    An office suite for Sailfish OS
 Version:    0.1.0
 Release:    1
@@ -21,11 +21,11 @@ Requires:   sailfishsilica-qt5 >= 0.10.9
 %define debug_package %{nil}
 %define use_source_date_epoch_as_buildtime 1
 %define clamp_mtime_to_source_date_epoch 1
-%define _buildhost office-rs-build
+%define _buildhost kirjo-build
 %define __provides_exclude_from ^%{_datadir}/.*$
 
 %description
-office-rs is going to open and edit text documents, spreadsheets and
+Kirjo is going to open and edit text documents, spreadsheets and
 presentations. This early version shows no documents yet.
 
 %prep

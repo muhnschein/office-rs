@@ -12,7 +12,7 @@ cpp! {{
     static void officeInstallTranslation(QCoreApplication *app)
     {
         const QString directory = SailfishApp::pathTo(QStringLiteral("translations")).toLocalFile();
-        const QString name = QStringLiteral("harbour-office-rs");
+        const QString name = QStringLiteral("harbour-kirjo");
         QTranslator *english = new QTranslator(app);
         if (english->load(name, directory))
             app->installTranslator(english);

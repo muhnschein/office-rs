@@ -31,6 +31,6 @@ export CARGO_INCREMENTAL=0
 
 cd "$root"
 rustup target add "$triple" > /dev/null
-cargo build --release --locked --target "$triple" -p harbour-office-rs --features sailfish
-cp -f "$CARGO_TARGET_DIR/$triple/release/harbour-office-rs" "$out/harbour-office-rs"
-ls -l "$out/harbour-office-rs"
+cargo build --release --locked --target "$triple" -p harbour-kirjo --features sailfish
+cp -f "$CARGO_TARGET_DIR/$triple/release/harbour-kirjo" "$out/harbour-kirjo"
+ls -l "$out/harbour-kirjo"

@@ -3,7 +3,7 @@ resolver = "2"
 members = [
     "crates/office-core",
     "crates/office-qt",
-    "crates/harbour-office-rs",
+    "crates/harbour-kirjo",
 ]
 default-members = ["crates/office-core"]
 

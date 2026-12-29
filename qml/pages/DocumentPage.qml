@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 
 Page {
     id: page
@@ -20,7 +20,7 @@ Page {
             //% "Presentations can't be shown yet"
             return qsTrId("office-document-slides-not-yet")
         default:
-            //% "This is not a document office-rs knows"
+            //% "This is not a document Kirjo knows"
             return qsTrId("office-document-unknown")
         }
     }

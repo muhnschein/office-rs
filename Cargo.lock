@@ -118,7 +118,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "harbour-office-rs"
+name = "harbour-kirjo"
 version = "0.1.0"
 dependencies = [
  "office-qt",
