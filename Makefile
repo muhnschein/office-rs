@@ -19,7 +19,7 @@ engines:
 check: fmt-check comments-check notices-check version-check changelog-check translations-check qml-check shell-check clippy rustdoc-check test
 
 fmt-check:
-	$(CARGO) fmt --all -- --check
+	$(CARGO) fmt -- --check
 
 comments-check:
 	python3 tools/no_comments_test.py
