@@ -23,7 +23,7 @@ try_target() {
         fuzz cmin "$target" "$corpus" -- -max_len="$most" -rss_limit_mb=2048
 }
 
-[ $# -ge 1 ] || usage
+[[ $# -ge 1 ]] || usage
 seconds=$1
 shift
 case "$seconds" in
@@ -38,10 +38,10 @@ mkdir -p fuzz/seeds/open
 cp tests/documents/* fuzz/seeds/open/
 ulimit -s 32768
 status=0
-if [ $# -eq 0 ]; then
+if [[ $# -eq 0 ]]; then
     for target in $(cargo "+$nightly" fuzz list); do set -- "$@" "$target"; done
 fi
-[ $# -gt 0 ] || { echo "fuzz.sh: no target to run" >&2; exit 1; }
+[[ $# -gt 0 ]] || { echo "fuzz.sh: no target to run" >&2; exit 1; }
 for target in "$@"; do
     echo "== $target"
     case "$target" in
