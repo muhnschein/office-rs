@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::sheet::BookView;
+use crate::sheet::{edit, BookView};
 use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
@@ -49,6 +49,12 @@ pub enum Change {
         page: usize,
         cell: String,
         input: String,
+    },
+    Area {
+        page: usize,
+        area: String,
+        tool: String,
+        value: String,
     },
 }
 
@@ -186,19 +192,19 @@ impl Session {
     }
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
-        let Change::Cell { page, cell, input } = change;
         let Open::Book(session) = &mut self.open else {
             return Err(Failure::Refused);
         };
-        let book = Arc::clone(&session.doc().map_err(|_| Failure::Refused)?.wb);
-        let sheet = BookView::new(book, 0)
-            .sheet_index(*page)
-            .ok_or(Failure::Refused)?;
-        let input = json!({"sheet": sheet, "cell": cell, "input": input});
-        session
-            .execute("cell.set", input)
-            .map(drop)
-            .map_err(|_| Failure::Refused)
+        let done = match change {
+            Change::Cell { page, cell, input } => edit::set_cell(session, *page, cell, input),
+            Change::Area {
+                page,
+                area,
+                tool,
+                value,
+            } => edit::use_tool(session, *page, area, tool, value),
+        };
+        done.map_err(|_| Failure::Refused)
     }
 
     pub fn save(&self) -> Result<Saved, Failure> {

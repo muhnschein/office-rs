@@ -20,6 +20,16 @@ pub struct Place {
     pub areas: Vec<Area>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub name: String,
+    pub first: String,
+    pub last: String,
+    pub cells: u64,
+    pub area: Area,
+    pub number: String,
+}
+
 pub(crate) enum Content {
     Text(Box<TextView>),
     Book(BookView),
@@ -85,6 +95,33 @@ impl View {
             Content::Text(text) => text.words(page, from, to),
             Content::Book(book) => book.place(page, to.0, to.1),
             Content::Slides(_) => None,
+        }
+    }
+
+    pub fn block(&self, page: usize, from: &str, to: &str) -> Option<Block> {
+        self.book()?.block(page, from, to)
+    }
+
+    pub fn sum(&self, page: usize, area: &str) -> Option<String> {
+        self.book()?.sum(page, area)
+    }
+
+    pub fn beside(&self, page: usize, cell: &str, down: i64, right: i64) -> Option<String> {
+        self.book()?.beside(page, cell, down, right)
+    }
+
+    pub fn locked(&self, page: usize, cell: &str) -> bool {
+        self.book().is_some_and(|book| book.locked(page, cell))
+    }
+
+    pub fn decimal(&self) -> char {
+        self.book().map_or('.', BookView::decimal)
+    }
+
+    fn book(&self) -> Option<&BookView> {
+        match &self.content {
+            Content::Book(book) => Some(book),
+            Content::Text(_) | Content::Slides(_) => None,
         }
     }
 

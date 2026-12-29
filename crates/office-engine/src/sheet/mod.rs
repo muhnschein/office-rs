@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 mod cell;
+pub(crate) mod edit;
 mod ink;
 mod objects;
+mod select;
+#[allow(dead_code)]
+pub(crate) mod sketch;
 
 use crate::raster::Raster;
 use crate::view::{Line, Place};
@@ -174,10 +178,6 @@ impl BookView {
                 axes.rows.start(axes.row_count),
             )
         })
-    }
-
-    pub fn sheet_index(&self, page: usize) -> Option<usize> {
-        self.pages.get(page).map(|page| page.index)
     }
 
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
@@ -425,5 +425,11 @@ fn room_beside(page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> 
     }
 }
 
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
+mod select_tests;
+#[cfg(test)]
+mod sketch_tests;
 #[cfg(test)]
 mod tests;
