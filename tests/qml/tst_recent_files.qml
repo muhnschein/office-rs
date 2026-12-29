@@ -24,9 +24,7 @@ ApplicationWindow {
             Find.same(text(tile(1), "name"), "Spring.meeting.pptx", "name of the last file")
             Find.same(Find.named(tile(0), "largeSign").visible, true, "sign of a file without a picture")
             Find.same(title(), "Kirjo", "title")
-            var last = Find.named(tile(1), "picture")
-            var end = last.mapToItem(current, last.width, 0).x + grid().cellWidth
-            Find.same(end <= current.width && end > current.width - grid().columns, true, "third picture in a row ends at the edge, at " + end)
+            Find.same(latest().mapToItem(current, 0, 0).x + " " + latest().width, "0 " + current.width, "edges of the latest file")
             Find.same(Find.named(tile(0), "picture").mapToItem(current, 0, 0).x, 0, "start of the first picture in a row")
             Find.same(current.urlOf("/a b/100 % #1?.docx"), "file:///a%20b/100%20%25%20%231%3F.docx", "address of a shared file")
             checkTimes()

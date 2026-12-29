@@ -55,6 +55,8 @@ Item {
         range = null
         before = {}
         holder = null
+        if (moved && view)
+            view.noteRow()
     }
 
     function follow() {

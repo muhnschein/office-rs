@@ -57,7 +57,7 @@ Page {
     }
 
     function lay() {
-        layout.row = layout.item ? layout.item.view.firstRow() : -1
+        layout.row = layout.item ? layout.item.view.row : -1
         layout.sourceComponent = isPortrait ? upright : turned
     }
 
@@ -155,30 +155,38 @@ Page {
                 now: homePage.now
                 room: panel.visibleSize
                 onChosen: homePage.choose(path, fileName)
-                header: Column {
+                header: Item {
                     property alias latest: latestFile
 
-                    x: grid.gap
-                    width: homePage.width
+                    width: grid.width
+                    height: head.height
 
-                    PageHeader {
-                        objectName: "title"
-                        page: homePage
-                        title: homePage.title
-                    }
-                    LatestFile {
-                        id: latestFile
+                    Column {
+                        id: head
 
-                        width: parent.width
-                        height: implicitHeight
-                        drag: dragSelect
-                        now: homePage.now
-                        onChosen: homePage.choose(path, fileName)
-                    }
-                    SectionHeader {
-                        visible: grid.count > 0
-                        //% "Recent"
-                        text: qsTrId("office-home-recent")
+                        x: grid.gap
+                        width: homePage.width
+
+                        PageHeader {
+                            objectName: "title"
+                            page: homePage
+                            title: homePage.title
+                        }
+                        LatestFile {
+                            id: latestFile
+
+                            width: parent.width
+                            height: implicitHeight
+                            drag: dragSelect
+                            now: homePage.now
+                            onChosen: homePage.choose(path, fileName)
+                        }
+                        SectionHeader {
+                            objectName: "section"
+                            visible: grid.count > 0
+                            //% "Recent"
+                            text: qsTrId("office-home-recent")
+                        }
                     }
                 }
 
@@ -234,9 +242,17 @@ Page {
                 drag: dragSelect
                 now: homePage.now
                 onChosen: homePage.choose(path, fileName)
-                header: SectionHeader {
-                    visible: grid.count > 0
-                    text: qsTrId("office-home-recent")
+                header: Item {
+                    width: grid.width - grid.gap
+                    height: title.height
+
+                    SectionHeader {
+                        id: title
+
+                        objectName: "section"
+                        visible: grid.count > 0
+                        text: qsTrId("office-home-recent")
+                    }
                 }
             }
             EmptyHint { }
@@ -250,7 +266,7 @@ Page {
         readonly property Item view: item ? item.view : null
 
         anchors.fill: parent
-        onLoaded: item.view.showRow(row)
+        onLoaded: item.view.row = row
     }
 
     DragSelect {

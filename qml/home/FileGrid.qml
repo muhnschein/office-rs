@@ -10,6 +10,7 @@ SilicaGridView {
     property Item drag
     property date now: new Date()
     property real room
+    property int row: -1
     readonly property int columns: 3
     readonly property real gap: Theme.paddingSmall
 
@@ -26,9 +27,8 @@ SilicaGridView {
         return atYBeginning ? -1 : indexAt(cellWidth / 2, contentY + cellHeight / 2)
     }
 
-    function showRow(row) {
-        if (row >= 0)
-            positionViewAtIndex(row, GridView.Beginning)
+    function noteRow() {
+        row = firstRow()
     }
 
     function nameWidth(text) {
@@ -39,6 +39,9 @@ SilicaGridView {
     model: Recent
     cellWidth: Math.floor(width / columns)
     cellHeight: cellWidth + 2 * nameFont.lineSpacing + lineFont.lineSpacing + Theme.paddingLarge
+    onMovementEnded: noteRow()
+    onQuickScrollAnimatingChanged: if (!quickScrollAnimating) noteRow()
+    onWidthChanged: showRow.restart()
     footer: Item {
         width: 1
         height: grid.room
@@ -53,6 +56,8 @@ SilicaGridView {
         width: grid.cellWidth
         height: grid.cellHeight
         gap: grid.gap
+        wide: grid.width / grid.columns
+        column: index % grid.columns
         fonts: grid
         file: model
         place: index + 1
@@ -61,6 +66,12 @@ SilicaGridView {
         onChosen: grid.chosen(path, fileName)
     }
 
+    Timer {
+        id: showRow
+
+        interval: 0
+        onTriggered: if (grid.row >= 0) grid.positionViewAtIndex(grid.row, GridView.Beginning)
+    }
     FontMetrics {
         id: nameFont
 

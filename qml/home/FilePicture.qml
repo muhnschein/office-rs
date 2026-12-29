@@ -10,8 +10,8 @@ Item {
     property bool shaded
     property bool dimmed
     property bool highlighted
+    property string loaded
     readonly property bool shown: image.status === Image.Ready
-    readonly property bool empty: !source || image.status === Image.Error
     readonly property real signSize: Math.max(28, Math.round(Math.min(width, height) / 56) * 28)
 
     clip: true
@@ -35,9 +35,18 @@ Item {
         height: width
         sourceSize.width: width
         sourceSize.height: width
-        asynchronous: true
         opacity: picture.dimmed ? Theme.opacityLow : 1
+        source: picture.loaded
+    }
+    Image {
+        visible: false
+        sourceSize: image.sourceSize
+        asynchronous: true
         source: picture.source
+        onStatusChanged: {
+            if (status !== Image.Loading)
+                picture.loaded = status === Image.Ready ? picture.source : ""
+        }
     }
     Rectangle {
         anchors.fill: parent
@@ -64,7 +73,7 @@ Item {
     Sign {
         objectName: "largeSign"
         anchors.centerIn: parent
-        visible: picture.empty
+        visible: !picture.shown
         opacity: image.opacity
         name: picture.kind ? picture.kind + "-large" : ""
         size: picture.signSize

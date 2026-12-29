@@ -13,6 +13,8 @@ BackgroundItem {
     property date now: new Date()
     property Item drag
     property real gap
+    property real wide: width
+    property int column
     property Item fonts
     readonly property bool lit: highlighted || file.selected
     readonly property bool held: !!drag && drag.holder === tile
@@ -29,10 +31,10 @@ BackgroundItem {
     FilePicture {
         id: picture
 
-        x: tile.gap
+        x: tile.gap + Math.round(tile.column * tile.wide) - tile.column * tile.width
         y: tile.gap
-        width: tile.width - 2 * tile.gap
-        height: width
+        width: Math.round((tile.column + 1) * tile.wide) - Math.round(tile.column * tile.wide) - 2 * tile.gap
+        height: tile.width - 2 * tile.gap
         shaded: true
         source: tile.file.picture
         kind: tile.file.kind
