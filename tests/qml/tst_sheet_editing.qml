@@ -3,7 +3,7 @@ import QtQuick 2.6
 import QtQuick.Window 2.2
 import QtTest 1.0
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 import "../../qml/document"
 import "../../qml/pages"
 import "find.js" as Find

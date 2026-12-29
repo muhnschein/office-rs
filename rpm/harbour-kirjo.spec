@@ -27,7 +27,8 @@ Requires:   qt5-qtsvg-plugin-imageformat-svg
 
 %description
 Kirjo opens text documents, spreadsheets and presentations. This early
-version shows them and copies from them, and changes text documents.
+version shows them and copies from them, and changes text documents and
+spreadsheets.
 
 %prep
 %setup -q -n %{name}-%{version}
