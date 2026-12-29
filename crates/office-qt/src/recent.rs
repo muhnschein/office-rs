@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::heap;
 use office_core::recent::{data_folder, Difference, Presence, RecentFile, RecentFiles, Spot};
+use office_core::requests::Requests;
 use office_core::DocumentKind;
 use office_engine::{Raster, STACK_BYTES};
 use qmetaobject::prelude::*;
@@ -16,7 +17,12 @@ const ROLES: [&str; 10] = [
     "path", "fileName", "kind", "seen", "place", "page", "pages", "presence", "picture", "selected",
 ];
 
+const PICTURE_BYTES: i64 = 64 * 1024 * 1024;
+
+type Paint = Box<dyn FnOnce() -> Raster + Send>;
+
 thread_local! {
+    static PICTURES: RefCell<Requests<Paint>> = RefCell::default();
     static FILES: RefCell<Option<RecentFiles>> = const { RefCell::new(None) };
     static SHOWN: RefCell<QPointer<Recent>> = RefCell::default();
 }
@@ -60,24 +66,39 @@ pub fn remember(path: String, spot: Spot) {
 }
 
 pub fn take_picture(path: String, paint: impl FnOnce() -> Raster + Send + 'static) {
-    let keep = queued_callback(|(path, jpeg): (String, Vec<u8>)| {
-        let kept = with_files(|files| files.put_picture(&path, now().as_nanos() as u64, &jpeg));
-        if kept {
-            show_soon();
-        }
-    });
+    PICTURES.with(|pictures| pictures.borrow_mut().ask(path, Box::new(paint)));
+    start_picture();
+}
+
+fn start_picture() {
+    let Some(paint) = PICTURES.with(|pictures| pictures.borrow_mut().start_next()) else {
+        return;
+    };
+    let tell = queued_callback(keep_picture);
     let work = move || {
         heap::limit_this_thread();
-        let jpeg = catch_unwind(AssertUnwindSafe(|| paint().jpeg()));
-        if let Ok(Some(jpeg)) = jpeg {
-            keep((path, jpeg));
-        }
+        let room = heap::has_room(PICTURE_BYTES);
+        let jpeg = catch_unwind(AssertUnwindSafe(|| room.then(paint)?.jpeg()));
+        tell(jpeg.unwrap_or_default());
     };
     let started = std::thread::Builder::new()
         .name("picture".to_owned())
         .stack_size(STACK_BYTES)
         .spawn(work);
-    drop(started);
+    if started.is_err() {
+        keep_picture(None);
+    }
+}
+
+fn keep_picture(jpeg: Option<Vec<u8>>) {
+    let path = PICTURES.with(|pictures| pictures.borrow_mut().finished());
+    if let (Some(path), Some(jpeg)) = (path, jpeg) {
+        let number = u64::try_from(now().as_nanos()).unwrap_or(u64::MAX);
+        if with_files(|files| files.put_picture(&path, number, &jpeg)) {
+            show_soon();
+        }
+    }
+    start_picture();
 }
 
 fn now() -> Duration {
@@ -218,11 +239,17 @@ impl Recent {
             .into_iter()
             .map(|path| path.to_qstring().to_string())
             .collect();
+        PICTURES.with(|pictures| {
+            pictures
+                .borrow_mut()
+                .cancel(|path| paths.iter().any(|gone| gone == path))
+        });
         with_files(|files| files.forget(&paths));
         show_soon();
     }
 
     fn clear(&self) {
+        PICTURES.with(|pictures| pictures.borrow_mut().cancel(|_| true));
         with_files(RecentFiles::clear);
         show_soon();
     }

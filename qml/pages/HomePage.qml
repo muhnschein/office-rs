@@ -10,6 +10,7 @@ Page {
     id: homePage
 
     property var waiting
+    property var remorse
     property date now: new Date()
     readonly property bool selecting: Recent.selectedCount > 0
     //% "%n selected"
@@ -55,23 +56,35 @@ Page {
         pageStack.push(picker)
     }
 
+    function lay() {
+        layout.row = layout.item ? layout.item.view.firstRow() : -1
+        layout.sourceComponent = isPortrait ? upright : turned
+    }
+
+    function afterRemorse(text, work) {
+        if (remorse && remorse.active)
+            remorse.trigger()
+        remorse = Remorse.popupAction(homePage, text, work)
+    }
+
     function clear() {
         //% "Cleared the list"
-        Remorse.popupAction(homePage, qsTrId("office-home-cleared"), function() { Recent.clear() })
+        afterRemorse(qsTrId("office-home-cleared"), function() { Recent.clear() })
+    }
+
+    function urlOf(path) {
+        return "file://" + path.split("/").map(encodeURIComponent).join("/")
     }
 
     function share() {
-        shareAction.resources = Recent.selectedPaths().map(function(path) {
-            return "file://" + path.split("/").map(encodeURIComponent).join("/")
-        })
+        shareAction.resources = Recent.selectedPaths().map(urlOf)
         Recent.unselect()
         shareAction.trigger()
     }
 
     function showMore() {
         var paths = Recent.selectedPaths()
-        var name = paths.length === 1 ? paths[0].split("/").pop() : title
-        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: name })
+        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title })
         page.removal.connect(function() { homePage.remove(paths) })
     }
 
@@ -80,11 +93,13 @@ Page {
         onceActive(function() {
             //% "Removed %n files from the list"
             var text = qsTrId("office-recent-forgotten", paths.length)
-            Remorse.popupAction(homePage, text, function() { Recent.forget(paths) })
+            afterRemorse(text, function() { Recent.forget(paths) })
         })
     }
 
     allowedOrientations: Orientation.All
+    onIsPortraitChanged: lay()
+    Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()
         look()
@@ -126,48 +141,52 @@ Page {
     Component {
         id: upright
 
-        FileGrid {
-            id: grid
+        Item {
+            readonly property alias view: grid
 
-            x: -gap
-            width: homePage.width + 2 * gap
-            height: homePage.height
-            latest: headerItem ? headerItem.latest : null
-            drag: dragSelect
-            now: homePage.now
-            room: panel.visibleSize
-            onChosen: homePage.choose(path, fileName)
-            header: Column {
-                property alias latest: latestFile
+            FileGrid {
+                id: grid
 
-                x: grid.gap
-                width: homePage.width
+                x: -gap
+                width: homePage.width + 2 * gap
+                height: homePage.height
+                latest: headerItem ? headerItem.latest : null
+                drag: dragSelect
+                now: homePage.now
+                room: panel.visibleSize
+                onChosen: homePage.choose(path, fileName)
+                header: Column {
+                    property alias latest: latestFile
 
-                PageHeader {
-                    objectName: "title"
-                    page: homePage
-                    title: homePage.title
+                    x: grid.gap
+                    width: homePage.width
+
+                    PageHeader {
+                        objectName: "title"
+                        page: homePage
+                        title: homePage.title
+                    }
+                    LatestFile {
+                        id: latestFile
+
+                        width: parent.width
+                        height: implicitHeight
+                        drag: dragSelect
+                        now: homePage.now
+                        onChosen: homePage.choose(path, fileName)
+                    }
+                    SectionHeader {
+                        visible: grid.count > 0
+                        //% "Recent"
+                        text: qsTrId("office-home-recent")
+                    }
                 }
-                LatestFile {
-                    id: latestFile
 
-                    width: parent.width
-                    height: implicitHeight
-                    drag: dragSelect
-                    now: homePage.now
-                    onChosen: homePage.choose(path, fileName)
+                HomeMenu {
+                    owner: homePage
                 }
-                SectionHeader {
-                    visible: grid.count > 0
-                    //% "Recent"
-                    text: qsTrId("office-home-recent")
-                }
+                EmptyHint { }
             }
-
-            HomeMenu {
-                owner: homePage
-            }
-            EmptyHint { }
         }
     }
 
@@ -227,11 +246,11 @@ Page {
     Loader {
         id: layout
 
-        readonly property Item view: item ? item.view || item : null
+        property int row
+        readonly property Item view: item ? item.view : null
 
-        objectName: "layout"
         anchors.fill: parent
-        sourceComponent: homePage.isPortrait ? upright : turned
+        onLoaded: item.view.showRow(row)
     }
 
     DragSelect {
@@ -245,6 +264,7 @@ Page {
     SelectionPanel {
         id: panel
 
+        objectName: "panel"
         onShare: homePage.share()
         onMore: homePage.showMore()
     }

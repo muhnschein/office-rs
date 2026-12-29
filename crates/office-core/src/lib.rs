@@ -3,6 +3,7 @@ pub mod drawing;
 pub mod kind;
 pub mod limits;
 pub mod recent;
+pub mod requests;
 pub mod tiles;
 
 pub use kind::DocumentKind;

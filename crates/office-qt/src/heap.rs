@@ -53,6 +53,10 @@ pub fn used() -> i64 {
     USED.load(Ordering::Relaxed)
 }
 
+pub fn has_room(bytes: i64) -> bool {
+    used().saturating_add(bytes) <= BUDGET.load(Ordering::Relaxed)
+}
+
 pub fn is_exhausted() -> bool {
     *EXHAUSTED.lock().unwrap_or_else(PoisonError::into_inner)
 }

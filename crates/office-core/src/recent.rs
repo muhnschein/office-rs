@@ -98,10 +98,12 @@ impl RecentFiles {
                 recent
             }
             Some(Err(error)) if error.kind() != ErrorKind::NotFound => RecentFiles::default(),
-            _ => RecentFiles {
-                folder,
-                files: Vec::new(),
-            },
+            _ => {
+                let files = Vec::new();
+                let recent = RecentFiles { folder, files };
+                recent.sweep();
+                recent
+            }
         }
     }
 
@@ -155,13 +157,18 @@ impl RecentFiles {
     }
 
     fn save(&self) {
-        if let Some(folder) = &self.folder {
-            let written = write(folder, FILE, to_json(&self.files).as_bytes());
-            if written.is_err() {
-                eprintln!("recent files could not be saved");
-            }
+        let Some(folder) = &self.folder else {
+            return;
+        };
+        let mut done = write(folder, FILE, to_json(&self.files).as_bytes());
+        if done.is_err() && self.files.is_empty() {
+            done = fs::remove_file(folder.join(FILE));
         }
-        self.sweep();
+        if done.is_ok() {
+            self.sweep();
+        } else {
+            eprintln!("recent files could not be saved");
+        }
     }
 
     fn sweep(&self) {
@@ -210,8 +217,13 @@ fn write(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
         .truncate(true)
         .mode(0o600)
         .open(&new)?;
-    file.write_all(bytes)?;
-    fs::rename(new, folder.join(name))
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| fs::rename(&new, folder.join(name)));
+    if written.is_err() && fs::remove_file(new).is_err() {
+        eprintln!("a half-written file could not be removed");
+    }
+    written
 }
 
 pub fn parse(bytes: &[u8]) -> Vec<RecentFile> {
@@ -484,6 +496,31 @@ mod tests {
         std::fs::write(folder.path().join(PICTURES).join("6.jpg.new"), "half").unwrap();
         RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
+        std::fs::remove_file(folder.path().join(FILE)).unwrap();
+        RecentFiles::load(Some(folder.path().to_owned()));
+        assert_eq!(on_disk(folder.path()), [""; 0]);
+    }
+
+    #[test]
+    fn a_failed_write_leaves_nothing_behind_and_costs_no_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        recent.remember(file("/a", 1));
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        std::fs::create_dir(folder.path().join(PICTURES).join("6.jpg")).unwrap();
+        assert!(!recent.put_picture("/a", 6, b"blocked"));
+        assert_eq!(on_disk(folder.path()), ["5.jpg", "6.jpg"]);
+        std::fs::remove_dir(folder.path().join(PICTURES).join("6.jpg")).unwrap();
+        let blocker = folder.path().join("recent.json.new");
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(recent.put_picture("/a", 7, b"newer"));
+        assert_eq!(on_disk(folder.path()), ["5.jpg", "7.jpg"]);
+        let again = RecentFiles::load(Some(folder.path().to_owned()));
+        assert_eq!(again.files()[0].picture, 5);
+        assert_eq!(on_disk(folder.path()), ["5.jpg"]);
+        recent.clear();
+        assert!(!folder.path().join(FILE).exists());
+        assert_eq!(on_disk(folder.path()), [""; 0]);
     }
 
     #[test]

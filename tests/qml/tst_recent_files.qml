@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
+import "../../qml/home/FileText.js" as FileText
 import "find.js" as Find
 
 ApplicationWindow {
@@ -23,6 +24,12 @@ ApplicationWindow {
             Find.same(text(tile(1), "name"), "Spring.meeting.pptx", "name of the last file")
             Find.same(Find.named(tile(0), "largeSign").visible, true, "sign of a file without a picture")
             Find.same(title(), "Kirjo", "title")
+            var last = Find.named(tile(1), "picture")
+            var end = last.mapToItem(current, last.width, 0).x + grid().cellWidth
+            Find.same(end <= current.width && end > current.width - grid().columns, true, "third picture in a row ends at the edge, at " + end)
+            Find.same(Find.named(tile(0), "picture").mapToItem(current, 0, 0).x, 0, "start of the first picture in a row")
+            Find.same(current.urlOf("/a b/100 % #1?.docx"), "file:///a%20b/100%20%25%20%231%3F.docx", "address of a shared file")
+            checkTimes()
             Find.same(Find.named(current, "empty").enabled, false, "hint of an empty list beside files")
             Find.same(Find.named(current, "clear").wanted, true, "menu entry to clear the list")
             tile(0).clicked(null)
@@ -115,6 +122,11 @@ ApplicationWindow {
                 return false
             drag().begin(latest(), 0, 5, 5)
             drag().letGo(latest())
+            Find.named(current, "panel").open = false
+            Find.same(Recent.selectedCount, 0, "selected files after pushing the bar away")
+            drag().begin(latest(), 0, 5, 5)
+            drag().letGo(latest())
+            Find.same(Find.named(current, "panel").open, true, "bar after selecting again")
             tile(0).clicked(null)
             Find.same(Recent.selectedCount, 2, "selected files after holding one and tapping one")
             Find.named(current, "more").clicked(null)
@@ -133,13 +145,16 @@ ApplicationWindow {
                 return false
             Find.same(remorse().text, "Removed 2 files from the list", "text before files are removed")
             Find.same(Recent.selectedCount + " " + Recent.count, "0 5", "files before they are removed")
-            remorse().trigger()
+            current.clear()
+            Find.same(remorse().text, "Cleared the list", "text before the list is cleared")
+            remorse().cancel()
             return true
         },
         function() {
             if (Recent.count !== 3)
                 return false
             Find.same(text(latest(), "name"), "Old letter.docx", "latest file after two were removed")
+            Recent.toggle(Recent.latest.path)
             current.allowedOrientations = Orientation.Landscape
             return true
         },
@@ -148,9 +163,10 @@ ApplicationWindow {
             if (current.orientation !== Orientation.Landscape || !half || half.width > current.width / 2)
                 return false
             var right = grid()
+            Find.same(Recent.selectedCount, 1, "selected files after turning")
+            Recent.unselect()
             Find.same(right.x, half.width, "start of the right half")
             Find.same(right.y + " " + right.height, half.y + " " + half.height, "top and height of both halves")
-            Find.same(half.y + half.height, current.height, "end of the left half")
             Find.same(right.columns, 3, "files in a row")
             Find.same(right.indexAt(right.cellWidth * 1.5, tile(1).y + 5), 1, "second file in the row")
             drag().begin(tile(0), 1, 5, 5)
@@ -158,6 +174,12 @@ ApplicationWindow {
             drag().move(tile(0), over.x, over.y)
             Find.same(Recent.selectedCount, 2, "files after dragging to the left half")
             drag().letGo(tile(0))
+            drag().begin(half, 0, 5, half.height - 1)
+            drag().move(half, 60, half.height - 1)
+            Find.same(drag().moved + " " + drag().speed, "true 0", "scrolling the right half from the left one")
+            drag().letGo(half)
+            drag().begin(half, 0, 5, 5)
+            drag().letGo(half)
             return true
         },
         function() {
@@ -181,6 +203,22 @@ ApplicationWindow {
             return true
         }
     ]
+
+    function checkTimes() {
+        var now = new Date(2027, 2, 1, 0, 30)
+        var line = function(year, month, day, hour) {
+            var seen = new Date(year, month, day, hour, 15).getTime() / 1000
+            var file = { presence: "here", kind: "text", place: "100 %2", seen: seen }
+            return FileText.shortLine(file, now) + " / " + FileText.longLine(file, now)
+        }
+        var today = line(2027, 2, 1, 0).split(" / ")
+        Find.same(today[1], "Continue at “100 %2”, today " + today[0], "line of a file seen today")
+        Find.same(line(2027, 1, 28, 23), "Yesterday / Continue at “100 %2”, yesterday", "line of a file seen an hour ago, before midnight")
+        var older = line(2027, 1, 27, 12)
+        Find.same(older.indexOf("esterday") < 0 && older.indexOf("2027") < 0, true, "line of a file seen this year, " + older)
+        Find.same(line(2026, 11, 31, 12).split("2026").length, 3, "years in the line of a file seen last year")
+        Find.same(FileText.longLine({ presence: "here", kind: "text", place: "", seen: now.getTime() / 1000 }, now).indexOf("Continue reading, today "), 0, "line of a text without a heading")
+    }
 
     function grid() {
         return Find.named(current, "recent")

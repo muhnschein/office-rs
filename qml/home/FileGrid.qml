@@ -22,6 +22,15 @@ SilicaGridView {
         return row < 0 ? -1 : row + 1
     }
 
+    function firstRow() {
+        return atYBeginning ? -1 : indexAt(cellWidth / 2, contentY + cellHeight / 2)
+    }
+
+    function showRow(row) {
+        if (row >= 0)
+            positionViewAtIndex(row, GridView.Beginning)
+    }
+
     function nameWidth(text) {
         return nameFont.advanceWidth(text)
     }

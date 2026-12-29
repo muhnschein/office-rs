@@ -15,7 +15,7 @@ Item {
     property point heldAt
     property point finger
     property bool moved
-    readonly property real speed: holder && view && moved
+    readonly property real speed: holder && view && moved && finger.x >= 0
                                   ? Selection.autoScroll(finger.y, 0, view.height - bottomInset,
                                                          Theme.itemSizeMedium, Theme.paddingLarge)
                                   : 0

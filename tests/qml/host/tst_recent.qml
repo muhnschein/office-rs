@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
+import QtQuick.Window 2.2
 import Kirjo 1.0
 
-Item {
+Window {
     id: root
 
     property bool reachedEnd
     property int step
     property string firstPicture
+    property var counts: []
     readonly property string budget: Qt.resolvedUrl("../../documents/budget.xlsx").toString().replace("file://", "")
     readonly property var steps: [
         function() {
@@ -41,11 +43,19 @@ Item {
                 return false
             same(shot.implicitWidth + " " + shot.implicitHeight, "1080 1080", "size of the picture")
             sheet.picture(1, 0, 0, 300)
+            sheet.picture(1, 0, 0, NaN)
             return true
         },
         function() {
             if (Recent.latest.picture === firstPicture)
                 return false
+            shot.source = Recent.latest.picture
+            return true
+        },
+        function() {
+            if (shot.status !== Image.Ready || !canvas.available)
+                return false
+            same(canvas.isWhite(), true, "the last picture asked for is the one kept")
             same(chosen(), " 0 false", "nothing selected")
             Recent.toggle(root.budget)
             same(chosen(), "budget.xlsx 1 true", "one selected")
@@ -57,16 +67,25 @@ Item {
             Recent.toggle(root.budget)
             same(chosen(), "Club budget 2027.xlsx 1 false", "one that is not there")
             same(Recent.pathAt(-1) + Recent.pathAt(4), "", "files outside the list")
-            Recent.forget(["/run/media/nobody/no-such-card/Club budget 2027.xlsx", "/nowhere/Never there.docx"])
+            Recent.forget(["/nowhere/Old letter.docx", "/nowhere/Spring.meeting.pptx", "/nowhere/Never there.docx"])
             return true
         },
         function() {
-            if (Recent.count !== 3)
+            if (Recent.count !== 2)
                 return false
-            same(list(), "budget.xlsx sheet here, Old letter.docx text gone, Spring.meeting.pptx slides gone", "files after one was removed")
-            same(chosen(), " 0 false", "a removed file is not selected")
+            same(counts.join(" "), "2 1", "rows left after each removal")
+            same(list(), "budget.xlsx sheet here, Club budget 2027.xlsx sheet card-out", "files after two were removed")
+            same(chosen(), "Club budget 2027.xlsx 1 false", "a file that stays is still selected")
             Recent.selectAll()
-            same(chosen(), "budget.xlsx, Old letter.docx, Spring.meeting.pptx 3 false", "all selected")
+            same(chosen(), "budget.xlsx, Club budget 2027.xlsx 2 false", "all selected")
+            Recent.forget([root.budget])
+            return true
+        },
+        function() {
+            if (Recent.count !== 1)
+                return false
+            same(list(), "Club budget 2027.xlsx sheet card-out", "files after the newest was removed")
+            same(chosen(), "Club budget 2027.xlsx 1 false", "a removed file is not selected")
             Recent.unselect()
             same(chosen(), " 0 false", "nothing selected again")
             sheet.remember(0, 0, 7)
@@ -75,14 +94,19 @@ Item {
         function() {
             if (place(Recent.latest).indexOf("Budget 0 2 ") !== 0)
                 return false
-            same(Recent.count, 3, "files after a new place in the first one")
-            Recent.forget([root.budget])
+            same(Recent.latest.picture + Recent.count, "2", "picture of a file that was removed, and files")
+            sheet.picture(0, 0, 0, 300)
+            Recent.clear()
+            sheet.remember(1, 0, 7)
+            letter.remember(0, 0, 0)
+            letter.picture(0, 0, 0, 300)
             return true
         },
         function() {
-            if (Recent.count !== 2)
+            if (!Recent.latest.picture)
                 return false
-            same(list(), "Old letter.docx text gone, Spring.meeting.pptx slides gone", "files after the newest was removed")
+            same(list(), "letter.docx text here, budget.xlsx sheet here", "files opened after clearing the list")
+            same(rows.itemAt(0).file.picture, "", "picture asked for before the list was cleared")
             Recent.clear()
             return true
         },
@@ -117,8 +141,31 @@ Item {
         return files.map(function(file) { return file.fileName + " " + file.kind + " " + file.presence }).join(", ")
     }
 
+    visible: true
+    width: 40
+    height: 40
+    Component.onCompleted: Recent.rowsRemoved.connect(function() { counts.push(Recent.rowCount()) })
+
     Image {
         id: shot
+    }
+    Canvas {
+        id: canvas
+
+        function isWhite() {
+            var context = getContext("2d")
+            context.drawImage(shot, 0, 0, 9, 9)
+            var pixels = context.getImageData(0, 0, 9, 9).data
+            var parts = 0
+            for (var i = 0; i < pixels.length; ++i)
+                parts += pixels[i]
+            return pixels.length > 0 && parts === 255 * pixels.length
+        }
+
+        width: 9
+        height: 9
+        renderTarget: Canvas.Image
+        renderStrategy: Canvas.Immediate
     }
     Repeater {
         id: rows
@@ -136,10 +183,16 @@ Item {
         layoutWidth: 400
         onStatusChanged: if (status === "ready") Recent.check()
     }
+    Document {
+        id: letter
+
+        path: Qt.resolvedUrl("../../documents/letter.docx").toString().replace("file://", "")
+        layoutWidth: 400
+    }
     Timer {
         interval: 10
         repeat: true
-        running: sheet.status === "ready" && !root.reachedEnd
+        running: sheet.status === "ready" && letter.status === "ready" && !root.reachedEnd
         onTriggered: if (root.steps[root.step]()) ++root.step
     }
 }
