@@ -1,0 +1,81 @@
+diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
+index e0ac423..a13a930 100644
+--- a/crates/calc/src/recalc.rs
++++ b/crates/calc/src/recalc.rs
+@@ -986,11 +986,10 @@ fn fill_spill(sheet: &mut gridcraft_model::Sheet, anchor: CellRef, range: RangeR
+     sheet.spill_ranges.insert(anchor, range);
+ }
+ 
+-/// Current date-time as a serial (1900 system), from the system clock (browser clock on wasm).
+-/// UTC; the local offset isn't available without platform calls. Falls back to a fixed date only
+-/// when no clock is available.
++/// Current local date-time as a serial (1900 system), from the system clock and time zone (the
++/// browser's on wasm). Falls back to a fixed date only when no clock is available.
+ pub fn now_serial() -> f64 {
+-    gridcraft_core::date::unix_now_ms().map_or(46302.5, gridcraft_core::date::serial_from_unix_ms)
++    gridcraft_core::date::local_now_serial().unwrap_or(46302.5)
+ }
+ 
+ /// Evaluates a formula in the context of a cell without storing it (conditional formats, data
+diff --git a/crates/core/src/date.rs b/crates/core/src/date.rs
+index a9a6882..af9d25a 100644
+--- a/crates/core/src/date.rs
++++ b/crates/core/src/date.rs
+@@ -59,6 +59,38 @@ pub fn unix_now_ms() -> Option<f64> {
+     }
+ }
+ 
++/// Seconds east of UTC now, looked up at most once a second. Chrono keeps a time zone per thread
++/// and misses a change behind `/etc/localtime` when that is a link to another link, so a thread
++/// of its own reads it afresh. The lock is never held while anything is allocated.
++#[cfg(not(target_arch = "wasm32"))]
++fn local_offset_seconds() -> i32 {
++    use std::sync::{Mutex, PoisonError};
++    use std::time::{Duration, Instant};
++    static KNOWN: Mutex<Option<(Instant, i32)>> = Mutex::new(None);
++    let known = *KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
++    if let Some((_, seconds)) = known.filter(|(at, _)| at.elapsed() < Duration::from_secs(1)) {
++        return seconds;
++    }
++    let read = std::thread::Builder::new().spawn(|| chrono::Local::now().offset().local_minus_utc());
++    let last = known.map_or(0, |(_, seconds)| seconds);
++    let seconds = read.ok().and_then(|thread| thread.join().ok()).unwrap_or(last);
++    *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), seconds));
++    seconds
++}
++
++/// The local date and time as a serial (1900 system, with fraction), in the time zone the system
++/// is set to; `None` when the clock is unavailable.
++pub fn local_now_serial() -> Option<f64> {
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        Some(serial_from_unix_ms(unix_now_ms()? + f64::from(local_offset_seconds()) * 1000.0))
++    }
++    #[cfg(target_arch = "wasm32")]
++    {
++        Some(serial_from_unix_ms(js_sys::Date::now() - js_sys::Date::new_0().get_timezone_offset() * 60_000.0))
++    }
++}
++
+ /// Date serial (1900 system, with fraction) for a Unix time in milliseconds.
+ pub fn serial_from_unix_ms(ms: f64) -> f64 {
+     25569.0 + ms / 86_400_000.0
+diff --git a/crates/core/src/parse.rs b/crates/core/src/parse.rs
+index aa44ddc..6a5dce0 100644
+--- a/crates/core/src/parse.rs
++++ b/crates/core/src/parse.rs
+@@ -587,11 +587,11 @@ fn valid_ymd(sys: DateSystem, y: i64, m: i64, d: i64) -> Option<f64> {
+     serial_from_ymd(sys, y, m, d)
+ }
+ 
+-/// The year used for dates typed without one, from the system clock (browser clock on wasm).
++/// The year used for dates typed without one, from the local date (browser clock on wasm).
+ /// Falls back to 2026 only when no clock is available.
+ pub fn current_year() -> i64 {
+-    if let Some(ms) = crate::date::unix_now_ms() {
+-        let days = (ms / 86_400_000.0).floor() as i64;
++    if let Some(now) = crate::date::local_now_serial() {
++        let days = now.floor() as i64 - 25_569;
+         return crate::date::civil_from_days(days).0 as i64;
+     }
+     2026
