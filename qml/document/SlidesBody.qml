@@ -13,6 +13,9 @@ SilicaListView {
 
     objectName: "slides"
     model: document.pageCount
+
+    SaveMenu { document: body.document }
+
     header: PageHeader {
         title: body.title
         //% "%n slides"

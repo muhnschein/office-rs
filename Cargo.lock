@@ -2732,6 +2732,7 @@ dependencies = [
  "deckcraft-engine",
  "gridcraft-chart",
  "gridcraft-engine",
+ "keep",
  "kurbo",
  "office-core",
  "serde_json",
@@ -2742,6 +2743,7 @@ dependencies = [
  "wordcraft-geom",
  "wordcraft-layout",
  "wordcraft-render",
+ "zip",
 ]
 
 [[package]]

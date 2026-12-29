@@ -2,9 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
-use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, News, Place, Refusal, Request, Saved, View,
-};
+use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Refusal, Request, View};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -30,6 +28,7 @@ fn request(path: PathBuf) -> Request {
         width: 400.0,
         limits: Limits::for_memory(0),
         on_start: || {},
+        heap_used: || 0,
     }
 }
 
@@ -69,14 +68,6 @@ impl Desk {
             input: input.to_owned(),
         };
         self.step(1, change)
-    }
-
-    fn save(&self) -> Saved {
-        assert!(self.engine.send(Job::Save));
-        match self.next() {
-            News::Saved(saved) => saved.unwrap(),
-            _ => panic!("expected the saved bytes"),
-        }
     }
 }
 
@@ -153,13 +144,9 @@ fn an_unusable_or_equal_width_changes_nothing() {
     let shown = desk.view();
     for width in [400.0, 0.0, -5.0, f64::NAN] {
         assert!(desk.engine.send(Job::Width(width)));
-        assert_eq!(
-            desk.save().original.len(),
-            std::fs::metadata(sample("letter.docx")).unwrap().len() as usize
-        );
+        let (after, _) = desk.step(1, Change::Undo);
+        assert_eq!(after.revision, shown.revision, "{width}");
     }
-    assert!(desk.news.try_recv().is_err());
-    assert_eq!(shown.revision, 1);
 }
 
 #[test]
@@ -286,25 +273,13 @@ fn steps_that_wait_together_are_all_answered_after_one_view() {
 }
 
 #[test]
-fn saving_hands_over_the_first_bytes_and_the_changed_document() {
-    let desk = Desk::open(sample("budget.xlsx"));
-    desk.view();
-    desk.change(0, "B3", "1000").1.unwrap();
-    let saved = desk.save();
-    assert_eq!(*saved.original, *std::fs::read(sample("budget.xlsx")).unwrap());
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("again.xlsx");
-    std::fs::write(&path, &saved.written).unwrap();
-    assert_eq!(cell(&Desk::open(path).view(), 0, "D3").text, "1,820.00 €");
-}
-
-#[test]
 fn an_unchanged_document_is_written_the_same_each_time() {
     for name in ["letter.docx", "budget.xlsx", "talk.pptx"] {
         let bytes = std::fs::read(sample(name)).unwrap();
-        let desk = Desk::open(sample(name));
-        desk.view();
-        assert!(resave(name, &bytes).unwrap() == desk.save().written, "{name}");
+        assert!(
+            resave(name, &bytes).unwrap() == resave(name, &bytes).unwrap(),
+            "{name}"
+        );
     }
     assert_eq!(resave("letter.odt", b""), Err(Failure::Unknown));
 }
@@ -430,7 +405,7 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));
-    while engine.send(Job::Save) {
+    while engine.send(Job::Width(300.0)) {
         std::thread::yield_now();
     }
 }

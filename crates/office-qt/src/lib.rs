@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![recursion_limit = "1024"]
-#![allow(non_snake_case)]
+#![allow(non_snake_case, clippy::useless_transmute)]
 
 pub mod app;
 mod desk;

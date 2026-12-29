@@ -56,6 +56,14 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
 - Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
 - Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`.
+- `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. No autosave.
+- Writing (`disk.rs`): whole new file `.office-rs-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
+- File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
+- Problems by name: `changed`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
+- `room` = heap limit − heap in use − what opening file again takes (`office_core::Room`, estimated from file size and first opening). Too little even for opening again → `EngineOnly` with loss told, instead of engine thread stopped with edits in it.
+- `unsaved`: compared with last saved state, so undo back to it clears it.
+- Leaving page with unsaved changes → back on first page, question Save or Discard; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
+- App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.
 
 ## Sandbox
 
@@ -63,5 +71,8 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 |---|---|
 | `Documents`, `Downloads` | user's files |
 | `RemovableMedia` | files on SD card, USB drive |
+
+Writable by sailjail-permissions 1.1.22 (folders whitelisted, nothing read-only); not tried on phone.
+Cards: FAT and exFAT rename over old file, keep no mode bits, dates to 2 s (FAT; hence content check). Card mounted read-only → `read-only`; pulled out → `unwritable`.
 
 Not requested: `Internet` (engines' download code isn't even built in), `UserDirs`, `MediaIndexing`.

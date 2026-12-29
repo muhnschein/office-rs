@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::disk::SaveProblem;
+use crate::saving::{quietly, Loss, Saver};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::{TextStep, TextView};
@@ -6,10 +8,8 @@ use crate::view::{Content, View};
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
 use std::sync::Arc;
+use wordcraft_engine::doc::Document;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -64,12 +64,6 @@ impl Refusal {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Saved {
-    pub original: Arc<[u8]>,
-    pub written: Vec<u8>,
-}
-
 enum Open {
     Text(Box<wordcraft_engine::Session>),
     Book(Box<gridcraft_engine::Session>),
@@ -113,6 +107,14 @@ impl Open {
             Open::Slides(slides) => deckcraft_engine::cmd::file::save_bytes(slides, "pptx").ok(),
         }
         .ok_or(Failure::Refused)
+    }
+
+    fn version(&self) -> Result<Version, Failure> {
+        Ok(match self {
+            Open::Text(session) => Version::Text(session.rev(), Box::new(session.doc.clone())),
+            Open::Book(session) => Version::Book(workbook(session)?),
+            Open::Slides(_) => Version::Slides,
+        })
     }
 
     fn mark(&self) -> Result<Mark, Failure> {
@@ -184,12 +186,13 @@ pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
 }
 
 pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure> {
-    Session::from_bytes(name, bytes.to_vec(), limits)?.view()
+    let usual = keep::transitional(bytes);
+    Session::from_bytes(name, usual.as_deref().unwrap_or(bytes), limits)?.view()
 }
 
 pub(crate) struct Session {
     open: Open,
-    original: Arc<[u8]>,
+    saved: Version,
     limits: Limits,
     shown: Option<(Mark, Arc<Content>)>,
     revision: u64,
@@ -212,39 +215,41 @@ impl Mark {
     }
 }
 
-pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
-    let about = std::fs::metadata(path).map_err(|_| Failure::Unreadable)?;
-    if !about.is_file() {
-        return Err(Failure::Unreadable);
+enum Version {
+    Text(u64, Box<Document>),
+    Book(Arc<gridcraft_engine::model::Workbook>),
+    Slides,
+}
+
+impl Version {
+    fn is_of(&mut self, open: &Open) -> bool {
+        match (self, open) {
+            (Version::Text(edits, saved), Open::Text(session)) => {
+                let same = *edits == session.rev() || same_document(saved, &session.doc);
+                if same {
+                    *edits = session.rev();
+                }
+                same
+            }
+            (Version::Book(saved), Open::Book(session)) => session
+                .doc()
+                .is_ok_and(|document| Arc::ptr_eq(saved, &document.wb)),
+            _ => true,
+        }
     }
-    if about.len() > most {
-        return Err(Failure::TooLarge);
-    }
-    let mut bytes = Vec::with_capacity(usize::try_from(about.len()).unwrap_or(0));
-    let file = File::open(path).map_err(|_| Failure::Unreadable)?;
-    file.take(most + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Failure::Unreadable)?;
-    if bytes.len() as u64 > most {
-        return Err(Failure::TooLarge);
-    }
-    Ok(bytes)
+}
+
+fn same_document(one: &Document, other: &Document) -> bool {
+    let shared = one.body.iter().zip(&other.body).all(|(a, b)| Arc::ptr_eq(a, b));
+    one.body.len() == other.body.len() && shared && one == other
 }
 
 impl Session {
-    pub fn open(path: &Path, limits: Limits) -> Result<Session, Failure> {
-        let name = path
-            .file_name()
-            .map(std::ffi::OsStr::to_string_lossy)
-            .unwrap_or_default();
-        DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
-        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)
-    }
-
-    fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
+    pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits) -> Result<Session, Failure> {
+        let open = Open::from_bytes(name, bytes)?;
         Ok(Session {
-            open: Open::from_bytes(name, &bytes)?,
-            original: bytes.into(),
+            saved: open.version()?,
+            open,
             limits,
             shown: None,
             revision: 0,
@@ -281,6 +286,7 @@ impl Session {
             last_step: self.last_step,
             can_undo,
             can_redo,
+            unsaved: !self.saved.is_of(&self.open),
             content,
         })
     }
@@ -295,10 +301,33 @@ impl Session {
         }
     }
 
-    pub fn save(&self) -> Result<Saved, Failure> {
-        Ok(Saved {
-            original: Arc::clone(&self.original),
-            written: self.open.to_bytes()?,
-        })
+    pub fn save(&mut self, saver: &mut Saver, over_changes: bool) -> Result<Vec<Loss>, SaveProblem> {
+        let edited = quietly(|| Some((self.open.to_bytes().ok()?, self.open.version().ok()?)));
+        let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
+        let lost = saver.save(edited, over_changes)?;
+        self.saved = version;
+        Ok(lost)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {
+        let bytes = include_bytes!("../../../tests/documents/letter.docx");
+        let mut session = Session::from_bytes("letter.docx", bytes, Limits::for_memory(0)).unwrap();
+        assert!(!session.view().unwrap().unsaved);
+        let Open::Text(letter) = &mut session.open else {
+            panic!("a letter is text");
+        };
+        letter.run_ime("text.insert", &json!({"text": "x"})).unwrap();
+        assert!(session.view().unwrap().unsaved);
+        session.step(1, &Change::Undo).unwrap();
+        assert!(!session.view().unwrap().unsaved);
+        session.step(2, &Change::Redo).unwrap();
+        assert!(session.view().unwrap().unsaved);
     }
 }

@@ -77,6 +77,7 @@ Item {
         anchors.fill: parent
         contentHeight: header.height + paper.fullHeight + motion.reserved
 
+        SaveMenu { document: body.document }
         PageHeader {
             id: header
 

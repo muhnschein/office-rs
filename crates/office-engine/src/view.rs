@@ -32,6 +32,7 @@ pub struct View {
     pub last_step: u64,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub unsaved: bool,
     pub(crate) content: Arc<Content>,
 }
 

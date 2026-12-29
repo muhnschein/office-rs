@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod saving;
+
 use crate::{desk, heap};
 use office_core::DocumentKind;
 use office_engine::{Change, Engine, Job, Line, News, Place, Refusal, Request, View};
@@ -39,6 +41,12 @@ pub struct Document {
     working: qt_property!(bool; NOTIFY workingChanged),
     workingChanged: qt_signal!(),
     answered: qt_signal!(step: i32, problem: QString),
+    unsaved: qt_property!(bool; NOTIFY savingChanged),
+    saving: qt_property!(bool; NOTIFY savingChanged),
+    savingChanged: qt_signal!(),
+    saved: qt_signal!(problem: QString, lost: QVariantList),
+    save: qt_method!(fn(&mut self)),
+    saveOver: qt_method!(fn(&mut self)),
     undo: qt_method!(fn(&mut self) -> i32),
     redo: qt_method!(fn(&mut self) -> i32),
     changeCell: qt_method!(fn(&mut self, page: i32, cell: QString, input: QString) -> i32),
@@ -50,6 +58,7 @@ pub struct Document {
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     engine: Option<Engine>,
     sent: u64,
+    edited: bool,
 }
 
 impl Document {
@@ -97,6 +106,7 @@ impl Document {
             width: self.layoutWidth,
             limits,
             on_start: heap::limit_this_thread,
+            heap_used: heap::used_bytes,
         };
         self.status = OPENING.into();
         self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
@@ -112,7 +122,7 @@ impl Document {
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
-            News::Saved(_) => {}
+            News::Saved(outcome) => self.end_saving(outcome),
         }
     }
 
@@ -161,6 +171,7 @@ impl Document {
             self.working = working;
             self.workingChanged();
         }
+        self.tell_unsaved();
     }
 
     fn show(&mut self, view: Arc<View>) {
@@ -176,11 +187,13 @@ impl Document {
         self.lastStep = whole(view.last_step);
         self.canUndo = view.can_undo;
         self.canRedo = view.can_redo;
+        self.edited = view.unsaved;
         desk::publish(self.number, view);
         if new {
             self.changed();
         }
         self.stepped();
+        self.tell_unsaved();
     }
 
     fn fail(&mut self, problem: &str) {
@@ -191,6 +204,7 @@ impl Document {
         self.pageCount = 0;
         self.set_working(false);
         self.changed();
+        self.give_up_saving();
     }
 
     fn pageWidth(&self, page: i32) -> f64 {

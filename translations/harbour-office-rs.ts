@@ -86,5 +86,259 @@
         <source>Opening document</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-document-save">
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-read-only">
+        <source>Not saved: this file or its folder can&apos;t be changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-full">
+        <source>Not saved: no space left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-unwritable">
+        <source>Not saved: the file can&apos;t be written</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-refused">
+        <source>Not saved: something went wrong</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-replace-title">
+        <source>Replace the file?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-replace-text">
+        <source>%1 was changed by something else since you opened it. Saving now replaces that with your version.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-replace-accept">
+        <source>Replace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-replace-cancel">
+        <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-saving">
+        <source>Saving document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-title">
+        <source>Save changes?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-text">
+        <source>%1 has changes that are not saved yet.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-save">
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-discard">
+        <source>Discard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lost-text" numerus="yes">
+        <source>%n letters of text</source>
+        <translation>
+            <numerusform>%n letter of text</numerusform>
+            <numerusform>%n letters of text</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-cells" numerus="yes">
+        <source>%n cells</source>
+        <translation>
+            <numerusform>%n cell</numerusform>
+            <numerusform>%n cells</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-pictures" numerus="yes">
+        <source>%n pictures</source>
+        <translation>
+            <numerusform>%n picture</numerusform>
+            <numerusform>%n pictures</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-drawings" numerus="yes">
+        <source>%n drawings</source>
+        <translation>
+            <numerusform>%n drawing</numerusform>
+            <numerusform>%n drawings</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-charts" numerus="yes">
+        <source>%n charts</source>
+        <translation>
+            <numerusform>%n chart</numerusform>
+            <numerusform>%n charts</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-diagrams" numerus="yes">
+        <source>%n diagrams</source>
+        <translation>
+            <numerusform>%n diagram</numerusform>
+            <numerusform>%n diagrams</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-embedded" numerus="yes">
+        <source>%n files inside the document</source>
+        <translation>
+            <numerusform>%n file inside the document</numerusform>
+            <numerusform>%n files inside the document</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-macros" numerus="yes">
+        <source>%n sets of macros</source>
+        <translation>
+            <numerusform>%n set of macros</numerusform>
+            <numerusform>%n sets of macros</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-controls" numerus="yes">
+        <source>%n buttons or other controls</source>
+        <translation>
+            <numerusform>%n button or other control</numerusform>
+            <numerusform>%n buttons or other controls</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-media" numerus="yes">
+        <source>%n sounds or videos</source>
+        <translation>
+            <numerusform>%n sound or video</numerusform>
+            <numerusform>%n sounds or videos</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-comments" numerus="yes">
+        <source>%n comments</source>
+        <translation>
+            <numerusform>%n comment</numerusform>
+            <numerusform>%n comments</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-tracked-changes" numerus="yes">
+        <source>%n tracked changes</source>
+        <translation>
+            <numerusform>%n tracked change</numerusform>
+            <numerusform>%n tracked changes</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-notes" numerus="yes">
+        <source>%n footnotes or endnotes</source>
+        <translation>
+            <numerusform>%n footnote or endnote</numerusform>
+            <numerusform>%n footnotes or endnotes</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-fields" numerus="yes">
+        <source>%n fields</source>
+        <translation>
+            <numerusform>%n field</numerusform>
+            <numerusform>%n fields</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-equations" numerus="yes">
+        <source>%n equations</source>
+        <translation>
+            <numerusform>%n equation</numerusform>
+            <numerusform>%n equations</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-content-controls" numerus="yes">
+        <source>%n form fields</source>
+        <translation>
+            <numerusform>%n form field</numerusform>
+            <numerusform>%n form fields</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-links" numerus="yes">
+        <source>%n links</source>
+        <translation>
+            <numerusform>%n link</numerusform>
+            <numerusform>%n links</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-bookmarks" numerus="yes">
+        <source>%n bookmarks</source>
+        <translation>
+            <numerusform>%n bookmark</numerusform>
+            <numerusform>%n bookmarks</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-animations" numerus="yes">
+        <source>%n animations</source>
+        <translation>
+            <numerusform>%n animation</numerusform>
+            <numerusform>%n animations</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-transitions" numerus="yes">
+        <source>%n slide transitions</source>
+        <translation>
+            <numerusform>%n slide transition</numerusform>
+            <numerusform>%n slide transitions</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-format-rules" numerus="yes">
+        <source>%n rules for colours in cells</source>
+        <translation>
+            <numerusform>%n rule for colours in cells</numerusform>
+            <numerusform>%n rules for colours in cells</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-validations" numerus="yes">
+        <source>%n rules for what cells accept</source>
+        <translation>
+            <numerusform>%n rule for what cells accept</numerusform>
+            <numerusform>%n rules for what cells accept</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-names" numerus="yes">
+        <source>%n named cells</source>
+        <translation>
+            <numerusform>%n named cell</numerusform>
+            <numerusform>%n named cells</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-pivot-tables" numerus="yes">
+        <source>%n pivot tables</source>
+        <translation>
+            <numerusform>%n pivot table</numerusform>
+            <numerusform>%n pivot tables</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-signatures" numerus="yes">
+        <source>%n digital signatures</source>
+        <translation>
+            <numerusform>%n digital signature</numerusform>
+            <numerusform>%n digital signatures</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-properties" numerus="yes">
+        <source>%n document properties</source>
+        <translation>
+            <numerusform>%n document property</numerusform>
+            <numerusform>%n document properties</numerusform>
+        </translation>
+    </message>
+    <message id="office-lost-formatting">
+        <source>Some formatting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lost-unknown">
+        <source>Parts office-rs can&apos;t read</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lost-title">
+        <source>Saved with losses</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lost-explanation">
+        <source>Your changes are saved. The saved file no longer has:</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

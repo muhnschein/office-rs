@@ -2,8 +2,10 @@
 pub mod drawing;
 pub mod kind;
 pub mod limits;
+pub mod room;
 pub mod tiles;
 pub mod typing;
 
 pub use kind::DocumentKind;
 pub use limits::Limits;
+pub use room::Room;
