@@ -50,6 +50,17 @@ pub enum Change {
         cell: String,
         input: String,
     },
+    Undo,
+    Redo,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Refusal(pub String);
+
+impl Refusal {
+    fn from_engine(error: impl Display) -> Refusal {
+        Refusal(error.to_string())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +113,69 @@ impl Open {
         }
         .ok_or(Failure::Refused)
     }
+
+    fn mark(&self) -> Result<Mark, Failure> {
+        Ok(match self {
+            Open::Text(session) => Mark::Text {
+                edits: session.rev(),
+                width: session.view.web_width,
+            },
+            Open::Book(session) => Mark::Book(workbook(session)?),
+            Open::Slides(_) => Mark::Slides,
+        })
+    }
+
+    fn content(&mut self, limits: Limits) -> Result<Content, Failure> {
+        Ok(match self {
+            Open::Text(session) => {
+                let layout = session.layout();
+                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+            }
+            Open::Book(session) => Content::Book(BookView::new(workbook(session)?, limits.cell_characters)),
+            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
+        })
+    }
+
+    fn history(&self) -> (bool, bool) {
+        match self {
+            Open::Text(session) => (session.can_undo(), session.can_redo()),
+            Open::Book(session) => session.doc().map_or((false, false), |document| {
+                (!document.undo.is_empty(), !document.redo.is_empty())
+            }),
+            Open::Slides(_) => (false, false),
+        }
+    }
+
+    fn run(&mut self, command: &str) -> Result<(), Refusal> {
+        match self {
+            Open::Text(session) => session
+                .run_ime(command, &json!({}))
+                .map_err(Refusal::from_engine)?,
+            Open::Book(session) => session
+                .execute(command, json!({}))
+                .map_err(Refusal::from_engine)?,
+            Open::Slides(_) => return Err(Refusal::default()),
+        };
+        Ok(())
+    }
+
+    fn set_cell(&mut self, page: usize, cell: &str, input: &str) -> Result<(), Refusal> {
+        let Open::Book(session) = self else {
+            return Err(Refusal::default());
+        };
+        let book = workbook(session).map_err(|_| Refusal::default())?;
+        let sheet = BookView::new(book, 0)
+            .sheet_index(page)
+            .ok_or_else(Refusal::default)?;
+        let input = json!({"sheet": sheet, "cell": cell, "input": input});
+        session.execute("cell.set", input).map_err(Refusal::from_engine)?;
+        Ok(())
+    }
+}
+
+fn workbook(session: &gridcraft_engine::Session) -> Result<Arc<gridcraft_engine::model::Workbook>, Failure> {
+    let document = session.doc().map_err(|_| Failure::Damaged)?;
+    Ok(Arc::clone(&document.wb))
 }
 
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
@@ -116,7 +190,25 @@ pub(crate) struct Session {
     open: Open,
     original: Arc<[u8]>,
     limits: Limits,
+    shown: Option<(Mark, Arc<Content>)>,
     revision: u64,
+    last_step: u64,
+}
+
+enum Mark {
+    Text { edits: u64, width: f32 },
+    Book(Arc<gridcraft_engine::model::Workbook>),
+    Slides,
+}
+
+impl Mark {
+    fn same(&self, other: &Mark) -> bool {
+        match (self, other) {
+            (Mark::Text { edits, width }, Mark::Text { edits: e, width: w }) => edits == e && width == w,
+            (Mark::Book(book), Mark::Book(other)) => Arc::ptr_eq(book, other),
+            _ => matches!((self, other), (Mark::Slides, Mark::Slides)),
+        }
+    }
 }
 
 pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
@@ -153,7 +245,9 @@ impl Session {
             open: Open::from_bytes(name, &bytes)?,
             original: bytes.into(),
             limits,
+            shown: None,
             revision: 0,
+            last_step: 0,
         })
     }
 
@@ -170,35 +264,33 @@ impl Session {
     }
 
     pub fn view(&mut self) -> Result<View, Failure> {
-        self.revision += 1;
-        let content = match &mut self.open {
-            Open::Text(session) => {
-                let layout = session.layout();
-                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+        let mark = self.open.mark()?;
+        let known = self.shown.take().filter(|(shown, _)| shown.same(&mark));
+        let content = match known {
+            Some((_, content)) => content,
+            None => {
+                self.revision += 1;
+                Arc::new(self.open.content(self.limits)?)
             }
-            Open::Book(session) => {
-                let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);
-                Content::Book(BookView::new(book, self.limits.cell_characters))
-            }
-            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
         };
-        Ok(View::new(self.revision, content))
+        self.shown = Some((mark, Arc::clone(&content)));
+        let (can_undo, can_redo) = self.open.history();
+        Ok(View {
+            revision: self.revision,
+            last_step: self.last_step,
+            can_undo,
+            can_redo,
+            content,
+        })
     }
 
-    pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
-        let Change::Cell { page, cell, input } = change;
-        let Open::Book(session) = &mut self.open else {
-            return Err(Failure::Refused);
-        };
-        let book = Arc::clone(&session.doc().map_err(|_| Failure::Refused)?.wb);
-        let sheet = BookView::new(book, 0)
-            .sheet_index(*page)
-            .ok_or(Failure::Refused)?;
-        let input = json!({"sheet": sheet, "cell": cell, "input": input});
-        session
-            .execute("cell.set", input)
-            .map(drop)
-            .map_err(|_| Failure::Refused)
+    pub fn step(&mut self, number: u64, change: &Change) -> Result<(), Refusal> {
+        self.last_step = number;
+        match change {
+            Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
+            Change::Undo => self.open.run("edit.undo"),
+            Change::Redo => self.open.run("edit.redo"),
+        }
     }
 
     pub fn save(&self) -> Result<Saved, Failure> {

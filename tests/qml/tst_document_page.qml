@@ -13,20 +13,20 @@ Item {
     property var waiting: ["letter", "budget", "talk", "locked"]
 
     function checkLetter(page, body) {
-        var gap = Find.named(body, "gap")
+        var copy = Find.named(body, "copy")
         body.hold(40 * body.zoom, 40 * body.zoom)
-        Find.same(gap.copied, "The", "word to copy")
+        Find.same(copy.copied, "The", "word to copy")
         Find.same(body.marks.length, 1, "marks on one word")
         var handle = Find.named(body, "endHandle")
         handle.movedTo(60 * body.zoom, 200 * body.zoom)
-        Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage starts at the held word")
+        Find.same(copy.copied.indexOf("The allotment in spring\n"), 0, "passage starts at the held word")
         var motion = Find.named(body, "motion")
         motion.size = 50
         body.tap(motion.at + 10)
         body.hold(40 * body.zoom, motion.at + 10)
-        Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
+        Find.same(copy.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
         body.tap(motion.at + 60)
-        Find.same(gap.copied, "", "words to copy after dropping them")
+        Find.same(copy.copied, "", "words to copy after dropping them")
     }
 
     function checkBudget(page, body) {
@@ -42,7 +42,7 @@ Item {
         body.hold(x, y)
         Find.same(gap.place, "B3", "cell named in the gap")
         Find.same(gap.content, "820", "what the cell holds")
-        Find.same(gap.copied, "820.00 €", "what the cell shows")
+        Find.same(Find.named(body, "copy").copied, "820.00 €", "what the cell shows")
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
         var sum = (numbers.lines[7].start + 5) * body.zoom
         body.hold(x, sum)

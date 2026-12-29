@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::{desk, heap};
 use office_core::DocumentKind;
-use office_engine::{Engine, Job, Line, News, Place, Request, View};
+use office_engine::{Change, Engine, Job, Line, News, Place, Refusal, Request, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
@@ -32,6 +32,16 @@ pub struct Document {
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
     changed: qt_signal!(),
+    lastStep: qt_property!(i32; NOTIFY stepped),
+    canUndo: qt_property!(bool; NOTIFY stepped),
+    canRedo: qt_property!(bool; NOTIFY stepped),
+    stepped: qt_signal!(),
+    working: qt_property!(bool; NOTIFY workingChanged),
+    workingChanged: qt_signal!(),
+    answered: qt_signal!(step: i32, problem: QString),
+    undo: qt_method!(fn(&mut self) -> i32),
+    redo: qt_method!(fn(&mut self) -> i32),
+    changeCell: qt_method!(fn(&mut self, page: i32, cell: QString, input: QString) -> i32),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -39,6 +49,7 @@ pub struct Document {
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     engine: Option<Engine>,
+    sent: u64,
 }
 
 impl Document {
@@ -100,7 +111,55 @@ impl Document {
         match news {
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
-            News::Changed(..) | News::Saved(_) => {}
+            News::Answered(step, answer) => self.settle(step, answer),
+            News::Saved(_) => {}
+        }
+    }
+
+    fn undo(&mut self) -> i32 {
+        self.send(Change::Undo)
+    }
+
+    fn redo(&mut self) -> i32 {
+        self.send(Change::Redo)
+    }
+
+    fn changeCell(&mut self, page: i32, cell: QString, input: QString) -> i32 {
+        self.send(Change::Cell {
+            page: usize::try_from(page).unwrap_or(usize::MAX),
+            cell: cell.to_string(),
+            input: input.to_string(),
+        })
+    }
+
+    fn send(&mut self, change: Change) -> i32 {
+        let step = self.sent + 1;
+        let taken = self
+            .engine
+            .as_ref()
+            .is_some_and(|engine| engine.send(Job::Step(step, change)));
+        if !taken {
+            return 0;
+        }
+        self.sent = step;
+        self.set_working(true);
+        whole(step)
+    }
+
+    fn settle(&mut self, step: u64, answer: Result<(), Refusal>) {
+        self.set_working(step < self.sent);
+        let problem = match answer {
+            Ok(()) => String::new(),
+            Err(Refusal(reason)) if reason.is_empty() => "refused".to_owned(),
+            Err(Refusal(reason)) => reason,
+        };
+        self.answered(whole(step), problem.into());
+    }
+
+    fn set_working(&mut self, working: bool) {
+        if self.working != working {
+            self.working = working;
+            self.workingChanged();
         }
     }
 
@@ -108,12 +167,20 @@ impl Document {
         if self.status.to_string() == FAILED {
             return;
         }
+        let revision = whole(view.revision);
+        let new = revision != self.revision;
         self.status = READY.into();
-        self.revision = whole(view.revision);
+        self.revision = revision;
         self.pageCount = whole(view.page_count());
         self.firstPage = whole(view.first_page());
+        self.lastStep = whole(view.last_step);
+        self.canUndo = view.can_undo;
+        self.canRedo = view.can_redo;
         desk::publish(self.number, view);
-        self.changed();
+        if new {
+            self.changed();
+        }
+        self.stepped();
     }
 
     fn fail(&mut self, problem: &str) {
@@ -122,6 +189,7 @@ impl Document {
         self.status = FAILED.into();
         self.problem = problem.into();
         self.pageCount = 0;
+        self.set_working(false);
         self.changed();
     }
 

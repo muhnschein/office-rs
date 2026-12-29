@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
-use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View};
+use office_engine::{
+    resave, view_of, Change, Engine, Failure, Job, News, Place, Refusal, Request, Saved, View,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -46,21 +48,27 @@ impl Desk {
         match self.next() {
             News::Shown(view) => view,
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Changed(..) | News::Saved(_) => panic!("expected a view"),
+            News::Answered(..) | News::Saved(_) => panic!("expected a view"),
         }
     }
 
-    fn change(&self, page: usize, cell: &str, input: &str) -> Result<(), Failure> {
+    fn step(&self, number: u64, change: Change) -> (Arc<View>, Result<(), Refusal>) {
+        assert!(self.engine.send(Job::Step(number, change)));
+        let view = self.view();
+        assert_eq!(view.last_step, number);
+        match self.next() {
+            News::Answered(told, answer) if told == number => (view, answer),
+            _ => panic!("expected the answer to the step"),
+        }
+    }
+
+    fn change(&self, page: usize, cell: &str, input: &str) -> (Arc<View>, Result<(), Refusal>) {
         let change = Change::Cell {
             page,
             cell: cell.to_owned(),
             input: input.to_owned(),
         };
-        assert!(self.engine.send(Job::Change(change.clone())));
-        match self.next() {
-            News::Changed(told, outcome) if told == change => outcome,
-            _ => panic!("expected the outcome of the change"),
-        }
+        self.step(1, change)
     }
 
     fn save(&self) -> Saved {
@@ -210,34 +218,78 @@ fn a_change_recalculates_into_a_new_view_and_leaves_the_old_one() {
         (total.text.as_str(), total.input.as_str()),
         ("1,640.00 €", "=B3+C3")
     );
-    desk.change(0, "B3", "1000").unwrap();
-    let after = desk.view();
+    let (after, answer) = desk.change(0, "B3", "1000");
+    assert_eq!(answer, Ok(()));
     assert_eq!(after.revision, before.revision + 1);
     assert_eq!(cell(&after, 0, "D3").text, "1,820.00 €");
     assert_eq!(cell(&after, 0, "D8").text, "2,768.75 €");
     assert_eq!(cell(&before, 0, "D3").text, "1,640.00 €");
-    desk.change(1, "A2", "7").unwrap();
-    assert_eq!(cell(&desk.view(), 1, "B2").text, "49");
+    assert_eq!(cell(&desk.change(1, "A2", "7").0, 1, "B2").text, "49");
 }
 
 #[test]
-fn a_change_that_does_not_fit_is_refused_and_shows_nothing_new() {
+fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     let desk = Desk::open(sample("budget.xlsx"));
-    desk.view();
-    assert_eq!(desk.change(0, "no cell", "1"), Err(Failure::Refused));
-    assert_eq!(desk.change(9, "A1", "1"), Err(Failure::Refused));
-    assert!(desk.news.recv_timeout(Duration::ZERO).is_err());
+    let before = desk.view();
+    let (after, answer) = desk.change(0, "D3", "=SUM(");
+    assert!(!answer.unwrap_err().0.is_empty());
+    assert_eq!(after.revision, before.revision);
+    assert!(!after.can_undo);
+    assert!(desk.change(0, "no cell", "1").1.is_err());
+    assert_eq!(desk.change(9, "A1", "1").1, Err(Refusal::default()));
     let letter = Desk::open(sample("letter.docx"));
     letter.view();
-    assert_eq!(letter.change(0, "A1", "1"), Err(Failure::Refused));
+    assert_eq!(letter.change(0, "A1", "1").1, Err(Refusal::default()));
+    let slides = Desk::open(sample("talk.pptx"));
+    slides.view();
+    assert_eq!(slides.step(1, Change::Undo).1, Err(Refusal::default()));
+}
+
+#[test]
+fn a_changed_cell_can_be_undone_and_done_again() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    let shown = desk.view();
+    assert_eq!((shown.can_undo, shown.can_redo), (false, false));
+    let total = |view: &View| (cell(view, 0, "D3").text, view.can_undo, view.can_redo);
+    let new = || ("1,820.00 €".to_owned(), true, false);
+    assert_eq!(total(&desk.change(0, "B3", "1000").0), new());
+    let (undone, _) = desk.step(2, Change::Undo);
+    assert_eq!(total(&undone), ("1,640.00 €".to_owned(), false, true));
+    assert_eq!(total(&desk.step(3, Change::Redo).0), new());
+    assert!(desk.step(4, Change::Redo).1.is_err());
+}
+
+#[test]
+fn steps_that_wait_together_are_all_answered_after_one_view() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    desk.view();
+    let set = |input: &str| Change::Cell {
+        page: 0,
+        cell: "B3".to_owned(),
+        input: input.to_owned(),
+    };
+    for number in 1..=20 {
+        assert!(desk.engine.send(Job::Step(number, set(&number.to_string()))));
+    }
+    let (mut shown, mut answered) = (0, 0);
+    while answered < 20 {
+        match desk.next() {
+            News::Shown(view) => shown = view.last_step,
+            News::Answered(number, answer) => {
+                assert_eq!((number, answer), (answered + 1, Ok(())));
+                assert!(number <= shown, "answer {number} before the view with it");
+                answered = number;
+            }
+            News::Failed(_) | News::Saved(_) => panic!("expected views and answers"),
+        }
+    }
 }
 
 #[test]
 fn saving_hands_over_the_first_bytes_and_the_changed_document() {
     let desk = Desk::open(sample("budget.xlsx"));
     desk.view();
-    desk.change(0, "B3", "1000").unwrap();
-    desk.view();
+    desk.change(0, "B3", "1000").1.unwrap();
     let saved = desk.save();
     assert_eq!(*saved.original, *std::fs::read(sample("budget.xlsx")).unwrap());
     let folder = tempfile::tempdir().unwrap();
@@ -374,7 +426,7 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
     let crash = move |event| match event {
         News::Shown(_) => panic!("made up"),
         News::Failed(failure) => tell.send(failure).unwrap(),
-        News::Changed(..) | News::Saved(_) => {}
+        News::Answered(..) | News::Saved(_) => {}
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));
