@@ -123,11 +123,10 @@ Item {
                     y: body.slideHeight
                     height: body.labelHeight
                     verticalAlignment: Text.AlignVCenter
-                    visible: body.document.revision > 0 && body.document.notes(slide.number).length > 0
                     font.pixelSize: Theme.fontSizeExtraSmall
                     color: Theme.secondaryColor
                     //% "Notes"
-                    text: qsTrId("office-slide-notes")
+                    text: body.document.revision > 0 && body.document.notes(slide.number).length > 0 ? qsTrId("office-slide-notes") : ""
                 }
             }
         }

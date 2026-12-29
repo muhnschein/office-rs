@@ -31,14 +31,14 @@ Item {
     }
 
     function checkList(list) {
-        var slides = list.children[0].contentItem.children
+        var slides = Find.named(list, "flick").contentItem.children
         var marks = []
         for (var i = 0; i < slides.length; ++i) {
             var mark = Find.named(slides[i], "hasNotes")
             if (mark && slides[i].number < 3)
-                marks[slides[i].number] = mark.visible
+                marks[slides[i].number] = mark.text
         }
-        Find.same(marks.join(), "false,true,true", "slides marked as having notes")
+        Find.same(marks.join(), ",Notes,Notes", "slides marked as having notes")
         var touch = Find.named(list, "touch")
         touch.tapped(10, list.top(1) + 5)
         Find.same(pageStack.pushed, slidePage.toString(), "page behind a tapped slide")
