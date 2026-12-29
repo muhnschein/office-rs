@@ -26,7 +26,7 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 ## Recent files
 
 - `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
-- Place in text = paragraph and letter at top of the screen, so it holds at another width. Sheets, slides: page number plus distance in page units. File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns.
+- Place in text = paragraph and letter in the middle of the top line (a big first letter at the margin spans many lines), so it holds at another width. Sheets, slides: page number plus distance in page units. File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns.
 - `RecentFiles` (`office-core`) keeps newest 50 in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself.
 - Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once.
 - `Recent` (QML singleton, list model) follows that list one event-loop turn later: Silica can call back into it while a row goes.

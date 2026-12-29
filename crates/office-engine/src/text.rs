@@ -82,7 +82,8 @@ impl TextView {
             y,
             ..Spot::default()
         };
-        let Some(hit) = self.layout.hit(page, 0.0, y as f32, StoryRef::Body) else {
+        let middle = self.page_size(page).0 / 2.0;
+        let Some(hit) = self.layout.hit(page, middle as f32, y as f32, StoryRef::Body) else {
             return start;
         };
         let Some(caret) = self.layout.caret(&hit) else {

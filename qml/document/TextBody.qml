@@ -28,6 +28,9 @@ Item {
     }
 
     function moveTo(page, x, y) {
+        motion.reset()
+        from = undefined
+        to = undefined
         var last = Math.max(0, flick.contentHeight - flick.height)
         flick.contentY = y > 0 ? Math.min(last, header.height + y * zoom) : 0
         keep()
@@ -74,9 +77,10 @@ Item {
     Connections {
         target: body.document
         onRevisionChanged: {
-            body.drop()
             var at = body.document.kept()
-            if (at.page !== undefined)
+            if (at.page === undefined)
+                body.drop()
+            else
                 body.moveTo(at.page, at.x, at.y)
         }
     }
@@ -102,6 +106,7 @@ Item {
         PageHeader {
             id: header
 
+            objectName: "header"
             title: body.title
         }
         Item {

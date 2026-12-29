@@ -20,9 +20,12 @@ Item {
     }
 
     function turn(page, body) {
-        body.moveTo(0, 0, 400)
-        var y = body.position().y
-        turned = { body: body, word: body.document.place(0, 0, y + 1, 0, y + 1).text, before: y }
+        var held = { text: "" }
+        for (var y = 400; !/^[a-z]{4,}$/.test(held.text); y += 5)
+            held = body.document.place(0, 106, y, 106, y)
+        body.moveTo(0, 0, held.areas[0].y + 1)
+        turned = { body: body, word: held.text, before: body.position().y }
+        page.height = 540
         page.width = 960
     }
 
@@ -33,6 +36,9 @@ Item {
         var y = body.position().y
         var line = body.document.place(0, 0, y + 1, 1000, y + 1).text
         Find.same(line.indexOf(turned.word) >= 0, true, turned.word + " on top after turning, in " + line)
+        var header = Find.named(body, "header").height
+        var paper = Math.ceil(body.document.pageHeight(0) * body.zoom)
+        Find.same(Find.named(body, "flick").contentHeight, header + paper, "height to scroll after turning")
         Find.same(y < turned.before - 20, true, "place moved up in a wider letter")
         turned = null
     }
@@ -64,7 +70,9 @@ Item {
     function checkBudget(page, body) {
         comesBack(body, 1, 0, 300, "place on the second sheet")
         body.moveTo(0, 0, 1e6)
-        Find.same(Find.named(body, "grid").contentY, 0, "scroll position past the end of a short sheet")
+        var sheet = Find.named(body, "grid")
+        Find.same(sheet.contentY, sheet.contentHeight - sheet.height, "scroll position past the end of a sheet")
+        body.moveTo(0, 0, 0)
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")

@@ -22,7 +22,7 @@ ApplicationWindow {
             Find.same(text(list, 1, "description"), "Memory card not inserted", "line of a file on a card")
             Find.same(text(list, 2, "name"), "Spring.meeting.pptx", "name of the last file")
             Find.same(Find.named(current, "empty").enabled, false, "hint of an empty list beside files")
-            Find.same(Find.named(current, "clear").visible, true, "menu entry to clear the list")
+            Find.same(Find.named(current, "clear").wanted, true, "menu entry to clear the list")
             row(list, 1).clicked(null)
             return true
         },
@@ -82,7 +82,7 @@ ApplicationWindow {
             if (list.count > 0)
                 return false
             Find.same(Find.named(current, "empty").enabled, true, "hint of an empty list")
-            Find.same(Find.named(current, "clear").visible, false, "menu entry to clear an empty list")
+            Find.same(Find.named(current, "clear").wanted, false, "menu entry to clear an empty list")
             reachedEnd = true
             return true
         }
@@ -104,7 +104,7 @@ ApplicationWindow {
         repeat: true
         running: !window.reachedEnd
         onTriggered: {
-            if (window.current && !pageStack.busy && window.steps[window.step]())
+            if (window.current && !pageStack.busy && window.steps[window.step]()) 
                 ++window.step
         }
     }

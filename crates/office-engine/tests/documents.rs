@@ -333,7 +333,7 @@ fn text_that_spills_is_drawn_whole_across_tiles() {
 fn the_place_in_a_letter_is_found_again_at_any_width() {
     let desk = Desk::open(sample("letter.docx"));
     let wide = desk.view();
-    let words = |view: &View, y: f64, end: f64| view.place(0, (0.0, y), (end, y)).unwrap().text;
+    let words = |view: &View, y: f64, from: f64, end: f64| view.place(0, (from, y), (end, y)).map(|place| place.text);
     let height = wide.page_size(0).1;
     let spots: Vec<_> = (0..height as u32).step_by(23).map(f64::from).collect();
     for y in &spots {
@@ -349,11 +349,13 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
         spot.y = 1.0;
         let there = narrow.find(&spot).unwrap().2;
         let here = wide.find(&spot).unwrap().2;
-        let (line, word) = (words(&narrow, there, 200.0), words(&wide, here, 0.0));
-        assert!(line.contains(&word), "{y}: {line} has no {word}");
-        moved += u32::from((there - here).abs() > 100.0);
+        if let Some(word) = words(&wide, here, 200.0, 200.0) {
+            let line = words(&narrow, there, 0.0, 200.0).unwrap();
+            assert!(line.contains(&word), "{y}: {line} has no {word}");
+            moved += u32::from((there - here).abs() > 100.0);
+        }
     }
-    assert!(moved > 10);
+    assert!(moved > 50);
 }
 
 #[test]

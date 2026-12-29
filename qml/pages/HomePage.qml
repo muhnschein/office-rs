@@ -77,6 +77,15 @@ Page {
             title: qsTrId("office-home-title")
         }
         delegate: RecentFile {
+            path: model.path
+            fileName: model.fileName
+            kind: model.kind
+            place: model.place
+            presence: model.presence
+            page: model.page
+            pages: model.pages
+            seen: model.seen
+            now: list.now
             onClicked: homePage.open(path, fileName)
         }
 
@@ -88,7 +97,9 @@ Page {
             }
             MenuItem {
                 objectName: "clear"
-                visible: list.count > 0
+                readonly property bool wanted: list.count > 0
+
+                visible: wanted
                 //% "Clear list"
                 text: qsTrId("office-home-menu-clear")
                 onClicked: homePage.clear()

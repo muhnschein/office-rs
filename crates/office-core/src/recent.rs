@@ -384,6 +384,14 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_can_not_be_looked_at_is_not_called_missing() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("circle.docx");
+        std::os::unix::fs::symlink(&path, &path).unwrap();
+        assert_eq!(Presence::of(&path), Presence::Here);
+    }
+
+    #[test]
     fn names_shown_to_qml_stay_the_same() {
         let names = [Presence::Here, Presence::Gone, Presence::CardOut].map(Presence::name);
         assert_eq!(names, ["here", "gone", "card-out"]);

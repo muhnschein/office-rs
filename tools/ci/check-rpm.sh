@@ -76,9 +76,9 @@ if sb2 -t "$TARGET" ldd "/usr/bin/$name" | grep 'not found'; then
 fi
 
 qml_check() {
-    sb2 -t "$TARGET" env HOME="$work/home" QT_QPA_PLATFORM=minimal "/usr/bin/$name" --qml-check "$@"
+    sb2 -t "$TARGET" env HOME="$PWD/.home" QT_QPA_PLATFORM=minimal "/usr/bin/$name" --qml-check "$@"
 }
-data=$work/home/.local/share/io.github.muhnschein/kirjo
+data=$PWD/.home/.local/share/io.github.muhnschein/kirjo
 mkdir -p "$data"
 shipped=$(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name '*.qml' | sort | sed 's|^|/|')
 qml_check $shipped || fail "shipped QML does not load on the target"

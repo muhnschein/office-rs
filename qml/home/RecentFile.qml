@@ -6,6 +6,15 @@ import Kirjo 1.0
 ListItem {
     id: item
 
+    property string path
+    property string fileName
+    property string kind
+    property string place
+    property string presence: "here"
+    property int page
+    property int pages
+    property real seen
+    property date now: new Date()
     readonly property var types: ({
         text: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         sheet: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -27,7 +36,7 @@ ListItem {
         return qsTrId("office-recent-text")
     }
 
-    function timeText(now) {
+    function timeText() {
         var then = new Date(seen * 1000)
         var days = Math.round((midnight(now) - midnight(then)) / 86400000)
         if (days === 0)
@@ -44,7 +53,7 @@ ListItem {
         return new Date(date.getFullYear(), date.getMonth(), date.getDate())
     }
 
-    function describe(now) {
+    function describe() {
         switch (presence) {
         case "gone":
             //% "File not found"
@@ -53,7 +62,7 @@ ListItem {
             //% "Memory card not inserted"
             return qsTrId("office-recent-card-out")
         default:
-            var parts = { "%1": placeText(), "%2": timeText(now) }
+            var parts = { "%1": placeText(), "%2": timeText() }
             //% "%1, %2"
             return qsTrId("office-recent-place-and-time").replace(/%[12]/g, function(part) { return parts[part] })
         }
@@ -87,7 +96,7 @@ ListItem {
             verticalCenter: parent.verticalCenter
         }
         opacity: item.missing ? Theme.opacityLow : 1
-        source: Theme.iconForMimeType(item.types[kind]) + (item.highlighted ? "?" + Theme.highlightColor : "")
+        source: Theme.iconForMimeType(item.types[item.kind]) + (item.highlighted ? "?" + Theme.highlightColor : "")
     }
     Column {
         anchors {
@@ -104,7 +113,7 @@ ListItem {
             width: parent.width
             truncationMode: TruncationMode.Fade
             textFormat: Text.PlainText
-            text: fileName
+            text: item.fileName
         }
         Label {
             objectName: "description"
@@ -113,7 +122,7 @@ ListItem {
             textFormat: Text.PlainText
             font.pixelSize: Theme.fontSizeSmall
             color: item.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
-            text: item.describe(item.ListView.view.now)
+            text: item.describe()
         }
     }
 }

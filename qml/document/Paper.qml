@@ -13,8 +13,8 @@ Item {
     property real gapAt
     property real gapSize
     readonly property bool open: !!document && document.revision > 0
-    readonly property real fullWidth: open ? Math.ceil(document.pageWidth(page) * zoom) : 0
-    readonly property real fullHeight: open ? Math.ceil(document.pageHeight(page) * zoom) : 0
+    readonly property real fullWidth: open && document.revision ? Math.ceil(document.pageWidth(page) * zoom) : 0
+    readonly property real fullHeight: open && document.revision ? Math.ceil(document.pageHeight(page) * zoom) : 0
 
     clip: true
 
