@@ -1,4 +1,4 @@
-# office-rs
+# Kirjo
 
 *Office suite for Sailfish OS, aimed at Jolla's Harbour store.*
 
@@ -45,10 +45,10 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 
 - Sailfish OS 5.2+, aarch64, Qt 5.6, Silica.
 - Harbour validator is authority; CI runs it on every RPM. Rules design leans on:
-  - Files only under `/usr/bin/harbour-office-rs`, `/usr/share/harbour-office-rs/`, desktop file, icons.
+  - Files only under `/usr/bin/harbour-kirjo`, `/usr/share/harbour-kirjo/`, desktop file, icons.
   - Links only libraries on Harbour's list; `tools/ci/check-rpm.sh` names those in use. No RPATH. Rest static Rust.
-  - QML imports only from Harbour's allowed list; own module `OfficeRs`.
-  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-office-rs/build.rs` exports it.
+  - QML imports only from Harbour's allowed list; own module `Kirjo`.
+  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-kirjo/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
 
 ## Sandbox
