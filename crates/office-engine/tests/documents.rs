@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::unwrap_used, clippy::panic)]
+use deckcraft_engine::model::ShapeKind;
+use office_core::tiles::{Tile, TILE};
+use office_core::Limits;
+use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::time::Duration;
+
+const HANG: Duration = Duration::from_secs(120);
+const WHITE: [u8; 4] = [255; 4];
+
+struct Desk {
+    engine: Engine,
+    news: Receiver<News>,
+}
+
+fn sample(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/documents")
+        .join(name)
+}
+
+fn request(path: PathBuf) -> Request {
+    Request {
+        path,
+        width: 400.0,
+        limits: Limits::for_memory(0),
+        on_start: || {},
+    }
+}
+
+impl Desk {
+    fn open(path: PathBuf) -> Desk {
+        let (tell, news) = channel();
+        let engine = Engine::open(request(path), move |event| tell.send(event).unwrap_or_default()).unwrap();
+        Desk { engine, news }
+    }
+
+    fn next(&self) -> News {
+        self.news.recv_timeout(HANG).unwrap()
+    }
+
+    fn view(&self) -> Arc<View> {
+        match self.next() {
+            News::Shown(view) => view,
+            News::Failed(failure) => panic!("{failure:?}"),
+            News::Changed(..) | News::Saved(_) => panic!("expected a view"),
+        }
+    }
+
+    fn change(&self, page: usize, cell: &str, input: &str) -> Result<(), Failure> {
+        let change = Change::Cell {
+            page,
+            cell: cell.to_owned(),
+            input: input.to_owned(),
+        };
+        assert!(self.engine.send(Job::Change(change.clone())));
+        match self.next() {
+            News::Changed(told, outcome) if told == change => outcome,
+            _ => panic!("expected the outcome of the change"),
+        }
+    }
+
+    fn save(&self) -> Saved {
+        assert!(self.engine.send(Job::Save));
+        match self.next() {
+            News::Saved(saved) => saved.unwrap(),
+            _ => panic!("expected the saved bytes"),
+        }
+    }
+}
+
+fn failure(path: PathBuf) -> Failure {
+    match Desk::open(path).next() {
+        News::Failed(failure) => failure,
+        _ => panic!("expected a failure"),
+    }
+}
+
+fn failure_of_bytes(name: &str, bytes: &[u8]) -> Failure {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(name);
+    std::fs::write(&path, bytes).unwrap();
+    failure(path)
+}
+
+fn cell(view: &View, page: usize, name: &str) -> Place {
+    let (width, height) = view.page_size(page);
+    let letters = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    let find = |lines: Vec<office_engine::Line>, name: &str| {
+        let line = lines.into_iter().find(|line| line.name == name).unwrap();
+        line.start + line.size / 2.0
+    };
+    let x = find(view.columns(page, 0.0, width), letters);
+    let y = find(view.rows(page, 0.0, height), &name[letters.len()..]);
+    view.place(page, (x, y), (x, y)).unwrap()
+}
+
+fn colour_at(view: &View, page: usize, zoom: f64, x: f64, y: f64) -> [u8; 4] {
+    let (x, y) = ((x * zoom) as u32, (y * zoom) as u32);
+    let tile = Tile {
+        column: x / TILE,
+        row: y / TILE,
+    };
+    let raster = view.paint(page, zoom, tile);
+    raster.pixel(x % TILE, y % TILE).unwrap()
+}
+
+fn inked(view: &View, page: usize, zoom: f64, tile: Tile) -> usize {
+    let raster = view.paint(page, zoom, tile);
+    raster
+        .rgba
+        .chunks_exact(4)
+        .filter(|pixel| *pixel != WHITE)
+        .count()
+}
+
+#[test]
+fn a_letter_becomes_one_page_as_wide_as_asked() {
+    let desk = Desk::open(sample("letter.docx"));
+    let wide = desk.view();
+    assert_eq!(
+        (wide.page_count(), wide.first_page(), wide.page_name(0)),
+        (1, 0, "")
+    );
+    assert_eq!(wide.page_size(0).0, 400.0);
+    assert!(wide.columns(0, 0.0, 400.0).is_empty() && wide.rows(0, 0.0, 400.0).is_empty());
+    for width in [500.0, 250.0] {
+        assert!(desk.engine.send(Job::Width(width)));
+    }
+    let mut narrow = desk.view();
+    while narrow.page_size(0).0 != 250.0 {
+        narrow = desk.view();
+    }
+    assert!(narrow.revision > wide.revision);
+    assert!(narrow.page_size(0).1 > wide.page_size(0).1);
+    assert_eq!(wide.page_size(0).0, 400.0);
+}
+
+#[test]
+fn an_unusable_or_equal_width_changes_nothing() {
+    let desk = Desk::open(sample("letter.docx"));
+    let shown = desk.view();
+    for width in [400.0, 0.0, -5.0, f64::NAN] {
+        assert!(desk.engine.send(Job::Width(width)));
+        assert_eq!(
+            desk.save().original.len(),
+            std::fs::metadata(sample("letter.docx")).unwrap().len() as usize
+        );
+    }
+    assert!(desk.news.try_recv().is_err());
+    assert_eq!(shown.revision, 1);
+}
+
+#[test]
+fn a_word_under_the_finger_is_found_and_grows_to_a_passage() {
+    let desk = Desk::open(sample("letter.docx"));
+    let view = desk.view();
+    let title = view.place(0, (40.0, 40.0), (40.0, 40.0)).unwrap();
+    assert_eq!(title.text, "The");
+    let word = &title.areas[0];
+    assert!(word.x < 40.0 && 40.0 < word.right() && word.y < 40.0 && 40.0 < word.bottom());
+    let below = (60.0, 200.0);
+    let passage = view.place(0, (40.0, 40.0), below).unwrap();
+    assert!(
+        passage
+            .text
+            .starts_with("The allotment in spring\nBeds are dug over in March"),
+        "{}",
+        passage.text
+    );
+    assert!(passage.areas.len() > 3);
+    assert!(!title.turned && !passage.turned);
+    let upwards = view.place(0, below, (40.0, 40.0)).unwrap();
+    assert!(upwards.turned);
+    assert_eq!((upwards.text, upwards.areas), (passage.text, passage.areas));
+    assert_eq!(view.place(7, (40.0, 40.0), (40.0, 40.0)), None);
+}
+
+#[test]
+fn a_workbook_lists_its_visible_sheets() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    let view = desk.view();
+    assert_eq!((view.page_count(), view.first_page()), (2, 0));
+    assert_eq!(
+        (view.page_name(0), view.page_name(1), view.page_name(2)),
+        ("Budget", "Rows", "")
+    );
+    let title = cell(&view, 0, "C1");
+    assert_eq!(
+        (title.name.as_str(), title.text.as_str()),
+        ("A1", "Household budget")
+    );
+    let columns = view.columns(0, 0.0, title.areas[0].width - 1.0);
+    let names: Vec<&str> = columns.iter().map(|line| line.name.as_str()).collect();
+    assert_eq!(names, ["A", "B", "C", "D"]);
+    assert_eq!(columns[1].start, columns[0].size);
+    let last = view.rows(1, 0.0, f64::MAX).pop().unwrap();
+    assert_eq!(last.start + last.size, view.page_size(1).1);
+    assert!(last.name.parse::<u32>().unwrap() > 501, "{}", last.name);
+    assert_eq!(view.place(0, (0.0, 0.0), (-1.0, 5.0)), None);
+    assert_eq!(view.place(0, (0.0, 0.0), (5.0, f64::MAX)), None);
+}
+
+#[test]
+fn a_change_recalculates_into_a_new_view_and_leaves_the_old_one() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    let before = desk.view();
+    let total = cell(&before, 0, "D3");
+    assert_eq!(
+        (total.text.as_str(), total.input.as_str()),
+        ("1,640.00 €", "=B3+C3")
+    );
+    desk.change(0, "B3", "1000").unwrap();
+    let after = desk.view();
+    assert_eq!(after.revision, before.revision + 1);
+    assert_eq!(cell(&after, 0, "D3").text, "1,820.00 €");
+    assert_eq!(cell(&after, 0, "D8").text, "2,768.75 €");
+    assert_eq!(cell(&before, 0, "D3").text, "1,640.00 €");
+    desk.change(1, "A2", "7").unwrap();
+    assert_eq!(cell(&desk.view(), 1, "B2").text, "49");
+}
+
+#[test]
+fn a_change_that_does_not_fit_is_refused_and_shows_nothing_new() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    desk.view();
+    assert_eq!(desk.change(0, "no cell", "1"), Err(Failure::Refused));
+    assert_eq!(desk.change(9, "A1", "1"), Err(Failure::Refused));
+    assert!(desk.news.recv_timeout(Duration::ZERO).is_err());
+    let letter = Desk::open(sample("letter.docx"));
+    letter.view();
+    assert_eq!(letter.change(0, "A1", "1"), Err(Failure::Refused));
+}
+
+#[test]
+fn saving_hands_over_the_first_bytes_and_the_changed_document() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    desk.view();
+    desk.change(0, "B3", "1000").unwrap();
+    desk.view();
+    let saved = desk.save();
+    assert_eq!(*saved.original, *std::fs::read(sample("budget.xlsx")).unwrap());
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("again.xlsx");
+    std::fs::write(&path, &saved.written).unwrap();
+    assert_eq!(cell(&Desk::open(path).view(), 0, "D3").text, "1,820.00 €");
+}
+
+#[test]
+fn an_unchanged_document_is_written_the_same_each_time() {
+    for name in ["letter.docx", "budget.xlsx", "talk.pptx"] {
+        let bytes = std::fs::read(sample(name)).unwrap();
+        let desk = Desk::open(sample(name));
+        desk.view();
+        assert!(resave(name, &bytes).unwrap() == desk.save().written, "{name}");
+    }
+    assert_eq!(resave("letter.odt", b""), Err(Failure::Unknown));
+}
+
+#[test]
+fn a_sound_in_a_slide_is_kept_when_saving() {
+    let bytes = include_bytes!("../../../tests/documents/sound.pptx");
+    let sound = |bytes: &[u8]| {
+        let (slides, _) = deckcraft_engine::cmd::file::open_checked("sound.pptx", bytes).unwrap();
+        slides.slides[0]
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.kind {
+                ShapeKind::Media(sound) if !sound.video => {
+                    slides.media(sound.media).map(|item| item.data.clone())
+                }
+                _ => None,
+            })
+    };
+    let first = sound(bytes);
+    assert!(first.as_ref().is_some_and(|data| data.starts_with(b"RIFF")));
+    assert_eq!(sound(&resave("sound.pptx", bytes).unwrap()), first);
+}
+
+#[test]
+fn slides_are_pages_of_one_size() {
+    let desk = Desk::open(sample("talk.pptx"));
+    let view = desk.view();
+    assert_eq!(view.page_count(), 3);
+    let (width, height) = view.page_size(0);
+    assert!((width / height - 16.0 / 9.0).abs() < 0.001);
+    assert_eq!(view.place(0, (9.0, 9.0), (9.0, 9.0)), None);
+}
+
+#[test]
+fn colours_land_where_the_file_puts_them() {
+    let book = Desk::open(sample("budget.xlsx")).view();
+    let near_corner = |name: &str| {
+        let area = cell(&book, 0, name).areas[0];
+        colour_at(&book, 0, 2.0, area.right() - 1.5, area.y + 2.0)
+    };
+    assert_eq!(near_corner("A2"), [0x1F, 0x4E, 0x78, 255]);
+    assert_eq!(near_corner("B3"), [0xFF, 0xC7, 0xCE, 255]);
+    assert_eq!(near_corner("B4"), WHITE);
+    let slides = Desk::open(sample("talk.pptx")).view();
+    assert_eq!(colour_at(&slides, 2, 1.5, 200.0, 200.0), [0xF2, 0xB1, 0x34, 255]);
+    assert_eq!(colour_at(&slides, 1, 1.5, 5.0, 5.0), WHITE);
+}
+
+#[test]
+fn neighbouring_tiles_fit_together() {
+    for (name, zoom) in [("letter.docx", 2.0), ("budget.xlsx", 2.0), ("talk.pptx", 1.0)] {
+        let view = Desk::open(sample(name)).view();
+        let first = view.paint(0, zoom, Tile { column: 0, row: 0 });
+        assert_eq!((first.width, first.height), (TILE, TILE), "{name}");
+        assert!(inked(&view, 0, zoom, Tile { column: 0, row: 0 }) > 1000, "{name}");
+        let (width, height) = view.page_size(0);
+        let columns = (width * zoom).ceil() as u32;
+        let last = Tile {
+            column: (columns - 1) / TILE,
+            row: 0,
+        };
+        assert_eq!(
+            view.paint(0, zoom, last).width,
+            columns - last.column * TILE,
+            "{name}"
+        );
+        let beyond = Tile {
+            column: 0,
+            row: (height * zoom) as u32 / TILE + 1,
+        };
+        assert_eq!(
+            view.paint(0, zoom, beyond),
+            office_engine::Raster::default(),
+            "{name}"
+        );
+        assert_eq!(
+            view.paint(99, zoom, Tile { column: 0, row: 0 }),
+            office_engine::Raster::default(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn text_that_spills_is_drawn_whole_across_tiles() {
+    let view = Desk::open(sample("budget.xlsx")).view();
+    let remark = cell(&view, 0, "A10").areas[0];
+    let zoom = f64::from(TILE) / (remark.right() + 40.0);
+    let row = (remark.y * zoom) as u32 / TILE;
+    let raster = view.paint(0, zoom, Tile { column: 1, row });
+    let dark = (0..raster.height).any(|y| (0..TILE / 4).any(|x| raster.pixel(x, y).unwrap()[0] < 60));
+    assert!(dark);
+}
+
+#[test]
+fn files_that_cannot_be_opened_say_why() {
+    let folder = tempfile::tempdir().unwrap();
+    assert_eq!(failure(sample("nothing.odt")), Failure::Unknown);
+    assert_eq!(failure(sample("missing.docx")), Failure::Unreadable);
+    let directory = folder.path().join("folder.docx");
+    std::fs::create_dir(&directory).unwrap();
+    assert_eq!(failure(directory), Failure::Unreadable);
+    for name in ["a.docx", "a.xlsx", "a.pptx"] {
+        assert_eq!(
+            failure_of_bytes(name, b"PK\x03\x04 not a document"),
+            Failure::Damaged,
+            "{name}"
+        );
+    }
+    for name in ["locked.docx", "locked.xlsx", "locked.pptx"] {
+        assert_eq!(failure(sample(name)), Failure::Locked, "{name}");
+    }
+}
+
+#[test]
+fn a_file_over_the_limit_is_not_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("huge.docx");
+    let most = Limits::for_memory(0).file_bytes;
+    std::fs::File::create(&path).unwrap().set_len(most + 1).unwrap();
+    assert_eq!(failure(path.clone()), Failure::TooLarge);
+    std::fs::File::create(&path).unwrap().set_len(1024).unwrap();
+    assert_eq!(failure(path), Failure::Damaged);
+}
+
+#[test]
+fn a_pipe_does_not_keep_the_reader_waiting() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("pipe.docx");
+    let made = std::process::Command::new("mkfifo").arg(&path).status().unwrap();
+    assert!(made.success());
+    assert_eq!(failure(path), Failure::Unreadable);
+}
+
+#[test]
+fn a_crash_while_working_is_told_as_a_damaged_document() {
+    let (tell, news) = channel();
+    let crash = move |event| match event {
+        News::Shown(_) => panic!("made up"),
+        News::Failed(failure) => tell.send(failure).unwrap(),
+        News::Changed(..) | News::Saved(_) => {}
+    };
+    let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
+    assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));
+    while engine.send(Job::Save) {
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
+    for name in ["letter.docx", "budget.xlsx", "talk.pptx"] {
+        let whole = std::fs::read(sample(name)).unwrap();
+        for part in 0..12 {
+            let at = whole.len() * part / 12;
+            let mut scrambled = whole.clone();
+            scrambled[at] ^= 0x55;
+            for bytes in [&whole[..at], &scrambled[..]] {
+                if let Ok(view) = view_of(name, bytes, Limits::for_memory(0)) {
+                    view.paint(0, 0.5, Tile { column: 0, row: 0 });
+                }
+            }
+        }
+    }
+}

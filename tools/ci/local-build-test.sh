@@ -51,15 +51,19 @@ echo stale > "$work/lifted/stale"
 lift "$work/lifted"
 result "an SDK lifted earlier is replaced" "$(ls "$work/lifted/stale" 2> /dev/null)" ""
 result "a lift that broke off can be started again" "$(cat "$work/lifted/lifted-from")" unfinished
+echo "image target" > "$work/lifted/lifted-from"
+echo ready > "$work/lifted/ready"
+lift "$work/lifted"
+result "the right SDK is not lifted again" "$? $(cat "$work/lifted/ready" 2> /dev/null)" "0 ready"
 
 tree=$work/tree
-mkdir -p "$tree/tools/ci" "$tree/tests/qml" "$tree/qml" "$tree/doc" "$tree/RPMS"
+mkdir -p "$tree/tools/ci" "$tree/tests/qml" "$tree/tests/documents" "$tree/qml" "$tree/doc" "$tree/RPMS"
 cp "$root/tools/ci/check-rpm.sh" "$tree/tools/ci/"
-touch "$tree/doc/harbour-warnings.md" "$tree/RPMS/harbour-office-rs-0.1.0-1.aarch64.rpm" \
-    "$tree/RPMS/harbour-office-rs-0.2.0-1.aarch64.rpm"
-echo harbour-office-rs-0.1.0-1.aarch64.rpm > "$tree/RPMS/newest"
+touch "$tree/doc/harbour-warnings.md" "$tree/RPMS/harbour-kirjo-0.1.0-1.aarch64.rpm" \
+    "$tree/RPMS/harbour-kirjo-0.2.0-1.aarch64.rpm"
+echo harbour-kirjo-0.1.0-1.aarch64.rpm > "$tree/RPMS/newest"
 PATH="$work/bin:$PATH" SDK_IMAGE=image TARGET=target "$tree/tools/ci/check-rpm.sh" > /dev/null
-result "only the RPM built last is checked" "$(cat "$CHECKED")" harbour-office-rs-0.1.0-1.aarch64.rpm
+result "only the RPM built last is checked" "$(cat "$CHECKED")" harbour-kirjo-0.1.0-1.aarch64.rpm
 
 mkdir "$work/no-rustup"
 cp "$work/bin/sudo" "$work/no-rustup/"

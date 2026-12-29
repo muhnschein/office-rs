@@ -1,9 +1,11 @@
 [package]
-name = "office-rs-fuzz"
-version = "0.0.0"
-edition = "2021"
-license = "LGPL-2.1-or-later"
-publish = false
+name = "office-fuzz"
+description = "Feeds damaged files to the app's readers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [package.metadata]
 cargo-fuzz = true
@@ -11,7 +13,16 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 keep = { path = "../crates/keep" }
-zip = { version = "9", default-features = false }
+office-core = { path = "../crates/office-core" }
+office-engine = { path = "../crates/office-engine" }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[[bin]]
+name = "open"
+path = "fuzz_targets/open.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "save"
@@ -19,5 +30,3 @@ path = "fuzz_targets/save.rs"
 test = false
 doc = false
 bench = false
-
-[workspace]

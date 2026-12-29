@@ -3,6 +3,11 @@
 #![allow(non_snake_case)]
 
 pub mod app;
+mod desk;
+mod document;
+pub mod heap;
+mod page_view;
+mod paper;
 mod qml_check;
 mod start;
 mod translation;
@@ -12,10 +17,12 @@ pub use start::run;
 
 use std::ffi::{CStr, CString};
 
-const QML_URI: &CStr = c"OfficeRs";
+const QML_URI: &CStr = c"Kirjo";
 
 pub fn register_types() {
     qmetaobject::qml_register_singleton_type::<app::App>(QML_URI, 1, 0, c"App");
+    qmetaobject::qml_register_type::<document::Document>(QML_URI, 1, 0, c"Document");
+    qmetaobject::qml_register_type::<page_view::PageView>(QML_URI, 1, 0, c"PageView");
 }
 
 fn c_string(text: &str) -> CString {

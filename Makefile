@@ -11,22 +11,29 @@ export LUPDATE LRELEASE
 
 export QT_QPA_PLATFORM ?= offscreen
 
-.PHONY: check fmt-check comments-check notices-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths fuzz rpm check-rpm clean
+.PHONY: engines check fmt-check comments-check notices-check version-check changelog-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths fuzz realfiles realfiles-phone rpm check-rpm clean
 
-check: fmt-check comments-check notices-check version-check translations-check clippy test
+engines:
+	./tools/engines.sh
+
+check: fmt-check comments-check notices-check version-check changelog-check translations-check clippy test
 
 fmt-check:
-	$(CARGO) fmt --all -- --check
+	$(CARGO) fmt -- --check
 
 comments-check:
 	python3 tools/no_comments_test.py
 	python3 tools/no_comments.py
 
-notices-check:
+notices-check: engines
 	python3 tools/third_party_notices_test.py
 
 version-check:
 	./tools/version-check.sh
+
+changelog-check:
+	python3 tools/changelog_test.py
+	python3 tools/changelog.py --check
 
 translations:
 	$(LUPDATE) qml -ts translations/*.ts
@@ -34,10 +41,10 @@ translations:
 translations-check:
 	./tools/translations-check.sh
 
-clippy:
+clippy: engines
 	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
 
-test:
+test: engines
 	@if command -v cargo-nextest > /dev/null 2>&1; then \
 		$(CARGO) nextest run --locked --workspace; \
 	else \
@@ -46,25 +53,30 @@ test:
 	fi
 
 ci-scripts-check:
+	./tools/engines_test.sh
+	./tools/realfiles_test.sh
 	./tools/ci/changes-test.sh
 	./tools/ci/passed-test.sh
 	./tools/ci/local-build-test.sh
+	./tools/ci/verify-rpm-test.sh
+	./tools/ci/fuzz-test.sh
 	./tools/ci/codeql-query-tests-test.sh
 	./tools/ci/apt-install-selftest.sh
 	./tools/ci/memory-cap-selftest.sh
 
-coverage:
+coverage: engines
 	mkdir -p coverage
 	$(CARGO) llvm-cov --locked --workspace --lcov --output-path coverage/lcov.info
 	python3 -m coverage run --data-file=coverage/python.data --include='tools/*' tools/no_comments_test.py
 	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/third_party_notices_test.py
+	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/changelog_test.py
 	python3 -m coverage xml --data-file=coverage/python.data -o coverage/python.xml
 
 MUTANTS_DIFF ?= mutants.diff
 MUTANTS_PATHS = crates/office-core/src crates/keep/src
-MUTANTS_ARGS = --no-shuffle -j 4 --timeout 300 --test-tool nextest -p office-core -p keep --in-diff $(MUTANTS_DIFF)
+MUTANTS_ARGS = --gitignore false --no-shuffle -j 4 --timeout 300 --test-tool nextest -p office-core -p keep --in-diff $(MUTANTS_DIFF)
 
-mutants-diff:
+mutants-diff: engines
 	@test -s $(MUTANTS_DIFF) || { echo "mutants-diff: nothing to mutate in $(MUTANTS_DIFF)"; exit 0; }; \
 	CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=none NEXTEST_PROFILE=mutants $(CARGO) mutants $(MUTANTS_ARGS)
 
@@ -73,10 +85,23 @@ mutants-paths:
 
 FUZZ_SECONDS ?= 60
 
-fuzz:
-	$(CARGO) +nightly fuzz run save -- -max_total_time=$(FUZZ_SECONDS) -max_len=40000 -timeout=10
+fuzz: engines
+	./tools/ci/fuzz.sh $(FUZZ_SECONDS)
 
-rpm:
+REALFILES = target/realfiles
+SDK_CROSS_DIR ?= build-sdk-cross
+
+realfiles: engines
+	./tools/realfiles.sh $(REALFILES)/files
+	mkdir -p $(REALFILES)/pictures
+	CARGO_PROFILE_RELEASE_LTO=off $(CARGO) run --release --locked -p realfiles -- \
+		all tests/realfiles/manifest.tsv $(REALFILES)/files $(REALFILES)/pictures
+
+realfiles-phone: engines
+	./tools/ci/lift-sdk.sh "$(SDK_IMAGE)" "$(TARGET)" $(SDK_CROSS_DIR)
+	./tools/ci/cross-build.sh $(SDK_CROSS_DIR) prebuilt realfiles
+
+rpm: engines
 	./tools/ci/build-rpm.sh
 
 check-rpm:

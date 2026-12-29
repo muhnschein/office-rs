@@ -7,13 +7,62 @@ targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no known flaw; the pinned storytold engines read dates with it" },
+    { id = "RUSTSEC-2026-0206", reason = "unmaintained, no known flaw; krilla shapes PDF text with it" },
+    { id = "RUSTSEC-2026-0192", reason = "unmaintained, no known flaw; krilla reads fonts for PDF with it" },
+]
 
 [licenses]
 version = 2
 allow = ["Apache-2.0", "MIT"]
 confidence-threshold = 0.9
 exceptions = [
+    { crate = "alloc-no-stdlib", allow = ["BSD-3-Clause"] },
+    { crate = "alloc-stdlib", allow = ["BSD-3-Clause"] },
+    { crate = "arrayref", allow = ["BSD-2-Clause"] },
+    { crate = "brotli", allow = ["BSD-3-Clause"] },
+    { crate = "encoding_rs", allow = ["BSD-3-Clause"] },
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+    { crate = "exr", allow = ["BSD-3-Clause"] },
+    { crate = "fixed_decimal", allow = ["Unicode-3.0"] },
+    { crate = "foldhash", allow = ["Zlib"] },
+    { crate = "icu_calendar", allow = ["Unicode-3.0"] },
+    { crate = "icu_collections", allow = ["Unicode-3.0"] },
+    { crate = "icu_datetime", allow = ["Unicode-3.0"] },
+    { crate = "icu_decimal", allow = ["Unicode-3.0"] },
+    { crate = "icu_locale_core", allow = ["Unicode-3.0"] },
+    { crate = "icu_locale_fallback", allow = ["Unicode-3.0"] },
+    { crate = "icu_locale_fallback_data", allow = ["Unicode-3.0"] },
+    { crate = "icu_normalizer", allow = ["Unicode-3.0"] },
+    { crate = "icu_normalizer_data", allow = ["Unicode-3.0"] },
+    { crate = "icu_pattern", allow = ["Unicode-3.0"] },
+    { crate = "icu_plurals", allow = ["Unicode-3.0"] },
+    { crate = "icu_properties", allow = ["Unicode-3.0"] },
+    { crate = "icu_properties_data", allow = ["Unicode-3.0"] },
+    { crate = "icu_provider", allow = ["Unicode-3.0"] },
+    { crate = "icu_provider_adapters", allow = ["Unicode-3.0"] },
+    { crate = "icu_provider_blob", allow = ["Unicode-3.0"] },
+    { crate = "icu_time", allow = ["Unicode-3.0"] },
+    { crate = "jpeg-encoder", allow = ["IJG"] },
+    { crate = "lebe", allow = ["BSD-3-Clause"] },
+    { crate = "libfuzzer-sys", allow = ["NCSA"] },
+    { crate = "libloading", allow = ["ISC"] },
+    { crate = "litemap", allow = ["Unicode-3.0"] },
+    { crate = "potential_utf", allow = ["Unicode-3.0"] },
+    { crate = "tiny-skia-path", allow = ["BSD-3-Clause"] },
+    { crate = "tinystr", allow = ["Unicode-3.0"] },
     { crate = "unicode-ident", allow = ["Unicode-3.0"] },
+    { crate = "unicode-normalization", allow = ["Unicode-3.0"] },
+    { crate = "unicode-properties", allow = ["Unicode-3.0"] },
+    { crate = "writeable", allow = ["Unicode-3.0"] },
+    { crate = "yoke", allow = ["Unicode-3.0"] },
+    { crate = "yoke-derive", allow = ["Unicode-3.0"] },
+    { crate = "zerofrom", allow = ["Unicode-3.0"] },
+    { crate = "zerofrom-derive", allow = ["Unicode-3.0"] },
+    { crate = "zerotrie", allow = ["Unicode-3.0"] },
+    { crate = "zerovec", allow = ["Unicode-3.0"] },
+    { crate = "zerovec-derive", allow = ["Unicode-3.0"] },
     { crate = "zlib-rs", allow = ["Zlib"] },
 ]
 
@@ -21,11 +70,43 @@ exceptions = [
 ignore = true
 
 [bans]
+deny = [
+    { crate = "craft-video", reason = "patent-encumbered H.264 and HEVC decoders" },
+    { crate = "symphonia", reason = "patent-encumbered AAC decoder; the app plays no sound" },
+    { crate = "ureq", reason = "the app never goes online" },
+    { crate = "rustls", reason = "the app never goes online" },
+]
 multiple-versions = "deny"
 wildcards = "deny"
 allow-wildcard-paths = true
 skip = [
     { crate = "syn@1", reason = "qmetaobject_impl 0.2 is still on syn 1" },
+    { crate = "alloc-no-stdlib@2.0.4", reason = "the pinned storytold engines need both" },
+    { crate = "alloc-stdlib@0.2.4", reason = "the pinned storytold engines need both" },
+    { crate = "base64@0.22.1", reason = "the pinned storytold engines need both" },
+    { crate = "block-buffer@0.10.4", reason = "the pinned storytold engines need both" },
+    { crate = "brotli-decompressor@5.0.3", reason = "the pinned storytold engines need both" },
+    { crate = "cpufeatures@0.2.17", reason = "the pinned storytold engines need both" },
+    { crate = "crypto-common@0.1.7", reason = "the pinned storytold engines need both" },
+    { crate = "digest@0.10.7", reason = "the pinned storytold engines need both" },
+    { crate = "font-types@0.11.3", reason = "the pinned storytold engines need both" },
+    { crate = "getrandom@0.3.4", reason = "the pinned storytold engines need both" },
+    { crate = "harfrust@0.12.0", reason = "the pinned storytold engines need both" },
+    { crate = "harfrust@0.13.3", reason = "the pinned storytold engines need both" },
+    { crate = "io-lifetimes@2.0.4", reason = "the pinned storytold engines need both" },
+    { crate = "miniz_oxide@0.8.9", reason = "the pinned storytold engines need both" },
+    { crate = "quick-xml@0.41.0", reason = "the pinned storytold engines need both" },
+    { crate = "read-fonts@0.39.2", reason = "the pinned storytold engines need both" },
+    { crate = "read-fonts@0.41.0", reason = "the pinned storytold engines need both" },
+    { crate = "read-fonts@0.43.3", reason = "the pinned storytold engines need both" },
+    { crate = "read-fonts@0.44.0", reason = "the pinned storytold engines need both" },
+    { crate = "sha1@0.10.7", reason = "the pinned storytold engines need both" },
+    { crate = "sha2@0.10.9", reason = "the pinned storytold engines need both" },
+    { crate = "skrifa@0.42.1", reason = "the pinned storytold engines need both" },
+    { crate = "skrifa@0.44.0", reason = "the pinned storytold engines need both" },
+    { crate = "syn@2.0.119", reason = "the pinned storytold engines need both" },
+    { crate = "thiserror@1.0.69", reason = "the pinned storytold engines need both" },
+    { crate = "thiserror-impl@1.0.69", reason = "the pinned storytold engines need both" },
 ]
 
 [sources]

@@ -1,6 +1,6 @@
 [package]
 name = "office-qt"
-description = "Qt/QML glue for office-rs"
+description = "Qt/QML glue for Kirjo"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,6 +23,7 @@ panic = "deny"
 
 [dependencies]
 office-core = { path = "../office-core" }
+office-engine = { path = "../office-engine" }
 qmetaobject = { version = "0.2.10", default-features = false }
 qttypes = { version = "0.2", default-features = false, features = ["qtquick"] }
 cpp = "0.5"

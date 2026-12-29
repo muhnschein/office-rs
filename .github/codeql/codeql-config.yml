@@ -1,4 +1,5 @@
 paths-ignore:
   - .github/codeql/rust-queries-tests
   - crates/*/tests
+  - engines
   - third_party

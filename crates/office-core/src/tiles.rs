@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+pub const TILE: u32 = 512;
+const SIDE: f64 = TILE as f64;
+const MOST_TILES: usize = 1024;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Area {
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Area {
+        Area { x, y, width, height }
+    }
+
+    pub fn right(&self) -> f64 {
+        self.x + self.width
+    }
+
+    pub fn bottom(&self) -> f64 {
+        self.y + self.height
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !(self.width > 0.0 && self.height > 0.0)
+    }
+
+    pub fn overlap(&self, other: &Area) -> Area {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let width = (self.right().min(other.right()) - x).max(0.0);
+        let height = (self.bottom().min(other.bottom()) - y).max(0.0);
+        Area { x, y, width, height }
+    }
+
+    pub fn moved(&self, dx: f64, dy: f64) -> Area {
+        Area::new(self.x + dx, self.y + dy, self.width, self.height)
+    }
+
+    pub fn grown(&self, by: f64) -> Area {
+        Area::new(
+            self.x - by,
+            self.y - by,
+            self.width + 2.0 * by,
+            self.height + 2.0 * by,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Tile {
+    pub column: u32,
+    pub row: u32,
+}
+
+impl Tile {
+    pub fn area(self) -> Area {
+        Area::new(
+            f64::from(self.column) * SIDE,
+            f64::from(self.row) * SIDE,
+            SIDE,
+            SIDE,
+        )
+    }
+
+    pub fn area_on(self, paper: &Area) -> Area {
+        self.area().overlap(paper)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gap {
+    pub at: f64,
+    pub height: f64,
+}
+
+impl Gap {
+    pub fn to_view(&self, y: f64) -> f64 {
+        if y < self.at {
+            y
+        } else {
+            y + self.height
+        }
+    }
+
+    pub fn to_paper(&self, y: f64) -> f64 {
+        if y < self.at {
+            y
+        } else {
+            (y - self.height).max(self.at)
+        }
+    }
+
+    fn bands(&self, paper: &Area) -> [(Area, f64); 2] {
+        let cut = if self.height > 0.0 {
+            self.at.clamp(0.0, paper.height)
+        } else {
+            paper.height
+        };
+        [
+            (Area::new(0.0, 0.0, paper.width, cut), 0.0),
+            (Area::new(0.0, cut, paper.width, paper.height - cut), self.height),
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece {
+    pub tile: Tile,
+    pub source: Area,
+    pub target: Area,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scene {
+    pub paper: Area,
+    pub window: Area,
+    pub gap: Gap,
+}
+
+impl Scene {
+    pub fn new(width: f64, height: f64, window: Area, gap: Gap) -> Scene {
+        let window = Area::new(
+            window.x.round(),
+            window.y.round(),
+            window.width.ceil(),
+            window.height.ceil(),
+        );
+        let gap = Gap {
+            at: gap.at.round(),
+            height: gap.height.round(),
+        };
+        Scene {
+            paper: Area::new(0.0, 0.0, width.ceil(), height.ceil()),
+            window,
+            gap,
+        }
+    }
+
+    pub fn pieces(&self) -> Vec<Piece> {
+        let mut pieces = Vec::new();
+        for (band, shift) in self.gap.bands(&self.paper) {
+            let seen = band.overlap(&self.window.moved(0.0, -shift));
+            for tile in tiles_over(&seen) {
+                let part = tile.area().overlap(&seen);
+                pieces.push(Piece {
+                    tile,
+                    source: part.moved(-tile.area().x, -tile.area().y),
+                    target: part.moved(-self.window.x, shift - self.window.y),
+                });
+            }
+        }
+        pieces
+    }
+
+    pub fn wanted(&self, margin: f64) -> Vec<Tile> {
+        let around = self.window.grown(margin);
+        let mut tiles: Vec<(Tile, f64)> = Vec::new();
+        for (band, shift) in self.gap.bands(&self.paper) {
+            let window = self.window.moved(0.0, -shift);
+            let near = band.overlap(&around.moved(0.0, -shift));
+            tiles.extend(tiles_over(&near).map(|tile| (tile, distance(&tile.area(), &window))));
+        }
+        tiles.sort_by(|a, b| {
+            a.1.total_cmp(&b.1)
+                .then(a.0.row.cmp(&b.0.row))
+                .then(a.0.column.cmp(&b.0.column))
+        });
+        let mut wanted: Vec<Tile> = Vec::with_capacity(tiles.len());
+        for (tile, _) in tiles {
+            if !wanted.contains(&tile) {
+                wanted.push(tile);
+            }
+        }
+        wanted
+    }
+}
+
+fn distance(tile: &Area, window: &Area) -> f64 {
+    if !tile.overlap(window).is_empty() {
+        return -1.0;
+    }
+    let dx = (window.x - tile.right()).max(tile.x - window.right()).max(0.0);
+    let dy = (window.y - tile.bottom()).max(tile.y - window.bottom()).max(0.0);
+    dx + dy
+}
+
+fn tiles_over(area: &Area) -> impl Iterator<Item = Tile> {
+    let (columns, rows) = if area.is_empty() {
+        (0..0, 0..0)
+    } else {
+        (span(area.x, area.right()), span(area.y, area.bottom()))
+    };
+    rows.flat_map(move |row| columns.clone().map(move |column| Tile { column, row }))
+        .take(MOST_TILES)
+}
+
+fn span(from: f64, to: f64) -> std::ops::Range<u32> {
+    ((from / SIDE).floor() as u32)..((to / SIDE).ceil() as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NO_GAP: Gap = Gap { at: 0.0, height: 0.0 };
+
+    fn tile(column: u32, row: u32) -> Tile {
+        Tile { column, row }
+    }
+
+    fn scene(window: Area, gap: Gap) -> Scene {
+        Scene::new(1080.0, 5000.0, window, gap)
+    }
+
+    fn covered(pieces: &[Piece]) -> f64 {
+        pieces.iter().map(|p| p.target.width * p.target.height).sum()
+    }
+
+    #[test]
+    fn pieces_fill_the_window_and_nothing_else() {
+        let pieces = scene(Area::new(0.0, 300.0, 1080.0, 1000.0), NO_GAP).pieces();
+        assert_eq!(covered(&pieces), 1080.0 * 1000.0);
+        assert_eq!(pieces.len(), 9);
+        assert_eq!(
+            pieces[0],
+            Piece {
+                tile: tile(0, 0),
+                source: Area::new(0.0, 300.0, 512.0, 212.0),
+                target: Area::new(0.0, 0.0, 512.0, 212.0)
+            }
+        );
+        assert_eq!(
+            pieces[8],
+            Piece {
+                tile: tile(2, 2),
+                source: Area::new(0.0, 0.0, 56.0, 276.0),
+                target: Area::new(1024.0, 724.0, 56.0, 276.0)
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_moved_right_shows_the_paper_from_there() {
+        let pieces = scene(Area::new(600.0, 0.0, 300.0, 200.0), NO_GAP).pieces();
+        assert_eq!(
+            pieces,
+            [Piece {
+                tile: tile(1, 0),
+                source: Area::new(88.0, 0.0, 300.0, 200.0),
+                target: Area::new(0.0, 0.0, 300.0, 200.0)
+            }]
+        );
+    }
+
+    #[test]
+    fn a_window_above_the_paper_leaves_room_for_the_title() {
+        let pieces = scene(Area::new(0.0, -200.0, 1080.0, 700.0), NO_GAP).pieces();
+        assert_eq!(covered(&pieces), 1080.0 * 500.0);
+        assert!(pieces.iter().all(|p| p.target.y >= 200.0));
+    }
+
+    #[test]
+    fn a_window_past_the_paper_shows_nothing() {
+        assert!(scene(Area::new(0.0, 5000.0, 1080.0, 700.0), NO_GAP)
+            .pieces()
+            .is_empty());
+        assert!(scene(Area::new(1080.0, 0.0, 1080.0, 700.0), NO_GAP)
+            .pieces()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_gap_cuts_the_tile_it_opens_in() {
+        let pieces = scene(
+            Area::new(0.0, 0.0, 500.0, 800.0),
+            Gap {
+                at: 100.0,
+                height: 400.0,
+            },
+        )
+        .pieces();
+        assert_eq!(
+            pieces,
+            [
+                Piece {
+                    tile: tile(0, 0),
+                    source: Area::new(0.0, 0.0, 500.0, 100.0),
+                    target: Area::new(0.0, 0.0, 500.0, 100.0)
+                },
+                Piece {
+                    tile: tile(0, 0),
+                    source: Area::new(0.0, 100.0, 500.0, 300.0),
+                    target: Area::new(0.0, 500.0, 500.0, 300.0)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_gap_past_the_end_shows_the_whole_paper() {
+        let far = Gap {
+            at: 9000.0,
+            height: 400.0,
+        };
+        let window = Area::new(0.0, 4500.0, 1080.0, 1000.0);
+        assert_eq!(covered(&scene(window, far).pieces()), 1080.0 * 500.0);
+    }
+
+    #[test]
+    fn a_scrolled_window_shows_the_paper_below_the_gap() {
+        let gap = Gap {
+            at: 600.0,
+            height: 400.0,
+        };
+        let below = scene(Area::new(0.0, 1500.0, 500.0, 300.0), gap);
+        assert_eq!(
+            below.pieces(),
+            [Piece {
+                tile: tile(0, 2),
+                source: Area::new(0.0, 76.0, 500.0, 300.0),
+                target: Area::new(0.0, 0.0, 500.0, 300.0)
+            }]
+        );
+        assert_eq!(below.wanted(0.0), [tile(0, 2)]);
+        assert_eq!(below.wanted(600.0)[0], tile(0, 2));
+        assert_eq!(
+            below.wanted(100.0),
+            [tile(0, 2), tile(1, 2), tile(0, 1), tile(1, 1)]
+        );
+    }
+
+    #[test]
+    fn a_tile_is_as_far_as_both_its_ways() {
+        let window = Area::new(600.0, 600.0, 100.0, 100.0);
+        assert_eq!(distance(&tile(0, 0).area(), &window), 88.0 + 88.0);
+        assert_eq!(distance(&tile(3, 0).area(), &window), 836.0 + 88.0);
+        assert_eq!(distance(&tile(2, 4).area(), &window), 324.0 + 1348.0);
+        assert_eq!(distance(&tile(1, 1).area(), &window), -1.0);
+    }
+
+    #[test]
+    fn a_window_inside_the_gap_shows_no_paper() {
+        let gap = Gap {
+            at: 1000.0,
+            height: 900.0,
+        };
+        assert!(scene(Area::new(0.0, 1000.0, 1080.0, 900.0), gap)
+            .pieces()
+            .is_empty());
+    }
+
+    #[test]
+    fn half_pixels_never_reach_the_screen() {
+        let pieces = scene(
+            Area::new(0.4, 99.6, 700.2, 300.2),
+            Gap {
+                at: 200.4,
+                height: 50.6,
+            },
+        )
+        .pieces();
+        for piece in pieces {
+            for value in [
+                piece.source.x,
+                piece.source.y,
+                piece.target.x,
+                piece.target.y,
+                piece.target.height,
+            ] {
+                assert_eq!(value.fract(), 0.0, "{piece:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn tiles_in_sight_are_wanted_first() {
+        let wanted = scene(Area::new(0.0, 1024.0, 512.0, 512.0), NO_GAP).wanted(400.0);
+        assert_eq!(
+            wanted,
+            [
+                tile(0, 2),
+                tile(0, 1),
+                tile(1, 1),
+                tile(1, 2),
+                tile(0, 3),
+                tile(1, 3)
+            ]
+        );
+        let low = scene(Area::new(0.0, 1200.0, 400.0, 300.0), NO_GAP).wanted(400.0);
+        assert_eq!(
+            low,
+            [
+                tile(0, 2),
+                tile(0, 3),
+                tile(1, 2),
+                tile(1, 3),
+                tile(0, 1),
+                tile(1, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tile_on_both_sides_of_the_gap_is_wanted_once() {
+        let wanted = scene(
+            Area::new(0.0, 0.0, 500.0, 800.0),
+            Gap {
+                at: 100.0,
+                height: 400.0,
+            },
+        )
+        .wanted(0.0);
+        assert_eq!(wanted, [tile(0, 0)]);
+    }
+
+    #[test]
+    fn the_last_tiles_end_with_the_paper() {
+        let paper = Area::new(0.0, 0.0, 1080.0, 1000.0);
+        assert_eq!(tile(2, 1).area_on(&paper), Area::new(1024.0, 512.0, 56.0, 488.0));
+        assert_eq!(tile(0, 0).area_on(&paper), Area::new(0.0, 0.0, 512.0, 512.0));
+    }
+
+    #[test]
+    fn a_place_keeps_its_line_when_the_gap_opens() {
+        let gap = Gap {
+            at: 100.0,
+            height: 40.0,
+        };
+        assert_eq!(gap.to_view(99.0), 99.0);
+        assert_eq!(gap.to_view(100.0), 140.0);
+        assert_eq!(gap.to_paper(99.0), 99.0);
+        assert_eq!(gap.to_paper(120.0), 100.0);
+        assert_eq!(gap.to_paper(150.0), 110.0);
+    }
+
+    #[test]
+    fn an_absurd_window_asks_for_a_bounded_number_of_tiles() {
+        let huge = Area::new(0.0, 0.0, f64::MAX, f64::MAX);
+        let scene = Scene::new(f64::MAX, f64::MAX, huge, NO_GAP);
+        assert_eq!(scene.pieces().len(), MOST_TILES);
+        assert_eq!(scene.wanted(0.0).len(), MOST_TILES);
+    }
+
+    #[test]
+    fn nothing_overlaps_an_empty_area() {
+        assert!(Area::new(0.0, 0.0, 10.0, 0.0).is_empty());
+        assert!(Area::new(0.0, 0.0, f64::NAN, 10.0).is_empty());
+        assert!(Area::new(0.0, 0.0, 10.0, 10.0)
+            .overlap(&Area::new(10.0, 0.0, 10.0, 10.0))
+            .is_empty());
+    }
+}

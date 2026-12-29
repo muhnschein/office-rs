@@ -6,6 +6,9 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 triple=aarch64-unknown-linux-gnu
+package=${3:-harbour-kirjo}
+features=
+[ "$package" != harbour-kirjo ] || features=sailfish
 gcc="$sdk/bin/aarch64-meego-linux-gnu-gcc"
 
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$gcc"
@@ -15,6 +18,17 @@ export TARGET_AR="$sdk/bin/aarch64-meego-linux-gnu-ar"
 export QT_INCLUDE_PATH="$sdk/sysroot/usr/include/qt5"
 export QT_LIBRARY_PATH="$sdk/sysroot/usr/lib64"
 export SAILFISHAPP_INCLUDE_PATH="$sdk/sysroot/usr/include/sailfishapp"
+mkdir -p "$out/link"
+ln -sf "$sdk/sysroot/usr/lib64/libfontconfig.so.1" "$out/link/libfontconfig.so"
+cat > "$out/link/fontconfig.pc" <<PC
+Name: fontconfig
+Description: Sailfish OS target's own library
+Version: 2.14
+Libs: -L$out/link -lfontconfig
+Cflags:
+PC
+export PKG_CONFIG_ALLOW_CROSS=1
+export TARGET_PKG_CONFIG_LIBDIR="$out/link"
 rust_maps=""
 c_maps=""
 map() {
@@ -31,6 +45,6 @@ export CARGO_INCREMENTAL=0
 
 cd "$root"
 rustup target add "$triple" > /dev/null
-cargo build --release --locked --target "$triple" -p harbour-office-rs --features sailfish
-cp -f "$CARGO_TARGET_DIR/$triple/release/harbour-office-rs" "$out/harbour-office-rs"
-ls -l "$out/harbour-office-rs"
+cargo build --release --locked --target "$triple" -p "$package" --features "$features"
+cp -f "$CARGO_TARGET_DIR/$triple/release/$package" "$out/$package"
+ls -l "$out/$package"
