@@ -151,7 +151,12 @@ impl Session {
         Session::from_bytes(&name, read(path, limits.file_bytes)?, limits, locale)
     }
 
-    fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits, locale: &Locale) -> Result<Session, Failure> {
+    pub fn from_bytes(
+        name: &str,
+        bytes: Vec<u8>,
+        limits: Limits,
+        locale: &Locale,
+    ) -> Result<Session, Failure> {
         Ok(Session {
             open: Open::from_bytes(name, &bytes, locale)?,
             original: bytes.into(),

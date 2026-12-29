@@ -66,15 +66,19 @@ fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Res
     tell(News::Shown(Arc::new(session.view()?)));
     while let Ok(job) = waiting.recv() {
         let jobs = newest_width_only(std::iter::once(job).chain(waiting.try_iter()).collect());
-        let mut stale = false;
-        for job in jobs {
-            stale |= run(&mut session, job, tell);
-        }
-        if stale {
+        if run_all(&mut session, jobs, tell) {
             tell(News::Shown(Arc::new(session.view()?)));
         }
     }
     Ok(())
+}
+
+fn run_all(session: &mut Session, jobs: Vec<Job>, tell: &impl Fn(News)) -> bool {
+    let mut stale = false;
+    for job in jobs {
+        stale |= run(session, job, tell);
+    }
+    stale
 }
 
 fn run(session: &mut Session, job: Job, tell: &impl Fn(News)) -> bool {
@@ -106,6 +110,22 @@ fn newest_width_only(mut jobs: Vec<Job>) -> Vec<Job> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_changes_at_once_are_shown_too() {
+        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
+        let mut session = Session::from_bytes("budget.xlsx", bytes.to_vec(), Limits::for_memory(0), &Locale::default()).unwrap();
+        let change = |cell: &str| {
+            Job::Change(Change::Cell {
+                page: 0,
+                cell: cell.to_owned(),
+                input: "1".to_owned(),
+            })
+        };
+        assert!(run_all(&mut session, vec![change("B3"), change("B4")], &|_| {}));
+        assert!(run_all(&mut session, vec![change("B3"), Job::Save], &|_| {}));
+        assert!(!run_all(&mut session, vec![Job::Save, Job::Save], &|_| {}));
+    }
 
     #[test]
     fn only_the_newest_width_is_laid_out() {

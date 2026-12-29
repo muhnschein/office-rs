@@ -240,6 +240,7 @@ impl BookView {
             text: gridcraft_engine::display::cell_text(&self.book, sheet, at),
             input: gridcraft_engine::display::edit_text(&self.book, sheet, at),
             areas: vec![Area::new(rect.x0, rect.y0, rect.width(), rect.height())],
+            turned: false,
         })
     }
 

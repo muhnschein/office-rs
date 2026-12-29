@@ -175,7 +175,10 @@ fn a_word_under_the_finger_is_found_and_grows_to_a_passage() {
         passage.text
     );
     assert!(passage.areas.len() > 3);
-    assert_eq!(view.place(0, below, (40.0, 40.0)), Some(passage));
+    assert!(!title.turned && !passage.turned);
+    let upwards = view.place(0, below, (40.0, 40.0)).unwrap();
+    assert!(upwards.turned);
+    assert_eq!((upwards.text, upwards.areas), (passage.text, passage.areas));
     assert_eq!(view.place(7, (40.0, 40.0), (40.0, 40.0)), None);
 }
 
