@@ -6,10 +6,8 @@ Item {
     id: motion
 
     property Item flick
-    property real offset
     property real paperHeight
     property real fullSize
-    property real viewHeight: flick ? flick.height : 0
     property real lift
     property real zoom: 1
     property real cut
@@ -18,6 +16,8 @@ Item {
     property real reserved
     property bool open
     property real next: -1
+    property real inset
+    property real room: flick ? flick.height : 0
     readonly property bool moving: animation.running
 
     function toView(y) {
@@ -53,12 +53,12 @@ Item {
     }
 
     function inSight() {
-        return Math.max(0, flick.contentY + lift, offset + at + fullSize + Theme.paddingLarge - viewHeight)
+        return Math.max(0, flick.contentY + lift, lowestView())
     }
 
     function follow(place) {
         arrive()
-        if (!open || Math.abs(place - at) > viewHeight / 2) {
+        if (!open || Math.abs(place - at) > room / 2) {
             openAt(place)
             return
         }
@@ -73,10 +73,27 @@ Item {
             flick.contentY = inSight()
     }
 
-    function close() {
+    function lowestView() {
+        return at + fullSize + Theme.paddingLarge - room
+    }
+
+    function moveTo(place) {
+        if (next >= 0)
+            next = place
+        if (!open || Math.abs(place - at) < 1)
+            return
+        cut = place / zoom
+        var target = Math.max(0, lowestView(), Math.min(flick.contentY, at - inset))
+        if (moving)
+            run(fullSize, target)
+        else
+            flick.contentY = target
+    }
+
+    function close(keepBelow) {
         next = -1
         if (open)
-            shut(false)
+            shut(!!keepBelow)
     }
 
     function reset() {
@@ -94,8 +111,8 @@ Item {
 
     function shut(keepBelow) {
         open = false
-        var hidden = Math.max(0, Math.min(size, flick.contentY - offset - at))
-        var last = Math.max(0, offset + paperHeight - viewHeight)
+        var hidden = Math.max(0, Math.min(size, flick.contentY - at))
+        var last = Math.max(0, paperHeight - (lift === 0 ? flick.height : room))
         var target = flick.contentY + lift - (keepBelow ? size : hidden)
         run(0, Math.max(0, Math.min(last, target)))
     }

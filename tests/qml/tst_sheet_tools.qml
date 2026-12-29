@@ -161,16 +161,19 @@ Item {
         var undo = Find.named(strip, "undo")
         var redo = Find.named(strip, "redo")
         Find.same(undo.enabled + " " + redo.enabled, "false false", "undo and redo without a change")
-        strip.canUndo = true
+        steps.canUndo = true
         Find.same(undo.enabled + " " + redo.enabled, "true false", "undo and redo after a change")
-        strip.canRedo = true
-        strip.canUndo = false
-        Find.same(undo.enabled + " " + redo.enabled, "false true", "undo and redo after undoing")
+        steps.canRedo = true
+        strip.blocked = true
+        Find.same(undo.enabled + " " + redo.enabled, "false false", "undo and redo while the sheet is at work")
+        strip.blocked = false
         press(strip, "undo")
-        Find.same(heard, "undo", "signal of undo")
+        Find.same(heard, "used 7", "step of undo")
         press(strip, "redo")
-        Find.same(heard, "redo", "signal of redo")
-        Find.same(strip.height, Theme.itemSizeSmall, "height of the strip")
+        Find.same(heard, "used 8", "step of redo")
+        strip.ready = function() { return false }
+        press(strip, "undo")
+        Find.same(heard, "", "undo while a formula has a mistake")
     }
 
     function checkSummary() {
@@ -195,31 +198,25 @@ Item {
         onTool: root.heard += name + "=" + value
         onMore: root.heard += "more"
     }
-    UndoStrip {
+    QtObject {
+        id: steps
+
+        property bool canUndo
+        property bool canRedo
+
+        function undo() { return 7 }
+        function redo() { return 8 }
+    }
+    EditStrip {
         id: strip
 
-        onUndo: root.heard += "undo"
-        onRedo: root.heard += "redo"
+        document: steps
+        onUsed: root.heard += "used " + step
     }
     SheetSummary {
         id: summary
 
         cells: 15
-    }
-    Connections {
-        target: Find.named(strip, "busy")
-        onRunningChanged: {
-            if (target.running)
-                finish.start()
-            else
-                root.reachedEnd = true
-        }
-    }
-    Timer {
-        id: finish
-
-        interval: 0
-        onTriggered: strip.working = false
     }
 
     Component.onCompleted: {
@@ -233,7 +230,6 @@ Item {
         checkColours()
         checkStrip()
         checkSummary()
-        strip.working = true
-        Find.same(Find.named(strip, "busy").running, false, "busy sign at the start of the work")
+        reachedEnd = true
     }
 }

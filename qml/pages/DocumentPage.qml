@@ -9,6 +9,8 @@ Page {
 
     property alias path: file.path
     property string fileName
+    readonly property bool unsaved: file.unsaved || !!(body.item && body.item.pending)
+    readonly property bool shown: ready && !saving.leaving
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
     readonly property real leastTextWidth: 144
@@ -50,8 +52,13 @@ Page {
         }
     }
 
+    function saveAndLeave() {
+        if (!body.item || !body.item.commit || body.item.commit())
+            saving.saveAndLeave()
+    }
+
     allowedOrientations: Orientation.All
-    backNavigation: !(body.item && body.item.dragging)
+    backNavigation: !(body.item && body.item.dragging) && !file.saving
 
     onStatusChanged: if (status === PageStatus.Active && body.item && body.item.wake) body.item.wake()
 
@@ -60,10 +67,18 @@ Page {
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
     }
+    Saving {
+        id: saving
+
+        objectName: "saving"
+        document: file
+        page: documentPage
+        fileName: documentPage.fileName
+    }
 
     SilicaFlickable {
         anchors.fill: parent
-        visible: !documentPage.ready
+        visible: !documentPage.shown
 
         PageHeader {
             title: documentPage.fileName
@@ -73,6 +88,12 @@ Page {
             running: file.status === "opening"
             //% "Opening document"
             text: qsTrId("office-document-opening")
+        }
+        BusyLabel {
+            objectName: "leaving"
+            running: saving.leaving && file.saving
+            //% "Saving document"
+            text: qsTrId("office-document-saving")
         }
         ViewPlaceholder {
             objectName: "problem"
@@ -116,6 +137,7 @@ Page {
         objectName: "body"
         anchors.fill: parent
         active: documentPage.ready
+        visible: documentPage.shown
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
     }
 }

@@ -67,7 +67,7 @@ fn numbers() -> Vec<u8> {
 }
 
 fn open(bytes: &[u8], locale: &Locale) -> Session {
-    Session::from_bytes("book.xlsx", bytes.to_vec(), Limits::for_memory(0), locale).unwrap()
+    Session::from_bytes("book.xlsx", bytes, Limits::for_memory(0), locale).unwrap()
 }
 
 fn book(session: &Session) -> &Workbook {
@@ -198,16 +198,16 @@ fn the_phones_formats_never_reach_the_file() {
         .chain([(Value::text("9.12.2025"), "General")])
         .collect();
     let bytes = file(&cells);
-    let american = open(&bytes, &known("en_US")).save().unwrap().written;
+    let american = open(&bytes, &known("en_US")).open.to_bytes().unwrap();
     for locale in locales() {
         let mut session = open(&bytes, &locale);
-        assert!(session.save().unwrap().written == american, "{}", locale.tag);
+        assert!(session.open.to_bytes().unwrap() == american, "{}", locale.tag);
         for row in 0..cells.len() {
             let text = offered(&session, row);
             enter(&mut session, row, &text);
         }
         assert!(
-            session.save().unwrap().written == american,
+            session.open.to_bytes().unwrap() == american,
             "{} confirmed",
             locale.tag
         );
@@ -215,20 +215,20 @@ fn the_phones_formats_never_reach_the_file() {
 }
 
 #[test]
-fn a_file_is_read_up_to_the_limit() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("five");
-    std::fs::write(&path, b"12345").unwrap();
-    assert_eq!(read(&path, 5).as_deref(), Ok(&b"12345"[..]));
-    assert_eq!(read(&path, 4), Err(Failure::TooLarge));
-}
-
-#[test]
-fn a_file_longer_than_it_says_is_refused_too() {
-    let path = Path::new("/proc/self/status");
-    assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
-    assert_eq!(read(path, 10), Err(Failure::TooLarge));
-    assert!(read(path, 1 << 20).unwrap().len() > 10);
+fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {
+    let bytes = include_bytes!("../../../../tests/documents/letter.docx");
+    let limits = Limits::for_memory(0);
+    let mut session = Session::from_bytes("letter.docx", bytes, limits, &Locale::default()).unwrap();
+    assert!(!session.view().unwrap().unsaved);
+    let Open::Text(letter) = &mut session.open else {
+        panic!("a letter is text");
+    };
+    letter.run_ime("text.insert", &json!({"text": "x"})).unwrap();
+    assert!(session.view().unwrap().unsaved);
+    session.step(1, &Change::Undo).unwrap();
+    assert!(!session.view().unwrap().unsaved);
+    session.step(2, &Change::Redo).unwrap();
+    assert!(session.view().unwrap().unsaved);
 }
 
 #[test]

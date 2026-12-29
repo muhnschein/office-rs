@@ -55,6 +55,10 @@ QtObject {
             root.same(problem, "locked", "problem of a locked letter")
             root.done()
         }
+        onStepped: {
+            root.same(status + " " + writing + " " + moving, "failed false false", "writing in a failed letter")
+            root.done()
+        }
     }
     property Document missing: Document {
         path: root.folder + "missing.pptx"

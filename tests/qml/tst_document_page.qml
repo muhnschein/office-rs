@@ -10,49 +10,8 @@ Item {
     property bool reachedEnd
     property var pageStack: ({ panelSize: 0 })
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
-    readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    readonly property var pageOf: ({ letter: 0, larger: 0, largest: 0, budget: 1, talk: 2, locked: 3 })
-    property var seen: ({})
-    property var waiting: ["letter", "larger", "largest", "budget", "talk", "locked"]
-
-    function checkLetter(page, body) {
-        var copy = Find.named(body, "copy")
-        var touch = Find.named(body, "touch")
-        var word = 40 * body.zoom
-        touch.press(word, word)
-        touch.hold(word, word + 2 * Theme.startDragDistance)
-        Find.same(copy.copied, "", "words to copy after a slow swipe")
-        touch.press(word, word)
-        touch.hold(word, word)
-        Find.same(copy.copied, "The", "word to copy")
-        Find.same(body.marks.length, 1, "marks on one word")
-        var handle = Find.named(body, "endHandle")
-        handle.movedTo(60 * body.zoom, 200 * body.zoom)
-        Find.same(copy.copied.indexOf("The allotment in spring\n"), 0, "passage starts at the held word")
-        var motion = Find.named(body, "motion")
-        motion.size = 50
-        body.tap(motion.at + 10)
-        body.hold(40 * body.zoom, motion.at + 10)
-        Find.same(copy.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
-        body.tap(motion.at + 60)
-        Find.same(copy.copied, "", "words to copy after dropping them")
-        checkCrossed(body, copy, "startHandle", [40, 40], [60, 200])
-        checkCrossed(body, copy, "endHandle", [60, 200], [40, 40])
-    }
-
-    function checkCrossed(body, copy, name, held, other) {
-        var handle = Find.named(body, name)
-        body.hold(held[0] * body.zoom, held[1] * body.zoom)
-        handle.grabbed()
-        handle.movedTo(other[0] * body.zoom, other[1] * body.zoom)
-        var passage = copy.copied
-        Find.same(passage.indexOf("The allotment in spring\n"), 0, "passage after " + name + " crossed the other one")
-        handle.grabbed()
-        handle.movedTo(held[0] * body.zoom, held[1] * body.zoom)
-        Find.same(copy.copied, passage, "passage after " + name + " was taken back")
-        body.drop()
-    }
+    readonly property var checks: ({ budget: checkBudget, talk: checkTalk, locked: checkLocked })
+    property var waiting: ["budget", "talk", "locked"]
 
     function stretch(body, by, px, py) {
         var fingers = Find.named(body, "fingers")
@@ -63,61 +22,6 @@ Item {
 
     function near(found, wanted, what) {
         Find.same(Math.abs(found - wanted) <= 1, true, what + " (" + found + ", expected " + wanted + ")")
-    }
-
-    function checkLargerText(page, body) {
-        var flick = Find.named(body, "flick")
-        var copy = Find.named(body, "copy")
-        var motion = Find.named(body, "motion")
-        if (seen.zoom === undefined) {
-            motion.reset()
-            flick.contentY = 400 * body.zoom
-            body.hold(60 * body.zoom, 440 * body.zoom)
-            seen = { zoom: body.zoom, word: copy.copied, y: flick.contentY }
-            Find.same(copy.copied.length > 0, true, "word held before the pinch")
-            var fingers = stretch(body, 1.4, 100, 200)
-            near(body.zoom / seen.zoom * 100, 140, "text size while two fingers are down, in percent")
-            Find.same(page.backNavigation, false, "back swipe during a pinch")
-            Find.same(flick.interactive, false, "scrolling during a pinch")
-            seen.place = body.firstMark.y * body.zoom - flick.contentY
-            fingers.ended()
-            Find.same(body.stretching, true, "large page shown until the text is wrapped anew")
-            return false
-        }
-        if (body.stretching)
-            return false
-        near(body.zoom / seen.zoom * 100, 140, "text size after the pinch, in percent")
-        near(body.pageWidth * body.zoom, page.width, "width of the text wrapped anew")
-        Find.same(flick.contentX, 0, "sideways place after the pinch")
-        Find.same(copy.copied, seen.word, "word held after the pinch")
-        near(motion.at, (body.lastMark.y + body.lastMark.height) * body.zoom + Theme.paddingSmall, "gap below the held word")
-        Find.same(Math.abs(body.firstMark.y * body.zoom - flick.contentY - seen.place) < 40 * body.zoom, true, "held word stays near its place on screen")
-        Find.same(page.backNavigation, true, "back swipe after the pinch")
-        return true
-    }
-
-    function checkLargestText(page, body) {
-        var flick = Find.named(body, "flick")
-        if (seen.step === undefined) {
-            stretch(body, 100, 100, 200).ended()
-            near(body.stretchedZoom, page.width / body.leastPageWidth, "largest text")
-            stretch(body, page.width / body.pageWidth / body.zoom, 100, 200).ended()
-            Find.same(body.stretching, false, "waiting after a pinch back to the size on screen")
-            near(page.textZoom / seen.zoom * 100, 140, "size asked for after a pinch back, in percent")
-            flick.contentY = flick.contentHeight - flick.height
-            stretch(body, 0.5, 100, 200).ended()
-            seen.step = 1
-        }
-        if (body.stretching || !body.arrived())
-            return false
-        near(body.zoom / seen.zoom * 100, 70, "size of smaller text, in percent")
-        Find.same(flick.contentY <= flick.contentHeight - flick.height, true, "place inside the smaller text")
-        var pinch = Find.named(body, "pinch")
-        var place = pinch.toContent(pinch.held).y - pinch.seenAt
-        near(flick.contentY, Math.min(place, flick.contentHeight - flick.height), "place of the held line in smaller text")
-        body.scrollTo(1e9)
-        near(flick.contentY, flick.contentHeight - flick.height, "farthest place in the text")
-        return true
     }
 
     function checkBudget(page, body) {
@@ -192,6 +96,7 @@ Item {
     }
 
     function checkTalk(page, body) {
+        Find.same(!!Find.named(body, "save"), true, "Save in the menu of slides")
         Find.same(body.count, 3, "slides in the list")
         Find.same(Find.named(body, "header").description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
@@ -249,12 +154,11 @@ Item {
 
     function look() {
         waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(pageOf[name]).item
+            var page = pages.itemAt(["budget", "talk", "locked"].indexOf(name)).item
             if (!page || !page.ready && !page.failed)
                 return true
-            if (name === "larger" && waiting.indexOf("letter") >= 0 || name === "largest" && waiting.indexOf("larger") >= 0)
-                return true
-            return checks[name](page, Find.named(page, "body").item) === false
+            checks[name](page, Find.named(page, "body").item)
+            return false
         })
         reachedEnd = waiting.length === 0
     }
@@ -262,7 +166,7 @@ Item {
     Repeater {
         id: pages
 
-        model: root.files
+        model: ["budget.xlsx", "talk.pptx", "locked.docx"]
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

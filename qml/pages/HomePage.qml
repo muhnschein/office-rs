@@ -8,23 +8,58 @@ Page {
     id: page
 
     property var picked
+    property Item document
+
+    function settle() {
+        if (status !== PageStatus.Active)
+            return
+        if (document && document.unsaved)
+            ask()
+        else if (document)
+            closeDocument()
+        if (!document && picked)
+            openPicked()
+    }
 
     function openPicked() {
-        if (status !== PageStatus.Active || !picked)
-            return
         var file = picked
         picked = undefined
-        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { path: file.filePath, fileName: file.fileName })
+        var made = Qt.createComponent(Qt.resolvedUrl("DocumentPage.qml"))
+        document = made.createObject(page, { path: file.filePath, fileName: file.fileName })
+        pageStack.push(document)
+    }
+
+    function closeDocument() {
+        var closed = document
+        document = null
+        closed.destroy()
+    }
+
+    function ask() {
+        var question = pageStack.push(Qt.resolvedUrl("QuestionDialog.qml"), {
+            //% "Save changes?"
+            title: qsTrId("office-leave-title"),
+            //% "%1 has changes that are not saved yet."
+            text: qsTrId("office-leave-text").arg(document.fileName),
+            //% "Save"
+            acceptText: qsTrId("office-leave-save"),
+            //% "Discard"
+            cancelText: qsTrId("office-leave-discard"),
+            acceptDestination: document,
+            acceptDestinationAction: PageStackAction.Replace
+        })
+        question.accepted.connect(document.saveAndLeave)
+        question.rejected.connect(closeDocument)
     }
 
     allowedOrientations: Orientation.All
-    onStatusChanged: openLater.restart()
+    onStatusChanged: later.restart()
 
     Timer {
-        id: openLater
+        id: later
 
         interval: 0
-        onTriggered: page.openPicked()
+        onTriggered: page.settle()
     }
 
     Component {

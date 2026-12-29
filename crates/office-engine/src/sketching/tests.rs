@@ -9,7 +9,7 @@ const BUDGET: &[u8] = include_bytes!("../../../../tests/documents/budget.xlsx");
 
 fn session() -> Session {
     let limits = Limits::for_memory(0);
-    Session::from_bytes("budget.xlsx", BUDGET.to_vec(), limits, &Locale::default()).unwrap()
+    Session::from_bytes("budget.xlsx", BUDGET, limits, &Locale::default()).unwrap()
 }
 
 fn typed(cell: &str, input: &str) -> Change {

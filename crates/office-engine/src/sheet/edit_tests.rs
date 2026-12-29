@@ -476,10 +476,9 @@ fn a_copy_takes_the_region_and_leaves_the_book_as_it_is() {
 
 #[test]
 fn an_open_document_takes_both_kinds_of_change() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("a.xlsx");
-    std::fs::write(&path, io::save_bytes(&Workbook::new(), "a.xlsx").unwrap()).unwrap();
-    let mut open = crate::session::Session::open(&path, Limits::for_memory(0), &Locale::default()).unwrap();
+    let bytes = io::save_bytes(&Workbook::new(), "a.xlsx").unwrap();
+    let limits = Limits::for_memory(0);
+    let mut open = crate::session::Session::from_bytes("a.xlsx", &bytes, limits, &Locale::default()).unwrap();
     let cell = |input: &str| Change::Cell {
         page: 0,
         cell: "A1".to_owned(),

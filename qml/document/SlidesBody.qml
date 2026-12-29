@@ -67,6 +67,7 @@ Item {
         onContentYChanged: body.remember()
         onContentHeightChanged: body.putBack()
 
+        SaveMenu { document: body.document }
         MouseArea {
             width: flick.contentWidth
             height: flick.contentHeight

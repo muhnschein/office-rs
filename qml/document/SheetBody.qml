@@ -24,6 +24,7 @@ Item {
     property var typed: ({})
     property var references: []
     property real pull
+    property bool late
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
     readonly property bool blocked: blockedBy > 0
@@ -34,7 +35,9 @@ Item {
     readonly property bool handled: startHandle.pressed || endHandle.pressed || pointHandle.pressed
     readonly property bool dragging: handled || pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
-    readonly property real headRoom: mode === "" ? head.height : wide && typing ? 0 : strip.height
+    readonly property real barHeight: Theme.itemSizeSmall
+    readonly property real headRoom: mode === "" ? head.height : wide && typing ? 0 : barHeight
+    readonly property bool pending: typing && field.editing && field.text !== original
 
     property real headHeight: headRoom
     property var shown: ({})
@@ -66,7 +69,7 @@ Item {
         var name = nameAt(px, py)
         if (selecting)
             drop()
-        else if (name !== "" && !(typing && (name === cell || pointAt(name))) && settle())
+        else if (name !== "" && !(typing && (name === cell || pointAt(name))) && commit())
             type(name)
     }
 
@@ -74,7 +77,7 @@ Item {
         if (motion.covers(py) || blocked)
             return
         var name = nameAt(px, py)
-        if (name !== "" && settle())
+        if (name !== "" && commit())
             select(name)
     }
 
@@ -117,7 +120,7 @@ Item {
         return true
     }
 
-    function settle() {
+    function commit() {
         if (!typing || !field.editing)
             return true
         Qt.inputMethod.commit()
@@ -142,7 +145,7 @@ Item {
     }
 
     function accept() {
-        if (!settle())
+        if (!commit())
             return
         var next = document.beside(page, cell, 1, 0)
         if (next === "")
@@ -170,8 +173,8 @@ Item {
         if (!block.area)
             return
         var bottom = (block.area.y + block.area.height) * zoom
-        var last = grid.contentY + motion.viewHeight - tools.fullHeight - Theme.itemSizeSmall
-        if (bottom > last && block.area.height * zoom > motion.viewHeight - tools.fullHeight) {
+        var last = grid.contentY + motion.room - tools.fullHeight - Theme.itemSizeSmall
+        if (bottom > last && block.area.height * zoom > motion.room - tools.fullHeight) {
             var row = document.rows(page, last / zoom, last / zoom)[0]
             bottom = Math.max(block.area.y, row.start) * zoom
         }
@@ -191,7 +194,7 @@ Item {
     }
 
     function show(sheet) {
-        if (!settle())
+        if (!commit())
             return
         field.finish()
         mode = ""
@@ -232,6 +235,22 @@ Item {
             grid.contentX = Math.ceil(right - grid.width)
     }
 
+    function corner(area) {
+        return area ? Qt.rect(area.x + area.width, area.y, 0, area.height) : undefined
+    }
+
+    function pointedArea(references, revision) {
+        var here = references.filter(function(part) { return part.start === pointed })[0]
+        return typing && pointedCell !== "" && here ? areaOf(here.name, revision) : undefined
+    }
+
+    function grab(end) {
+        var first = block.first
+        var last = block.last
+        from = end ? first : last
+        to = end ? last : first
+    }
+
     function stretchTo(px, py) {
         var name = nameAt(Math.max(0, px), Math.max(0, py))
         var y = py - grid.contentY
@@ -260,6 +279,12 @@ Item {
         }
     }
 
+    Timer {
+        interval: 600
+        running: body.document.working
+        onRunningChanged: if (!running) body.late = false
+        onTriggered: body.late = body.document.working
+    }
     Timer {
         id: released
 
@@ -309,6 +334,9 @@ Item {
         Behavior on opacity { FadeAnimation {} }
 
         PageHeader {
+            id: header
+
+            leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
         }
         ComboBox {
@@ -332,16 +360,50 @@ Item {
             }
         }
     }
-    UndoStrip {
+    Item {
+        id: bar
+
+        objectName: "bar"
+        width: parent.width
+        height: body.barHeight
+        opacity: body.mode !== "" && body.headRoom > 0 ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity { FadeAnimation {} }
+
+        BusyIndicator {
+            objectName: "busy"
+            x: Theme.paddingMedium
+            anchors.verticalCenter: parent.verticalCenter
+            size: BusyIndicatorSize.ExtraSmall
+            running: body.late
+        }
+        Label {
+            anchors {
+                left: parent.left
+                leftMargin: strip.x + strip.width + Theme.paddingLarge
+                right: parent.right
+                rightMargin: Theme.horizontalPageMargin
+                verticalCenter: parent.verticalCenter
+            }
+            horizontalAlignment: Text.AlignRight
+            truncationMode: TruncationMode.Fade
+            color: Theme.highlightColor
+            text: body.title
+        }
+    }
+    EditStrip {
         id: strip
 
         objectName: "strip"
-        visible: body.mode !== "" && body.headRoom > 0
-        canUndo: body.document.canUndo && !body.blocked
-        canRedo: body.document.canRedo && !body.blocked
-        working: body.document.working
-        onUndo: if (body.settle()) body.wait(body.document.undo())
-        onRedo: if (body.settle()) body.wait(body.document.redo())
+        x: Theme.itemSizeSmall
+        y: body.mode === "" ? header.topMargin + (header.titleHeight - height) / 2 : (bar.height - height) / 2
+        visible: shown && body.headRoom > 0
+        document: body.document
+        writing: body.mode !== ""
+        blocked: body.blocked
+        ready: body.commit
+        onUsed: body.wait(step)
     }
 
     LineNames {
@@ -426,6 +488,11 @@ Item {
         contentHeight: paper.fullHeight + motion.reserved
         onHeightChanged: motion.keepInSight()
 
+        SaveMenu {
+            document: body.document
+            pending: body.pending
+            ready: body.commit
+        }
         Item {
             id: space
 
@@ -536,47 +603,36 @@ Item {
                 id: startHandle
 
                 objectName: "startHandle"
-                space: space
                 above: true
-                visible: body.selecting && !!body.block.area
-                x: visible ? body.block.area.x * body.zoom - width / 2 : 0
-                y: visible ? motion.toView(body.block.area.y * body.zoom) - height : 0
-                onGrabbed: {
-                    var last = body.block.last
-                    body.to = body.block.first
-                    body.from = last
-                }
+                visible: body.selecting && !!area
+                space: space
+                motion: motion
+                zoom: body.zoom
+                area: body.block.area
+                onPressed: body.grab(false)
                 onMovedTo: grid.stretch(px, py)
             }
             Handle {
                 id: endHandle
 
                 objectName: "endHandle"
-                space: space
                 visible: startHandle.visible
-                x: visible ? (body.block.area.x + body.block.area.width) * body.zoom - width / 2 : 0
-                y: visible ? motion.toView(body.block.area.y * body.zoom) + body.block.area.height * body.zoom : 0
-                onGrabbed: {
-                    var first = body.block.first
-                    body.to = body.block.last
-                    body.from = first
-                }
+                space: space
+                motion: motion
+                zoom: body.zoom
+                area: body.corner(body.block.area)
+                onPressed: body.grab(true)
                 onMovedTo: grid.stretch(px, py)
             }
             Handle {
                 id: pointHandle
 
-                readonly property var area: {
-                    var here = body.references.filter(function(part) { return part.start === body.pointed })[0]
-                    return body.typing && body.pointedCell !== "" && here
-                            ? body.document.block(body.page, here.name, here.name).area : undefined
-                }
-
                 objectName: "pointHandle"
-                space: space
                 visible: !!area
-                x: visible ? (area.x + area.width) * body.zoom - width / 2 : 0
-                y: visible ? motion.toView(area.y * body.zoom) + area.height * body.zoom : 0
+                space: space
+                motion: motion
+                zoom: body.zoom
+                area: body.corner(body.pointedArea(body.references, body.revision))
                 onMovedTo: grid.stretch(px, py)
             }
         }
@@ -634,7 +690,7 @@ Item {
         zoom: body.zoom
         paperHeight: paper.fullHeight
         lift: body.headRoom - body.headHeight
-        viewHeight: body.height - body.headRoom - letters.height
+        room: body.height - body.headRoom - letters.height
                     - (body.selecting ? summary.height : pad.open && !pad.beside ? pad.fullSize : 0)
     }
 }

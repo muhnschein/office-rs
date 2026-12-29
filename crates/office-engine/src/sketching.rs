@@ -90,6 +90,8 @@ impl<T: Fn(News)> Desk<'_, T> {
             last_step: drawn.last,
             can_undo: true,
             can_redo: false,
+            unsaved: true,
+            passage: None,
             content: Arc::new(Content::Book(Box::new(drawn.book))),
         });
     }
@@ -109,6 +111,8 @@ impl<T: Fn(News)> Desk<'_, T> {
             last_step: view.last_step,
             can_undo: view.can_undo,
             can_redo: view.can_redo,
+            unsaved: view.unsaved,
+            passage: None,
             content,
         })));
     }

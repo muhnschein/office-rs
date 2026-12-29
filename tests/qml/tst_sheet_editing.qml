@@ -19,13 +19,14 @@ Item {
         },
         pop: function() { root.more = null }
     })
-    property var steps: [typing, pointing, mistakes, nextCell, selecting, dragging, colouring, making, widening, narrowed, refused, inserting, undoing, leaving]
+    property var steps: [typing, pointing, mistakes, nextCell, selecting, dragging, colouring, making, widening, narrowed, refused, inserting, busy, undoing, leaving]
     readonly property var page: loader.item
     readonly property var body: page && page.ready ? Find.named(page, "body").item : null
     readonly property var field: body ? Find.named(body, "field") : null
     readonly property var pad: body ? Find.named(body, "pad") : null
     readonly property var motion: body ? Find.named(body, "motion") : null
     readonly property var strip: body ? Find.named(body, "strip") : null
+    readonly property var bar: body ? Find.named(body, "bar") : null
     readonly property var file: body ? body.document : null
 
     function middle(name) {
@@ -55,11 +56,15 @@ Item {
         tap("B3")
         Find.same(body.typing + " " + field.place, "true B3", "cell to type in")
         Find.same(pad.open, true, "pad after a tap")
-        Find.same(body.headRoom, strip.height, "room for undo while typing")
+        Find.same(body.headRoom, bar.height, "room for undo while typing")
+        Find.same(strip.shown && strip.y >= 0 && strip.y + strip.height <= bar.height, true, "undo in the bar")
         Find.same(field.text, "820", "what the cell holds")
+        Find.same(page.unsaved + " " + Find.named(body, "save").enabled, "false false", "something to save before typing")
         pad.key("1")
         pad.key("0")
         Find.same(field.text, "10", "digits typed over the old number")
+        Find.same(file.unsaved + " " + page.unsaved, "false true", "typed digits count as unsaved")
+        Find.same(Find.named(body, "save").enabled, true, "Save while a cell is typed in")
         body.accept()
         Find.same(field.place, "B4", "cell after enter")
         Find.same(file.working, true, "change on its way")
@@ -81,7 +86,7 @@ Item {
         Find.same(body.references.length, 2, "cells the formula names")
         var handle = Find.named(body, "pointHandle")
         Find.same(!!handle.area, true, "handle to widen the last cell")
-        Find.same(body.settle(), true, "sound formula")
+        Find.same(body.commit(), true, "sound formula")
         Find.same(file.working, true, "formula on its way")
         body.drop()
     }
@@ -99,6 +104,14 @@ Item {
         Find.same(field.problem.length > 0, true, "mistake is told")
         hold("C3")
         Find.same(body.typing, true, "still typing after holding another cell")
+        field.problem = ""
+        page.saveAndLeave()
+        Find.same(field.problem.length > 0, true, "mistake is told on leaving")
+        Find.same(page.shown + " " + file.saving, "true false", "sheet stays when a formula has a mistake")
+        field.problem = ""
+        Find.named(body, "save").clicked()
+        Find.same(field.problem.length > 0, true, "mistake is told on saving")
+        Find.same(file.saving, false, "saving with a mistake")
         field.cancelled()
         Find.same(body.mode + pad.open, "false", "typing after the cross")
         Find.same(file.working, false, "nothing sent for a mistake")
@@ -127,13 +140,13 @@ Item {
 
     function dragging() {
         var handle = Find.named(body, "endHandle")
-        handle.grabbed()
+        body.grab(true)
         var to = middle("C5")
         handle.movedTo(to.x, to.y)
         Find.same(body.block.name, "B3:C5", "cells after dragging the lower handle")
         Find.same(Find.named(body, "summary").cells, 6, "number of cells")
         handle = Find.named(body, "startHandle")
-        handle.grabbed()
+        body.grab(false)
         to = middle("B4")
         handle.movedTo(to.x, to.y)
         Find.same(body.block.name, "B4:C5", "cells after dragging the upper handle")
@@ -203,6 +216,14 @@ Item {
         Find.same(body.mode, "", "typing while rows move")
     }
 
+    function busy() {
+        var sign = Find.named(body, "busy")
+        Find.same(sign.running, false, "busy sign without work")
+        body.late = true
+        Find.same(sign.running, true, "busy sign after long work")
+        body.late = false
+    }
+
     function undoing() {
         if (body.blocked)
             return false
@@ -211,7 +232,7 @@ Item {
         Find.same(shows("B11").input, "=C3+B3", "formula moved down")
         motion.arrive()
         tap("B3")
-        strip.undo()
+        Find.named(strip, "undo").clicked(null)
         Find.same(body.blocked, true, "taps held back by undo")
     }
 

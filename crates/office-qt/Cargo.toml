@@ -30,6 +30,7 @@ cpp = "0.5"
 
 [dev-dependencies]
 tempfile = "3"
+test-keyboard = { path = "tests/keyboard" }
 
 [build-dependencies]
 cpp_build = "0.5"

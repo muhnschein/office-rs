@@ -2,7 +2,7 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::{Spot, TextView};
+use crate::text::{Mark, Passage, Spot, TextView, Writing};
 use gridcraft_engine::model::Workbook;
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
@@ -47,7 +47,9 @@ pub struct View {
     pub last_step: u64,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub unsaved: bool,
     pub(crate) content: Arc<Content>,
+    pub(crate) passage: Option<Passage>,
 }
 
 impl View {
@@ -103,17 +105,47 @@ impl View {
         }
     }
 
-    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
-        match &*self.content {
-            Content::Text(text) => text.spot(page, x, y),
+    pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
+        match self.content.as_ref() {
+            Content::Text(text) => text.mark(page, x, y),
             Content::Book(_) | Content::Slides(_) => None,
         }
     }
 
-    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
-        match &*self.content {
-            Content::Text(text) => text.point(spot),
+    pub fn point(&self, mark: &Mark) -> Option<(f64, f64)> {
+        match self.content.as_ref() {
+            Content::Text(text) => text.point(mark),
             Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn writing(&self) -> Option<&Writing> {
+        self.passage.as_ref().map(Passage::writing)
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let (text, passage) = self.text()?;
+        passage.spot(text, page, (x, y))
+    }
+
+    pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
+        self.text()
+            .map_or_else(Vec::new, |(text, passage)| passage.marks(text, from, to))
+    }
+
+    pub fn selected_text(&self) -> String {
+        self.text()
+            .map_or_else(String::new, |(text, passage)| passage.selected_text(text))
+    }
+
+    pub fn styles(&self) -> Vec<(String, String)> {
+        self.text().map_or_else(Vec::new, |(text, _)| text.styles())
+    }
+
+    fn text(&self) -> Option<(&TextView, &Passage)> {
+        match (self.content.as_ref(), &self.passage) {
+            (Content::Text(text), Some(passage)) => Some((text, passage)),
+            _ => None,
         }
     }
 

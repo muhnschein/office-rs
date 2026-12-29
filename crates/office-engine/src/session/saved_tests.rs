@@ -41,7 +41,7 @@ fn book(numbers: &[(&str, f64)], formulas: &[(&str, &str, f64)]) -> Workbook {
 
 fn open(book: &Workbook) -> Session {
     let bytes = gridcraft_engine::io::save_bytes(book, "book.xlsx").unwrap();
-    Session::from_bytes("book.xlsx", bytes, Limits::for_memory(0), &Locale::default()).unwrap()
+    Session::from_bytes("book.xlsx", &bytes, Limits::for_memory(0), &Locale::default()).unwrap()
 }
 
 fn take_over(book: Workbook) -> DocState {
@@ -231,7 +231,8 @@ fn saving_writes_the_saved_results_back() {
     let formulas = [("B1", "=A1+1", 99.0), ("B2", "=MYMACRO(A1)", 7.0)];
     let mut session = open(&book(&[("A1", 1.0)], &formulas));
     enter(&mut session, "D1", "5");
-    let written = session.save().unwrap().written;
-    let again = Session::from_bytes("book.xlsx", written, Limits::for_memory(0), &Locale::default()).unwrap();
+    let written = session.open.to_bytes().unwrap();
+    let again =
+        Session::from_bytes("book.xlsx", &written, Limits::for_memory(0), &Locale::default()).unwrap();
     assert_shows(&again, &[("B1", 99.0), ("B2", 7.0), ("D1", 5.0)]);
 }
