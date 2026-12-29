@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
 use gridcraft_engine::core::{CellError, RangeRef, Value};
-use gridcraft_engine::model::{CalcMode, Cell, DefinedName, Formula, Workbook};
+use gridcraft_engine::model::{CalcMode, Cell, DefinedName, Formula, Sheet, Workbook};
 use gridcraft_engine::{DocState, Trust};
 
 const NEW_YEAR_2025: f64 = 45658.0;
@@ -58,10 +58,28 @@ fn take_over(book: Workbook) -> DocState {
 }
 
 fn value(session: &Session, cell: &str) -> Value {
+    value_on(session, 0, cell)
+}
+
+fn value_on(session: &Session, sheet: usize, cell: &str) -> Value {
     match &session.open {
-        Open::Book(session) => session.doc().unwrap().wb.sheet(0).unwrap().value(at(cell)),
+        Open::Book(session) => session.doc().unwrap().wb.sheet(sheet).unwrap().value(at(cell)),
         Open::Text(_) | Open::Slides(_) => panic!("not a workbook"),
     }
+}
+
+fn run(session: &mut Session, steps: &[(&str, serde_json::Value)]) {
+    let Open::Book(session) = &mut session.open else {
+        panic!("not a workbook");
+    };
+    for (command, parameters) in steps {
+        session.execute(command, parameters.clone()).unwrap();
+    }
+}
+
+fn reopened(session: &Session) -> Session {
+    let written = session.save().unwrap().written;
+    Session::from_bytes("book.xlsx", written, Limits::for_memory(0), &Locale::default()).unwrap()
 }
 
 fn enter(session: &mut Session, cell: &str, input: &str) {
@@ -115,13 +133,24 @@ fn a_formula_nobody_here_can_calculate_keeps_its_saved_result() {
     enter(&mut session, "A1", "2");
     assert_shows(&session, &saved[..5]);
     assert_shows(&session, &[("C1", 44.0), ("C3", 9.0), ("C4", 11.0), ("C5", 14.0)]);
-    let mut asks_for_all = book(&[("A1", 1.0)], &formulas);
-    asks_for_all.calc.full_on_load = true;
-    let document = take_over(asks_for_all);
+}
+
+#[test]
+fn results_of_a_file_that_asks_to_be_calculated_are_not_kept() {
+    let mut book = book(
+        &[("A1", 1.0)],
+        &[
+            ("B1", "=A1+1", 0.0),
+            ("B2", "=MYUDF(A1)", 0.0),
+            ("B3", "=[1]Prices!A1", 0.0),
+        ],
+    );
+    book.calc.full_on_load = true;
+    let document = take_over(book);
     let sheet = document.wb.sheet(0).unwrap();
-    for (cell, result) in saved {
-        assert_eq!(sheet.value(at(cell)), number(result), "{cell}");
-    }
+    assert_eq!(sheet.value(at("B1")), number(2.0));
+    assert_eq!(sheet.value(at("B2")), Value::Error(CellError::Name));
+    assert_eq!(sheet.value(at("B3")), Value::Error(CellError::Name));
 }
 
 #[test]
@@ -185,13 +214,10 @@ fn a_formula_saved_without_a_result_is_calculated_with_what_reads_it() {
 
 #[test]
 fn a_file_that_asks_for_it_is_calculated_in_full() {
-    let mut book = book(
-        &[("A1", 1.0)],
-        &[("B1", "=A1+1", 99.0), ("B2", "='[1]Price list'!A1", 42.0)],
-    );
+    let mut book = book(&[("A1", 1.0)], &[("B1", "=A1+1", 99.0)]);
     put(&mut book, "B3", "=A1+2", Value::Empty);
     let session = open(&book);
-    assert_shows(&session, &[("B1", 2.0), ("B2", 42.0), ("B3", 3.0)]);
+    assert_shows(&session, &[("B1", 2.0), ("B3", 3.0)]);
 }
 
 #[test]
@@ -303,7 +329,269 @@ fn saving_writes_the_saved_results_back() {
     let formulas = [("B1", "=A1+1", 99.0), ("B2", "=MYMACRO(A1)", 7.0)];
     let mut session = open(&book(&[("A1", 1.0)], &formulas));
     enter(&mut session, "D1", "5");
-    let written = session.save().unwrap().written;
-    let again = Session::from_bytes("book.xlsx", written, Limits::for_memory(0), &Locale::default()).unwrap();
-    assert_shows(&again, &[("B1", 99.0), ("B2", 7.0), ("D1", 5.0)]);
+    assert_shows(&reopened(&session), &[("B1", 99.0), ("B2", 7.0), ("D1", 5.0)]);
+}
+
+fn assert_goes_along(formula: &str, steps: &[(&str, serde_json::Value)], cell: &str) {
+    let book = book(
+        &[("A1", 2.0), ("B3", 1.0), ("B4", 2.0), ("B5", 3.0)],
+        &[("A3", formula, 42.0)],
+    );
+    let mut session = open(&book);
+    run(&mut session, steps);
+    assert_eq!(value(&session, cell), number(42.0), "{formula} {cell} {steps:?}");
+    run(
+        &mut session,
+        &[typed("Z1", "3"), ("formulas.calculateNow", json!({}))],
+    );
+    let again = reopened(&session);
+    assert_eq!(
+        value(&session, cell),
+        number(42.0),
+        "{formula} {cell} {steps:?}, calculated"
+    );
+    assert_eq!(
+        value(&again, cell),
+        number(42.0),
+        "{formula} {cell} {steps:?}, reopened"
+    );
+    assert_eq!(text_of(&again, cell), formula, "{cell} {steps:?}");
+}
+
+fn text_of(session: &Session, cell: &str) -> String {
+    let Open::Book(session) = &session.open else {
+        panic!("not a workbook");
+    };
+    let sheet = session.doc().unwrap().wb.sheet(0).unwrap();
+    let formula = sheet.cell(at(cell)).unwrap().formula.as_ref().unwrap();
+    formula.text.clone()
+}
+
+fn typed(cell: &str, input: &str) -> (&'static str, serde_json::Value) {
+    ("cell.set", json!({"cell": cell, "input": input}))
+}
+
+#[test]
+fn a_saved_result_goes_where_its_formula_goes() {
+    let on = |range: &str| json!({"range": range});
+    let undo = || ("edit.undo", json!({}));
+    let to_d3 = |first: &'static str| {
+        vec![
+            (first, on("A3")),
+            ("selection.set", on("D3")),
+            ("edit.paste", json!({})),
+        ]
+    };
+    let by_b = json!([{"column": "B", "order": "desc"}]);
+    let sort = json!({"range": "A3:B5", "header": false, "keys": by_b});
+    let cases = [
+        (vec![("home.insertRows", on("A2"))], "A4"),
+        (vec![("home.insertRows", on("A9"))], "A3"),
+        (vec![("home.deleteRows", on("A2"))], "A2"),
+        (vec![("home.insertColumns", on("A5"))], "B3"),
+        (
+            vec![("home.insertCells", json!({"range": "A3", "shift": "right"}))],
+            "B3",
+        ),
+        (vec![("home.insertRows", on("A2")), undo()], "A3"),
+        (vec![("home.deleteRows", on("A3")), undo()], "A3"),
+        (vec![("edit.clearContents", on("A3")), undo()], "A3"),
+        (vec![typed("A3", "7"), undo()], "A3"),
+        (to_d3("edit.copy"), "A3"),
+        (to_d3("edit.cut"), "D3"),
+        ([to_d3("edit.cut"), vec![undo()]].concat(), "A3"),
+        (vec![("data.sort", sort)], "A5"),
+        (vec![("home.bold", on("A3"))], "A3"),
+    ];
+    for (steps, cell) in cases {
+        for formula in ["MYMACRO(1)", "[1]Prices!A1", "'[1]Price list'!$A$1"] {
+            assert_goes_along(formula, &steps, cell);
+        }
+    }
+}
+
+#[test]
+fn the_same_formula_entered_again_keeps_its_result() {
+    for input in ["=MYMACRO($A$1)", "=mymacro($a$1)"] {
+        assert_goes_along("MYMACRO($A$1)", &[typed("A3", input)], "A3");
+    }
+}
+
+#[test]
+fn a_formula_whose_cells_moved_keeps_its_result() {
+    let mut session = open(&book(&[("A1", 2.0)], &[("A3", "MYMACRO($A$1)", 42.0)]));
+    run(&mut session, &[("home.insertRows", json!({"range": "A1"}))]);
+    assert_eq!(text_of(&session, "A4"), "MYMACRO($A$2)");
+    assert_shows(&session, &[("A4", 42.0)]);
+    assert_shows(&reopened(&session), &[("A4", 42.0)]);
+}
+
+#[test]
+fn a_formula_without_any_result_does_not_cost_the_others_theirs() {
+    let mut book = book(&[], &[("A1", "MYMACRO(1)", 42.0)]);
+    put(&mut book, "A2", "=[1]Prices!A1", Value::Empty);
+    let document = take_over(book);
+    let saved = gridcraft_engine::io::save_bytes(&document.wb, "book.xlsx").unwrap();
+    let again = Session::from_bytes("book.xlsx", saved, Limits::for_memory(0), &Locale::default()).unwrap();
+    assert_shows(&again, &[("A1", 42.0)]);
+    assert_eq!(value(&again, "A2"), Value::Error(CellError::Name));
+}
+
+#[test]
+fn a_saved_result_follows_its_sheet() {
+    for (steps, sheet) in [
+        (vec![("sheet.move", json!({"sheet": 0, "to": 1}))], 1),
+        (
+            vec![
+                ("home.deleteSheet", json!({"sheet": 1})),
+                ("edit.undo", json!({})),
+            ],
+            0,
+        ),
+        (
+            vec![
+                ("home.deleteSheet", json!({"sheet": 0})),
+                ("edit.undo", json!({})),
+            ],
+            0,
+        ),
+        (vec![("sheet.rename", json!({"sheet": 1, "name": "Renamed"}))], 0),
+    ] {
+        let mut book = book(&[("A1", 2.0)], &[("A3", "MYMACRO(Other!B1)", 42.0)]);
+        book.sheets.push(Arc::new(Sheet::new("Other")));
+        let mut session = open(&book);
+        run(&mut session, &steps);
+        let edit = (
+            "cell.set",
+            json!({"sheet": 1 - sheet, "cell": "B1", "input": "5"}),
+        );
+        run(&mut session, &[edit]);
+        assert_eq!(value_on(&session, sheet, "A3"), number(42.0), "{steps:?}");
+        assert_eq!(
+            value_on(&reopened(&session), sheet, "A3"),
+            number(42.0),
+            "{steps:?}"
+        );
+    }
+}
+
+#[test]
+fn a_new_formula_never_shows_the_result_of_another() {
+    let name = Value::Error(CellError::Name);
+    for (steps, cell) in [
+        (vec![typed("D3", "=MYMACRO(A1)")], "D3"),
+        (vec![typed("A3", "=MYMACRO(A2)")], "A3"),
+        (vec![typed("A3", "7"), typed("A3", "=MYMACRO(A1)")], "A3"),
+        (
+            vec![
+                ("edit.copy", json!({"range": "A3"})),
+                ("selection.set", json!({"range": "A4"})),
+                ("edit.paste", json!({})),
+            ],
+            "A4",
+        ),
+        (vec![("edit.fillDown", json!({"range": "A3:A4"}))], "A4"),
+        (
+            vec![
+                ("home.insertRows", json!({"range": "A3"})),
+                typed("A3", "=MYMACRO(A1)"),
+            ],
+            "A3",
+        ),
+        (
+            vec![(
+                "data.sort",
+                json!({"range": "A3:B4", "header": false, "keys": [{"column": "B", "order": "desc"}]}),
+            )],
+            "A4",
+        ),
+        (vec![("home.deleteRows", json!({"range": "A1"}))], "A2"),
+    ] {
+        let book = book(
+            &[("A1", 2.0), ("B3", 1.0), ("B4", 2.0)],
+            &[("A3", "MYMACRO(A1)", 42.0)],
+        );
+        let mut session = open(&book);
+        run(&mut session, &steps);
+        assert_eq!(value(&session, cell), name, "{cell} {steps:?}");
+    }
+}
+
+#[test]
+fn a_sorted_formula_that_reads_its_own_row_keeps_its_result() {
+    let book = book(
+        &[("A1", 1.0), ("A2", 2.0), ("A3", 3.0)],
+        &[
+            ("B1", "MYMACRO(A1)", 10.0),
+            ("B2", "MYMACRO(A2)", 20.0),
+            ("B3", "A3*2", 6.0),
+        ],
+    );
+    let mut session = open(&book);
+    let keys = json!({"range": "A1:B3", "header": false, "keys": [{"column": "A", "order": "desc"}]});
+    run(&mut session, &[("data.sort", keys)]);
+    assert_shows(&session, &[("B1", 6.0), ("B2", 20.0), ("B3", 10.0)]);
+}
+
+#[test]
+fn a_saved_array_moves_whole() {
+    for formula in ["=MYMACRO(3)", "=[1]Prices!A1:A3"] {
+        let mut book = book(&[("A1", 1.0)], &[]);
+        put_array(&mut book, "C1:C3", formula, &[20.0, 40.0, 60.0]);
+        let mut session = open(&book);
+        run(&mut session, &[("home.insertRows", json!({"range": "A1"}))]);
+        assert_shows(&session, &[("C2", 20.0), ("C3", 40.0), ("C4", 60.0)]);
+        let cut = ("edit.cut", json!({"range": "C2:C4"}));
+        let place = ("selection.set", json!({"range": "E5"}));
+        run(&mut session, &[cut, place, ("edit.paste", json!({}))]);
+        let moved = [("E5", 20.0), ("E6", 40.0), ("E7", 60.0)];
+        assert_shows(&session, &moved);
+        assert_shows(&reopened(&session), &moved);
+    }
+}
+
+#[test]
+fn a_name_that_cannot_be_calculated_leaves_the_saved_result() {
+    for definition in [
+        "[1]Data!$A$1",
+        "Nothing*2",
+        "MYMACRO(1)",
+        "Inner+1",
+        "Table9[Price]",
+    ] {
+        let mut book = book(
+            &[("A1", 1.0)],
+            &[("B1", "=Ext+A1", 11.0), ("B2", "=Fine+A1", 99.0)],
+        );
+        book.names_mut().push(named("Ext", definition));
+        book.names_mut().push(named("Inner", "Inner2*2"));
+        book.names_mut()
+            .push(named("Inner2", "IF(Sheet1!$A$1>9,Inner,Nothing)"));
+        book.names_mut().push(named("Fine", "Finer*2"));
+        book.names_mut().push(named("Finer", "Sheet1!$A$1"));
+        let mut session = open(&book);
+        enter(&mut session, "D1", "5");
+        assert_eq!(value(&session, "B1"), number(11.0), "{definition}");
+        enter(&mut session, "A1", "2");
+        assert_shows(&session, &[("B1", 11.0), ("B2", 6.0)]);
+    }
+}
+
+#[test]
+fn a_table_that_is_missing_leaves_the_saved_result() {
+    let mut session = open(&book(&[("A1", 1.0)], &[("B1", "=SUM(Table9[Price])+A1", 11.0)]));
+    enter(&mut session, "D1", "5");
+    assert_shows(&session, &[("B1", 11.0)]);
+    enter(&mut session, "A1", "2");
+    assert_shows(&session, &[("B1", 11.0)]);
+}
+
+#[test]
+fn a_formula_filled_down_starts_without_a_result() {
+    for formula in ["MYMACRO(1)", "[1]Prices!A1"] {
+        let mut session = open(&book(&[], &[("A3", formula, 42.0)]));
+        run(&mut session, &[("edit.fillDown", json!({"range": "A3:A4"}))]);
+        assert_shows(&session, &[("A3", 42.0)]);
+        assert_eq!(value(&session, "A4"), Value::Error(CellError::Name), "{formula}");
+    }
 }
