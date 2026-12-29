@@ -9,13 +9,13 @@ ApplicationWindow {
         Page {
             allowedOrientations: Orientation.All
             property var tour: startWith.length > 0 ? startWith.split(",") : []
-            property int stop: 0
+            property int visited: 0
             Timer {
                 interval: 1500
-                running: tour.length > stop && status === PageStatus.Active
+                running: tour.length > visited && status === PageStatus.Active
                 onTriggered: {
-                    pageStack.push(Qt.resolvedUrl("Document.qml"), { file: tour[stop], touring: true })
-                    stop += 1
+                    pageStack.push(Qt.resolvedUrl("Document.qml"), { file: tour[visited], touring: true })
+                    visited += 1
                 }
             }
             SilicaListView {

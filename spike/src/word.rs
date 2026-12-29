@@ -16,6 +16,7 @@ impl WordDoc {
         let start = std::time::Instant::now();
         let doc = wordcraft_engine::io::open_bytes(name, bytes)?;
         let mut session = Session::new(doc);
+        session.view.proofing = std::env::var_os("SPIKE_PROOF").is_some();
         let parse_ms = start.elapsed().as_secs_f64() * 1e3;
         let start = std::time::Instant::now();
         let layout = session.layout();

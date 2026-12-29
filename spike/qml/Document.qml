@@ -30,7 +30,7 @@ Page {
                 anchors.fill: parent
                 asynchronous: true
                 cache: false
-                sourceSize.width: width
+                sourceSize.width: list.width
                 source: "image://page/" + page.file + "/" + index
                 onStatusChanged: if (status === Image.Ready) engine.painted(page.file + " " + index)
             }
