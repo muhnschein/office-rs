@@ -34,6 +34,21 @@ Item {
         Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
         body.tap(motion.at + 60)
         Find.same(gap.copied, "", "words to copy after dropping them")
+        checkCrossed(body, gap, "startHandle", [40, 40], [60, 200])
+        checkCrossed(body, gap, "endHandle", [60, 200], [40, 40])
+    }
+
+    function checkCrossed(body, gap, name, held, other) {
+        var handle = Find.named(body, name)
+        body.hold(held[0] * body.zoom, held[1] * body.zoom)
+        handle.grabbed()
+        handle.movedTo(other[0] * body.zoom, other[1] * body.zoom)
+        var passage = gap.copied
+        Find.same(passage.indexOf("The allotment in spring\n"), 0, "passage after " + name + " crossed the other one")
+        handle.grabbed()
+        handle.movedTo(held[0] * body.zoom, held[1] * body.zoom)
+        Find.same(gap.copied, passage, "passage after " + name + " was taken back")
+        body.drop()
     }
 
     function checkBudget(page, body) {
@@ -74,6 +89,9 @@ Item {
         body.tap(x, motion.at + 10)
         Find.same(gap.place, "B3", "cell held after a tap on its tools")
         Find.same(!!body.held, true, "cell still held after a tap on its tools")
+        motion.size = numbers.chunk
+        grid.contentY = motion.at + motion.size + 5
+        Find.same(numbers.lines[0].name, "1", "first row number looked up below an open gap")
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
         Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")

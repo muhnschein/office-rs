@@ -63,6 +63,10 @@ result "a saved patch leaves no edits" "$(git -C "$checkout" diff)" ""
 sed 's/^-one$/-gone/' "$work/engines/patches/engine/0001-two.patch" > "$work/engines/patches/engine/0002-stale.patch"
 fetch > /dev/null
 result "a patch that does not fit stops the run" "$([ $? -ne 0 ] && echo stopped)" stopped
+echo mended > "$checkout/text"
+fetch > /dev/null
+result "edits made after that are kept" "$? $(cat "$checkout/text")" "1 mended"
+echo two > "$checkout/text"
 rm "$work/engines/patches/engine/0002-stale.patch"
 fetch > /dev/null
 result "the run after that starts over" "$? $(cat "$checkout/text")" "0 two"
