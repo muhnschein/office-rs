@@ -29,10 +29,12 @@ check_out() {
     git -C "$dir" fetch -q --depth 1 "$origin/$name" "$commit"
     git -C "$dir" checkout -q --detach FETCH_HEAD
     mark_unpublished "$dir"
-    for patch in "$engines/patches/$name"/*.patch; do
-        [ ! -f "$patch" ] || git -C "$dir" apply --index "$patch"
-    done
     tree_of "$dir" > "$dir/.git/office-rs-tree"
+    for patch in "$engines/patches/$name"/*.patch; do
+        [ -f "$patch" ] || continue
+        git -C "$dir" apply --index "$patch"
+        tree_of "$dir" > "$dir/.git/office-rs-tree"
+    done
     wanted "$name" "$commit" > "$dir/.git/office-rs"
 }
 

@@ -47,6 +47,14 @@ Item {
         to = undefined
     }
 
+    function straighten() {
+        if (held && held.turned) {
+            var first = to
+            to = from
+            from = first
+        }
+    }
+
     onDraggingChanged: {
         if (dragging)
             motion.close()
@@ -93,7 +101,7 @@ Item {
                 objectName: "touch"
                 anchors.fill: parent
                 onTapped: body.tap(py)
-                onPressAndHold: body.hold(mouse.x, mouse.y)
+                onHeld: body.hold(px, py)
             }
             Repeater {
                 model: body.marks
@@ -125,6 +133,7 @@ Item {
                 visible: !!body.firstMark
                 x: visible ? body.firstMark.x * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.firstMark.y * body.zoom) - height : 0
+                onGrabbed: body.straighten()
                 onMovedTo: body.from = body.spot(px, py)
             }
             Handle {
@@ -135,6 +144,7 @@ Item {
                 visible: !!body.lastMark
                 x: visible ? (body.lastMark.x + body.lastMark.width) * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.lastMark.y * body.zoom) + body.lastMark.height * body.zoom : 0
+                onGrabbed: body.straighten()
                 onMovedTo: body.to = body.spot(px, py)
             }
         }

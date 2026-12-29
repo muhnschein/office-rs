@@ -205,6 +205,7 @@ fn found(place: Place) -> QVariantMap {
         ("text", QString::from(place.text).into()),
         ("input", QString::from(place.input).into()),
         ("areas", areas.into()),
+        ("turned", place.turned.into()),
     ])
 }
 
