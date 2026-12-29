@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
-use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View};
+use office_engine::{
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Request, Saved, View,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -28,6 +30,7 @@ fn request(path: PathBuf) -> Request {
         width: 400.0,
         limits: Limits::for_memory(0),
         on_start: || {},
+        locale: Locale::default(),
     }
 }
 

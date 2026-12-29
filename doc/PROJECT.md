@@ -17,6 +17,7 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing
 - `PageView` (QML item, as large as the visible part) cuts the page into 512 px tiles. Two drawing threads (`Painter`) paint wanted tiles from the `View`, nearest first. Old tile stays until its replacement arrives.
 - Gap (tools open in the page): `PageView` moves tiles below `gapAt` down by `gapHeight` itself; nothing is painted again.
 - Text: wordcraft's `Web` view, one long page as wide as the screen. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
+- Sheets show numbers, dates, month names in phone's region (`Locale`, read from `QLocale::system()`; engine's own region when it knows tag, else built from Qt's values). Input: `region::typed_into` turns what was typed into American form `cell.set` wants. File keeps canonical values and codes.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
 Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.

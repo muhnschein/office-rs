@@ -7,6 +7,7 @@ use std::path::Path;
 fn host_qml_tests_pass() {
     std::env::set_var("QT_QPA_PLATFORM", "offscreen");
     std::env::set_var("QT_QUICK_BACKEND", "software");
+    std::env::set_var("LC_ALL", "fi_FI.UTF-8");
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/qml/host");
     let files: Vec<String> = std::fs::read_dir(folder)
         .unwrap()

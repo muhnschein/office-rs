@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::region::{typed_into, Locale};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
+use gridcraft_engine::core::CellRef;
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -65,7 +67,7 @@ enum Open {
 }
 
 impl Open {
-    fn from_bytes(name: &str, bytes: &[u8]) -> Result<Open, Failure> {
+    fn from_bytes(name: &str, bytes: &[u8], locale: &Locale) -> Result<Open, Failure> {
         let kind = DocumentKind::of_file_name(name).ok_or(Failure::Unknown)?;
         let failed = |error: &dyn Display| Failure::from_engine(&error.to_string());
         Ok(match kind {
@@ -78,6 +80,7 @@ impl Open {
             }
             DocumentKind::Sheet => {
                 let mut session = gridcraft_engine::Session::new();
+                session.set_system_region(locale.region());
                 let base64 = gridcraft_engine::io::base64_encode(bytes);
                 let file = json!({"name": name, "base64": base64, "readOnly": true});
                 session.execute("file.open", file).map_err(|e| failed(&e))?;
@@ -105,11 +108,11 @@ impl Open {
 }
 
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
-    Open::from_bytes(name, bytes)?.to_bytes()
+    Open::from_bytes(name, bytes, &Locale::default())?.to_bytes()
 }
 
 pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure> {
-    Session::from_bytes(name, bytes.to_vec(), limits)?.view()
+    Session::from_bytes(name, bytes.to_vec(), limits, &Locale::default())?.view()
 }
 
 pub(crate) struct Session {
@@ -139,18 +142,18 @@ pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
 }
 
 impl Session {
-    pub fn open(path: &Path, limits: Limits) -> Result<Session, Failure> {
+    pub fn open(path: &Path, limits: Limits, locale: &Locale) -> Result<Session, Failure> {
         let name = path
             .file_name()
             .map(std::ffi::OsStr::to_string_lossy)
             .unwrap_or_default();
         DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
-        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)
+        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits, locale)
     }
 
-    fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
+    fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits, locale: &Locale) -> Result<Session, Failure> {
         Ok(Session {
-            open: Open::from_bytes(name, &bytes)?,
+            open: Open::from_bytes(name, &bytes, locale)?,
             original: bytes.into(),
             limits,
             revision: 0,
@@ -191,9 +194,12 @@ impl Session {
             return Err(Failure::Refused);
         };
         let book = Arc::clone(&session.doc().map_err(|_| Failure::Refused)?.wb);
-        let sheet = BookView::new(book, 0)
+        let sheet = BookView::new(Arc::clone(&book), 0)
             .sheet_index(*page)
             .ok_or(Failure::Refused)?;
+        let input =
+            CellRef::parse(cell).map_or_else(|| input.clone(), |at| typed_into(input, &book, sheet, at));
+        drop(book);
         let input = json!({"sheet": sheet, "cell": cell, "input": input});
         session
             .execute("cell.set", input)
@@ -208,3 +214,6 @@ impl Session {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

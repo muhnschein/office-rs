@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::region::Locale;
 use crate::session::{Change, Failure, Saved, Session};
 use crate::view::View;
 use office_core::Limits;
@@ -15,6 +16,7 @@ pub struct Request {
     pub path: PathBuf,
     pub width: f64,
     pub limits: Limits,
+    pub locale: Locale,
     pub on_start: fn(),
 }
 
@@ -59,7 +61,7 @@ impl Engine {
 }
 
 fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Result<(), Failure> {
-    let mut session = Session::open(&request.path, request.limits)?;
+    let mut session = Session::open(&request.path, request.limits, &request.locale)?;
     session.set_width(request.width);
     tell(News::Shown(Arc::new(session.view()?)));
     while let Ok(job) = waiting.recv() {
