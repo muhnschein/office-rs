@@ -13,6 +13,7 @@ mod package;
 mod parts;
 mod sense;
 mod strict;
+mod tabs;
 mod weave;
 mod xml;
 

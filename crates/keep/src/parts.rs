@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use crate::align::likeness;
 use crate::package::{is_xml, relative, rels_name, Changes, Package, Rel};
+use crate::tabs::{tabs, Tabs};
 use crate::weave::label;
 use crate::xml::{escape, hash_of, splice, Tree, ROOT};
 use crate::Error;
@@ -37,6 +39,7 @@ pub struct Parts<'p, 'a> {
     o_of_b: HashMap<String, Option<String>>,
     copied: HashMap<String, String>,
     rels: BTreeMap<String, Vec<Rel>>,
+    paired: RefCell<HashMap<(String, String), Pairs>>,
     pub changes: Changes,
     pub rough: bool,
     unread: Vec<String>,
@@ -127,6 +130,13 @@ struct Matching {
 }
 
 impl Matching {
+    fn settled(&mut self, sheets: &Tabs) {
+        let own = |(i, j): &&(usize, usize)| self.x.contains(i) && self.y.contains(j);
+        self.out.extend(sheets.pairs.iter().filter(own));
+        self.x.retain(|i| !sheets.ours.contains(i));
+        self.y.retain(|j| !sheets.theirs.contains(j));
+    }
+
     fn by<K: std::hash::Hash + Eq>(
         &mut self,
         x_key: impl Fn(usize) -> Option<K>,
@@ -218,6 +228,9 @@ fn pair(x: &mut Side, y: &mut Side, engine: bool) -> Pairs {
         x.look();
         y.look();
     }
+    let sheets = engine
+        .then(|| tabs((x.package, x.part), (y.package, y.part)))
+        .flatten();
     let mut out = Vec::new();
     for (kind, theirs) in kinds {
         let mut m = Matching {
@@ -225,6 +238,9 @@ fn pair(x: &mut Side, y: &mut Side, engine: bool) -> Pairs {
             y: theirs,
             out: Vec::new(),
         };
+        if let Some(sheets) = &sheets {
+            m.settled(sheets);
+        }
         m.by(|i| x.keys.get(&x.rels[i].id), |j| y.keys.get(&y.rels[j].id));
         let slides = engine && kind.0 == "slide";
         if slides {
@@ -265,6 +281,7 @@ impl<'p, 'a> Parts<'p, 'a> {
             o_of_b: HashMap::from([(String::new(), Some(String::new()))]),
             copied: HashMap::new(),
             rels: BTreeMap::new(),
+            paired: RefCell::default(),
             changes: Changes::default(),
             rough: false,
             unread: Vec::new(),
@@ -274,24 +291,29 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     fn pair_all(&mut self) {
-        let mut todo = VecDeque::from([(String::new(), String::new())]);
+        let mut todo = VecDeque::from([(String::new(), String::new(), String::new())]);
+        let mut caches = VecDeque::new();
         let mut taken = HashSet::new();
-        while let Some((b, n)) = todo.pop_front() {
-            for (i, j) in self.pairs(&b, &n) {
-                let (Some(to_b), Some(to_n)) =
-                    (self.b.rels(&b)[i].part.clone(), self.n.rels(&n)[j].part.clone())
-                else {
+        while let Some((above, to_b, to_n)) = todo.pop_front().or_else(|| caches.pop_front()) {
+            let (root, book) = (to_n.is_empty(), above.is_empty());
+            if !root && (self.b_of_n.contains_key(&to_n) || !taken.insert(to_b.clone())) {
+                continue;
+            }
+            if !root {
+                self.b_of_n.insert(to_n.clone(), to_b.clone());
+                self.above.insert(to_b.clone(), above);
+            }
+            for (i, j) in self.pairs(&to_b, &to_n) {
+                let (old, new) = (&self.b.rels(&to_b)[i], &self.n.rels(&to_n)[j]);
+                let (Some(old_part), Some(new_part)) = (&old.part, &new.part) else {
                     continue;
                 };
-                if self.b_of_n.contains_key(&to_n) {
-                    continue;
+                let next = (to_b.clone(), old_part.clone(), new_part.clone());
+                if book && old.is("pivotCacheDefinition") {
+                    caches.push_back(next);
+                } else {
+                    todo.push_back(next);
                 }
-                if !taken.insert(to_b.clone()) {
-                    continue;
-                }
-                self.b_of_n.insert(to_n.clone(), to_b.clone());
-                self.above.insert(to_b.clone(), b.clone());
-                todo.push_back((to_b, to_n));
             }
         }
     }
@@ -302,7 +324,13 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     pub fn pairs(&self, b: &str, n: &str) -> Pairs {
-        pair(&mut Side::new(self.b, b), &mut Side::new(self.n, n), true)
+        let key = (b.to_string(), n.to_string());
+        if let Some(known) = self.paired.borrow().get(&key) {
+            return known.clone();
+        }
+        let new = pair(&mut Side::new(self.b, b), &mut Side::new(self.n, n), true);
+        self.paired.borrow_mut().insert(key, new.clone());
+        new
     }
 
     pub fn original(&mut self, b: &str) -> Option<String> {

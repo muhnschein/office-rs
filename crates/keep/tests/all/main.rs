@@ -9,5 +9,6 @@ mod marks;
 mod parts;
 mod sheets;
 mod slides;
+mod tabs;
 mod weaving;
 mod word;
