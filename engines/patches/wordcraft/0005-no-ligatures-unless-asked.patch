@@ -1,0 +1,32 @@
+diff --git a/crates/layout/src/para/builder.rs b/crates/layout/src/para/builder.rs
+index 8b2405e..b55cac5 100644
+--- a/crates/layout/src/para/builder.rs
++++ b/crates/layout/src/para/builder.rs
+@@ -144,6 +144,12 @@ fn cluster_face_in(
+     db.fallback_for_run(&chars, primary.id(), bold, italic).map(|f| FaceRef::of(&f))
+ }
+ 
++/// Latin, Greek or Cyrillic only. Other scripts need their fonts' ligatures, and emoji sequences are
++/// joined by them.
++fn alphabetic(text: &str) -> bool {
++    text.chars().all(|c| c != '\u{200d}' && matches!(c, ..'\u{530}' | '\u{1e00}'..='\u{2bff}'))
++}
++
+ impl<'a> Builder<'a> {
+     /// Displayed form of `c` at run-relative byte `at` (Word › Numeral): one char in, one
+     /// char out. `rtl` is the shaping direction; in Context mode `context` (from
+@@ -606,11 +612,12 @@ impl<'a> Builder<'a> {
+                 }
+             };
+             // The shaper kerns by default; Word kerns only when Kerning for fonts covers the size.
+-            // Without `w14:ligatures` the shaper's default (standard and contextual) stays.
++            // Without `w14:ligatures` Word draws no ligatures: Calibri's "tt" is narrower than two letters.
+             let [kern_off] = no_kern;
+             // Khmer shaping builds its syllables (pre-base vowels, stacked signs) in `liga` and
+             // `clig`, so a run's ligature setting never reaches Khmer text: Word ignores it there.
+-            let ligatures = rc.ligatures.filter(|_| !shape_text.chars().any(is_khmer));
++            let default = alphabetic(shape_text).then(Default::default);
++            let ligatures = rc.ligatures.or(default).filter(|_| !shape_text.chars().any(is_khmer));
+             let all = match ligatures {
+                 Some(l) => {
+                     let [a, b, c, d] = ligature_features(l);

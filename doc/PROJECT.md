@@ -23,6 +23,20 @@ Row without saved height grows with its text's size, but not for merged cells (g
 
 Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
 
+## Fonts
+
+Line and page breaks need fonts as wide as Microsoft's; those can't be shipped. Engines swap in look-alikes by name:
+
+| Asked for | Drawn with | From |
+|---|---|---|
+| Calibri | Carlito | our package, `third_party/fonts` |
+| Cambria | Caladea 1.002 (2013); newer 1.001 has other widths | our package |
+| Arial, Times New Roman, Courier New | Liberation Sans, Serif, Mono | Sailfish (`sailfish-fonts`) |
+| Aptos (Office default since 2023) | Inter; other widths, no free look-alike known | wordcraft |
+| Unknown sans-serif | Carlito | our package |
+
+`office_engine::add_fonts` names our folder to both font lookups (wordcraft's for text and sheets, craft-libs' for slides) before first use; font file is read when a document needs its family. `tests/qml/tst_fonts.qml` measures all five on SDK target.
+
 ## Limits
 
 | What | Limit | Then |

@@ -64,6 +64,9 @@ for crate in qmetaobject qttypes; do
 done
 grep -q 'Copyright (C) 2018 Olivier Goffart' "$licenses/crates.txt" || fail "Qt binding's copyright line not shipped"
 grep -q 'The Rust Project Developers' "$licenses/rust-library.html" || fail "Rust library's notices not shipped"
+fonts=$work/usr/share/$name/fonts
+grep -q 'Reserved Font Name "Carlito"' "$fonts/carlito/OFL.txt" || fail "Carlito's licence not shipped"
+grep -q 'Apache License' "$fonts/caladea/LICENSE.txt" || fail "Caladea's licence not shipped"
 size=$(stat -c %s "$bin")
 echo "  binary $size bytes"
 [ "$size" -le 73400320 ] || fail "binary is $size bytes, over the 70 MB budget"
