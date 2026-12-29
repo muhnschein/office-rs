@@ -130,7 +130,7 @@ fn compare(a: &[u8], b: &[u8], most: usize) -> Result<bool, Error> {
         None
     };
     let owned = [book_part(&b, "sharedStrings"), book_part(&b, "styles")];
-    let parts = Parts::new(&a, &a, &b);
+    let parts = Parts::of_result(&a, &b);
     if !parts.b_of_n.iter().all(|(y, x)| same_rels(&parts, x, y)) {
         return Ok(false);
     }

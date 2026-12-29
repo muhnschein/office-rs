@@ -32,6 +32,7 @@ pub struct Parts<'p, 'a> {
     pub o: &'p Package<'a>,
     pub b: &'p Package<'a>,
     pub n: &'p Package<'a>,
+    from: Between,
     pub b_of_n: BTreeMap<String, String>,
     above: HashMap<String, String>,
     o_of_b: HashMap<String, Option<String>>,
@@ -115,6 +116,24 @@ impl<'p, 'a> Side<'p, 'a> {
             .unwrap_or_default()
     }
 
+    fn shapes(&self, i: usize) -> HashSet<(String, String)> {
+        let tree = self.rels[i].part.as_ref().and_then(|p| self.package.tree(p).ok());
+        let own = |tree: &Tree, id: usize| {
+            let get = |name: &str| tree.get(id, name).filter(|value| !value.is_empty());
+            Some((get("id")?.into_owned(), get("name")?.into_owned()))
+        };
+        let all = |tree: Tree| -> HashSet<_> {
+            let shapes = (0..tree.len()).filter(|id| tree.local(*id) == "cNvPr");
+            shapes.filter_map(|id| own(&tree, id)).collect()
+        };
+        tree.map(all).unwrap_or_default()
+    }
+
+    fn place(&self, i: usize) -> (usize, usize) {
+        let order = self.order.get(&self.rels[i].id).copied();
+        (order.unwrap_or(usize::MAX), i)
+    }
+
     fn file(&self, i: usize) -> &str {
         self.rels[i].target.rsplit('/').next().unwrap_or("")
     }
@@ -153,24 +172,52 @@ impl Matching {
         self.x.retain(|i| !paired.contains(i));
     }
 
+    fn by_shapes(&mut self, x: &Side, y: &Side) {
+        let ours: Vec<_> = self.x.iter().map(|i| x.shapes(*i)).collect();
+        let theirs: Vec<_> = self.y.iter().map(|j| y.shapes(*j)).collect();
+        self.best_first(|i, j| Some(ours[i].intersection(&theirs[j]).count()).filter(|shared| *shared > 0));
+        if self.x.iter().any(|i| x.shapes(*i).is_empty()) {
+            return;
+        }
+        let free: HashSet<_> = self.x.iter().map(|i| self.before(x, *i, |pair| pair.0)).collect();
+        let mut left = std::mem::take(&mut self.y);
+        left.retain(|j| y.shapes(*j).is_empty() || free.contains(&self.before(y, *j, |pair| pair.1)));
+        self.y = left;
+    }
+
+    fn before(&self, side: &Side, i: usize, pick: fn(&(usize, usize)) -> usize) -> Option<(usize, usize)> {
+        let nearer = |pair: &&(usize, usize)| side.place(pick(pair)) < side.place(i);
+        let last = self
+            .out
+            .iter()
+            .filter(nearer)
+            .max_by_key(|pair| side.place(pick(pair)));
+        last.copied()
+    }
+
+    fn slides(&mut self, x: &Side, y: &Side, from: Between) {
+        if from == Between::Session {
+            self.by_shapes(x, y);
+        }
+        self.by_likeness(x, y);
+    }
+
     fn by_likeness(&mut self, x: &Side, y: &Side) {
-        let words = |side: &Side, all: &[usize]| -> Vec<(String, String)> {
-            all.iter().map(|i| side.words(*i)).collect()
-        };
-        let (x_words, y_words) = (words(x, &self.x), words(y, &self.y));
+        let ours: Vec<_> = self.x.iter().map(|i| x.words(*i)).collect();
+        let theirs: Vec<_> = self.y.iter().map(|j| y.words(*j)).collect();
+        self.best_first(|i, j| {
+            let (a, b) = (&ours[i], &theirs[j]);
+            let (words, source) = (likeness(&a.0, &b.0), likeness(&a.1, &b.1));
+            (words >= ALIKE || source >= SAME_SOURCE).then_some((words, source))
+        });
+    }
+
+    fn best_first<S: Ord>(&mut self, score: impl Fn(usize, usize) -> Option<S>) {
         let mut scores = Vec::new();
-        for (i, a) in x_words.iter().enumerate() {
-            for (j, b) in y_words.iter().enumerate() {
-                let (words, source) = (likeness(&a.0, &b.0), likeness(&a.1, &b.1));
-                if words < ALIKE && source < SAME_SOURCE {
-                    continue;
-                }
-                scores.push((
-                    std::cmp::Reverse((words, source)),
-                    i.abs_diff(j),
-                    self.x[i],
-                    self.y[j],
-                ));
+        for i in 0..self.x.len() {
+            for j in 0..self.y.len() {
+                let scored = score(i, j).map(|s| (std::cmp::Reverse(s), i.abs_diff(j), self.x[i], self.y[j]));
+                scores.extend(scored);
             }
         }
         scores.sort_unstable();
@@ -187,19 +234,21 @@ impl Matching {
         if self.x.len() != self.y.len() {
             return;
         }
-        let at = |side: &Side, i: &usize| {
-            (
-                side.order.get(&side.rels[*i].id).copied().unwrap_or(usize::MAX),
-                *i,
-            )
-        };
-        self.x.sort_by_key(|i| at(x, i));
-        self.y.sort_by_key(|j| at(y, j));
+        self.x.sort_by_key(|i| x.place(*i));
+        self.y.sort_by_key(|j| y.place(*j));
         self.out.extend(self.x.drain(..).zip(self.y.drain(..)));
     }
 }
 
-fn pair(x: &mut Side, y: &mut Side, engine: bool) -> Pairs {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Between {
+    Original,
+    Session,
+    Result,
+}
+
+fn pair(x: &mut Side, y: &mut Side, from: Between) -> Pairs {
+    let engine = from != Between::Original;
     let by_kind = |side: &Side| {
         let mut out: BTreeMap<(String, bool), Vec<usize>> = BTreeMap::new();
         for (i, rel) in side.rels.iter().enumerate() {
@@ -241,7 +290,7 @@ fn pair(x: &mut Side, y: &mut Side, engine: bool) -> Pairs {
         }
         m.by(|i| x.print(i), |j| y.print(j));
         if slides {
-            m.by_likeness(x, y);
+            m.slides(x, y, from);
         }
         m.in_order(x, y);
         m.by(|i| Some(x.file(i)), |j| Some(y.file(j)));
@@ -256,10 +305,19 @@ fn kind_of(rel: &Rel) -> (String, bool) {
 
 impl<'p, 'a> Parts<'p, 'a> {
     pub fn new(o: &'p Package<'a>, b: &'p Package<'a>, n: &'p Package<'a>) -> Parts<'p, 'a> {
+        Parts::from([o, b, n], Between::Session)
+    }
+
+    pub fn of_result(seen: &'p Package<'a>, wanted: &'p Package<'a>) -> Parts<'p, 'a> {
+        Parts::from([seen, seen, wanted], Between::Result)
+    }
+
+    fn from([o, b, n]: [&'p Package<'a>; 3], from: Between) -> Parts<'p, 'a> {
         let mut parts = Parts {
             o,
             b,
             n,
+            from,
             b_of_n: BTreeMap::from([(String::new(), String::new())]),
             above: HashMap::new(),
             o_of_b: HashMap::from([(String::new(), Some(String::new()))]),
@@ -298,11 +356,16 @@ impl<'p, 'a> Parts<'p, 'a> {
 
     pub fn crossed(&self, b: &str, n: &str) -> bool {
         let (x, y) = (self.b.rels(b), self.n.rels(n));
-        self.pairs(b, n).into_iter().any(|(i, j)| x[i].id != y[j].id)
+        let pairs = self.pairs(b, n);
+        let shared = x
+            .iter()
+            .filter(|r| y.iter().any(|other| other.id == r.id))
+            .count();
+        shared != pairs.len() || pairs.into_iter().any(|(i, j)| x[i].id != y[j].id)
     }
 
     pub fn pairs(&self, b: &str, n: &str) -> Pairs {
-        pair(&mut Side::new(self.b, b), &mut Side::new(self.n, n), true)
+        pair(&mut Side::new(self.b, b), &mut Side::new(self.n, n), self.from)
     }
 
     pub fn original(&mut self, b: &str) -> Option<String> {
@@ -334,7 +397,11 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     pub fn pairs_with_original(&self, o: &str, b: &str) -> Pairs {
-        pair(&mut Side::new(self.o, o), &mut Side::new(self.b, b), false)
+        pair(
+            &mut Side::new(self.o, o),
+            &mut Side::new(self.b, b),
+            Between::Original,
+        )
     }
 
     pub fn add_strings(&mut self, book: &str, strings: Vec<u8>) -> Result<(), Error> {
@@ -640,11 +707,11 @@ mod tests {
         zipped(&all)
     }
 
-    fn paired(ours: (&str, &[Link]), theirs: (&str, &[Link]), engine: bool) -> Named<String> {
+    fn paired(ours: (&str, &[Link]), theirs: (&str, &[Link]), from: Between) -> Named<String> {
         let (x_bytes, y_bytes) = (holding(ours.0, ours.1), holding(theirs.0, theirs.1));
         let (x_pack, y_pack) = (opened(&x_bytes), opened(&y_bytes));
         let (mut x, mut y) = (Side::new(&x_pack, "a.xml"), Side::new(&y_pack, "a.xml"));
-        let pairs = pair(&mut x, &mut y, engine).into_iter();
+        let pairs = pair(&mut x, &mut y, from).into_iter();
         pairs
             .map(|(i, j)| (x.rels[i].id.clone(), y.rels[j].id.clone()))
             .collect()
@@ -674,12 +741,36 @@ mod tests {
             ("f", "slide", "s4.xml", SALES_AGAIN),
             ("g", "slide", "s5.xml", HELLO_AGAIN),
         ];
-        let got = paired(("", &ours), ("", &theirs), true);
+        let got = paired(("", &ours), ("", &theirs), Between::Session);
         assert_eq!(got[0], pairs(&[("t", "t")])[0]);
         let slides: BTreeSet<_> = got[1..].iter().cloned().collect();
         assert_eq!(slides, pairs(&[("a", "g"), ("b", "f")]).into_iter().collect());
         let strange = [("e", "slide", "s3.xml", OTHER), ("f", "slide", "s4.xml", THIRD)];
-        assert_eq!(paired(("", &ours[..1]), ("", &strange), true), []);
+        assert_eq!(paired(("", &ours[..1]), ("", &strange), Between::Session), []);
+    }
+
+    #[test]
+    fn shapes_tell_slides_apart_only_within_a_session() {
+        let numbered =
+            |id: u32, text: &str| text.replace("<s>", &format!("<s><cNvPr id=\"{id}\" name=\"Box\"/>"));
+        let ours = [("a", "slide", "s1.xml", &*numbered(2, HELLO))];
+        let (turned, again) = (numbered(2, SALES), numbered(3, HELLO_AGAIN));
+        let theirs = [
+            ("e", "slide", "s2.xml", &*turned),
+            ("f", "slide", "s3.xml", &*again),
+        ];
+        for (from, wanted) in [(Between::Session, "e"), (Between::Result, "f")] {
+            assert_eq!(paired(("", &ours), ("", &theirs), from), pairs(&[("a", wanted)]));
+        }
+        let unnamed = |text: &str| text.replace("name=\"Box\"", "name=\"\"");
+        let (ours, turned) = (unnamed(ours[0].3), unnamed(&turned));
+        let theirs = [("e", "slide", "s2.xml", &*turned), theirs[1]];
+        let got = paired(
+            ("", &[("a", "slide", "s1.xml", &*ours)]),
+            ("", &theirs),
+            Between::Session,
+        );
+        assert_eq!(got, pairs(&[("a", "f")]));
     }
 
     #[test]
@@ -688,7 +779,10 @@ mod tests {
         let longer = "<s><p a=\"1\"/><p a=\"2\"/><p a=\"3\"/><p a=\"5\"/></s>";
         let ours = [("a", "slide", "s1.xml", long)];
         let theirs = [("e", "slide", "s3.xml", OTHER), ("f", "slide", "s4.xml", longer)];
-        assert_eq!(paired(("", &ours), ("", &theirs), true), pairs(&[("a", "f")]));
+        assert_eq!(
+            paired(("", &ours), ("", &theirs), Between::Session),
+            pairs(&[("a", "f")])
+        );
     }
 
     #[test]
@@ -698,10 +792,10 @@ mod tests {
             ("a", "slide", "s1.xml", SALES_AGAIN),
             ("b", "slide", "s2.xml", HELLO_AGAIN),
         ];
-        let got = paired(("", &ours), ("", &theirs), false);
+        let got = paired(("", &ours), ("", &theirs), Between::Original);
         assert_eq!(got, pairs(&[("a", "a"), ("b", "b")]));
         let turned = "<x r:id=\"b\"/><x r:id=\"a\"/>";
-        let got = paired(("", &ours), (turned, &theirs), false);
+        let got = paired(("", &ours), (turned, &theirs), Between::Original);
         assert_eq!(got, pairs(&[("a", "b"), ("b", "a")]));
     }
 
@@ -709,7 +803,10 @@ mod tests {
     fn what_differs_in_number_is_known_by_its_file() {
         let ours = [("a", "chart", "c1.xml", HELLO)];
         let theirs = [("e", "chart", "c0.xml", OTHER), ("f", "chart", "c1.xml", SALES)];
-        assert_eq!(paired(("", &ours), ("", &theirs), true), pairs(&[("a", "f")]));
+        assert_eq!(
+            paired(("", &ours), ("", &theirs), Between::Session),
+            pairs(&[("a", "f")])
+        );
     }
 
     #[test]
@@ -719,8 +816,14 @@ mod tests {
             "<sectPr><headerReference r:id=\"f\"/></sectPr><sectPr><headerReference r:id=\"e\"/></sectPr>";
         let ours = [("a", "header", "h1.xml", HELLO)];
         let theirs = [("e", "header", "h1.xml", OTHER), ("f", "header", "h2.xml", SALES)];
-        assert_eq!(paired((one, &ours), (two, &theirs), true), pairs(&[("a", "f")]));
-        assert_eq!(paired((two, &theirs), (one, &ours), true), pairs(&[("f", "a")]));
+        assert_eq!(
+            paired((one, &ours), (two, &theirs), Between::Session),
+            pairs(&[("a", "f")])
+        );
+        assert_eq!(
+            paired((two, &theirs), (one, &ours), Between::Session),
+            pairs(&[("f", "a")])
+        );
     }
 
     #[test]
@@ -735,7 +838,10 @@ mod tests {
             ),
             ("f", "slide", "s3.xml", HELLO_AGAIN),
         ];
-        assert_eq!(paired(("", &ours), ("", &theirs), true), pairs(&[("a", "f")]));
+        assert_eq!(
+            paired(("", &ours), ("", &theirs), Between::Session),
+            pairs(&[("a", "f")])
+        );
     }
 
     #[test]
@@ -746,7 +852,10 @@ mod tests {
             ("e", "slide", "s2.xml", OTHER),
             ("f", "slide", "s3.xml", &dressed),
         ];
-        assert_eq!(paired(("", &ours), ("", &theirs), true), pairs(&[("a", "f")]));
+        assert_eq!(
+            paired(("", &ours), ("", &theirs), Between::Session),
+            pairs(&[("a", "f")])
+        );
     }
 
     #[test]
@@ -768,7 +877,7 @@ mod tests {
             ("f", "links", "_rels/s7.xml.rels", &two),
             ("p", "image", "two.png", "2"),
         ];
-        let mut got = paired(("", &ours), ("", &theirs), true);
+        let mut got = paired(("", &ours), ("", &theirs), Between::Session);
         got.retain(|(_, theirs)| theirs == "e");
         assert_eq!(got, pairs(&[("b", "e")]));
     }
