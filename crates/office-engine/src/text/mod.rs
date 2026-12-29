@@ -113,6 +113,7 @@ impl TextView {
         if styles.is_empty() {
             styles = sheet.styles.iter().filter(of_paragraphs).collect();
         }
+        styles.sort_by_key(|style| style.id != "Normal");
         let named = |style: &Style| (style.id.clone(), style.name.clone());
         styles.into_iter().take(STYLES).map(named).collect()
     }

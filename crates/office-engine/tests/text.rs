@@ -641,19 +641,19 @@ fn typed_after_a_late_tap(mut desk: Desk, tapped: &str, inputs: Vec<Input<Change
 
 #[test]
 fn a_tap_on_an_older_view_finds_the_words_that_were_there() {
-    let text = "aaa aaa bb\nnext here\nlast";
+    let text = "aaa aaa bb\nnext here now\nlast";
     let typed = || vec![written("", "aa", 0, 0)];
     let tapped = |word: &str, inputs| typed_after_a_late_tap(Desk::at_end_of(text, "next"), word, inputs);
-    assert_eq!(tapped("bb", typed()), "aaa aaa bb#\nnextaa here\nlast");
-    assert_eq!(tapped("here", typed()), "aaa aaa bb\nnextaa here#\nlast");
-    assert_eq!(tapped("last", typed()), "aaa aaa bb\nnextaa here\nlast#");
+    assert_eq!(tapped("bb", typed()), "aaa aaa bb#\nnextaa here now\nlast");
+    assert_eq!(tapped("here", typed()), "aaa aaa bb\nnextaa here# now\nlast");
+    assert_eq!(tapped("last", typed()), "aaa aaa bb\nnextaa here now\nlast#");
     let enter = || vec![Input::Enter, written("", "new", 0, 0)];
-    assert_eq!(tapped("bb", enter()), "aaa aaa bb#\nnext\nnew here\nlast");
-    assert_eq!(tapped("here", enter()), "aaa aaa bb\nnext\nnew here#\nlast");
-    assert_eq!(tapped("last", enter()), "aaa aaa bb\nnext\nnew here\nlast#");
+    assert_eq!(tapped("bb", enter()), "aaa aaa bb#\nnext\nnew here now\nlast");
+    assert_eq!(tapped("here", enter()), "aaa aaa bb\nnext\nnew here# now\nlast");
+    assert_eq!(tapped("last", enter()), "aaa aaa bb\nnext\nnew here now\nlast#");
     assert_eq!(
         tapped("here", vec![Input::Backspace, Input::Backspace]),
-        "aaa aaa bb\nne here#\nlast"
+        "aaa aaa bb\nne here# now\nlast"
     );
 }
 
@@ -870,7 +870,7 @@ fn a_style_from_the_list_can_be_given_to_a_paragraph() {
     let mut desk = Desk::open(sample("letter.docx"));
     let styles = desk.view.styles();
     let names: Vec<&str> = styles.iter().map(|(_, name)| name.as_str()).collect();
-    assert!(names.len() < 40, "{names:?}");
+    assert!(names.len() < 40 && names[0] == "Normal", "{names:?}");
     assert!(
         names.contains(&look(&desk.view).style.as_str()),
         "{names:?} {:?}",
@@ -883,6 +883,19 @@ fn a_style_from_the_list_can_be_given_to_a_paragraph() {
     assert_eq!(look(&desk.view).style, name);
     desk.run(TextStep::Format(Format::Style("no such style".to_owned())));
     assert_eq!(desk.refused, [desk.sent]);
+}
+
+#[test]
+fn a_document_that_recommends_no_styles_still_offers_its_own() {
+    let mut document = Document::from_text("one");
+    for style in &mut Arc::make_mut(&mut document.styles).styles {
+        style.quick = false;
+        style.hidden = style.id == "Heading2";
+    }
+    let styles = Desk::with_document(&document).view.styles();
+    let has = |id: &str| styles.iter().any(|(known, _)| known == id);
+    assert!(has("Normal") && has("Heading1") && !has("Heading2"));
+    assert!(!has("DefaultParagraphFont") && !has("TableGrid"));
 }
 
 #[test]
