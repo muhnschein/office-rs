@@ -51,6 +51,10 @@ echo stale > "$work/lifted/stale"
 lift "$work/lifted"
 result "an SDK lifted earlier is replaced" "$(ls "$work/lifted/stale" 2> /dev/null)" ""
 result "a lift that broke off can be started again" "$(cat "$work/lifted/lifted-from")" unfinished
+echo "image target" > "$work/lifted/lifted-from"
+echo ready > "$work/lifted/ready"
+lift "$work/lifted"
+result "the right SDK is not lifted again" "$? $(cat "$work/lifted/ready" 2> /dev/null)" "0 ready"
 
 tree=$work/tree
 mkdir -p "$tree/tools/ci" "$tree/tests/qml" "$tree/tests/documents" "$tree/third_party/fonts" "$tree/qml" "$tree/doc" "$tree/RPMS"

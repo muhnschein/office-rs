@@ -2733,6 +2733,7 @@ dependencies = [
  "libfuzzer-sys",
  "office-core",
  "office-engine",
+ "zip",
 ]
 
 [[package]]
@@ -3161,6 +3162,16 @@ dependencies = [
  "once_cell",
  "smallvec",
  "yoke",
+]
+
+[[package]]
+name = "realfiles"
+version = "0.1.0"
+dependencies = [
+ "office-core",
+ "office-engine",
+ "png",
+ "tempfile",
 ]
 
 [[package]]
