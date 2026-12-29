@@ -86,5 +86,13 @@
         <source>Opening document</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-document-out-of-reach">
+        <source>Kirjo may not open files in this folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-out-of-reach-hint">
+        <source>Move the file to Documents, Downloads or a memory card</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

@@ -76,7 +76,8 @@ if sb2 -t "$TARGET" ldd "/usr/bin/$name" | grep 'not found'; then
 fi
 
 qml_check() {
-    sb2 -t "$TARGET" env HOME="$work/home" QT_QPA_PLATFORM=minimal "/usr/bin/$name" --qml-check "$@"
+    sb2 -t "$TARGET" env HOME="$work/home" QT_QPA_PLATFORM=minimal \
+        dbus-run-session "/usr/bin/$name" --qml-check "$@"
 }
 mkdir -p "$work/home"
 shipped=$(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name '*.qml' | sort | sed 's|^|/|')

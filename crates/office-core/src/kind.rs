@@ -65,6 +65,20 @@ mod tests {
     }
 
     #[test]
+    fn other_apps_offer_kirjo_for_exactly_these_files() {
+        let types = DocumentKind::ALL.map(|kind| match kind {
+            DocumentKind::Text => "application/vnd.openxmlformats-officedocument.wordprocessingml.document;",
+            DocumentKind::Sheet => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;",
+            DocumentKind::Slides => {
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation;"
+            }
+        });
+        let desktop = include_str!("../../../harbour-kirjo.desktop");
+        let offered = desktop.lines().find_map(|line| line.strip_prefix("MimeType="));
+        assert_eq!(offered, Some(types.concat().as_str()));
+    }
+
+    #[test]
     fn names_shown_to_qml_stay_the_same() {
         assert_eq!(
             DocumentKind::ALL.map(DocumentKind::name),

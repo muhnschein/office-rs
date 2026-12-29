@@ -18,6 +18,7 @@ Item {
         var expected = {
             "unknown": "This is not a document Kirjo knows",
             "unreadable": "This file can't be read",
+            "out-of-reach": "Kirjo may not open files in this folder",
             "too-large": "This file is too large for this phone",
             "locked": "Documents with a password can't be opened yet",
             "memory": "This document needs more memory than this phone has",
@@ -26,6 +27,7 @@ Item {
         for (var name in expected)
             Find.same(document.problem(name), expected[name], "text for " + name)
         Find.same(document.hint("locked"), "", "hint for a locked document")
+        Find.same(document.hint("out-of-reach"), "Move the file to Documents, Downloads or a memory card", "hint for a file out of reach")
         Find.same(document.hint("memory"), "Close Kirjo before you open another document", "hint for memory")
         reachedEnd = true
     }

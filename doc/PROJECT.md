@@ -23,6 +23,14 @@ Row without saved height grows with its text's size, but not for merged cells (g
 
 Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
 
+## Opening from other apps
+
+- Desktop file: `MimeType` = exactly the kinds we open (test in `kind.rs`); `X-DBusActivatable=true` = Lipstick calls `org.freedesktop.Application` instead of starting the program, for a file (`Open`) and for a tap on the icon (`Activate`); `ExecDBus` = Sailjail writes the D-Bus service file, so that call also starts the app. Command line never carries a file.
+- `qml/AppService.qml` owns `io.github.muhnschein.kirjo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it). Without it neither file nor icon opens anything.
+- Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept. Several files at once: first one.
+- Page stack busy → file waits until it is not.
+- Sandbox shows only Documents, Downloads (also Android's), memory cards. Lautta and others can hand over a file from elsewhere: page says why it can't be opened (`office-core/src/reach.rs`, same list as `Permissions`).
+
 ## Limits
 
 | What | Limit | Then |

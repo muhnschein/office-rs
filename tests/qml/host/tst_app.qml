@@ -16,6 +16,9 @@ QtObject {
         same(App.kindOf("talk.pptx"), "slides", "kind of a pptx")
         same(App.kindOf("photo.jpg"), "", "kind of a photo")
         same(App.fileFilters.join(" "), "*.docx *.xlsx *.pptx", "file filter")
+        same(App.localPath("file:///x/My%20letter%C3%A4%23.docx"), "/x/My letterä#.docx", "path of a file address")
+        same(App.localPath("https://example.org/a.docx"), "", "path of a web address")
+        same(App.reaches("/run/media/user/card/a.docx"), true, "reach of a memory card")
         reachedEnd = true
     }
 }

@@ -9,12 +9,17 @@ Page {
 
     property var picked
 
+    function openOnceActive(path, fileName, operation) {
+        picked = { path: path, fileName: fileName, operation: operation }
+        openLater.restart()
+    }
+
     function openPicked() {
         if (status !== PageStatus.Active || !picked)
             return
         var file = picked
         picked = undefined
-        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { path: file.filePath, fileName: file.fileName })
+        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { path: file.path, fileName: file.fileName }, file.operation)
     }
 
     allowedOrientations: Orientation.All
@@ -32,7 +37,10 @@ Page {
 
         FilePickerPage {
             nameFilters: App.fileFilters
-            onSelectedContentPropertiesChanged: page.picked = selectedContentProperties
+            onSelectedContentPropertiesChanged: {
+                var file = selectedContentProperties
+                page.openOnceActive(file.filePath, file.fileName, PageStackAction.Animated)
+            }
         }
     }
 

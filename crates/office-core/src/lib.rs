@@ -2,6 +2,7 @@
 pub mod drawing;
 pub mod kind;
 pub mod limits;
+pub mod reach;
 pub mod tiles;
 
 pub use kind::DocumentKind;
