@@ -1,0 +1,50 @@
+diff --git a/crates/fonts/src/fontdb/fallback.rs b/crates/fonts/src/fontdb/fallback.rs
+index a410418..3d6248d 100644
+--- a/crates/fonts/src/fontdb/fallback.rs
++++ b/crates/fonts/src/fontdb/fallback.rs
+@@ -78,6 +78,9 @@ impl FontDb {
+         if let Some((face, n)) = self.ballot_box_fallback(&[c], exclude) {
+             return (Some(face), n);
+         }
++        if let Some((face, n)) = self.companion_fallback(&[c], exclude) {
++            return (Some(face), n);
++        }
+         let (found, n) = self.loaded_fallback(c, exclude);
+         if found.is_some() {
+             return (found, n);
+@@ -85,6 +88,26 @@ impl FontDb {
+         self.system_search(c, exclude)
+     }
+ 
++    /// Caladea stands in for Cambria and other serif fonts but has no Greek and no Cyrillic: such text
++    /// draws in another serif face when that covers all of it, not in the sans-serif fallback.
++    fn companion_fallback(&self, chars: &[char], exclude: u32) -> Option<(Arc<FontFace>, usize)> {
++        const STAND_IN: &str = "Caladea";
++        const FAMILY: &str = "Liberation Serif";
++        if !self.read_faces().iter().any(|f| f.id == exclude && f.family == STAND_IN) {
++            return None;
++        }
++        #[cfg(not(target_arch = "wasm32"))]
++        {
++            let enabled = self.sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).enabled;
++            if enabled && !self.is_loaded(FAMILY) && chars.iter().all(|c| self.family_maps(FAMILY, *c)) {
++                self.load_cataloged(FAMILY);
++            }
++        }
++        let n = self.read_faces().len();
++        let face = self.find(FAMILY, "Regular").filter(|f| chars.iter().all(|c| f.covers(*c)))?;
++        Some((face, n))
++    }
++
+     fn circle_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
+         if c != '\u{25CF}' {
+             return None;
+@@ -241,7 +264,7 @@ impl FontDb {
+     fn search_run(&self, chars: &[char], exclude: u32, bold: bool, italic: bool) -> (Option<Arc<FontFace>>, usize) {
+         // A run of ballot boxes draws in their one face, as each of them alone does (#7863).
+         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+-        let (mut base, mut checked) = match self.ballot_box_fallback(chars, exclude) {
++        let (mut base, mut checked) = match self.ballot_box_fallback(chars, exclude).or_else(|| self.companion_fallback(chars, exclude)) {
+             Some((face, n)) => (Some(face), n),
+             None => self.loaded_covering(chars, exclude),
+         };

@@ -10,25 +10,30 @@ use wordcraft_layout::{Placed, ViewMode};
 const CALIBRI: (f32, f32) = (188.56, 12.207);
 const CAMBRIA: (f32, f32) = (199.03, 11.72);
 
-fn shipped(family: &str) -> Vec<u8> {
+fn shipped(file: &str) -> Vec<u8> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/fonts");
-    std::fs::read(folder.join(format!("{}/{family}-Regular.ttf", family.to_lowercase()))).unwrap()
+    std::fs::read(folder.join(file)).unwrap()
 }
 
-fn wide(name: &str) -> Vec<u8> {
-    name.encode_utf16().flat_map(u16::to_be_bytes).collect()
-}
-
-fn renamed(font: &[u8], from: &str, to: &str) -> Vec<u8> {
-    let (from, to) = (wide(from), wide(to));
-    let mut font = font.to_vec();
-    let mut at = 0;
-    while at + from.len() <= font.len() {
-        if font[at..].starts_with(&from) {
-            font[at..at + to.len()].copy_from_slice(&to);
-        }
-        at += 1;
+fn renamed(file: &str, family: &str, style: &str) -> Vec<u8> {
+    let mut font = shipped(file);
+    let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let mut entries = (0..tables).map(|table| 12 + 16 * table);
+    let entry = entries.find(|at| font[*at..].starts_with(b"name")).unwrap();
+    let mut names = Vec::new();
+    let mut words = Vec::new();
+    for (kind, word) in [(1, family), (2, style)] {
+        let word: Vec<u8> = word.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        names.extend([3, 1, 0x409, kind, word.len() as u16, words.len() as u16]);
+        words.extend(word);
     }
+    let start = font.len() as u32;
+    let head = [0, 2, 6 + 2 * names.len() as u16];
+    font.extend(head.into_iter().chain(names).flat_map(u16::to_be_bytes));
+    font.extend(words);
+    let length = font.len() as u32 - start;
+    font[entry + 8..entry + 12].copy_from_slice(&start.to_be_bytes());
+    font[entry + 12..entry + 16].copy_from_slice(&length.to_be_bytes());
     font
 }
 
@@ -63,18 +68,48 @@ fn same_size(found: (f32, f32), wanted: (f32, f32)) {
 #[test]
 fn the_app_s_own_fonts_are_found_and_as_large_as_office_s() {
     let folder = tempfile::tempdir().unwrap();
-    for (family, name) in [("Carlito", "Zarlito"), ("Caladea", "Zaladea")] {
-        std::fs::create_dir(folder.path().join(name)).unwrap();
-        let file = folder.path().join(name).join("Regular.ttf");
-        std::fs::write(file, renamed(&shipped(family), family, name)).unwrap();
+    for (file, family, style) in [
+        ("carlito/Carlito-Regular.ttf", "Like Calibri", "Regular"),
+        ("caladea/Caladea-Regular.ttf", "Like Cambria", "Regular"),
+        ("caladea/Caladea-Regular.ttf", "Caladea", "Regular"),
+        ("caladea/Caladea-Bold.ttf", "Caladea", "Bold"),
+        ("carlito/Carlito-Regular.ttf", "Liberation Serif", "Regular"),
+        ("carlito/Carlito-Bold.ttf", "Liberation Serif", "Bold"),
+    ] {
+        let path = folder.path().join(format!("{family} {style}.ttf"));
+        std::fs::write(path, renamed(file, family, style)).unwrap();
     }
     assert!(add_fonts(folder.path()));
-    let lines = line_sizes(["Zarlito", "Zaladea"]);
+    let lines = line_sizes(["Like Calibri", "Like Cambria"]);
     same_size(lines[0], CALIBRI);
     same_size(lines[1], CAMBRIA);
-    for name in ["Zarlito", "Zaladea"] {
-        let on_slides = deckcraft_fonts::FontDb::global().document_face(name, "Regular");
-        assert_eq!(on_slides.family, name);
+    let on_slides = deckcraft_fonts::FontDb::global();
+    for name in ["Like Calibri", "Like Cambria"] {
+        assert_eq!(on_slides.document_face(name, "Regular").family, name);
     }
+    letters_caladea_lacks_come_from_a_serif_font();
     assert!(!add_fonts(folder.path()));
+}
+
+fn letters_caladea_lacks_come_from_a_serif_font() {
+    let serif = |style: &str| ("Liberation Serif".to_owned(), style.to_owned());
+    let on_slides = deckcraft_fonts::FontDb::global();
+    let in_text = wordcraft_fonts::FontDb::global();
+    for (style, bold) in [("Regular", false), ("Bold", true)] {
+        let caladea = in_text.face("Caladea", style);
+        for letter in ['ж', 'λ', 'ệ'] {
+            let one = in_text
+                .fallback_styled(letter, caladea.id(), bold, false)
+                .unwrap();
+            assert_eq!((one.family.clone(), one.style.clone()), serif(style));
+            let run = in_text
+                .fallback_for_run(&[letter, 'a'], caladea.id(), bold, false)
+                .unwrap();
+            assert_eq!((run.family.clone(), run.style.clone()), serif(style));
+            let cambria = on_slides.document_face("Cambria", style);
+            assert_eq!(cambria.family, "Caladea");
+            let slide = on_slides.cascade(&[letter], &[cambria], style);
+            assert_eq!((slide.family.clone(), slide.style.clone()), serif(style));
+        }
+    }
 }

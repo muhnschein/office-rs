@@ -9,7 +9,7 @@ index 8b2405e..b55cac5 100644
 +/// Latin, Greek or Cyrillic only. Other scripts need their fonts' ligatures, and emoji sequences are
 +/// joined by them.
 +fn alphabetic(text: &str) -> bool {
-+    text.chars().all(|c| c != '\u{200d}' && matches!(c, ..'\u{530}' | '\u{1e00}'..='\u{2bff}'))
++    text.chars().all(|c| c != '\u{200d}' && matches!(c, ..'\u{530}' | '\u{1e00}'..='\u{2bff}' | '\u{2c60}'..='\u{2c7f}' | '\u{a720}'..='\u{a7ff}' | '\u{fb00}'..='\u{fb06}'))
 +}
 +
  impl<'a> Builder<'a> {

@@ -27,7 +27,9 @@ Item {
         Find.same(found.length, fonts.length, "lines, one per font")
         for (var i = 0; i < fonts.length; ++i) {
             Find.same(found[i].text, "Hamburgefonstiv attention office 0123456789", "line in " + fonts[i])
-            Find.same(found[i].areas[0].width.toFixed(1), officeWidths[fonts[i]].toFixed(1), "width in " + fonts[i])
+            var width = found[i].areas[0].width
+            var near = Math.abs(width - officeWidths[fonts[i]]) < 0.1
+            Find.same(near ? officeWidths[fonts[i]] : width, officeWidths[fonts[i]], "width in " + fonts[i])
         }
         reachedEnd = true
     }

@@ -4,7 +4,7 @@ use kurbo::{Affine, BezPath, Rect, Shape};
 use std::sync::Arc;
 use vello_cpu::{peniko, Image, ImageSource, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
 use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
-use wordcraft_fonts::{shape, FaceRef, FontDb};
+use wordcraft_fonts::{feature, shape, FaceRef, Feature, FontDb};
 
 const SLANT: f64 = -0.21;
 const EMBOLDEN: f64 = 0.03;
@@ -100,7 +100,7 @@ impl Line {
         }
         let shaped = self.faces[face].face.get();
         let k = self.size / shaped.upem.max(1.0);
-        for glyph in shape(shaped, run, &[], |c| c) {
+        for glyph in shape(shaped, run, &separate_letters(run), |c| c) {
             self.glyphs.push(Glyph {
                 face,
                 id: glyph.gid,
@@ -110,6 +110,15 @@ impl Line {
             self.width += f64::from(glyph.x_advance) * k;
         }
     }
+}
+
+fn separate_letters(run: &str) -> Vec<Feature> {
+    let alphabetic = |c: char| matches!(c, ..'\u{530}' | '\u{1e00}'..='\u{2bff}') && c != '\u{200d}';
+    if !run.chars().all(alphabetic) {
+        return Vec::new();
+    }
+    let off = ["-liga", "-clig", "-kern"];
+    off.into_iter().filter_map(feature).collect()
 }
 
 pub fn opaque(c: [u8; 3]) -> peniko::Color {
@@ -248,6 +257,16 @@ mod tests {
         let faces: Vec<usize> = line.glyphs.iter().map(|glyph| glyph.face).collect();
         assert_eq!(faces, [0, line.faces.len() - 1, 0]);
         assert!(line.glyphs.windows(2).all(|pair| pair[0].x < pair[1].x));
+    }
+
+    #[test]
+    fn letters_neither_join_nor_move_together() {
+        for text in ["AVAToffice", "ТАТоВ"] {
+            let alone = |c: char| Line::set(&c.to_string(), &FONT, 1).width;
+            let line = Line::set(text, &FONT, 100);
+            assert_eq!(line.glyphs.len(), text.chars().count());
+            assert!((line.width - text.chars().map(alone).sum::<f64>()).abs() < 1e-6);
+        }
     }
 
     #[test]
