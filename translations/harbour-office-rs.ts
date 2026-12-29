@@ -86,5 +86,21 @@
         <source>Opening document</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-functions-title">
+        <source>Functions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-functions-none">
+        <source>No functions found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-letters">
+        <source>abc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>
