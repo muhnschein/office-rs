@@ -3,6 +3,7 @@ mod align;
 mod book;
 mod carry;
 mod cells;
+mod charts;
 mod check;
 mod follow;
 mod ids;

@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::book::{book_part, Looks};
+use crate::charts::is_followed;
 use crate::ids::{entries, Space, LISTED};
 use crate::package::{is_xml, Package, Rel};
 use crate::parts::Parts;
@@ -110,18 +111,17 @@ fn same_rels(parts: &Parts, x: &str, y: &str) -> bool {
 fn compare(a: &[u8], b: &[u8], most: usize) -> Result<bool, Error> {
     let (a, b) = (Package::open(a, most)?, Package::open(b, most)?);
     let is_book = b.has("xl/workbook.xml");
-    let looks = if is_book {
-        Some((Looks::of(&a)?, Looks::of(&b)?))
-    } else {
-        None
-    };
+    let looks = is_book.then(|| Ok((Looks::of(&a)?, Looks::of(&b)?)));
+    let looks = looks.transpose()?;
     let owned = [book_part(&b, "sharedStrings"), book_part(&b, "styles")];
     let parts = Parts::new(&a, &a, &b);
-    if !parts.b_of_n.iter().all(|(y, x)| same_rels(&parts, x, y)) {
+    let followed = |x: &str, y: &str| is_followed((&a, x), (&b, y));
+    let linked = |x: &str, y: &str| same_rels(&parts, x, y) || followed(x, y);
+    if !parts.b_of_n.iter().all(|(y, x)| linked(x, y)) {
         return Ok(false);
     }
     let skip = |y: &String| y.starts_with("docprops/") || (is_book && owned.contains(&Some(y.clone())));
-    let differs = |x: &str, y: &str| a.print(x) != b.print(y) || parts.crossed(x, y);
+    let differs = |x: &str, y: &str| (a.print(x) != b.print(y) || parts.crossed(x, y)) && !followed(x, y);
     for (y, x) in parts.b_of_n.iter().filter(|(y, x)| !skip(y) && differs(x, y)) {
         if !is_xml(y) {
             return Ok(false);
