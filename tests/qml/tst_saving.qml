@@ -12,10 +12,10 @@ ApplicationWindow {
     readonly property string signed: Qt.resolvedUrl("../documents/signed.xlsx").toString().replace("file://", "")
     readonly property Item current: pageStack.currentPage
     readonly property bool settled: !!current && !pageStack.busy && current.status === PageStatus.Active
-    readonly property Item home: pageStack.find(function(page) { return page.picked !== undefined || page.settle !== undefined })
+    property Item home
     readonly property var stages: [
         openSigned, changeAndLeave, saveOnLeaving, readLosses, backHome,
-        openSigned, checkSavedAndChange, saveByMenu, keepAnotherVersion, leaveAgain, discard, backHome,
+        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion, leaveAgain, discard, backHome,
         openSigned, checkDiscarded
     ]
 
@@ -29,6 +29,7 @@ ApplicationWindow {
     }
 
     function openSigned() {
+        home = home || current
         if (current !== home)
             return false
         Find.same(home.document, null, "document left behind on the first page")
@@ -49,6 +50,7 @@ ApplicationWindow {
         if (!body.document.unsaved) {
             Find.same(rent(body), "820", "rent before the change")
             Find.same(Find.named(body, "save").enabled, false, "Save in the menu without a change")
+            Find.same(Find.named(body, "grid").boundsBehavior, Flickable.DragOverBounds, "menu can be pulled out of a sheet")
             change("1000")
             return false
         }
@@ -100,7 +102,7 @@ ApplicationWindow {
         return true
     }
 
-    function keepAnotherVersion() {
+    function failAndMeetAnotherVersion() {
         var body = sheet()
         if (!body || body.document.saving)
             return false
@@ -109,17 +111,25 @@ ApplicationWindow {
             return false
         Find.same(current.backNavigation, true, "way back after a save")
         change("3000")
+        saving.leaving = true
+        Find.same(current.shown, false, "sheet in sight while leaving")
+        saving.outcome = { problem: "full", lost: [] }
+        saving.settle()
+        Find.same(current.shown, true, "sheet back in sight after a failed save")
         saving.outcome = { problem: "changed", lost: [] }
         saving.settle()
         return true
     }
 
-    function leaveAgain() {
-        if (current.accept !== undefined) {
-            Find.same(current.title, "Replace the file?", "question about a changed file")
-            current.reject()
+    function keepAnotherVersion() {
+        if (current.accept === undefined)
             return false
-        }
+        Find.same(current.title, "Replace the file?", "question about a changed file")
+        current.reject()
+        return true
+    }
+
+    function leaveAgain() {
         var body = sheet()
         if (!body)
             return false

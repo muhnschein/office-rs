@@ -13,6 +13,7 @@ Item {
     property var waiting: ["letter", "budget", "talk", "locked"]
 
     function checkLetter(page, body) {
+        Find.same(!!Find.named(body, "save"), true, "Save in the menu of a letter")
         var copy = Find.named(body, "copy")
         body.hold(40 * body.zoom, 40 * body.zoom)
         Find.same(copy.copied, "The", "word to copy")
@@ -71,6 +72,7 @@ Item {
     }
 
     function checkTalk(page, body) {
+        Find.same(!!Find.named(body, "save"), true, "Save in the menu of slides")
         Find.same(body.count, 3, "slides in the list")
         Find.same(body.headerItem.description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
