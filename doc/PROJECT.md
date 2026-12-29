@@ -17,6 +17,7 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing
 - `PageView` (QML item, as large as the visible part) cuts the page into 512 px tiles. Two drawing threads (`Painter`) paint wanted tiles from the `View`, nearest first. Old tile stays until its replacement arrives.
 - Gap (tools open in the page): `PageView` moves tiles below `gapAt` down by `gapHeight` itself; nothing is painted again.
 - Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
+- Slide on the full screen (`SlidePage`, opened by a tap): one `Paper` per slide, `zoom` that fits it, neighbours painted ahead by `PagedView`. Upright it shows the speaker's notes below, turned only the slide. Hidden slides are left out, unless tapped themselves; numbers stay those of the file. Display stays on while it is in front (`Nemo.KeepAlive`). Notes come from deckcraft as plain paragraphs: no bullets, bold or links.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
 Row without saved height grows with its text's size, but not for merged cells (gridcraft's rule): large title in a merged cell can be cut off. Excel saves heights; files made by other programs often don't.
@@ -31,6 +32,7 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 | Heap, any other thread | 1.5 × that | app ends; phone doesn't |
 | File | quarter of heap limit; regular files only | refused before reading |
 | Text drawn per cell | 1024 characters | rest left out |
+| Notes of a slide | 20,000 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
 
 Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one.

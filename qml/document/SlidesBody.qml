@@ -11,6 +11,14 @@ SilicaListView {
     property real zoom: width / Math.max(1, document.pageWidth(0))
     readonly property bool dragging: false
 
+    function show(slide) {
+        var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
+        page.currentChanged.connect(function() { reveal(page.current) })
+    }
+    function reveal(slide) {
+        positionViewAtIndex(slide, ListView.Contain)
+    }
+
     objectName: "slides"
     model: document.pageCount
     header: PageHeader {
@@ -39,14 +47,36 @@ SilicaListView {
                 zoom: body.zoom
                 viewY: y
             }
+            Touch {
+                objectName: "slideTouch"
+                anchors.fill: parent
+                onTapped: body.show(index)
+            }
         }
-        Label {
-            x: Theme.horizontalPageMargin
+        Item {
+            width: parent.width
             height: Theme.itemSizeExtraSmall
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: Theme.fontSizeExtraSmall
-            color: Theme.secondaryColor
-            text: index + 1
+
+            Label {
+                x: Theme.horizontalPageMargin
+                anchors.verticalCenter: parent.verticalCenter
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+                text: index + 1
+            }
+            Label {
+                objectName: "hasNotes"
+                anchors {
+                    right: parent.right
+                    rightMargin: Theme.horizontalPageMargin
+                    verticalCenter: parent.verticalCenter
+                }
+                visible: body.document.notes(index).length > 0
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+                //% "Notes"
+                text: qsTrId("office-slide-notes")
+            }
         }
     }
 

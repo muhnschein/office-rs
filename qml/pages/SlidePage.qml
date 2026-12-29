@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import Nemo.KeepAlive 1.2
+import OfficeRs 1.0
+import "../document"
+
+FullscreenContentPage {
+    id: slidePage
+
+    property Document document
+    property int from
+    property var slides: []
+    property bool barOpen
+    readonly property int current: slides.length > 0 ? slides[pager.currentIndex] : from
+    readonly property bool lost: status === PageStatus.Active && document.status !== "ready"
+
+    allowedOrientations: Orientation.All
+    showNavigationIndicator: false
+    onLostChanged: if (lost) pageStack.pop()
+
+    Component.onCompleted: {
+        slides = document.showFrom(from)
+        pager.moveTo(slides.indexOf(from), PagedView.Immediate)
+    }
+
+    DisplayBlanking {
+        objectName: "display"
+        preventBlanking: slidePage.status === PageStatus.Active && Qt.application.active
+    }
+
+    PagedView {
+        id: pager
+
+        objectName: "pager"
+        anchors.fill: parent
+        wrapMode: PagedView.NoWrap
+        model: slidePage.slides
+        delegate: SlideWithNotes {
+            width: PagedView.contentWidth
+            height: PagedView.contentHeight
+            document: slidePage.document
+            slide: modelData
+            upright: slidePage.isPortrait
+            onTapped: slidePage.barOpen = !slidePage.barOpen
+        }
+    }
+
+    SlideBar {
+        objectName: "bar"
+        anchors.bottom: parent.bottom
+        width: parent.width
+        open: slidePage.barOpen
+        //% "Slide %1 of %2"
+        text: qsTrId("office-slide-position").arg(slidePage.current + 1).arg(slidePage.document.pageCount)
+        onClosed: pageStack.pop()
+    }
+}

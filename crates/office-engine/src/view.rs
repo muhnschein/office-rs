@@ -88,6 +88,20 @@ impl View {
         }
     }
 
+    pub fn notes(&self, page: usize) -> Vec<String> {
+        match &self.content {
+            Content::Slides(slides) => slides.notes(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn show_from(&self, page: usize) -> Vec<usize> {
+        match &self.content {
+            Content::Slides(slides) => slides.show_from(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {
         let (width, height) = self.page_size(page);
         let paper = Area::new(0.0, 0.0, (width * zoom).ceil(), (height * zoom).ceil());
