@@ -29,17 +29,19 @@ pub fn save(document: &Document, original: &[u8]) -> Option<Written> {
         Some(Written { bytes, missing })
     };
     let kept = with_kept_markup(document, original).and_then(checked);
-    let mut best = match kept {
-        Some(whole) if whole.missing == 0 => whole,
-        _ => {
-            let plain = save_bytes(NAME, document).ok().and_then(checked);
-            kept.into_iter()
-                .chain(plain)
-                .min_by_key(|written| written.missing)?
-        }
-    };
+    let mut best = least_missing(kept, || save_bytes(NAME, document).ok().and_then(checked))?;
     best.missing += lost_on_reading(original).unwrap_or_default();
     Some(best)
+}
+
+fn least_missing(kept: Option<Written>, plain: impl FnOnce() -> Option<Written>) -> Option<Written> {
+    match kept {
+        Some(whole) if whole.missing == 0 => Some(whole),
+        _ => kept
+            .into_iter()
+            .chain(plain())
+            .min_by_key(|written| written.missing),
+    }
 }
 
 fn with_kept_markup(document: &Document, original: &[u8]) -> Option<Vec<u8>> {
@@ -188,6 +190,7 @@ mod tests {
 
     const NOTES: &[u8] = include_bytes!("../../../tests/documents/notes.odt");
     const FIGURES: &[u8] = include_bytes!("../../../tests/documents/figures.odt");
+    const CHANGES: &[u8] = include_bytes!("../../../tests/documents/changes.odt");
     const KEPT: [&str; 3] = [
         "text:section ",
         "text:name=\"Harvest\"",
@@ -269,6 +272,51 @@ mod tests {
         ];
         let written = save(&edited(FIGURES, &steps).doc, FIGURES).unwrap();
         assert!(written.missing > 0);
+    }
+
+    #[test]
+    fn the_original_markup_wins_unless_the_plain_save_loses_less() {
+        let written = |missing| {
+            Some(Written {
+                bytes: Vec::new(),
+                missing,
+            })
+        };
+        assert_eq!(least_missing(written(0), || panic!("not needed")), written(0));
+        assert_eq!(least_missing(written(6), || written(1)), written(1));
+        assert_eq!(least_missing(written(1), || written(6)), written(1));
+        assert_eq!(least_missing(written(6), || None), written(6));
+        assert_eq!(least_missing(None, || written(6)), written(6));
+        assert_eq!(least_missing(None, || None), None);
+    }
+
+    #[test]
+    fn a_comment_the_engine_never_read_is_reported() {
+        let written = save(&open_bytes(NAME, CHANGES).unwrap(), CHANGES).unwrap();
+        assert!(content(CHANGES).contains("Sell it") && !content(&written.bytes).contains("Sell it"));
+        assert_eq!(written.missing, 1);
+    }
+
+    #[test]
+    fn a_tracked_change_keeps_its_date() {
+        let session = edited(CHANGES, &[("text.insert", json!({"text": "Our "}))]);
+        let changed = "<dc:date>2026-05-01T10:00:00</dc:date></office:change-info>";
+        let written = content(&save(&session.doc, CHANGES).unwrap().bytes);
+        assert!(content(CHANGES).contains(changed));
+        assert!(written.contains(changed), "{written}");
+    }
+
+    #[test]
+    fn a_change_made_here_is_dated_as_the_engine_dates_it() {
+        let steps = [
+            ("review.trackChanges", json!({"value": true})),
+            ("text.insert", json!({"text": "Our "})),
+        ];
+        let mut document = edited(NOTES, &steps).doc.clone();
+        document.revisions[0].date_utc = Some("2026-05-01T08:00:00Z".to_owned());
+        let dated = "<dc:date>2026-05-01T08:00:00Z</dc:date></office:change-info>";
+        assert!(content(&save_bytes(NAME, &document).unwrap()).contains(dated));
+        assert!(content(&save(&document, NOTES).unwrap().bytes).contains(dated));
     }
 
     #[test]
