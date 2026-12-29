@@ -7,10 +7,10 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 
 usage() {
     cat >&2 << 'USAGE'
-usage: tools/verify-rpm.sh --ref <ref> [--rebuilt <dir>] <rpm>...
+usage: tools/verify-rpm.sh (--ref <ref> | --rebuilt <dir>) <rpm>...
 
-  --ref <ref>      commit (full hash), branch or tag the RPMs claim to be
-  --rebuilt <dir>  RPMs tools/rebuild-rpm.sh built from <ref>; skips the build
+  --ref <ref>      commit (full hash), branch or tag to rebuild and compare with
+  --rebuilt <dir>  compare with the RPMs tools/rebuild-rpm.sh put there
   <rpm>            packages to check, e.g. a CI artifact or one off a phone
 
 doc/VERIFYING.md says what it needs and what the results mean.
@@ -34,11 +34,15 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-if [ -z "$ref" ] || [ $# -eq 0 ]; then
+if [ $# -eq 0 ] || [ -z "$ref$rebuilt" ] || { [ -n "$ref" ] && [ -n "$rebuilt" ]; }; then
     usage
 fi
 for rpm in "$@"; do
     [ -f "$rpm" ] || fail "no such file: $rpm"
+    case "$rpm" in
+        *.rpm) ;;
+        *) fail "name does not end in .rpm: $rpm" ;;
+    esac
 done
 if [ -n "$rebuilt" ]; then
     [ -d "$rebuilt" ] || fail "no such folder: $rebuilt"
@@ -76,9 +80,9 @@ docker run --rm --user 0 -v "$work/cmp:/cmp:ro" "$image" \
     sh -c 'sh /cmp/compare-rpms.sh /cmp/rebuilt /cmp/[0-9]*/*.rpm' || status=$?
 echo
 case "$status" in
-    0) echo "VERIFIED: $ref rebuilds to every RPM checked, byte for byte." ;;
-    1) echo "SAME FILES: contents match, packaging differs." ;;
-    2) echo "DIFFERENT: see above." ;;
-    *) echo "$prog: couldn't compare" >&2 ;;
+    10) echo "VERIFIED: ${ref:-the build in $rebuilt} is every RPM checked, byte for byte." ;;
+    11) echo "SAME FILES: contents match, packaging differs." ;;
+    12) echo "DIFFERENT: see above." ;;
+    *) fail "couldn't compare" ;;
 esac
-exit "$status"
+exit $((status - 10))

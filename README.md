@@ -9,7 +9,7 @@ presentations, built on [wordcraft](https://github.com/storytold/wordcraft),
 [deckcraft](https://github.com/storytold/deckcraft).
 
 Work has just started. The app opens .docx, .xlsx and .pptx files for reading,
-and you can copy words and cells from them. Editing comes next.
+and you can copy words from texts and cells from spreadsheets. Editing comes next.
 
 It works offline and collects nothing about you: see [PRIVACY.md](PRIVACY.md).
 

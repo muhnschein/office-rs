@@ -55,7 +55,6 @@ test: engines
 ci-scripts-check:
 	./tools/engines_test.sh
 	./tools/realfiles_test.sh
-	./tools/realfiles_test.sh
 	./tools/ci/changes-test.sh
 	./tools/ci/passed-test.sh
 	./tools/ci/local-build-test.sh
@@ -90,6 +89,7 @@ fuzz: engines
 	./tools/ci/fuzz.sh $(FUZZ_SECONDS)
 
 REALFILES = target/realfiles
+SDK_CROSS_DIR ?= build-sdk-cross
 
 realfiles: engines
 	./tools/realfiles.sh $(REALFILES)/files
@@ -98,7 +98,8 @@ realfiles: engines
 		all tests/realfiles/manifest.tsv $(REALFILES)/files $(REALFILES)/pictures
 
 realfiles-phone: engines
-	./tools/ci/cross-build.sh $${SDK_CROSS_DIR:-build-sdk-cross} $(REALFILES)/phone realfiles
+	./tools/ci/lift-sdk.sh "$(SDK_IMAGE)" "$(TARGET)" $(SDK_CROSS_DIR)
+	./tools/ci/cross-build.sh $(SDK_CROSS_DIR) prebuilt realfiles
 
 rpm: engines
 	./tools/ci/build-rpm.sh

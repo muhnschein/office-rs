@@ -128,9 +128,13 @@ fn value(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
 fn repeat(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
     let element = element(bytes, dice)?;
     let copies = 1 << dice.below(10);
+    if (element.len() * copies) as u64 > MOST_PART_BYTES {
+        return None;
+    }
     let copy = bytes[element.clone()].repeat(copies);
     let at = element.end;
-    (copy.len() as u64 <= MOST_PART_BYTES).then(|| drop(bytes.splice(at..at, copy)))
+    bytes.splice(at..at, copy);
+    Some(())
 }
 
 fn remove(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {

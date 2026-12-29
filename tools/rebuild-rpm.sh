@@ -10,7 +10,7 @@ usage() {
 usage: tools/rebuild-rpm.sh --ref <ref> <dir>
 
   --ref <ref>  commit (full hash), branch or tag to build
-  <dir>        where the RPMs go, for tools/verify-rpm.sh --rebuilt <dir>
+  <dir>        empty folder the RPMs go to, for tools/verify-rpm.sh --rebuilt <dir>
 
 doc/VERIFYING.md says what it needs.
 USAGE
@@ -36,6 +36,7 @@ if [ -z "$ref" ] || [ $# -ne 1 ]; then
 fi
 out=$1
 mkdir -p "$out" || fail "can't create $out"
+[ -z "$(ls -A "$out")" ] || fail "$out is not empty"
 
 command -v docker > /dev/null || fail "needs Docker"
 docker info > /dev/null 2>&1 || fail "Docker is not running, or not for this user"
@@ -69,7 +70,7 @@ else
 fi
 echo ">> building $(git -C "$src" log -1 --format='%h %s')"
 
-unset SOURCE_DATE_EPOCH SDK_IMAGE TARGET SDK_CROSS_DIR
+unset SOURCE_DATE_EPOCH SDK_IMAGE TARGET SDK_CROSS_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 (cd "$src" && rustup toolchain install > /dev/null) || fail "can't install the commit's Rust toolchain"
 make -C "$src" rpm || fail "the build failed"
 cp "$src"/RPMS/*.rpm "$out/" || fail "the build made no RPM"

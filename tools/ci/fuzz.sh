@@ -38,7 +38,9 @@ mkdir -p fuzz/seeds/open
 cp tests/documents/* fuzz/seeds/open/
 ulimit -s 32768
 status=0
-for target in ${*:-$(cargo "+$nightly" fuzz list)}; do
+[ $# -gt 0 ] || set -- $(cargo "+$nightly" fuzz list)
+[ $# -gt 0 ] || { echo "fuzz.sh: no target to run" >&2; exit 1; }
+for target in "$@"; do
     echo "== $target"
     case "$target" in
         open) most=1048576 ;;

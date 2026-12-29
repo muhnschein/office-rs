@@ -22,10 +22,18 @@ fn entries(expected: &[(&str, &str)]) -> Vec<Entry> {
 }
 
 fn with_stub(limit: Duration, expected: &[(&str, &str)]) -> (usize, Vec<String>) {
+    with_pictures(limit, None, expected)
+}
+
+fn with_pictures(
+    limit: Duration,
+    pictures: Option<&Path>,
+    expected: &[(&str, &str)],
+) -> (usize, Vec<String>) {
     let run = Run {
         program: Path::new(CHILD),
         files: Path::new("/nowhere"),
-        pictures: None,
+        pictures,
         limit,
     };
     let mut lines = Vec::new();
@@ -119,6 +127,35 @@ fn a_crash_is_recorded_and_the_next_file_still_runs() {
         assert!(line.starts_with("WRONG\tshown\tcrash\t"), "{line}");
     }
     assert_eq!(lines[4], "ok\tshown\tshown\t5\t6\t70\t8\tgood.docx");
+}
+
+#[test]
+fn a_crash_leaves_no_picture_of_an_earlier_run() {
+    let work = TempDir::new().unwrap();
+    let pictures = work.path().join("not/there/yet");
+    let run = || with_pictures(HANG, Some(&pictures), &[("crash.docx", "shown")]);
+    assert_eq!(run().0, 1);
+    let picture = pictures.join("crash.docx.png");
+    std::fs::write(&picture, "earlier").unwrap();
+    assert_eq!(run().0, 1);
+    assert!(!picture.exists());
+}
+
+#[test]
+fn a_panic_the_engine_would_catch_is_a_crash() {
+    const INSIDE: &str = "REALFILES_TEST_PANIC";
+    if std::env::var_os(INSIDE).is_some() {
+        realfiles::look::crash_on_panic();
+        let caught = std::panic::catch_unwind(|| assert!(std::env::var_os(INSIDE).is_none()));
+        assert!(caught.is_err());
+        return;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_panic_the_engine_would_catch_is_a_crash"])
+        .env(INSIDE, "1")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
 }
 
 #[test]

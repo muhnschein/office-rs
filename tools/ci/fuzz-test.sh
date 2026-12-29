@@ -26,12 +26,12 @@ echo installed >> "$CALLS"
 STUB
 cat > "$work/bin/cargo" <<'STUB'
 #!/bin/sh
-[ "$2 $3" != "fuzz list" ] || printf 'broken\nopen\nother\n'
+[ "$2 $3" != "fuzz list" ] || printf "$TARGETS"
 [ "$2" != fuzz ] || echo "$3 $7" >> "$CALLS"
 [ "$3 $7" != "run broken" ]
 STUB
 chmod +x "$work"/bin/*
-export CALLS="$work/calls"
+export CALLS="$work/calls" TARGETS="broken\nopen\nother\n"
 
 fuzzed() {
     : > "$CALLS"
@@ -53,6 +53,8 @@ result "a target that breaks fails the run, the others still run" "$(fuzzed 1)" 
     "run broken run open cmin open run other cmin other exit 1 "
 result "only the named targets run, and pass" "$(fuzzed 1 other open)" \
     "run other cmin other run open cmin open exit 0 "
+TARGETS=""
+result "a run without any target fails" "$(fuzzed 1)" "exit 1 "
 result "every test document is a seed for opening" \
     "$(diff -r "$tree/tests/documents" "$tree/fuzz/seeds/open" 2>&1)" ""
 

@@ -21,6 +21,9 @@ pub struct Run<'a> {
 
 impl Run<'_> {
     pub fn all(&self, entries: &[Entry], mut say: impl FnMut(&str)) -> std::io::Result<usize> {
+        if let Some(pictures) = self.pictures {
+            std::fs::create_dir_all(pictures)?;
+        }
         let mut wrong = 0;
         say(HEADER);
         for entry in entries {
@@ -38,7 +41,11 @@ impl Run<'_> {
         let mut command = Command::new(self.program);
         command.arg("one").arg(self.files.join(&entry.name));
         if let Some(pictures) = self.pictures {
-            command.arg(pictures.join(format!("{}.png", entry.name)));
+            let picture = pictures.join(format!("{}.png", entry.name));
+            if picture.exists() {
+                std::fs::remove_file(&picture)?;
+            }
+            command.arg(picture);
         }
         let child = command
             .stdin(Stdio::null())

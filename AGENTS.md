@@ -36,7 +36,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 - Every run starts from named state (`clean`, `fixture:NAME`, `upgrade:FROM`). `upgrade` required when change touches stored data or settings.
 - Data dirs: `.local/share`, `.config`, `.cache` of `io.github.muhnschein/office-rs`.
 - Motion or timing change: launch with `FRAMELOG`, report `frames`. Never measure frames while recording: recorder slows compositor.
-- Privacy: user stays muhnschein, nothing more. Harness output leaves test host only scrubbed, through its `local/publish.sh`. Test documents: made up, never a person's own.
+- Privacy: user stays muhnschein, nothing more. Harness output leaves test host only scrubbed, through its `local/publish.sh`. Test documents: made up, never a person's own; else only public files named in `tests/realfiles/manifest.tsv`.
 
 ## Local checks
 
@@ -70,7 +70,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 - Kept, because a tool reads them: shebang; SPDX line; `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` above a `pub unsafe fn`; `# vX.Y.Z` after an action pinned by commit. Not checked: `third_party/`, CodeQL query copy, `doc/`, Markdown.
 - `doc/*.md`, this file: caveman-full. What is true now and why; no history.
 - `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `PRIVACY.md`, `CHANGELOG.md`, release notes, store and forum posts: plain prose for users, short.
-- User-visible change → own file `changelog.d/<PR number>.md`, same PR, one `- ` line per change, plain prose, no PR link (`tools/changelog.py --collect` adds it). Number: open draft PR first, never guess. Repair of something never released → no line. `make changelog-check` checks form.
+- User-visible change → own file `changelog.d/<PR number>.md`, same PR, one `- ` line per change, plain prose, no PR link (`tools/changelog.py --collect` adds it), `### <heading>` above lines optional. Number: open draft PR first, never guess. Repair of something never released → no line. `make changelog-check` checks form.
 - App newly stores, reads or sends something, or gets a permission → `PRIVACY.md` says so, same PR.
 - No plans, research notes, scratch files in repo.
 

@@ -86,7 +86,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +109,15 @@ jobs:
           path: RPMS/harbour-office-rs-*.rpm
       - name: Harbour validator, installability, QML on the target
         run: make check-rpm
+      - name: Tool that opens the real files on a phone
+        if: github.event_name == 'workflow_dispatch'
+        run: make realfiles-phone
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: realfiles-aarch64
+          path: prebuilt/realfiles
+          if-no-files-found: error
 
   rebuild:
     name: RPM rebuild from a fresh clone
@@ -152,7 +161,7 @@ jobs:
           name: harbour-office-rs-rebuilt
           path: ${{ runner.temp }}/rebuilt
       - name: Compare
-        run: ./tools/verify-rpm.sh --ref "$GITHUB_SHA" --rebuilt "$RUNNER_TEMP/rebuilt" "$RUNNER_TEMP"/rpms/*.rpm
+        run: ./tools/verify-rpm.sh --rebuilt "$RUNNER_TEMP/rebuilt" "$RUNNER_TEMP"/rpms/*.rpm
 
   changelog:
     name: Changelog fragments

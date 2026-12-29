@@ -8,14 +8,14 @@ $ cd office-rs
 $ tools/verify-rpm.sh --ref <commit> harbour-office-rs-<version>-1.aarch64.rpm
 ```
 
-`<commit>`: full hash, branch or tag the RPM was built from. CI artifact `harbour-office-rs-aarch64` of a push to `main`: that push's commit. Of a pull request: `refs/pull/<number>/merge` while pull request is unchanged (CI builds it merged into `main`). Several RPMs: one run, a line each, exit is the worst. Build once, check later: `tools/rebuild-rpm.sh --ref <commit> <dir>`, then `tools/verify-rpm.sh --ref <commit> --rebuilt <dir> <rpm>...`.
+`<commit>`: full hash, branch or tag the RPM was built from. CI artifact `harbour-office-rs-aarch64` of a push to `main`: that push's commit. Of a pull request: the merge commit CI built, named in the RPM job's checkout step (`refs/pull/<number>/merge` moves when pull request or `main` does). Several RPMs: one run, a line each, exit is the worst. Build once, check later: `tools/rebuild-rpm.sh --ref <commit> <dir>`, then `tools/verify-rpm.sh --rebuilt <dir> <rpm>...`.
 
 Needs Linux on x86_64, git, Python 3, Docker, i386 C library (Ubuntu: `libc6-i386`; SDK's compiler is an i486 program), rustup. First run pulls SDK image (~13 GB unpacked, where Docker keeps images). Builds in a fresh clone under `~/.cache/office-rs-verify`, never in your tree; checks for free space first. Elsewhere: `REBUILD_WORKDIR=/some/big/disk tools/verify-rpm.sh …`.
 
 | Result | Exit | Meaning |
 |---|---|---|
 | `VERIFIED` | 0 | Same file as the rebuild. |
-| `SAME FILES` | 1 | Every file, mode, owner inside matches; packaging (build time, file dates, host, signature) differs. |
+| `SAME FILES` | 1 | Every file, mode, owner, link, install script and dependency matches; rest of packaging (build time, file dates, host, signature) differs. |
 | `DIFFERENT` | 2 | Files differ. Please open an issue with the output. |
 | | 3 | Couldn't check (no Docker, no such commit, build failed). |
 

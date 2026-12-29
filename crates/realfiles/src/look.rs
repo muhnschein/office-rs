@@ -52,6 +52,14 @@ enum Event {
     Exhausted,
 }
 
+pub fn crash_on_panic() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        std::process::abort();
+    }));
+}
+
 pub fn look(path: &Path, picture: Option<&Path>) -> std::io::Result<Look> {
     let limits = Limits::for_meminfo(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default());
     let (tell, events) = channel();

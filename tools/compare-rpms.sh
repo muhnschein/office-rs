@@ -24,6 +24,10 @@ inside() {
     (cd "$dir" && find . -type f -exec sha256sum {} + | sort -k 2) > "$dir.sums"
     rpm -qp --qf '[%{FILEMODES:perms} %{FILEUSERNAME}:%{FILEGROUPNAME} %{FILENAMES} %{FILELINKTOS}\n]' "$file" |
         sort -k 3 > "$dir.meta"
+    for asked in filecaps scripts triggers filetriggers requires provides obsoletes conflicts; do
+        echo "$asked:"
+        rpm -qp "--$asked" "$file" || return 1
+    done >> "$dir.meta"
 }
 
 n=0
@@ -51,7 +55,7 @@ for copy in "$@"; do
         echo "$label: can't unpack it or the rebuild's $name"
         result 3
     elif cmp -s "$tmp/$n.copy.sums" "$tmp/$n.ours.sums" && cmp -s "$tmp/$n.copy.meta" "$tmp/$n.ours.meta"; then
-        echo "$label: SAME FILES: every file, mode, owner and link inside matches;" \
+        echo "$label: SAME FILES: every file, mode, owner, link, script and dependency matches;" \
              "packaging differs (build time, file dates, host or signature)"
         result 1
     else
@@ -62,4 +66,4 @@ for copy in "$@"; do
         result 2
     fi
 done
-exit "$worst"
+exit $((10 + worst))
