@@ -69,6 +69,20 @@ class Printed(unittest.TestCase):
         self.assertEqual(texts.printed(), ["== Text 1\n\na\n", "== Text 2\n\nb\n"])
 
 
+    def test_an_entry_reads_as_the_app_expects_it(self):
+        self.assertEqual(notices.entry("atom", "1.0.0", "MIT", "https://example.org", "A. Person", "1, 2"),
+                         "== atom 1.0.0\nLicence: MIT\nSource: https://example.org\nAuthors: A. Person\nTexts: 1, 2\n")
+
+
+class Page(unittest.TestCase):
+    def test_a_page_becomes_plain_paragraphs(self):
+        page = """<html><head><title>Notices</title></head><body><h1>Rust</h1>
+            <p><b>License:</b>
+               MIT &amp; more</p><div><pre>Line one
+  Line two</pre></div></body></html>"""
+        self.assertEqual(str(notices.PageText(page)), "Rust\n\nLicense: MIT & more\n\nLine one\n  Line two")
+
+
 class Linked(unittest.TestCase):
     def test_only_linked_crates_of_others_are_named(self):
         packages = [{"id": i, "name": i, "version": "1.0.0"} for i in ("ours", "zlib", "build-tool", "atom")]

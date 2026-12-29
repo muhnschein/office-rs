@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
+import html.parser
 import json
 import pathlib
 import re
-import shutil
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -73,12 +73,55 @@ class Texts:
         return [f"== Text {number}\n\n{text}\n" for text, number in self.numbers.items()]
 
 
+class PageText(html.parser.HTMLParser):
+    BLOCKS = {"p", "div", "h1", "h2", "h3", "ul", "li", "pre", "details", "summary"}
+
+    def __init__(self, page):
+        super().__init__()
+        self.pieces = []
+        self.hidden = False
+        self.kept = False
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.handle_tag(tag, True)
+
+    def handle_endtag(self, tag):
+        self.handle_tag(tag, False)
+
+    def handle_tag(self, tag, opens):
+        if tag == "head":
+            self.hidden = opens
+        if tag == "pre":
+            self.kept = opens
+        if tag in self.BLOCKS:
+            self.pieces.append("\n\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.pieces.append(data if self.kept else re.sub(r"\s+", " ", data))
+
+    def __str__(self):
+        lines = "".join(self.pieces).splitlines()
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(line.rstrip() for line in lines)).strip()
+
+
+def entry(name, version, licence, source, authors, numbers):
+    return f"== {name} {version}\nLicence: {licence}\nSource: {source}\nAuthors: {authors}\nTexts: {numbers}\n"
+
+
 def notice(package, apache, texts):
     crate = pathlib.Path(package["manifest_path"]).parent
-    head = [f"== {package['name']} {package['version']}", f"Licence: {package['license']}",
-            f"Source: {package['repository']}", f"Authors: {', '.join(package['authors'])}"]
     numbers = texts.numbered(license_texts(crate, package["license"], package["repository"], apache))
-    return "\n".join(head) + f"\nTexts: {numbers}\n"
+    return entry(package["name"], package["version"], package["license"], package["repository"],
+                 ", ".join(package["authors"]), numbers)
+
+
+def rust_library(rust, texts):
+    page = str(PageText((rust / "COPYRIGHT-library.html").read_text(encoding="utf-8")))
+    return entry("Rust standard library", run("rustc", "--version").split()[1], "MIT OR Apache-2.0",
+                 "https://github.com/rust-lang/rust", "The Rust Project Developers", texts.numbered([page]))
 
 
 def main():
@@ -87,9 +130,8 @@ def main():
     apache = (rust / "licenses" / "Apache-2.0.txt").read_text(encoding="utf-8").strip()
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGET))
     texts = Texts()
-    notices = [notice(p, apache, texts) for p in third_party(metadata, linked_crates())]
+    notices = [rust_library(rust, texts)] + [notice(p, apache, texts) for p in third_party(metadata, linked_crates())]
     (OUT / "crates.txt").write_text("\n".join(notices + texts.printed()), encoding="utf-8")
-    shutil.copyfile(rust / "COPYRIGHT-library.html", OUT / "rust-library.html")
 
 
 if __name__ == "__main__":

@@ -63,7 +63,7 @@ for crate in qmetaobject qttypes; do
     grep -q "^== $crate " "$licenses/crates.txt" || fail "no notice for $crate shipped"
 done
 grep -q 'Copyright (C) 2018 Olivier Goffart' "$licenses/crates.txt" || fail "Qt binding's copyright line not shipped"
-grep -q 'The Rust Project Developers' "$licenses/rust-library.html" || fail "Rust library's notices not shipped"
+grep -q '^== Rust standard library ' "$licenses/crates.txt" || fail "Rust library's notices not shipped"
 size=$(stat -c %s "$bin")
 echo "  binary $size bytes"
 [ "$size" -le 73400320 ] || fail "binary is $size bytes, over the 70 MB budget"
