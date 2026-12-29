@@ -24,11 +24,13 @@ mod tests {
 
     #[test]
     fn granted_folders_are_within_reach() {
-        for folder in FOLDERS {
-            assert!(
-                reached(&format!("/home/defaultuser/{folder}/deep/a.docx")),
-                "{folder}"
-            );
+        for path in [
+            "Documents/a.docx",
+            "Downloads/mail_attachments/a.docx",
+            "android_storage/Documents/a.docx",
+            "android_storage/Download/a.docx",
+        ] {
+            assert!(reached(&format!("/home/defaultuser/{path}")), "{path}");
         }
     }
 
@@ -53,5 +55,26 @@ mod tests {
     fn the_desktop_file_grants_what_is_within_reach() {
         let desktop = include_str!("../../../harbour-kirjo.desktop");
         assert!(desktop.contains("\nPermissions=Documents;Downloads;RemovableMedia\n"));
+    }
+
+    #[test]
+    fn other_apps_reach_kirjo_under_the_name_the_sandbox_grants() {
+        let desktop = include_str!("../../../harbour-kirjo.desktop");
+        let value = |key: &str| {
+            desktop
+                .lines()
+                .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+        };
+        assert_eq!(value("X-DBusActivatable"), Some("true"));
+        assert_eq!(value("ExecDBus"), value("Exec"));
+        assert_eq!(value("X-Share-Methods"), Some("files"));
+        assert!(desktop.contains("\n[X-Share Method files]\n"));
+        let organization = value("OrganizationName").unwrap_or_default();
+        let application = value("ApplicationName").unwrap_or_default();
+        let name = format!("{organization}.{application}");
+        let path = name.replace('.', "/");
+        let service = include_str!("../../../qml/AppService.qml");
+        assert!(service.contains(&format!("\n    service: \"{name}\"\n")));
+        assert!(service.contains(&format!("\n    path: \"/{path}\"\n")));
     }
 }

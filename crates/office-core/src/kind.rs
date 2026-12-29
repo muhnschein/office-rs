@@ -74,8 +74,10 @@ mod tests {
             }
         });
         let desktop = include_str!("../../../harbour-kirjo.desktop");
-        let offered = desktop.lines().find_map(|line| line.strip_prefix("MimeType="));
-        assert_eq!(offered, Some(types.concat().as_str()));
+        for key in ["MimeType=", "Capabilities="] {
+            let offered = desktop.lines().find_map(|line| line.strip_prefix(key));
+            assert_eq!(offered, Some(types.concat().as_str()), "{key}");
+        }
     }
 
     #[test]

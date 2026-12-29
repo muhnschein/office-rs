@@ -7,6 +7,12 @@ Name=Kirjo
 Comment=An office suite for Sailfish OS
 MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;
 X-DBusActivatable=true
+X-Share-Methods=files
+
+[X-Share Method files]
+Description=Open in Kirjo
+Capabilities=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;
+SupportsMultipleFiles=no
 
 [X-Sailjail]
 OrganizationName=io.github.muhnschein

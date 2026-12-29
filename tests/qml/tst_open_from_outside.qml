@@ -9,40 +9,100 @@ Item {
 
     property bool reachedEnd
     property var window
-    property int step
-    property Item letter
+    property Item earlier
+    property var steps: [openFirst, openAgain, openOther, openDuringTransition, openOutOfReach, openFailedAgain, openShared]
+    property var settled
     readonly property string folder: Qt.resolvedUrl("../documents/").toString()
+    readonly property string outOfReach: "file://" + StandardPaths.home + "/Music/gone.docx"
 
     function open(url, answered) {
-        ++step
         var given = [{ type: "as", value: [url] }, { type: "a{sv}", value: {} }]
         app.typedCall("Open", given, answered || function() { }, function(error) {
             console.error("FAILED: Open: " + error)
         })
     }
 
-    function openOther() {
-        Find.same(window.pageStack.currentPage === letter, true, "page kept for a file that is open already")
+    function shows(name) {
+        return function(page) {
+            if (page.fileName !== name || !page.ready && !page.failed)
+                return false
+            Find.same(window.pageStack.depth, 2, "pages below " + name)
+            return true
+        }
+    }
+
+    function openFirst() {
+        open(folder + "letter.docx")
+        return shows("letter.docx")
+    }
+
+    function openAgain(page) {
+        earlier = page
+        var answered = false
+        open(folder + "letter.docx", function() { answered = true })
+        return function(current) {
+            if (!answered)
+                return false
+            Find.same(current === earlier, true, "page kept for a file that is open already")
+            return true
+        }
+    }
+
+    function openOther(page) {
         open(folder + "bud%67et.xlsx")
+        return function(current) {
+            if (!shows("budget.xlsx")(current))
+                return false
+            Find.same(current.path, folder.replace("file://", "") + "budget.xlsx", "path of the second file")
+            return true
+        }
+    }
+
+    function openDuringTransition(page) {
+        window.pageStack.push(Qt.resolvedUrl("../../qml/pages/AboutPage.qml"))
+        Find.same(window.pageStack.busy, true, "page on its way in")
+        window.openFile(folder + "talk.pptx")
+        window.openFile("https://example.org/a.docx")
+        return shows("talk.pptx")
+    }
+
+    function openOutOfReach(page) {
+        open(outOfReach)
+        return function(current) {
+            if (!shows("gone.docx")(current))
+                return false
+            Find.same(Find.named(current, "problem").text, "Kirjo isn't allowed to open files in this folder", "problem of a file in Music")
+            earlier = current
+            return true
+        }
+    }
+
+    function openFailedAgain(page) {
+        open(outOfReach)
+        return function(current) {
+            return current !== earlier && shows("gone.docx")(current)
+        }
+    }
+
+    function openShared(page) {
+        var kind = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        var configuration = { mimeType: kind, resources: [folder.replace("file://", "") + "budget.xlsx"] }
+        share.typedCall("share", [{ type: "a{sv}", value: configuration }], function() { }, function(error) {
+            console.error("FAILED: share: " + error)
+        })
+        return shows("budget.xlsx")
     }
 
     function look() {
         var stack = window.pageStack
         var page = stack.currentPage
-        if (!page || stack.busy)
+        if (!page || stack.busy || settled && !settled(page))
             return
-        if (step === 0) {
-            open(folder + "letter.docx")
-        } else if (step === 1 && page.ready) {
-            letter = page
-            Find.same(page.fileName, "letter.docx", "file from outside")
-            Find.same(stack.depth, 2, "pages below a file from outside")
-            open(folder + "letter.docx", openOther)
-        } else if (step === 3 && page.fileName === "budget.xlsx") {
-            Find.same(page.path, folder.replace("file://", "") + "budget.xlsx", "path of the second file")
-            Find.same(stack.depth, 2, "pages below the second file")
+        settled = undefined
+        if (steps.length > 0)
+            settled = steps.shift()(page)
+        else
             reachedEnd = true
-        }
     }
 
     DBusInterface {
@@ -51,6 +111,14 @@ Item {
         service: "io.github.muhnschein.kirjo"
         path: "/io/github/muhnschein/kirjo"
         iface: "org.freedesktop.Application"
+    }
+
+    DBusInterface {
+        id: share
+
+        service: "io.github.muhnschein.kirjo"
+        path: "/share/files"
+        iface: "org.sailfishos.share"
     }
 
     Timer {

@@ -18,7 +18,7 @@ Item {
         var expected = {
             "unknown": "This is not a document Kirjo knows",
             "unreadable": "This file can't be read",
-            "out-of-reach": "Kirjo may not open files in this folder",
+            "out-of-reach": "Kirjo isn't allowed to open files in this folder",
             "too-large": "This file is too large for this phone",
             "locked": "Documents with a password can't be opened yet",
             "memory": "This document needs more memory than this phone has",

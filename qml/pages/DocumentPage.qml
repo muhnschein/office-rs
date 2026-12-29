@@ -24,7 +24,7 @@ Page {
             //% "This file can't be read"
             return qsTrId("office-document-unreadable")
         case "out-of-reach":
-            //% "Kirjo may not open files in this folder"
+            //% "Kirjo isn't allowed to open files in this folder"
             return qsTrId("office-document-out-of-reach")
         case "too-large":
             //% "This file is too large for this phone"

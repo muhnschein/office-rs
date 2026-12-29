@@ -29,7 +29,9 @@ impl App {
     }
 
     fn localPath(&self, url: QString) -> QString {
-        cpp!(unsafe [url as "QString"] -> QString as "QString" { return QUrl(url).toLocalFile(); })
+        cpp!(unsafe [url as "QString"] -> QString as "QString" {
+            return url.startsWith('/') ? url : QUrl(url).toLocalFile();
+        })
     }
 
     fn reaches(&self, path: QString) -> bool {

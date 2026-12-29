@@ -25,10 +25,11 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 
 ## Opening from other apps
 
-- Desktop file: `MimeType` = exactly the kinds we open (test in `kind.rs`); `X-DBusActivatable=true` = Lipstick calls `org.freedesktop.Application` instead of starting the program, for a file (`Open`) and for a tap on the icon (`Activate`); `ExecDBus` = Sailjail writes the D-Bus service file, so that call also starts the app. Command line never carries a file.
-- `qml/AppService.qml` owns `io.github.muhnschein.kirjo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it). Without it neither file nor icon opens anything.
-- Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept. Several files at once: first one.
-- Page stack busy → file waits until it is not.
+- Desktop file: `MimeType` = exactly the kinds we open (test in `kind.rs`); `X-DBusActivatable=true` = Lipstick calls `org.freedesktop.Application` instead of starting the program, for a file (`Open`) and for a tap on the icon while Kirjo isn't running (`Activate`); `ExecDBus` = Sailjail writes the D-Bus service file, so that call also starts the app. Files on the command line are not read.
+- `qml/AppService.qml` owns `io.github.muhnschein.kirjo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it; test in `reach.rs`).
+- Share sheet of other apps: `X-Share-Methods=files`, offered for the same kinds (same test); `ShareProvider` in the window takes the file, then same way as `Open`. It must be on the bus before the name is, else a share that starts Kirjo finds nobody: so `AppService` is created last.
+- Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept, not read again even if it changed since; one that failed is opened again. Several files at once: first one.
+- Page stack busy → file waits until it is not; a later file replaces a waiting one.
 - Sandbox shows only Documents, Downloads (also Android's), memory cards. Lautta and others can hand over a file from elsewhere: page says why it can't be opened (`office-core/src/reach.rs`, same list as `Permissions`).
 
 ## Limits
