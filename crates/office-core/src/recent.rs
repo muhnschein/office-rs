@@ -340,14 +340,17 @@ mod tests {
     }
 
     #[test]
-    fn a_list_that_can_not_be_read_is_not_overwritten() {
+    fn a_list_that_can_not_be_read_is_left_alone_with_its_pictures() {
         let folder = tempfile::tempdir().unwrap();
         let list = folder.path().join(FILE);
         std::fs::create_dir(&list).unwrap();
+        std::fs::create_dir(folder.path().join(PICTURES)).unwrap();
+        std::fs::write(folder.path().join(PICTURES).join("5.jpg"), "picture").unwrap();
         let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
         recent.remember(file("/a", 1));
         assert_eq!(paths(recent.files()), ["/a"]);
-        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
+        assert_eq!(on_disk(folder.path()), ["5.jpg"]);
     }
 
     #[test]
