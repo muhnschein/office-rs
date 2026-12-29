@@ -13,7 +13,7 @@ Item {
     property bool open
     property real reserved
     property real next: -1
-    property real target
+    property real base
 
     function openAt(cut) {
         if (open && Math.abs(cut - paper.cut) < 1) {
@@ -32,6 +32,7 @@ Item {
     function begin(cut) {
         next = -1
         paper.cut = cut
+        base = flick.contentY
         reserved = fold.fullHeight
         open = true
         var bottom = offset + cut + fold.fullHeight + Theme.paddingLarge
@@ -54,7 +55,6 @@ Item {
         animation.stop()
         gapAnimation.to = gapTo
         contentAnimation.to = contentTo
-        target = contentTo
         animation.start()
     }
 

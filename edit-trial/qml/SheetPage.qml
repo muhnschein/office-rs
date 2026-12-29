@@ -46,7 +46,11 @@ Page {
     }
 
     function lowEdge() {
-        return "gap ends at " + Math.round(paper.cut + paper.gap - flick.contentY) + " of " + flick.height
+        return "gap ends at " + Math.round(paper.cut + paper.gap - flick.contentY) + " of " + flick.height + ", scrolled " + Math.round(flick.contentY)
+    }
+
+    function padRise() {
+        return "pad " + Math.round(pad.height) + " of " + pad.fullHeight
     }
 
     function fill(text) {
@@ -74,6 +78,16 @@ Page {
         editing = true
         motion.openAt((paper.state.rect.y + paper.state.rect.h) * unit)
         field.forceActiveFocus()
+        note()
+        settle.restart()
+    }
+
+    function settled() {
+        if (!editing)
+            return
+        catchUp()
+        if (field.text.charAt(0) !== "=")
+            field._editor.selectAll()
         answered()
     }
 
@@ -108,6 +122,7 @@ Page {
         held = []
         editing = false
         lettersWanted = false
+        settle.stop()
         field.focus = false
         motion.close()
     }
@@ -115,6 +130,10 @@ Page {
     function ask() {
         Qt.inputMethod.commit()
         field._editor.deselect()
+        note()
+    }
+
+    function note() {
         askedText = field.text
         askedCaret = field.cursorPosition
         asked = true
@@ -201,7 +220,7 @@ Page {
                 return
             var bottom = paper.cut + fold.fullHeight + Theme.paddingLarge
             var top = paper.cut - page.at.rect.h * page.unit
-            contentY = Math.max(0, Math.min(top, Math.max(motion.target, bottom - height)))
+            contentY = Math.max(0, Math.min(top, Math.max(motion.base, bottom - height)))
         }
 
         Paper {
@@ -334,6 +353,7 @@ Page {
                     y: Theme.itemSizeExtraSmall
                     width: parent.width
                     labelVisible: false
+                    autoScrollEnabled: false
                     focusOutBehavior: FocusBehavior.KeepFocus
                     softwareInputPanelEnabled: page.lettersWanted
                     onActiveFocusChanged: {
@@ -348,8 +368,10 @@ Page {
                             return
                         if (text.charAt(0) === "=")
                             paper.run("try", text)
-                        else
+                        else {
+                            page.wrong = false
                             page.result = text
+                        }
                     }
                     EnterKey.onClicked: page.key("enter")
                 }
@@ -363,7 +385,13 @@ Page {
         flick: flick
         paper: paper
         fold: fold
-        room: page.height - header.height - pad.fullHeight
+        room: page.height - header.height - (page.lettersWanted ? 0 : pad.fullHeight)
+    }
+    Timer {
+        id: settle
+
+        interval: 20
+        onTriggered: page.settled()
     }
     Timer {
         id: backToPad
@@ -375,7 +403,7 @@ Page {
         id: pad
 
         anchors.bottom: parent.bottom
-        open: page.editing && !page.lettersWanted && !Qt.inputMethod.visible
+        open: page.editing && !page.lettersWanted && !Qt.inputMethod.visible && pageStack.panelSize === 0
         onKey: page.key(text)
         onWord: page.word(name)
         onLetters: {

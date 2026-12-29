@@ -304,6 +304,25 @@ fn a_dragged_handle_stays_with_the_finger_when_it_passes_the_other() {
 }
 
 #[test]
+fn a_tap_elsewhere_starts_a_new_undo_step() {
+    let mut r = Rig::new("one two", 4);
+    let (ax, ay) = r.place_of("one");
+    let (bx, by) = r.place_of("two");
+    let start = r.doc();
+    r.give(Input::Touch(Touch::Caret { x: ax, y: ay }));
+    r.settle();
+    r.send("", "a", 0, 0);
+    let once = r.doc();
+    r.give(Input::Touch(Touch::Caret { x: bx, y: by }));
+    r.settle();
+    r.send("", "b", 0, 0);
+    r.word.apply(Op::Run("edit.undo".into(), json!({})));
+    assert_eq!(r.doc(), once);
+    r.word.apply(Op::Run("edit.undo".into(), json!({})));
+    assert_eq!(r.doc(), start);
+}
+
+#[test]
 fn typing_is_one_undo_step_and_each_backspace_another() {
     let mut r = Rig::new("", 0);
     let before = r.word.undo_depth();
@@ -527,6 +546,10 @@ mod sheets {
         assert_eq!(point("=A12", 3, Some(1), "B5"), pointed("=B5", 3, 1));
         assert_eq!(point("=A12+C3", 1, None, "B5"), pointed("=B5+C3", 3, 1));
         assert_eq!(point("=2", 1, None, "B5"), None);
+        assert_eq!(point("=B10+1", 2, None, "C9"), pointed("=C9+1", 3, 1));
+        assert_eq!(point("=$B$10", 3, None, "C9"), pointed("=C9", 3, 1));
+        assert_eq!(point("=LOG10(2)", 3, None, "C9"), None);
+        assert_eq!(point("=\"B10\"", 3, None, "C9"), None);
     }
 
     #[test]

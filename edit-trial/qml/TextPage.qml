@@ -134,9 +134,15 @@ Page {
             MouseArea {
                 property bool stretching
 
+                function far(x, y) {
+                    return Math.abs(x - pressX) > Theme.startDragDistance || Math.abs(y - pressY) > Theme.startDragDistance
+                }
+
                 anchors.fill: parent
                 preventStealing: stretching
                 onClicked: {
+                    if (far(mouse.x, mouse.y))
+                        return
                     Qt.inputMethod.commit()
                     page.awaited = paper.touch(0, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
                     caretHandle.wanted = true
@@ -149,7 +155,7 @@ Page {
                     paper.touch(1, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
                 }
                 onPositionChanged: {
-                    if (stretching && (Math.abs(mouse.x - pressX) > Theme.startDragDistance || Math.abs(mouse.y - pressY) > Theme.startDragDistance)) {
+                    if (stretching && far(mouse.x, mouse.y)) {
                         page.follow(6, mouse.x, mouse.y)
                     }
                 }

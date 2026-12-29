@@ -171,6 +171,7 @@ impl Word {
 
     fn touch(&mut self, t: Touch) {
         self.preedit = 0;
+        self.session.close_typing();
         match t {
             Touch::Caret { x, y } => {
                 if let Some(p) = self.hit(x, y) {
