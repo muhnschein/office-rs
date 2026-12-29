@@ -62,14 +62,19 @@ pub fn point(text: &str, caret: usize, last: Option<usize>, name: &str) -> Optio
     if !is_formula(text) {
         return None;
     }
+    let inside = references(text)
+        .into_iter()
+        .find(|part| part.sheet.is_none() && part.start < caret && caret < part.end)
+        .map(|part| (byte(text, part.start), byte(text, part.end)));
     let caret = byte(text, caret);
     let end = caret + length_of(&text[caret..], |c| is_word(c) || c == ':');
     let again = last
         .map(|last| byte(text, last))
         .filter(|start| *start < caret && is_area(&text[*start..end]));
-    let (start, end) = match again {
-        Some(start) => (start, end),
-        None => (caret, free_until(text, caret)?),
+    let (start, end) = match (inside, again) {
+        (Some(whole), _) => whole,
+        (None, Some(start)) => (start, end),
+        (None, None) => (caret, free_until(text, caret)?),
     };
     let start_units = units(&text[..start]);
     Some(Pointed {
@@ -309,6 +314,22 @@ mod tests {
             assert_eq!(pointed(before, None, "B5").as_deref(), Some(after), "{before}");
         }
         for text in ["12|", "|=", "=A1|", "=(1)|", "=\"a+|\"", "=|SUM(1)", "=1|+2"] {
+            assert_eq!(pointed(text, None, "B5"), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_tapped_cell_replaces_the_whole_one_around_the_caret() {
+        for (before, after) in [
+            ("=1+$A|$12*2", "=1+B5|*2"),
+            ("=SUM(B2:B|4)", "=SUM(B5|)"),
+            ("=SUM(B|2:B4)+1", "=SUM(B5|)+1"),
+            ("=\"é😀\"&a|1", "=\"é😀\"&B5|"),
+        ] {
+            assert_eq!(pointed(before, None, "B5").as_deref(), Some(after), "{before}");
+            assert_eq!(pointed(before, Some(1), "B5").as_deref(), Some(after), "{before}");
+        }
+        for text in ["=\"A|1\"", "=Two!A|1", "=LOG|10(1)", "A|1"] {
             assert_eq!(pointed(text, None, "B5"), None, "{text}");
         }
     }

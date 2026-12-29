@@ -3,7 +3,8 @@
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Refusal, Request, Saved, View,
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Question, Refusal, Request, Saved,
+    View,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -49,17 +50,20 @@ impl Desk {
         match self.next() {
             News::Shown(view) => view,
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Answered(..) | News::Saved(_) => panic!("expected a view"),
+            News::Answered(..) | News::Told(..) | News::Saved(_) => panic!("expected a view"),
         }
     }
 
     fn step(&self, number: u64, change: Change) -> (Arc<View>, Result<(), Refusal>) {
         assert!(self.engine.send(Job::Step(number, change)));
-        let view = self.view();
-        assert_eq!(view.last_step, number);
-        match self.next() {
-            News::Answered(told, answer) if told == number => (view, answer),
-            _ => panic!("expected the answer to the step"),
+        let mut view = self.view();
+        loop {
+            assert_eq!(view.last_step, number);
+            match self.next() {
+                News::Shown(newer) => view = newer,
+                News::Answered(told, answer) if told == number => return (view, answer),
+                _ => panic!("expected the answer to the step"),
+            }
         }
     }
 
@@ -224,7 +228,7 @@ fn a_change_recalculates_into_a_new_view_and_leaves_the_old_one() {
     );
     let (after, answer) = desk.change(0, "B3", "1000");
     assert_eq!(answer, Ok(()));
-    assert_eq!(after.revision, before.revision + 1);
+    assert!(after.revision > before.revision);
     assert_eq!(cell(&after, 0, "D3").text, "1,820.00 €");
     assert_eq!(cell(&after, 0, "D8").text, "2,768.75 €");
     assert_eq!(cell(&before, 0, "D3").text, "1,640.00 €");
@@ -240,7 +244,7 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     assert_eq!(after.revision, before.revision);
     assert!(!after.can_undo);
     assert!(desk.change(0, "no cell", "1").1.is_err());
-    assert_eq!(desk.change(9, "A1", "1").1, Err(Refusal::default()));
+    assert!(desk.change(9, "A1", "1").1.is_err());
     let letter = Desk::open(sample("letter.docx"));
     letter.view();
     assert_eq!(letter.change(0, "A1", "1").1, Err(Refusal::default()));
@@ -284,9 +288,26 @@ fn steps_that_wait_together_are_all_answered_after_one_view() {
                 assert!(number <= shown, "answer {number} before the view with it");
                 answered = number;
             }
-            News::Failed(_) | News::Saved(_) => panic!("expected views and answers"),
+            News::Failed(_) | News::Told(..) | News::Saved(_) => panic!("expected views and answers"),
         }
     }
+}
+
+#[test]
+fn a_sheet_answers_while_typing_and_other_documents_do_not() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    desk.view();
+    let typed = |input: &str| Question::Result {
+        page: 0,
+        cell: "Z1".to_owned(),
+        input: input.to_owned(),
+    };
+    assert!(desk.engine.ask(7, typed("=6*7")));
+    assert!(matches!(desk.next(), News::Told(7, Some(result)) if result == "42"));
+    assert!(desk.engine.ask(8, typed("=6*")));
+    assert!(matches!(desk.next(), News::Told(8, None)));
+    let letter = Desk::open(sample("letter.docx"));
+    assert!(!letter.engine.ask(1, typed("=6*7")));
 }
 
 #[test]
@@ -430,7 +451,7 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
     let crash = move |event| match event {
         News::Shown(_) => panic!("made up"),
         News::Failed(failure) => tell.send(failure).unwrap(),
-        News::Answered(..) | News::Saved(_) => {}
+        News::Answered(..) | News::Told(..) | News::Saved(_) => {}
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));

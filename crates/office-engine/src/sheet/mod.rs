@@ -3,6 +3,7 @@ mod borders;
 mod cell;
 mod deck;
 mod drawn;
+pub(crate) mod edit;
 mod fills;
 mod icons;
 mod ink;
@@ -11,7 +12,9 @@ mod marks;
 mod objects;
 mod pens;
 mod pixels;
+mod select;
 mod shapes;
+pub(crate) mod sketch;
 mod words;
 
 use crate::raster::Raster;
@@ -196,10 +199,6 @@ impl BookView {
                 axes.rows.start(axes.row_count),
             )
         })
-    }
-
-    pub fn sheet_index(&self, page: usize) -> Option<usize> {
-        self.pages.get(page).map(|page| page.index)
     }
 
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
@@ -545,5 +544,11 @@ fn room_beside(page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> 
 
 #[cfg(test)]
 mod drawn_tests;
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
+mod select_tests;
+#[cfg(test)]
+mod sketch_tests;
 #[cfg(test)]
 mod tests;

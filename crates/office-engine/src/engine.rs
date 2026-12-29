@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::region::Locale;
 use crate::session::{Change, Failure, Refusal, Saved, Session};
+use crate::sketching::{draw, Hint};
 use crate::view::View;
-use office_core::Limits;
+use office_core::{DocumentKind, Limits};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -27,36 +28,83 @@ pub enum Job {
     Save,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Question {
+    Result {
+        page: usize,
+        cell: String,
+        input: String,
+    },
+    Copied {
+        page: usize,
+        area: String,
+    },
+}
+
 pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
+    Told(u64, Option<String>),
     Saved(Result<Saved, Failure>),
 }
 
 pub struct Engine {
     jobs: Sender<Job>,
+    sketch: Option<Sender<Hint>>,
 }
 
 impl Engine {
     pub fn open(request: Request, tell: impl Fn(News) + Send + 'static) -> std::io::Result<Engine> {
         let (jobs, waiting) = channel();
-        let work = move || {
-            (request.on_start)();
-            let outcome = catch_unwind(AssertUnwindSafe(|| work(&request, &waiting, &tell)));
-            if let Err(failure) = outcome.unwrap_or(Err(Failure::Damaged)) {
-                tell(News::Failed(failure));
-            }
+        let is_sheet =
+            DocumentKind::of_file_name(&request.path.to_string_lossy()) == Some(DocumentKind::Sheet);
+        let sketch = if is_sheet {
+            let (hints, heard) = channel();
+            let news = hints.clone();
+            let limits = request.limits;
+            start("sketch", request.on_start, move || draw(limits, &heard, &tell))?;
+            start("document", request.on_start, move || {
+                read(&request, &waiting, &|told| drop(news.send(Hint::News(told))));
+            })?;
+            Some(hints)
+        } else {
+            start("document", request.on_start, move || {
+                read(&request, &waiting, &tell)
+            })?;
+            None
         };
-        thread::Builder::new()
-            .name("document".to_owned())
-            .stack_size(STACK_BYTES)
-            .spawn(work)?;
-        Ok(Engine { jobs })
+        Ok(Engine { jobs, sketch })
     }
 
     pub fn send(&self, job: Job) -> bool {
+        if let (Some(sketch), Job::Step(number, change)) = (&self.sketch, &job) {
+            drop(sketch.send(Hint::Step(*number, change.clone())));
+        }
         self.jobs.send(job).is_ok()
+    }
+
+    pub fn ask(&self, number: u64, question: Question) -> bool {
+        let asked = Hint::Ask(number, question);
+        self.sketch
+            .as_ref()
+            .is_some_and(|sketch| sketch.send(asked).is_ok())
+    }
+}
+
+fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    let work = move || {
+        on_start();
+        work();
+    };
+    let thread = thread::Builder::new().name(name.to_owned());
+    thread.stack_size(STACK_BYTES).spawn(work).map(drop)
+}
+
+fn read(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) {
+    let outcome = catch_unwind(AssertUnwindSafe(|| work(request, waiting, tell)));
+    if let Err(failure) = outcome.unwrap_or(Err(Failure::Damaged)) {
+        tell(News::Failed(failure));
     }
 }
 

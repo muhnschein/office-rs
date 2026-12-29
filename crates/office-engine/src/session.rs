@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::region::{typed_into, Locale};
-use crate::sheet::BookView;
+use crate::region::Locale;
+use crate::sheet::{edit, BookView};
 use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
-use gridcraft_engine::core::CellRef;
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -51,6 +50,12 @@ pub enum Change {
         page: usize,
         cell: String,
         input: String,
+    },
+    Area {
+        page: usize,
+        area: String,
+        tool: String,
+        value: String,
     },
     Undo,
     Redo,
@@ -165,19 +170,11 @@ impl Open {
         Ok(())
     }
 
-    fn set_cell(&mut self, page: usize, cell: &str, input: &str) -> Result<(), Refusal> {
-        let Open::Book(session) = self else {
-            return Err(Refusal::default());
-        };
-        let book = workbook(session).map_err(|_| Refusal::default())?;
-        let sheet = BookView::new(Arc::clone(&book), 0)
-            .sheet_index(page)
-            .ok_or_else(Refusal::default)?;
-        let at = CellRef::parse(cell).ok_or_else(Refusal::default)?;
-        let input = typed_into(input, &book, sheet, at);
-        let input = json!({"sheet": sheet, "cell": cell, "input": input});
-        session.execute("cell.set", input).map_err(Refusal::from_engine)?;
-        Ok(())
+    fn book(&mut self) -> Result<&mut gridcraft_engine::Session, Refusal> {
+        match self {
+            Open::Book(session) => Ok(session),
+            Open::Text(_) | Open::Slides(_) => Err(Refusal::default()),
+        }
     }
 }
 
@@ -300,7 +297,15 @@ impl Session {
     pub fn step(&mut self, number: u64, change: &Change) -> Result<(), Refusal> {
         self.last_step = number;
         match change {
-            Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
+            Change::Cell { page, cell, input } => {
+                edit::set_cell(self.open.book()?, *page, cell, input).map_err(Refusal)
+            }
+            Change::Area {
+                page,
+                area,
+                tool,
+                value,
+            } => edit::use_tool(self.open.book()?, *page, area, tool, value).map_err(Refusal),
             Change::Undo => self.open.run("edit.undo"),
             Change::Redo => self.open.run("edit.redo"),
         }

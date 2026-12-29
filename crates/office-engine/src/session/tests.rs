@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
 use crate::region::tests::{finnish, hungarian, known, swedish};
+use gridcraft_engine::core::CellRef;
 use gridcraft_engine::core::Value;
 use gridcraft_engine::display::{cell_text, edit_text};
 use gridcraft_engine::model::{Cell, NumFmt, Workbook};

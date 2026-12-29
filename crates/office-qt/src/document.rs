@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::useless_transmute)]
 use crate::{desk, heap, locale};
+use office_core::tiles::Area;
 use office_core::DocumentKind;
-use office_engine::{Change, Engine, Job, Line, News, Place, Refusal, Request, Spot, View};
+use office_engine::{Block, Change, Engine, Job, Line, News, Place, Question, Refusal, Request, Spot, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
@@ -42,6 +44,15 @@ pub struct Document {
     undo: qt_method!(fn(&mut self) -> i32),
     redo: qt_method!(fn(&mut self) -> i32),
     changeCell: qt_method!(fn(&mut self, page: i32, cell: QString, input: QString) -> i32),
+    changeArea: qt_method!(fn(&mut self, page: i32, area: QString, tool: QString, value: QString) -> i32),
+    askResult: qt_method!(fn(&mut self, page: i32, cell: QString, input: QString) -> i32),
+    askCopy: qt_method!(fn(&mut self, page: i32, area: QString) -> i32),
+    told: qt_signal!(question: i32, answer: QString),
+    block: qt_method!(fn(&self, page: i32, from: QString, to: QString) -> QVariantMap),
+    sum: qt_method!(fn(&self, page: i32, area: QString) -> QString),
+    beside: qt_method!(fn(&self, page: i32, cell: QString, down: i32, right: i32) -> QString),
+    isLocked: qt_method!(fn(&self, page: i32, cell: QString) -> bool),
+    decimalMark: qt_method!(fn(&self) -> QString),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -53,6 +64,7 @@ pub struct Document {
     marks: BTreeMap<i32, Spot>,
     engine: Option<Engine>,
     sent: u64,
+    asked: u64,
 }
 
 impl Document {
@@ -116,6 +128,7 @@ impl Document {
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
+            News::Told(question, answer) => self.told(whole(question), answer.unwrap_or_default().into()),
             News::Saved(_) => {}
         }
     }
@@ -130,10 +143,47 @@ impl Document {
 
     fn changeCell(&mut self, page: i32, cell: QString, input: QString) -> i32 {
         self.send(Change::Cell {
-            page: usize::try_from(page).unwrap_or(usize::MAX),
+            page: index(page),
             cell: cell.to_string(),
             input: input.to_string(),
         })
+    }
+
+    fn changeArea(&mut self, page: i32, area: QString, tool: QString, value: QString) -> i32 {
+        self.send(Change::Area {
+            page: index(page),
+            area: area.to_string(),
+            tool: tool.to_string(),
+            value: value.to_string(),
+        })
+    }
+
+    fn askResult(&mut self, page: i32, cell: QString, input: QString) -> i32 {
+        self.ask(Question::Result {
+            page: index(page),
+            cell: cell.to_string(),
+            input: input.to_string(),
+        })
+    }
+
+    fn askCopy(&mut self, page: i32, area: QString) -> i32 {
+        self.ask(Question::Copied {
+            page: index(page),
+            area: area.to_string(),
+        })
+    }
+
+    fn ask(&mut self, question: Question) -> i32 {
+        let number = self.asked + 1;
+        let taken = self
+            .engine
+            .as_ref()
+            .is_some_and(|engine| engine.ask(number, question));
+        if !taken {
+            return 0;
+        }
+        self.asked = number;
+        whole(number)
     }
 
     fn send(&mut self, change: Change) -> i32 {
@@ -224,6 +274,34 @@ impl Document {
         })
     }
 
+    fn block(&self, page: i32, from: QString, to: QString) -> QVariantMap {
+        self.on_page(page, |view, page| {
+            view.block(page, &from.to_string(), &to.to_string())
+                .map_or_else(QVariantMap::default, block)
+        })
+    }
+
+    fn sum(&self, page: i32, area: QString) -> QString {
+        let sum = self.on_page(page, |view, page| view.sum(page, &area.to_string()));
+        sum.unwrap_or_default().into()
+    }
+
+    fn beside(&self, page: i32, cell: QString, down: i32, right: i32) -> QString {
+        let next = self.on_page(page, |view, page| {
+            view.beside(page, &cell.to_string(), down.into(), right.into())
+        });
+        next.unwrap_or_default().into()
+    }
+
+    fn isLocked(&self, page: i32, cell: QString) -> bool {
+        self.on_page(page, |view, page| view.locked(page, &cell.to_string()))
+    }
+
+    fn decimalMark(&self) -> QString {
+        let mark = self.on_page(0, |view, _| view.decimal().to_string());
+        mark.into()
+    }
+
     fn mark(&mut self, name: i32, page: i32, x: f64, y: f64) {
         match self.on_page(page, |view, page| view.spot(page, x, y)) {
             Some(spot) => self.marks.insert(name, spot),
@@ -255,7 +333,11 @@ impl Drop for Document {
     }
 }
 
-fn whole<T>(number: T) -> i32
+fn index(page: i32) -> usize {
+    usize::try_from(page).unwrap_or(usize::MAX)
+}
+
+pub(crate) fn whole<T>(number: T) -> i32
 where
     i32: TryFrom<T>,
 {
@@ -274,18 +356,31 @@ fn lines(lines: Vec<Line>) -> QVariantList {
     lines.into_iter().map(line).collect()
 }
 
+fn block(block: Block) -> QVariantMap {
+    QVariantMap::from([
+        ("name", QVariant::from(QString::from(block.name))),
+        ("first", QString::from(block.first).into()),
+        ("last", QString::from(block.last).into()),
+        ("number", QString::from(block.number).into()),
+        ("cells", whole(block.cells).into()),
+        ("area", spot(&block.area).into()),
+    ])
+}
+
+fn spot(area: &Area) -> QVariantMap {
+    QVariantMap::from([
+        ("x", QVariant::from(area.x)),
+        ("y", area.y.into()),
+        ("width", area.width.into()),
+        ("height", area.height.into()),
+    ])
+}
+
 fn found(place: Place) -> QVariantMap {
     let areas: QVariantList = place
         .areas
         .iter()
-        .map(|area| {
-            QVariant::from(QVariantMap::from([
-                ("x", QVariant::from(area.x)),
-                ("y", area.y.into()),
-                ("width", area.width.into()),
-                ("height", area.height.into()),
-            ]))
-        })
+        .map(|area| QVariant::from(spot(area)))
         .collect();
     QVariantMap::from([
         ("name", QVariant::from(QString::from(place.name))),

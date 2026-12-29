@@ -3,6 +3,7 @@ use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::{Spot, TextView};
+use gridcraft_engine::model::Workbook;
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
 
@@ -20,6 +21,16 @@ pub struct Place {
     pub input: String,
     pub areas: Vec<Area>,
     pub turned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub name: String,
+    pub first: String,
+    pub last: String,
+    pub cells: u64,
+    pub area: Area,
+    pub number: String,
 }
 
 pub(crate) enum Content {
@@ -100,6 +111,37 @@ impl View {
         match &*self.content {
             Content::Text(text) => text.point(spot),
             Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn block(&self, page: usize, from: &str, to: &str) -> Option<Block> {
+        self.book()?.block(page, from, to)
+    }
+
+    pub fn sum(&self, page: usize, area: &str) -> Option<String> {
+        self.book()?.sum(page, area)
+    }
+
+    pub fn beside(&self, page: usize, cell: &str, down: i64, right: i64) -> Option<String> {
+        self.book()?.beside(page, cell, down, right)
+    }
+
+    pub fn locked(&self, page: usize, cell: &str) -> bool {
+        self.book().is_some_and(|book| book.locked(page, cell))
+    }
+
+    pub fn decimal(&self) -> char {
+        self.book().map_or('.', BookView::decimal)
+    }
+
+    pub(crate) fn workbook(&self) -> Option<&Arc<Workbook>> {
+        self.book().map(BookView::workbook)
+    }
+
+    fn book(&self) -> Option<&BookView> {
+        match &*self.content {
+            Content::Book(book) => Some(book),
+            Content::Text(_) | Content::Slides(_) => None,
         }
     }
 
