@@ -76,9 +76,15 @@ fn numbers(sheet: &Sheet, range: RangeRef) -> impl Iterator<Item = (CellRef, f64
         .range(range.start..=range.end)
         .filter(move |(at, _)| range.contains(**at) && !sheet.cells.has(**at))
         .map(|(at, value)| (*at, value));
-    stored.chain(spilled).filter_map(|(at, value)| match value {
-        Value::Number(number) if !sheet.is_row_hidden(at.row) => Some((at, *number)),
-        _ => None,
+    let mut row = (range.start.row, sheet.is_row_hidden(range.start.row));
+    stored.chain(spilled).filter_map(move |(at, value)| {
+        if at.row != row.0 {
+            row = (at.row, sheet.is_row_hidden(at.row));
+        }
+        match value {
+            Value::Number(number) if !row.1 => Some((at, *number)),
+            _ => None,
+        }
     })
 }
 
