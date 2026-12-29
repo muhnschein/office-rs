@@ -16,12 +16,13 @@ ApplicationWindow {
         if (current.fileName !== undefined) {
             Find.same(pickerSeen, true, "picker shown before the document")
             Find.same(current.fileName, "budget.xlsx", "file on the document page")
+            Find.same(current.path, "/x/budget.xlsx", "path on the document page")
             Find.same(pageStack.depth, 2, "pages on the stack")
             reachedEnd = true
         } else if (current.selectedContentProperties !== undefined || current.nameFilters !== undefined) {
             pickerSeen = true
             Find.same(current.nameFilters.join(" "), "*.docx *.xlsx *.pptx", "picker's file filter")
-            current._handleSelectionProperties({ fileName: "budget.xlsx", url: "file:///x/budget.xlsx" })
+            current._handleSelectionProperties({ fileName: "budget.xlsx", filePath: "/x/budget.xlsx" })
         } else if (!pickerSeen) {
             Find.named(current, "openDocument").clicked()
         }

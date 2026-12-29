@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import "../../qml/pages"
+import "find.js" as Find
+
+Item {
+    id: root
+
+    property bool reachedEnd
+    readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
+    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
+    property var waiting: ["letter", "budget", "talk", "locked"]
+
+    function checkLetter(page, body) {
+        var gap = Find.named(body, "gap")
+        body.hold(40 * body.zoom, 40 * body.zoom)
+        Find.same(gap.copied, "The", "word to copy")
+        Find.same(body.marks.length, 1, "marks on one word")
+        var handle = Find.named(body, "endHandle")
+        Find.same(handle.visible, true, "handle on the held word")
+        handle.movedTo(60 * body.zoom, 200 * body.zoom)
+        Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage starts at the held word")
+        body.drop()
+        Find.same(handle.visible, false, "handle after dropping the words")
+        Find.same(gap.copied, "", "words to copy after dropping them")
+    }
+
+    function checkBudget(page, body) {
+        var gap = Find.named(body, "gap")
+        var letters = Find.named(body, "letters")
+        var numbers = Find.named(body, "numbers")
+        Find.same(letters.lines[1].name, "B", "second column")
+        Find.same(numbers.lines[2].name, "3", "third row")
+        Find.same(numbers.width < page.width / 4, true, "row numbers leave room for the sheet")
+        var x = (letters.lines[1].start + 5) * body.zoom
+        var y = (numbers.lines[2].start + 5) * body.zoom
+        body.hold(x, y)
+        Find.same(gap.place, "B3", "cell named in the gap")
+        Find.same(gap.content, "820", "what the cell holds")
+        Find.same(gap.copied, "820.00 €", "what the cell shows")
+        Find.same(letters.current + numbers.current, "B3", "lit column and row")
+        body.hold((letters.lines[3].start + 5) * body.zoom, y)
+        Find.same(gap.content, "=B3+C3", "formula in the gap")
+        body.hold((letters.lines[3].start + 5) * body.zoom, y)
+        Find.same(body.held, undefined, "cell held after a second tap")
+        body.show(1)
+        Find.same(Find.named(body, "sheets").currentIndex, 1, "chosen sheet")
+        body.hold(x, 5)
+        Find.same(gap.content, "Square", "heading on the second sheet")
+    }
+
+    function checkTalk(page, body) {
+        Find.same(body.count, 3, "slides in the list")
+        Find.same(body.headerItem.description, "3 slides", "slides in the header")
+        Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
+    }
+
+    function checkLocked(page, body) {
+        Find.same(body, null, "body of a locked document")
+        Find.same(Find.named(page, "problem").text, "Documents with a password can't be opened yet", "problem shown")
+        Find.same(Find.named(page, "opening").running, false, "opening sign after a failure")
+    }
+
+    function look() {
+        waiting = waiting.filter(function(name) {
+            var page = pages.itemAt(["letter", "budget", "talk", "locked"].indexOf(name)).item
+            if (!page || !page.ready && !page.failed)
+                return true
+            checks[name](page, Find.named(page, "body").item)
+            return false
+        })
+        reachedEnd = waiting.length === 0
+    }
+
+    Repeater {
+        id: pages
+
+        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
+
+        Loader {
+            Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {
+                width: 540, height: 960, path: root.folder + modelData, fileName: modelData
+            })
+        }
+    }
+    Timer {
+        interval: 20
+        repeat: true
+        running: !root.reachedEnd
+        onTriggered: root.look()
+    }
+}
