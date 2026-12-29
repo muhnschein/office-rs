@@ -1,5 +1,5 @@
 diff --git a/crates/numfmt/src/parse.rs b/crates/numfmt/src/parse.rs
-index 1cb808f..7f49b01 100644
+index 1cb808f..6200f7f 100644
 --- a/crates/numfmt/src/parse.rs
 +++ b/crates/numfmt/src/parse.rs
 @@ -1,5 +1,8 @@
@@ -87,18 +87,31 @@ index 1cb808f..7f49b01 100644
          let sym = body.split('-').next().unwrap_or("");
          if !sym.is_empty() {
              *p.currency = true;
-@@ -541,12 +562,23 @@ fn bracket(p: &mut RawParts<'_>, content: &str) {
+@@ -541,12 +562,36 @@ fn bracket(p: &mut RawParts<'_>, content: &str) {
      // Anything else ([DBNum1], [natural], locale tags…) is ignored.
  }
  
 +/// The region a language tag names: a Windows locale id in hexadecimal, whose low 16 bits are the
-+/// language (the bits above select digits and a calendar), or a name (`en-US`).
++/// language (the bits above select digits and a calendar), or a name (`en-US`). A region that isn't
++/// listed (`C09`, `de-AT`) or left out (`9`, `de`) is the main one of its language.
 +fn tagged_region(tag: &str) -> Option<&'static Region> {
 +    // LOCALE_CUSTOM_UNSPECIFIED: a locale without an id of its own, not one language.
 +    const UNSPECIFIED: u16 = 0x1000;
++    // The low bits of an id that name the language; the ones above name its region.
++    const LANGUAGE: u16 = 0x3FF;
++    let regions = || region::all().iter().copied();
++    // No id is two letters or more without a digit: `de` is German.
++    let name = tag.len() > 1 && tag.chars().all(|c| c.is_ascii_alphabetic());
 +    match u32::from_str_radix(tag, 16) {
-+        Ok(id) => region::all().iter().copied().find(|r| r.lcid == id as u16 && r.lcid != UNSPECIFIED),
-+        Err(_) => region::find(tag),
++        Ok(id) if !name => {
++            let id = id as u16;
++            let mut known = regions().filter(|r| r.lcid != UNSPECIFIED);
++            known.clone().find(|r| r.lcid == id).or_else(|| known.find(|r| r.lcid & LANGUAGE == id & LANGUAGE))
++        }
++        _ => {
++            let language = |tag: &str| tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
++            region::find(tag).or_else(|| regions().find(|r| language(r.tag) == language(tag)))
++        }
 +    }
 +}
 +
@@ -112,7 +125,7 @@ index 1cb808f..7f49b01 100644
      let is_date = system.is_some() || toks.iter().any(|t| matches!(t, Tok::Date(_)));
      let has_general = toks.iter().any(|t| matches!(t, Tok::General));
      let mut sec = Section {
-@@ -564,6 +596,7 @@ fn analyze(raw: Raw) -> Section {
+@@ -564,6 +609,7 @@ fn analyze(raw: Raw) -> Section {
          currency,
          fill: toks.iter().any(|t| matches!(t, Tok::Fill(_))),
          system,

@@ -124,6 +124,17 @@ fn a_date_in_a_language_of_its_own_keeps_it() {
         ("[$-1000]mmmm", "joulukuu"),
         ("[$-F800]mmmm", "tiistai 9. joulukuuta 2025"),
         ("[$€-407] mmmm", "€ Dezember"),
+        ("[$-C09]d mmmm yyyy", "9 December 2025"),
+        ("[$-1009]yyyy mmmm dd", "2025 December 09"),
+        ("[$-9]mmmm", "December"),
+        ("[$-C07]d. mmmm yyyy", "9. Dezember 2025"),
+        ("[$-40A]mmmm", "diciembre"),
+        ("[$-80A]mmmm", "diciembre"),
+        ("[$-en-CA]mmmm", "December"),
+        ("[$-de-AT]mmmm", "Dezember"),
+        ("[$-de]mmmm", "Dezember"),
+        ("[$-xx-YY]mmmm", "joulukuu"),
+        ("[$-0]mmmm", "joulukuu"),
     ];
     for (code, expected) in cases {
         assert_eq!(
