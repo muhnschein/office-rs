@@ -13,7 +13,6 @@ Page {
     readonly property real cellHeight: 40 * unit
     readonly property int columns: 26
     readonly property int rows: 60
-    readonly property bool headTouched: head.pressed
 
     function drop() {
         motion.close()
@@ -21,8 +20,6 @@ Page {
     }
 
     allowedOrientations: Orientation.Portrait
-    backNavigation: grid.contentX <= 0 || headTouched
-    onBackNavigationChanged: console.log("PROTO back " + backNavigation + " at " + grid.contentX)
     onStatusChanged: {
         console.log("PROTO sheet status " + status)
         if (status === PageStatus.Active && timed)
@@ -34,7 +31,7 @@ Page {
 
         width: parent.width
         height: header.height
-        onPressedChanged: console.log("PROTO head pressed " + pressed + " at " + grid.contentX)
+        onPressedChanged: console.log("PROTO head pressed " + pressed + " at " + sideways.contentX)
 
         PageHeader {
             id: header
@@ -48,12 +45,12 @@ Page {
 
         x: numbers.width
         anchors.top: head.bottom
-        width: grid.width
+        width: sideways.width
         height: 32 * page.unit
         clip: true
 
         Row {
-            x: -grid.contentX
+            x: -sideways.contentX
 
             Repeater {
                 model: page.columns
@@ -97,8 +94,8 @@ Page {
             }
         }
     }
-    SilicaFlickable {
-        id: grid
+    Flickable {
+        id: sideways
 
         anchors {
             left: numbers.right
@@ -108,56 +105,69 @@ Page {
         }
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.HorizontalFlick
+        flickDeceleration: Theme.flickDeceleration
+        maximumFlickVelocity: Theme.maximumFlickVelocity
+        pixelAligned: true
         contentWidth: page.columns * page.cellWidth
-        contentHeight: split.fullHeight + motion.reserved
-        flickableDirection: Flickable.HorizontalAndVerticalFlick
-        onMovementStarted: console.log("PROTO sheet moving from " + contentX + " " + contentY)
-        onMovementEnded: console.log("PROTO sheet rests at " + contentX + " " + contentY)
+        contentHeight: height
+        onMovementStarted: console.log("PROTO sheet sideways from " + contentX)
+        onMovementEnded: console.log("PROTO sheet rests at " + contentX + " " + grid.contentY)
 
-        SplitTiles {
-            id: split
+        SilicaFlickable {
+            id: grid
 
-            width: grid.contentWidth
-            height: fullHeight + split.gap
-            prefix: "sheet"
-            grid: true
-            columns: 7
-            rows: 6
-            tileSize: 400 * page.unit
-            lastWidth: 200 * page.unit
-            viewX: grid.contentX
-            viewY: grid.contentY
-            viewWidth: grid.width
-            viewHeight: grid.height
+            width: sideways.contentWidth
+            height: sideways.height
+            flickableDirection: Flickable.VerticalFlick
+            contentHeight: split.fullHeight + motion.reserved
+            onMovementEnded: console.log("PROTO sheet rests at " + sideways.contentX + " " + contentY)
 
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    if (page.row >= 0) {
-                        page.drop()
-                        return
-                    }
-                    page.row = Math.floor(split.toDocument(mouse.y) / page.cellHeight)
-                    page.column = Math.floor(mouse.x / page.cellWidth)
-                    motion.openAt((page.row + 1) * page.cellHeight)
-                }
-            }
-            Rectangle {
-                visible: page.row >= 0
-                x: page.column * page.cellWidth
-                y: page.row * page.cellHeight
-                width: page.cellWidth
-                height: page.cellHeight
-                color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
-            }
-            Gap {
-                id: gap
+            SplitTiles {
+                id: split
 
-                x: grid.contentX
-                y: split.cut
                 width: grid.width
-                height: split.gap
-                visible: split.gap > 0
+                height: fullHeight + split.gap
+                prefix: "sheet"
+                grid: true
+                columns: 7
+                rows: 6
+                tileSize: 400 * page.unit
+                lastWidth: 200 * page.unit
+                viewX: sideways.contentX
+                viewY: grid.contentY
+                viewWidth: sideways.width
+                viewHeight: grid.height
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        if (page.row >= 0) {
+                            page.drop()
+                            return
+                        }
+                        page.row = Math.floor(split.toDocument(mouse.y) / page.cellHeight)
+                        page.column = Math.floor(mouse.x / page.cellWidth)
+                        motion.openAt((page.row + 1) * page.cellHeight)
+                    }
+                }
+                Rectangle {
+                    visible: page.row >= 0
+                    x: page.column * page.cellWidth
+                    y: page.row * page.cellHeight
+                    width: page.cellWidth
+                    height: page.cellHeight
+                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+                }
+                Gap {
+                    id: gap
+
+                    x: sideways.contentX
+                    y: split.cut
+                    width: sideways.width
+                    height: split.gap
+                    visible: split.gap > 0
+                }
             }
         }
     }
@@ -183,15 +193,15 @@ Page {
                 round += 1
                 if (round === 18) {
                     stop()
-                    grid.contentX = 0
+                    sideways.contentX = 0
                     console.log("PROTO run done")
                     return
                 }
                 motion.label = "sheet round " + round
-                grid.contentX = (round % 6) * 370 * page.unit
+                sideways.contentX = (round % 6) * 370 * page.unit
                 grid.contentY = (round % 5) * 260 * page.unit
             } else if (step === 1) {
-                page.column = Math.floor(grid.contentX / page.cellWidth) + 1
+                page.column = Math.floor(sideways.contentX / page.cellWidth) + 1
                 page.row = Math.floor((grid.contentY + grid.height * [0.3, 0.55, 0.85][round % 3]) / page.cellHeight)
                 motion.openAt((page.row + 1) * page.cellHeight)
             } else {

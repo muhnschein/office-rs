@@ -3,7 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 
 Item {
-    id: layer
+    id: tileLayer
 
     property string prefix
     property bool grid
@@ -17,22 +17,26 @@ Item {
     property int lastRow
 
     Repeater {
-        model: layer.columns * layer.rows
+        model: tileLayer.columns * tileLayer.rows
 
         Image {
-            readonly property int column: index % layer.columns
-            readonly property int row: Math.floor(index / layer.columns)
-            readonly property bool near: column >= layer.firstColumn && column <= layer.lastColumn
-                                         && row >= layer.firstRow && row <= layer.lastRow
+            readonly property int column: index % tileLayer.columns
+            readonly property int row: Math.floor(index / tileLayer.columns)
+            readonly property bool near: column >= tileLayer.firstColumn && column <= tileLayer.lastColumn
+                                         && row >= tileLayer.firstRow && row <= tileLayer.lastRow
 
-            x: column * layer.tileSize
-            y: row * layer.tileSize
-            width: column === layer.columns - 1 ? layer.lastWidth : layer.tileSize
-            height: layer.tileSize
+            x: column * tileLayer.tileSize
+            y: row * tileLayer.tileSize
+            width: column === tileLayer.columns - 1 ? tileLayer.lastWidth : tileLayer.tileSize
+            height: tileLayer.tileSize
             smooth: false
             asynchronous: true
+            onStatusChanged: {
+                if (status === Image.Ready || status === Image.Error)
+                    console.log("PROTO tile " + source.toString().split("/").pop() + (status === Image.Ready ? " ready" : " failed"))
+            }
             visible: near
-            source: !near ? "" : "img/" + layer.prefix + "-" + (layer.grid ? column + "-" + row : row) + ".png"
+            source: !near ? "" : "img/" + tileLayer.prefix + "-" + (tileLayer.grid ? column + "-" + row : row) + ".png"
         }
     }
 }
