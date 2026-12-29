@@ -145,8 +145,10 @@ fn text_wrapped_anew_appears_all_at_once() {
     paint(&mut layers, "first");
     let first = layers.number();
     let before = layers.shown();
+    assert_eq!(layers.whole(), Some(1));
     layers.show(2, 0, wrapped_at(400.0, 700.0), false);
     assert_eq!(layers.shown(), before);
+    assert_eq!(layers.whole(), None);
 
     let tile = layers.wanted(0.0)[0];
     layers.put(tile, layers.stamp(), "second");
@@ -165,6 +167,9 @@ fn text_wrapped_anew_appears_all_at_once() {
     paint(&mut layers, "second");
     layers.drop_covered(|_| true);
     assert!(layers.shown().iter().all(|shown| shown.layer == layers.number()));
+    assert_eq!(layers.whole(), Some(2));
+    layers.show(3, 0, wrapped_at(400.0, 710.0), false);
+    assert_eq!(layers.whole(), Some(3));
 }
 
 #[test]

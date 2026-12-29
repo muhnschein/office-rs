@@ -186,7 +186,7 @@ impl Drop for Document {
     }
 }
 
-fn whole<T>(number: T) -> i32
+pub fn whole<T>(number: T) -> i32
 where
     i32: TryFrom<T>,
 {
