@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 mod borders;
 mod cell;
+mod deck;
+mod drawn;
 mod fills;
 mod icons;
 mod ink;
@@ -16,10 +18,13 @@ use crate::raster::Raster;
 use crate::view::{Line, Place};
 use borders::Slots;
 use cell::Cell;
+use drawn::{Drawing, Object};
 use gridcraft_chart::Prim;
 use gridcraft_engine::cf::CfCache;
 use gridcraft_engine::core::{col_to_letters, CellRef, RangeRef, Value, MAX_COLS, MAX_ROWS};
-use gridcraft_engine::model::{Anchor, LineIndex, LineInfo, Shape, Sheet, Visibility, Workbook};
+use gridcraft_engine::model::{
+    Anchor, Chart, Image, LineIndex, LineInfo, Shape, Sheet, Visibility, Workbook,
+};
 use ink::{opaque, Ink};
 use kurbo::{Affine, Rect};
 use look::Look;
@@ -117,7 +122,8 @@ fn anchors(sheet: &Sheet) -> impl Iterator<Item = &Anchor> {
     let charts = sheet.charts.iter().map(|chart| &chart.anchor);
     let images = sheet.images.iter().map(|image| &image.anchor);
     let shapes = sheet.shapes.iter().map(|shape| &shape.anchor);
-    charts.chain(images).chain(shapes)
+    let drawn = sheet.drawn.objects.iter().map(|object| &object.anchor);
+    charts.chain(images).chain(shapes).chain(drawn)
 }
 
 struct Page {
@@ -142,6 +148,7 @@ pub struct BookView {
     characters: usize,
     charts: Shared<Vec<Prim>>,
     pictures: Shared<Option<Arc<Pixmap>>>,
+    drawings: Shared<Option<Drawing>>,
     looks: Mutex<Vec<(usize, CfCache)>>,
 }
 
@@ -160,6 +167,7 @@ impl BookView {
             characters,
             charts: Shared::default(),
             pictures: Shared::default(),
+            drawings: Shared::default(),
             looks: Mutex::default(),
         }
     }
@@ -345,37 +353,47 @@ impl BookView {
 
     fn paint_objects(&self, ink: &mut Ink, page: &Page, sheet: &Sheet, area: Rect) {
         let axes = &page.axes;
-        let seen = |anchor: &Anchor| {
-            Some(axes.anchored(anchor)).filter(|rect| rect.is_finite() && rect.overlaps(area))
-        };
         for sparkline in &sheet.sparklines {
             let rect = axes.rect(RangeRef::new(sparkline.cell, sparkline.cell));
             if rect.overlaps(area) {
                 objects::paint_sparkline(ink, &self.book, page.index, sparkline, rect);
             }
         }
-        for image in &sheet.images {
-            if let Some(rect) = seen(&image.anchor) {
-                let decode = || wordcraft_render::decode_pixmap(&image.data).map(Arc::new);
-                if let Some(picture) = shared(&self.pictures, (page.index, image.id), decode).as_ref() {
-                    ink.picture(&rect, picture);
+        let drawing = shared(&self.drawings, (page.index, 0), || {
+            Drawing::of(sheet, |anchor| axes.anchored(anchor))
+        });
+        let drawing = drawing.as_ref().as_ref();
+        let layers = layers(sheet, drawing, |layer| layer.reach(axes).overlaps(area));
+        for run in layers.chunk_by(|a, b| a.drawn().is_some() && b.drawn().is_some()) {
+            let drawn: Vec<&Object> = run.iter().filter_map(Layer::drawn).collect();
+            match (run, drawing) {
+                ([Layer::Picture(image)], _) => {
+                    self.paint_picture(ink, page.index, image, axes.anchored(&image.anchor));
                 }
+                ([Layer::Chart(chart)], _) => {
+                    self.paint_chart(ink, page.index, chart, axes.anchored(&chart.anchor));
+                }
+                ([Layer::Shape(shape)], _) => {
+                    shapes::paint_shape(ink, &self.book, shape, axes.anchored(&shape.anchor));
+                }
+                (_, Some(drawing)) => drawing.paint(ink, &drawn),
+                _ => {}
             }
         }
-        for chart in &sheet.charts {
-            if let Some(rect) = seen(&chart.anchor) {
-                let parts = shared(&self.charts, (page.index, chart.id), || {
-                    objects::chart_parts(&self.book, page.index, chart)
-                });
-                objects::paint_chart(ink, &parts, rect);
-            }
+    }
+
+    fn paint_picture(&self, ink: &mut Ink, sheet: usize, image: &Image, rect: Rect) {
+        let decode = || wordcraft_render::decode_pixmap(&image.data).map(Arc::new);
+        if let Some(picture) = shared(&self.pictures, (sheet, image.id), decode).as_ref() {
+            ink.picture(&rect, picture);
         }
-        for shape in &sheet.shapes {
-            let rect = axes.anchored(&shape.anchor);
-            if turned(shape, rect).overlaps(area) {
-                shapes::paint_shape(ink, &self.book, shape, rect);
-            }
-        }
+    }
+
+    fn paint_chart(&self, ink: &mut Ink, sheet: usize, chart: &Chart, rect: Rect) {
+        let parts = shared(&self.charts, (sheet, chart.id), || {
+            objects::chart_parts(&self.book, sheet, chart)
+        });
+        objects::paint_chart(ink, &parts, rect);
     }
 
     fn take_looks(&self, sheet: usize) -> CfCache {
@@ -390,6 +408,68 @@ impl BookView {
             .unwrap_or_else(PoisonError::into_inner)
             .push((sheet, cache));
     }
+}
+
+enum Layer<'a> {
+    Drawn(&'a Object),
+    Picture(&'a Image),
+    Chart(&'a Chart),
+    Shape(&'a Shape),
+}
+
+impl<'a> Layer<'a> {
+    fn drawn(&self) -> Option<&'a Object> {
+        match self {
+            Layer::Drawn(object) => Some(object),
+            _ => None,
+        }
+    }
+
+    fn id(&self) -> u32 {
+        match self {
+            Layer::Drawn(object) => object.id,
+            Layer::Picture(image) => image.id,
+            Layer::Chart(chart) => chart.id,
+            Layer::Shape(shape) => shape.id,
+        }
+    }
+
+    fn reach(&self, axes: &Axes) -> Rect {
+        let rect = match self {
+            Layer::Drawn(object) => object.reach,
+            Layer::Picture(image) => axes.anchored(&image.anchor),
+            Layer::Chart(chart) => axes.anchored(&chart.anchor),
+            Layer::Shape(shape) => turned(shape, axes.anchored(&shape.anchor)),
+        };
+        if rect.is_finite() {
+            rect
+        } else {
+            Rect::ZERO
+        }
+    }
+}
+
+fn layers<'a>(
+    sheet: &'a Sheet,
+    drawing: Option<&'a Drawing>,
+    seen: impl Fn(&Layer) -> bool,
+) -> Vec<Layer<'a>> {
+    let objects = drawing.iter().flat_map(|drawing| &drawing.objects);
+    let mut layers: Vec<Layer> = objects
+        .map(Layer::Drawn)
+        .chain(sheet.images.iter().map(Layer::Picture))
+        .chain(sheet.charts.iter().map(Layer::Chart))
+        .chain(sheet.shapes.iter().map(Layer::Shape))
+        .filter(seen)
+        .collect();
+    layers.retain(|layer| match layer {
+        Layer::Picture(_) | Layer::Shape(_) => {
+            !drawing.is_some_and(|drawing| drawing.replaced.contains(&layer.id()))
+        }
+        _ => true,
+    });
+    layers.sort_by_key(Layer::id);
+    layers
 }
 
 fn lines(index: &LineIndex, last: u32, from: f64, to: f64, name: impl Fn(u32) -> String) -> Vec<Line> {
@@ -462,5 +542,7 @@ fn room_beside(page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> 
     }
 }
 
+#[cfg(test)]
+mod drawn_tests;
 #[cfg(test)]
 mod tests;

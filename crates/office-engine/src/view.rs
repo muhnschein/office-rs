@@ -22,7 +22,7 @@ pub struct Place {
 
 pub(crate) enum Content {
     Text(Box<TextView>),
-    Book(BookView),
+    Book(Box<BookView>),
     Slides(Box<SlidesView>),
 }
 

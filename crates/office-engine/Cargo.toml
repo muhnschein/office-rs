@@ -19,6 +19,7 @@ wordcraft-fonts = { path = "../../engines/src/wordcraft/crates/fonts" }
 wordcraft-geom = { path = "../../engines/src/wordcraft/crates/geom" }
 gridcraft-engine = { path = "../../engines/src/gridcraft/crates/engine" }
 gridcraft-chart = { path = "../../engines/src/gridcraft/crates/chart" }
+craft-opc = { path = "../../engines/src/craft-libs/crates/opc" }
 deckcraft-engine = { path = "../../engines/src/deckcraft/crates/engine" }
 vello_cpu = "0.2"
 kurbo = "0.13"

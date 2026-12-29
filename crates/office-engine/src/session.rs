@@ -181,7 +181,7 @@ impl Session {
             }
             Open::Book(session) => {
                 let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);
-                Content::Book(BookView::new(book, self.limits.cell_characters))
+                Content::Book(Box::new(BookView::new(book, self.limits.cell_characters)))
             }
             Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
         };
