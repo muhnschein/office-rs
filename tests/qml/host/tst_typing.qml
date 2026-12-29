@@ -17,7 +17,7 @@ Window {
     readonly property var acts: [
         typeWhileTheTapIsUnderWay, compose, finish, removeAndBreak, undoTheBreak, selectTheWord,
         writeOverTheWord, composeAnotherWord, typeInsideAStep, selectWhatWasTyped, format, dragTheEnd,
-        erase, pasteOver, checkThePaste
+        erase, pasteOver, checkThePaste, checkThePastedLines
     ]
     readonly property string firstLine: "The allotment in spring"
 
@@ -202,6 +202,13 @@ Window {
     function checkThePaste() {
         same(keyboard.ask().text.indexOf("One bed"), 0, "pasted text")
         same(keyboard.ask().caret, 7, "caret behind the pasted text")
+        keyboard.write("", " of peas\nTwo of leeks")
+    }
+
+    function checkThePastedLines() {
+        same(keyboard.ask().text.indexOf("Two of leeks"), 0, "last line pasted by the keyboard")
+        same(keyboard.ask().text.indexOf("peas"), -1, "earlier line beside the last one")
+        same(keyboard.ask().caret, 12, "caret behind the pasted lines")
         reachedEnd = true
     }
 

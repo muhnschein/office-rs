@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::Limits;
-use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep};
+use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep, View};
 use office_qt::heap::{self, Exhausted};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -117,9 +117,23 @@ impl Desk {
     }
 
     fn write(&self, text: &str) {
-        let paste = Change::Text(TextStep::Paste(text.to_owned()));
-        assert!(self.engine.send(Job::Step(1, paste)));
+        self.step(TextStep::Paste(text.to_owned()));
+    }
+
+    fn step(&self, step: TextStep) {
+        assert!(self.engine.send(Job::Step(1, Change::Text(step))));
         self.hear(|news| matches!(news, News::Answered(1, Ok(()))).then_some(()));
+    }
+
+    fn copy_and_cut_all(&self, view: &View) {
+        let (width, height) = view.page_size(0);
+        self.step(TextStep::Word(view.spot(0, 0.0, 0.0).unwrap()));
+        self.step(TextStep::Stretch(view.spot(0, width, height).unwrap()));
+        for _ in 0..2 {
+            self.step(TextStep::Copy(String::new()));
+        }
+        self.step(TextStep::Cut(String::new()));
+        self.step(TextStep::Paste(String::new()));
     }
 
     fn save(&self, accepted: Accepted) -> Outcome {
@@ -139,7 +153,11 @@ fn saved_within(path: &Path, heap_bytes: usize, text: &str) -> Vec<Outcome> {
         alarm.send(Heard::Stopped(exhausted)).unwrap_or_default();
     });
     let desk = Desk::open(path.to_owned(), heap_bytes, tell, heard);
-    desk.hear(|news| matches!(news, News::Shown(_)).then_some(()));
+    let view = desk.hear(|news| match news {
+        News::Shown(view) => Some(view),
+        _ => None,
+    });
+    desk.copy_and_cut_all(&view);
     desk.write(text);
     let mut outcomes = vec![desk.save(Accepted::default())];
     if outcomes[0] == Err(SaveProblem::Lossy) {
@@ -171,7 +189,7 @@ fn no_save_runs_out_of_memory_however_little_is_left() {
         (&photos, "leeks ", 120, &refused),
         (&photos, "leeks ", 80, &refused),
         (&text, &lines, 160, &kept),
-        (&text, &lines, 80, &lossy),
+        (&text, &lines, 110, &lossy),
         (&text, &lines, 60, &refused),
     ];
     for (made, typed, heap_mib, wanted) in runs {

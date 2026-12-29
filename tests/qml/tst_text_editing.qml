@@ -296,6 +296,9 @@ ApplicationWindow {
 
     function wordIsCut() {
         Find.same(file.selecting, false, "selection after cutting")
+        Find.named(tools, "cut").clicked(null)
+        Find.named(tools, "copy").clicked(null)
+        Find.same(Clipboard.text, "The", "text on the clipboard after a second tap on Cut")
         Find.same(motion.open, false, "gap after cutting")
         Find.same(body.writing, true, "writing after cutting")
         page.width = 540
@@ -453,7 +456,13 @@ ApplicationWindow {
         Find.same(y >= 0 && y + keys.height <= flick.height, true, "caret's line in sight once the page got shorter")
     }
 
+    function draw() {
+        if (body && body.waiting)
+            Find.named(body, "view").whole(body.revision)
+    }
+
     function look() {
+        draw()
         if (!steps[done].until())
             return
         if (steps[done].check() === false)

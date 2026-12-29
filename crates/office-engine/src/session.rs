@@ -85,6 +85,7 @@ impl Open {
                 session.view.proofing = false;
                 session.prefs.autocorrect.enabled = false;
                 session.prefs.paste_adjusts_spacing = false;
+                session.clipboard_exports = false;
                 session.view.mode = wordcraft_layout::ViewMode::Web;
                 Open::Text(Box::new(session))
             }
@@ -375,6 +376,28 @@ impl Session {
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_last_copy_is_kept_and_without_exports() {
+        let bytes = include_bytes!("../../../tests/documents/letter.docx");
+        let Ok(Open::Text(mut session)) = Open::from_bytes("letter.docx", bytes) else {
+            panic!("a letter opens as text");
+        };
+        let start = session.sel.focus.clone();
+        let mut writer = Writer::default();
+        for letters in [2, 1] {
+            let mut end = start.clone();
+            end.off = letters;
+            session.set_selection(wordcraft_engine::Selection {
+                anchor: start.clone(),
+                focus: end,
+            });
+            writer.step(&mut session, &TextStep::Copy(String::new())).unwrap();
+        }
+        assert_eq!(session.clipboard_text, "T");
+        assert!(session.clip_history.is_empty());
+        assert_eq!(session.clipboard_html.len() + session.clipboard_rtf.len(), 0);
+    }
 
     #[test]
     fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {

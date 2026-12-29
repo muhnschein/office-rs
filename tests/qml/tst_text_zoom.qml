@@ -146,6 +146,7 @@ ApplicationWindow {
     }
 
     function letGoOfWord() {
+        Find.named(body, "view").whole(body.revision)
         Find.same(motion.open, true, "gap after the second pinch")
         zoomBefore = body.zoom / 1.4
         send(function() { body.tap(40 * body.zoom, 40 * body.zoom) })
@@ -173,6 +174,7 @@ ApplicationWindow {
         body.scrollTo(1e9)
         near(flick.contentY, Math.max(0, flick.contentHeight - flick.height), "farthest place in the text")
         flick.contentY = 0
+        Find.named(body, "view").whole(body.revision)
         send(function() { body.tap(40 * body.zoom, 40 * body.zoom) })
     }
 
@@ -200,6 +202,12 @@ ApplicationWindow {
         Find.same(Find.named(body, "caret").visible, false, "caret on the page before turning")
         Find.named(body, "view").whole(body.revision)
         Find.same(body.waiting, false, "marks wait once the wider page is there")
+        body.wrapped(body.pageWidth, body.revision)
+        Find.same(body.waiting, true, "marks wait while the page is drawn")
+        file.undrawn()
+        Find.same(body.waiting, false, "marks wait when nothing is drawn any more")
+        body.wrapped(body.pageWidth, body.revision)
+        Find.same(body.waiting, false, "marks wait for a page that will not be drawn")
     }
 
     function look() {

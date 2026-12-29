@@ -24,22 +24,32 @@ Item {
     ]
 
     property bool copied
+    property string ownText
+    property string textOnClipboard
 
     signal write()
 
     function copy() {
-        Clipboard.text = document.copy()
-        copied = true
+        if (document.selecting)
+            keep(document.copy())
     }
 
     function cut() {
-        Clipboard.text = document.cut()
-        copied = true
+        if (!document.selecting)
+            return
+        keep(document.cut())
         write()
     }
 
+    function keep(text) {
+        ownText = text
+        Clipboard.text = text
+        textOnClipboard = Clipboard.text
+        copied = true
+    }
+
     function paste() {
-        document.paste(Clipboard.text)
+        document.paste(copied && Clipboard.text === textOnClipboard ? ownText : Clipboard.text)
         write()
     }
 
