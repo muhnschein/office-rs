@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::session::{Change, Failure, Saved, Session};
+use crate::session::{Change, Failure, Refusal, Saved, Session};
 use crate::view::View;
 use office_core::Limits;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -21,14 +21,14 @@ pub struct Request {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
     Width(f64),
-    Change(Change),
+    Step(u64, Change),
     Save,
 }
 
 pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
-    Changed(Change, Result<(), Failure>),
+    Answered(u64, Result<(), Refusal>),
     Saved(Result<Saved, Failure>),
 }
 
@@ -65,29 +65,25 @@ fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Res
     while let Ok(job) = waiting.recv() {
         let jobs = newest_width_only(std::iter::once(job).chain(waiting.try_iter()).collect());
         let mut stale = false;
+        let mut answers = Vec::new();
         for job in jobs {
-            stale |= run(&mut session, job, tell);
+            match job {
+                Job::Width(width) => stale |= session.set_width(width),
+                Job::Step(number, change) => {
+                    answers.push((number, session.step(number, &change)));
+                    stale = true;
+                }
+                Job::Save => tell(News::Saved(session.save())),
+            }
         }
         if stale {
             tell(News::Shown(Arc::new(session.view()?)));
         }
+        for (number, answer) in answers {
+            tell(News::Answered(number, answer));
+        }
     }
     Ok(())
-}
-
-fn run(session: &mut Session, job: Job, tell: &impl Fn(News)) -> bool {
-    match job {
-        Job::Width(width) => session.set_width(width),
-        Job::Change(change) => {
-            let done = session.change(&change);
-            tell(News::Changed(change, done));
-            done.is_ok()
-        }
-        Job::Save => {
-            tell(News::Saved(session.save()));
-            false
-        }
-    }
 }
 
 fn newest_width_only(mut jobs: Vec<Job>) -> Vec<Job> {

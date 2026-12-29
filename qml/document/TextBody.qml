@@ -112,9 +112,14 @@ Item {
                 width: parent.width
                 height: motion.size
                 visible: height > 0
-                copied: body.held && body.held.text ? body.held.text : ""
                 onFullHeightChanged: motion.fullSize = fullHeight
                 Component.onCompleted: motion.fullSize = fullHeight
+
+                CopyButton {
+                    objectName: "copy"
+                    width: parent.width / 4
+                    copied: body.held && body.held.text ? body.held.text : ""
+                }
             }
             Handle {
                 id: startHandle

@@ -7,10 +7,10 @@ Item {
 
     property string place
     property string content
-    property string copied
+    default property alias tools: tools.data
     readonly property real paperAbove: Theme.itemSizeExtraSmall * 0.6
     readonly property real paperBelow: Theme.paddingSmall
-    readonly property real toolsHeight: tools.y + tools.height
+    readonly property real toolsHeight: tools.y + tools.childrenRect.height
     readonly property real fullHeight: paperAbove + toolsHeight + paperBelow
 
     clip: true
@@ -63,20 +63,11 @@ Item {
                 text: gap.content
             }
         }
-        Row {
+        Item {
             id: tools
 
             y: title.height
-            height: Theme.itemSizeMedium
-
-            ToolButton {
-                objectName: "copy"
-                width: gap.width / 4
-                icon: "image://theme/icon-m-clipboard"
-                //% "Copy"
-                text: qsTrId("office-document-copy")
-                onClicked: Clipboard.text = gap.copied
-            }
+            width: parent.width
         }
         Repeater {
             model: [0, parent.height]
