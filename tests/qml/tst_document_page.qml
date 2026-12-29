@@ -10,10 +10,10 @@ Item {
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
-    readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    readonly property var pageOf: ({ letter: 0, larger: 0, largest: 0, budget: 1, talk: 2, locked: 3 })
+    readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, turned: checkTurnedText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
+    readonly property var pageOf: ({ letter: 0, larger: 0, turned: 0, largest: 0, budget: 1, talk: 2, locked: 3 })
     property var seen: ({})
-    property var waiting: ["letter", "larger", "largest", "budget", "talk", "locked"]
+    property var waiting: ["letter", "larger", "turned", "largest", "budget", "talk", "locked"]
 
     function checkLetter(page, body) {
         var gap = Find.named(body, "gap")
@@ -102,12 +102,40 @@ Item {
         var gap = Find.named(body, "gap")
         var view = Find.named(body, "view")
         near(gap.y - Find.named(body, "flick").contentY, seen.gapPlace, "gap on screen while the old picture is shown")
-        Find.same(handle.visible, false, "handle on the old picture")
+        Find.same(handle.opacity, 0, "handle on the old picture")
+        body.tap(1)
+        body.hold(60 * body.zoom, 20 * body.zoom)
+        Find.same(gap.copied, seen.word, "word held after a tap and a hold on the old picture")
         view.whole(body.revision - 1)
-        Find.same(handle.visible, false, "handle after late news of an older picture")
+        Find.same(handle.opacity, 0, "handle after late news of an older picture")
         view.whole(body.revision)
-        Find.same(handle.visible, true, "handle once the new picture is there")
+        Find.same(handle.opacity, 1, "handle once the new picture is there")
         near(gap.y, motion.at, "gap once the new picture is there")
+    }
+
+    function checkTurnedText(page, body) {
+        var flick = Find.named(body, "flick")
+        var gap = Find.named(body, "gap")
+        var view = Find.named(body, "view")
+        if (seen.revision === undefined) {
+            seen.revision = body.revision
+            seen.gapPlace = gap.y - flick.contentY
+            page.width = 700
+            return false
+        }
+        if (body.revision === seen.revision)
+            return false
+        if (page.width === 700) {
+            Find.same(body.waiting, true, "marks wait after the page became wider")
+            near(gap.y - flick.contentY, seen.gapPlace, "gap on screen while the page before turning is shown")
+            view.whole(body.revision)
+            Find.same(body.waiting, false, "marks wait once the wider page is there")
+            seen.revision = body.revision
+            page.width = 540
+            return false
+        }
+        view.whole(body.revision)
+        return true
     }
 
     function checkLargestText(page, body) {
@@ -144,6 +172,13 @@ Item {
         return null
     }
 
+    function textsIn(item) {
+        var texts = item.middle === undefined ? 0 : 1
+        for (var i = 0; i < item.children.length; ++i)
+            texts += textsIn(item.children[i])
+        return texts
+    }
+
     function namesOf(item) {
         var names = item.line ? [item.text] : []
         for (var i = 0; i < item.children.length; ++i)
@@ -173,6 +208,8 @@ Item {
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
+        if (numbers.filling || letters.filling)
+            return false
         Find.same(body.title, "budget.xlsx", "title of the sheet")
         Find.same(numbers.width < page.width / 4, true, "row numbers leave room for the sheet")
         var x = label(letters, "B").middle * body.zoom
@@ -226,12 +263,14 @@ Item {
 
     function checkManyRows(body, grid, motion, numbers) {
         motion.arrive()
+        var made = textsIn(numbers)
         var fingers = stretch(body, 0.01, 100, 100)
         checkRowNames(body, grid, motion, numbers, "of many small rows")
         grid.contentY = grid.contentHeight / 2
         checkRowNames(body, grid, motion, numbers, "far down")
         fingers.moved(1, 100, 100)
         checkRowNames(body, grid, motion, numbers, "far down in the first size")
+        Find.same(textsIn(numbers), made, "texts for row numbers after a pinch")
         fingers.ended()
     }
 
@@ -314,7 +353,7 @@ Item {
             var page = pages.itemAt(pageOf[name]).item
             if (!page || !page.ready && !page.failed)
                 return true
-            if (name === "larger" && waiting.indexOf("letter") >= 0 || name === "largest" && waiting.indexOf("larger") >= 0)
+            if (waiting.indexOf(name) > 0 && pageOf[name] === pageOf[waiting[waiting.indexOf(name) - 1]])
                 return true
             return checks[name](page, Find.named(page, "body").item) === false
         })

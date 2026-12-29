@@ -245,6 +245,25 @@ fn a_still_picture_follows_sideways_from_where_it_was_left() {
 }
 
 #[test]
+fn half_drawn_text_never_covers_the_still_picture() {
+    let zoomed_far = Sight {
+        zoom: 4.0,
+        ..wrapped_at(400.0, 700.0)
+    };
+    for (revision, next) in [(3, wrapped_at(300.0, 900.0)), (2, zoomed_far)] {
+        let mut layers = Layers::default();
+        layers.show(1, 0, wrapped_at(500.0, 100.0), false);
+        paint(&mut layers, "first");
+        let first = layers.number();
+        layers.show(2, 0, wrapped_at(400.0, 700.0), false);
+        layers.put(layers.wanted(0.0)[0], layers.stamp(), "half");
+        layers.show(revision, 0, next, true);
+        assert!(layers.shown().iter().all(|shown| shown.layer == first));
+        assert!(layers.held().iter().all(|(layer, _)| *layer == first));
+    }
+}
+
+#[test]
 fn a_late_tile_of_the_text_before_wrapping_is_refused() {
     let mut layers = Layers::default();
     layers.show(3, 0, wrapped_at(500.0, 0.0), false);

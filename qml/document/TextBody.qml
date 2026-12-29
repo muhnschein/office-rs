@@ -48,12 +48,12 @@ Item {
     }
 
     function tap(py) {
-        if (!motion.covers(py))
+        if (!waiting && !motion.covers(py))
             drop()
     }
 
     function hold(px, py) {
-        if (motion.covers(py))
+        if (waiting || motion.covers(py))
             return
         var at = spot(px, py)
         if (!document.place(0, at.x, at.y, at.x, at.y).text)
@@ -101,7 +101,8 @@ Item {
             stretching = true
             pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
         }
-        var gapInSight = pinch.held ? shownGapAt - pinch.toContent(pinch.held).y + pinch.seenAt : 0
+        var gapBefore = shownGapAt
+        var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
         var start = document.marked(startMark)
         var end = document.marked(endMark)
         if (held && start.y !== undefined && end.y !== undefined) {
@@ -109,15 +110,16 @@ Item {
             to = end
             motion.cut = gapPlace() / zoom
         }
+        oldGapAt = gapBefore / zoom
+        waiting = true
         if (!stretching)
             return
-        waiting = true
         var spot = document.marked(heldMark)
         if (spot.y !== undefined)
             pinch.held = spot
         flick.cancelFlick()
         scrollTo(pinch.toContent(pinch.held).y - pinch.seenAt)
-        oldGapAt = (gapInSight + flick.contentY) / zoom
+        oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
         if (!pinch.active && arrived())
             rest()
     }
@@ -253,7 +255,8 @@ Item {
                 objectName: "startHandle"
                 space: space
                 above: true
-                visible: !!body.firstMark && !body.waiting
+                visible: !!body.firstMark
+                opacity: body.waiting ? 0 : 1
                 x: visible ? body.firstMark.x * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.firstMark.y * body.zoom) - height : 0
                 onGrabbed: body.straighten()
@@ -264,7 +267,8 @@ Item {
 
                 objectName: "endHandle"
                 space: space
-                visible: !!body.lastMark && !body.waiting
+                visible: !!body.lastMark
+                opacity: body.waiting ? 0 : 1
                 x: visible ? (body.lastMark.x + body.lastMark.width) * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.lastMark.y * body.zoom) + body.lastMark.height * body.zoom : 0
                 onGrabbed: body.straighten()
