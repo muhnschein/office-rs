@@ -49,7 +49,7 @@ Page {
     function hint(name) {
         switch (name) {
         case "unknown":
-            //% "office-rs opens texts, sheets and slides, such as docx, xlsx and pptx files"
+            //% "Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files"
             return qsTrId("office-document-unknown-hint")
         case "not-yet":
             //% "Save it as pptx in LibreOffice to open it here"

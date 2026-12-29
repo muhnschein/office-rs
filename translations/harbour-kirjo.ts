@@ -113,8 +113,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown-hint">
-        <source>office-rs opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
-        <oldsource>office-rs opens texts, sheets and slides made with Microsoft Office or LibreOffice</oldsource>
+        <source>Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
+        <oldsource>Kirjo opens texts, sheets and slides made with Microsoft Office or LibreOffice</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-not-yet-hint">
