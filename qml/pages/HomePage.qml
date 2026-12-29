@@ -9,11 +9,12 @@ Page {
 
     property var picked
     property Item document
+    property bool discarding
 
     function settle() {
         if (status !== PageStatus.Active)
             return
-        if (document && document.unsaved)
+        if (document && document.unsaved && !discarding)
             ask()
         else if (document)
             closeDocument()
@@ -32,24 +33,31 @@ Page {
     function closeDocument() {
         var closed = document
         document = null
+        discarding = false
         closed.destroy()
     }
 
     function ask() {
-        var question = pageStack.push(Qt.resolvedUrl("QuestionDialog.qml"), {
-            //% "Save changes?"
-            title: qsTrId("office-leave-title"),
-            //% "%1 has changes that are not saved yet."
-            text: qsTrId("office-leave-text").arg(document.fileName),
-            //% "Save"
-            acceptText: qsTrId("office-leave-save"),
-            //% "Discard"
-            cancelText: qsTrId("office-leave-discard"),
-            acceptDestination: document,
-            acceptDestinationAction: PageStackAction.Replace
-        })
+        var question = pageStack.push([document, {
+            page: Qt.resolvedUrl("QuestionDialog.qml"),
+            properties: {
+                //% "Save changes?"
+                title: qsTrId("office-leave-title"),
+                //% "%1 has changes that are not saved yet."
+                text: qsTrId("office-leave-text").arg(document.fileName),
+                //% "Save"
+                acceptText: qsTrId("office-leave-save"),
+                cancelText: qsTrId("office-replace-cancel"),
+                //% "Discard changes"
+                otherText: qsTrId("office-leave-discard")
+            }
+        }])
         question.accepted.connect(document.saveAndLeave)
-        question.rejected.connect(closeDocument)
+        question.otherChosen.connect(discard)
+    }
+
+    function discard() {
+        discarding = !!pageStack.pop(page)
     }
 
     allowedOrientations: Orientation.All

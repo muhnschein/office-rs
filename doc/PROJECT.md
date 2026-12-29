@@ -85,7 +85,7 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Problems by name: `changed`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
 - `room` = heap limit − heap in use − what opening file again takes (`office_core::Room`, estimated from file size and first opening). Too little even for opening again → `EngineOnly` with loss told, instead of engine thread stopped with edits in it.
 - `unsaved`: compared with last saved state, so undo back to it clears it.
-- Leaving page with unsaved changes → back on first page, question Save or Discard; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
+- Leaving page with unsaved changes → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
 - App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.
 
 ## Sandbox

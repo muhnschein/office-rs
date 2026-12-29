@@ -215,7 +215,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-leave-discard">
-        <source>Discard</source>
+        <source>Discard changes</source>
+        <oldsource>Discard</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-text" numerus="yes">

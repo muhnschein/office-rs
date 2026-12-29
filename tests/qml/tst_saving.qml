@@ -15,7 +15,7 @@ ApplicationWindow {
     property Item home
     readonly property var stages: [
         openSigned, changeAndLeave, saveOnLeaving, readLosses, backHome,
-        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion, leaveAgain, discard, backHome,
+        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion, leave, changeMind, leaveAgain, discard, backHome,
         openSigned, checkDiscarded
     ]
 
@@ -65,7 +65,7 @@ ApplicationWindow {
             return false
         Find.same(current.title, "Save changes?", "question on leaving")
         Find.same(current.text, "signed.xlsx has changes that are not saved yet.", "words of the question")
-        Find.same(current.acceptText + " " + current.cancelText, "Save Discard", "answers to the question")
+        Find.same([current.cancelText, current.acceptText, current.otherText].join(", "), "Cancel, Save, Discard changes", "answers to the question")
         current.accept()
         return true
     }
@@ -129,11 +129,27 @@ ApplicationWindow {
         return true
     }
 
+    function leave() {
+        if (!sheet())
+            return false
+        pageStack.navigateBack()
+        return true
+    }
+
+    function changeMind() {
+        if (current.accept === undefined)
+            return false
+        pageStack.navigateBack()
+        return true
+    }
+
     function leaveAgain() {
         var body = sheet()
         if (!body)
             return false
-        Find.same(body.document.unsaved, true, "unsaved after keeping the other version")
+        Find.same(current, home.document, "page after going back from the question")
+        Find.same(body.document.unsaved, true, "unsaved after going back from the question")
+        Find.same(rent(body), "3000", "rent after going back from the question")
         pageStack.navigateBack()
         return true
     }
@@ -142,7 +158,7 @@ ApplicationWindow {
         if (current.accept === undefined)
             return false
         Find.same(current.title, "Save changes?", "question on leaving again")
-        current.reject()
+        Find.named(current, "other").clicked(null)
         return true
     }
 
