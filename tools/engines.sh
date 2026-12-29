@@ -20,7 +20,7 @@ check_out() {
         return
     fi
     if [ "${ENGINES_DISCARD:-}" != 1 ] && edited "$dir"; then
-        echo "engines: $dir has edits of its own; save them as a patch, then run again with ENGINES_DISCARD=1" >&2
+        echo "engines: $dir has edits of its own, or git cannot read it; save them as a patch, then run again with ENGINES_DISCARD=1" >&2
         exit 1
     fi
     echo "engines: $name $commit"
@@ -50,15 +50,16 @@ mark_unpublished() {
 edited() {
     checkout=$1
     [ -f "$checkout/.git/office-rs-tree" ] || return 1
-    [ "$(tree_of "$checkout")" != "$(cat "$checkout/.git/office-rs-tree")" ]
+    now=$(tree_of "$checkout") || return 0
+    [ "$now" != "$(cat "$checkout/.git/office-rs-tree")" ]
 }
 
 tree_of() {
     checkout=$1 staged=$1/.git/office-rs-index
-    cp "$checkout/.git/index" "$staged"
-    GIT_INDEX_FILE=$staged git -C "$checkout" add -A
-    GIT_INDEX_FILE=$staged git -C "$checkout" write-tree
-    rm "$staged"
+    cp "$checkout/.git/index" "$staged" &&
+        GIT_INDEX_FILE=$staged git -C "$checkout" add -A &&
+        GIT_INDEX_FILE=$staged git -C "$checkout" write-tree &&
+        rm "$staged"
 }
 
 mkdir -p "$engines/src"
