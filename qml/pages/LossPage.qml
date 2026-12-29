@@ -92,7 +92,7 @@ Page {
             //% "Some formatting"
             return qsTrId("office-lost-formatting")
         default:
-            //% "Parts office-rs can't read"
+            //% "Parts Kirjo can't read"
             return qsTrId("office-lost-unknown")
         }
     }

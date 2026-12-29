@@ -2,6 +2,7 @@
 mod disk;
 mod engine;
 mod painter;
+mod pictures;
 mod raster;
 mod saving;
 mod session;

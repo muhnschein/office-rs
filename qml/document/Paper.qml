@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
-import OfficeRs 1.0
+import Kirjo 1.0
 
 Item {
     id: paper

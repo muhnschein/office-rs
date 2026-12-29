@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 
 Item {
     id: saving
@@ -84,7 +84,7 @@ Item {
         return {
             //% "Lose parts of the document?"
             title: qsTrId("office-lossy-title"),
-            //% "office-rs can't keep everything in %1 this time. Parts it doesn't know, such as some formatting, pictures or notes, would be gone from the file."
+            //% "Kirjo can't keep everything in %1 this time. Parts it doesn't know, such as some formatting, pictures or notes, would be gone from the file."
             text: qsTrId("office-lossy-text").arg(fileName),
             //% "Save anyway"
             acceptText: qsTrId("office-lossy-accept")
@@ -106,7 +106,7 @@ Item {
             later.restart()
         }
         onUndrawn: {
-            //% "Too little memory to show everything. Save your changes, then close office-rs."
+            //% "Too little memory to show everything. Save your changes, then close Kirjo."
             Notices.show(qsTrId("office-document-undrawn"), Notice.Long)
         }
     }

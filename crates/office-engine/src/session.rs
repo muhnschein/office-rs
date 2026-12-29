@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
+use crate::pictures::Pictures;
 use crate::saving::{quietly, Accepted, Loss, Saver};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
@@ -145,14 +146,16 @@ impl Open {
         })
     }
 
-    fn content(&mut self, limits: Limits) -> Result<Content, Failure> {
+    fn content(&mut self, limits: Limits, pictures: Option<Arc<Pictures>>) -> Result<Content, Failure> {
         Ok(match self {
             Open::Text(session) => {
                 let layout = session.layout();
-                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+                Content::Text(Box::new(TextView::new(session.doc.clone(), layout, pictures)))
             }
             Open::Book(session) => Content::Book(BookView::new(workbook(session)?, limits.cell_characters)),
-            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
+            Open::Slides(slides) => {
+                Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
+            }
         })
     }
 
@@ -225,6 +228,7 @@ pub(crate) struct Session {
     saved: Version,
     limits: Limits,
     shown: Option<(Mark, Arc<Content>)>,
+    pictures: Option<Arc<Pictures>>,
     revision: u64,
     last_step: u64,
 }
@@ -277,6 +281,11 @@ fn same_document(one: &Document, other: &Document) -> bool {
 impl Session {
     pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits) -> Result<Session, Failure> {
         let open = Open::from_bytes(name, bytes)?;
+        let pictures = match open {
+            Open::Text(_) => Some(Pictures::InText),
+            Open::Slides(_) => Some(Pictures::in_slides(&limits)),
+            Open::Book(_) => None,
+        };
         Ok(Session {
             first_weight: open.weight(),
             saved: open.version()?,
@@ -284,6 +293,7 @@ impl Session {
             writer: Writer::default(),
             limits,
             shown: None,
+            pictures: pictures.map(Arc::new),
             revision: 0,
             last_step: 0,
         })
@@ -308,7 +318,7 @@ impl Session {
             Some((_, content)) => content,
             None => {
                 self.revision += 1;
-                Arc::new(self.open.content(self.limits)?)
+                Arc::new(self.open.content(self.limits, self.pictures.clone())?)
             }
         };
         self.shown = Some((mark, Arc::clone(&content)));

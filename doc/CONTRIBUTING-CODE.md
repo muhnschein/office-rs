@@ -1,12 +1,12 @@
 # Code conventions
 
-What office-rs is: `PROJECT.md`.
+What Kirjo is: `PROJECT.md`.
 
 ## Toolchain
 
 - Rust **1.95** everywhere (`rust-toolchain.toml`); storytold engines need it too. 5.2 SDK target ships rustc 1.75, so RPM's binary is cross-built with host cargo against SDK's gcc, Qt, sysroot (`tools/ci/lift-sdk.sh`, `tools/ci/cross-build.sh`); `mb2` only packages it.
 - `Cargo.lock` from current stable cargo honouring `.cargo/config.toml`'s `incompatible-rust-versions = "fallback"`: `cargo +stable update -p <crate>`.
-- `deny.toml` (cargo-deny 0.20.2): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below. Banned by name: video decoders, HTTP, TLS. Advisories again weekly (`scheduled.yml`).
+- `deny.toml` (cargo-deny 0.20.2): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below. Banned by name: video decoders, symphonia, HTTP, TLS. Advisories again weekly (`scheduled.yml`).
 - RPM meant to be reproducible: package dates from commit time, build paths mapped away, SDK image by digest, Rust and crates pinned. Rebuild-and-compare job not here yet; needed before first release.
 
 ## Engines
@@ -14,13 +14,13 @@ What office-rs is: `PROJECT.md`.
 - `engines/pins`: commit of craft-libs, wordcraft, gridcraft, deckcraft. `tools/engines.sh` (part of every `make` target that builds) checks them out into `engines/src`, applies `engines/patches/<engine>/*.patch` in name order. Not in git.
 - One craft-libs for all three: `Cargo.toml` patches every craft-libs crate to our checkout. New craft crate in tree → add its line, else a second copy gets linked.
 - Own patch: edit in `engines/src/<engine>`, `git add -N . && git diff > ../../patches/<engine>/NNNN-what.patch`, then `ENGINES_DISCARD=1 ./tools/engines.sh`. Without that variable script refuses to throw edits away.
-- Patches today: deckcraft fits craft-libs' newer interface; video decoders and font downloads become optional and stay off.
+- Patches today: deckcraft fits craft-libs' newer interface; video decoders, symphonia's sound decoders (AAC, MP3 and others; engines' own Opus and FLAC stay) and font downloads become optional and stay off; deckcraft's picture cache gets a limit we set; wordcraft lets go of a closed document's pictures; gridcraft's `TODAY()` and `NOW()` use local time instead of UTC.
 - Program limit 70 MB (`check-rpm.sh`). Release profile: small code, but speed for crates that draw, lay out, unpack.
 
 ## Rules
 
 - No `unwrap()`/`expect()`/`panic!` outside tests (clippy denies). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function.
-- `unsafe` only in `office-qt` and `harbour-office-rs`.
+- `unsafe` only in `office-qt` and `harbour-kirjo`.
 - Logic in `office-core`, `keep`, without Qt: CI runs `cargo-mutants` on their changed lines (nextest profile `mutants` ends a hanging mutant early). New code ≥ 90 % line coverage (Sonar gates 80 %).
 - Reader of file bytes → cargo-fuzz target in same PR; needs nightly and `cargo-fuzz`, not in CI. `fuzz/fuzz_targets/save.rs` feeds `keep`: `make fuzz` runs it 60 s. `open.rs` opens and paints all three kinds: `CARGO_PROFILE_RELEASE_LTO=off cargo +nightly fuzz run -s none open` (put `tests/documents` in its corpus first; whole-program linking needs over 15 GB with fuzzing hooks).
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
@@ -38,7 +38,7 @@ crates/keep                  saves an edit into the original file, engine-free
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/office-qt/tests/keyboard  test only: QML type that sends key and input method events
-crates/harbour-office-rs     binary (exported C main)
+crates/harbour-kirjo         binary (exported C main)
 qml/                         pages/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
 fuzz/                        cargo-fuzz targets
@@ -47,4 +47,4 @@ tests/qml/host               QML tests without Silica (make check)
 tests/qml                    QML tests on SDK target (make check-rpm)
 ```
 
-`harbour-office-rs --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).
+`harbour-kirjo --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).

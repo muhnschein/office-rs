@@ -4,7 +4,7 @@
 <context>
     <name></name>
     <message id="office-app-name">
-        <source>office-rs</source>
+        <source>Kirjo</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-title">
@@ -16,11 +16,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source-description">
-        <source>office-rs is free software under the LGPL-2.1.</source>
+        <source>Kirjo is free software under the LGPL-2.1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
-        <source>This is not a document office-rs knows</source>
+        <source>This is not a document Kirjo knows</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-menu-about">
@@ -75,11 +75,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-memory-hint">
-        <source>Close office-rs before you open another document</source>
+        <source>Close Kirjo before you open another document</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-damaged-hint">
-        <source>The file is damaged, or made in a way office-rs doesn&apos;t know</source>
+        <source>The file is damaged, or made in a way Kirjo doesn&apos;t know</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-opening">
@@ -385,7 +385,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-unknown">
-        <source>Parts office-rs can&apos;t read</source>
+        <source>Parts Kirjo can&apos;t read</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-title">
@@ -489,7 +489,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-text">
-        <source>office-rs can&apos;t keep everything in %1 this time. Parts it doesn&apos;t know, such as some formatting, pictures or notes, would be gone from the file.</source>
+        <source>Kirjo can&apos;t keep everything in %1 this time. Parts it doesn&apos;t know, such as some formatting, pictures or notes, would be gone from the file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-accept">
@@ -497,7 +497,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-undrawn">
-        <source>Too little memory to show everything. Save your changes, then close office-rs.</source>
+        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-lost">
@@ -505,7 +505,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-lost-hint">
-        <source>The file is as you last saved it. If it can&apos;t be opened again, close office-rs first.</source>
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
