@@ -1,4 +1,4 @@
-# office-rs
+# Kirjo
 
 *Office suite for Sailfish OS, aimed at Jolla's Harbour store.*
 
@@ -21,8 +21,9 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing
 - Slide on the full screen (`SlidePage`, opened by a tap): one `Paper` per slide, `zoom` that fits it, neighbours painted ahead by `PagedView`. Upright it shows the speaker's notes below, turned only the slide. Hidden slides are left out, unless tapped themselves; numbers stay those of the file. Display stays on while it is in front (`Nemo.KeepAlive`). Notes come from deckcraft as plain paragraphs: no bullets, numbering, bold or links; equations in linear form, as `1/2`.
 - Zoom: `zoom` changes with fingers; tiles stay at zoom they were drawn at, stretched, until drawn anew (`office_core::layers`). Drawn anew once fingers lift, or earlier when pinch went far. Old layer goes when new one covers window: never white between.
 - Pinch: `Fingers` watches window's touches. Second finger down → takes both from everything below, so no tap, hold, scroll or back swipe. QML's own `PinchArea` doesn't start once a Flickable has first finger. `PinchZoom.qml` keeps point under fingers in place.
-- Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Picture as wide as screen can't grow. Largest size also bound by wordcraft: no page narrower than 144 points.
+- Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Until `PageView` says `whole`, marks and handles stay hidden and open gap stays where old picture has it. Picture as wide as screen can't grow. Largest size also bound by wordcraft: no page narrower than 144 points.
 - Sheets 0.4 to 3 times plain size, slides screen width to 5 times.
+- Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales them. Making texts during pinch costs frames.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
 Row without saved height grows with its text's size, but not for merged cells (gridcraft's rule): large title in a merged cell can be cut off. Excel saves heights; files made by other programs often don't.
@@ -48,10 +49,10 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 
 - Sailfish OS 5.2+, aarch64, Qt 5.6, Silica.
 - Harbour validator is authority; CI runs it on every RPM. Rules design leans on:
-  - Files only under `/usr/bin/harbour-office-rs`, `/usr/share/harbour-office-rs/`, desktop file, icons.
+  - Files only under `/usr/bin/harbour-kirjo`, `/usr/share/harbour-kirjo/`, desktop file, icons.
   - Links only libraries on Harbour's list; `tools/ci/check-rpm.sh` names those in use. No RPATH. Rest static Rust.
-  - QML imports only from Harbour's allowed list; own module `OfficeRs`.
-  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-office-rs/build.rs` exports it.
+  - QML imports only from Harbour's allowed list; own module `Kirjo`.
+  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-kirjo/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
 
 ## Sandbox

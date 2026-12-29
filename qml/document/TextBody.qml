@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 
 Item {
     id: body
@@ -19,6 +19,9 @@ Item {
     readonly property real zoom: stretching ? stretchedZoom : asked
     property bool stretching
     property real stretchedZoom
+    property bool waiting
+    property real oldGapAt
+    readonly property real shownGapAt: waiting ? oldGapAt * zoom : motion.at
     property var from
     property var to
     readonly property var held: from && to ? document.place(0, from.x, from.y, to.x, to.y) : null
@@ -98,6 +101,7 @@ Item {
             stretching = true
             pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
         }
+        var gapInSight = pinch.held ? shownGapAt - pinch.toContent(pinch.held).y + pinch.seenAt : 0
         var start = document.marked(startMark)
         var end = document.marked(endMark)
         if (held && start.y !== undefined && end.y !== undefined) {
@@ -107,11 +111,13 @@ Item {
         }
         if (!stretching)
             return
+        waiting = true
         var spot = document.marked(heldMark)
         if (spot.y !== undefined)
             pinch.held = spot
         flick.cancelFlick()
         scrollTo(pinch.toContent(pinch.held).y - pinch.seenAt)
+        oldGapAt = (gapInSight + flick.contentY) / zoom
         if (!pinch.active && arrived())
             rest()
     }
@@ -177,6 +183,11 @@ Item {
         viewY: flick.contentY - header.height
         gapAt: motion.at
         gapSize: motion.size
+        shownGapAt: body.shownGapAt
+        onWhole: {
+            if (revision >= body.revision)
+                body.waiting = false
+        }
     }
 
     SilicaFlickable {
@@ -217,6 +228,7 @@ Item {
                 model: body.marks
 
                 Rectangle {
+                    visible: !body.waiting
                     x: modelData.x * body.zoom
                     y: motion.toView(modelData.y * body.zoom)
                     width: modelData.width * body.zoom
@@ -227,7 +239,7 @@ Item {
             Gap {
                 objectName: "gap"
                 x: flick.contentX
-                y: motion.at
+                y: body.shownGapAt
                 width: parent.width
                 height: motion.size
                 visible: height > 0
@@ -241,7 +253,7 @@ Item {
                 objectName: "startHandle"
                 space: space
                 above: true
-                visible: !!body.firstMark
+                visible: !!body.firstMark && !body.waiting
                 x: visible ? body.firstMark.x * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.firstMark.y * body.zoom) - height : 0
                 onGrabbed: body.straighten()
@@ -252,7 +264,7 @@ Item {
 
                 objectName: "endHandle"
                 space: space
-                visible: !!body.lastMark
+                visible: !!body.lastMark && !body.waiting
                 x: visible ? (body.lastMark.x + body.lastMark.width) * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.lastMark.y * body.zoom) + body.lastMark.height * body.zoom : 0
                 onGrabbed: body.straighten()
