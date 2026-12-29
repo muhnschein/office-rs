@@ -2,6 +2,7 @@
 mod engine;
 mod fonts;
 mod painter;
+mod pictures;
 mod raster;
 mod session;
 mod sheet;

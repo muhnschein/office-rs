@@ -1,0 +1,191 @@
+diff --git a/crates/render/src/images.rs b/crates/render/src/images.rs
+index f13be21..a63411d 100644
+--- a/crates/render/src/images.rs
++++ b/crates/render/src/images.rs
+@@ -2,6 +2,7 @@
+ //! the requested size level and adjustments, so each picture is decoded once per size.
+ 
+ use std::collections::{HashMap, VecDeque};
++use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::sync::{Arc, Mutex};
+ 
+ use deckcraft_model::style::PictureAdjust;
+@@ -9,6 +10,33 @@ use vello_cpu::Pixmap;
+ 
+ const BUDGET: usize = 512 << 20;
+ 
++/// Decoded bytes the cache may hold, and the most one picture may decode to ([`limit_pictures`]).
++static LIMIT: AtomicUsize = AtomicUsize::new(BUDGET);
++
++/// Held while a picture is decoded, so two threads neither decode the same one nor need the memory
++/// for two at once.
++static DECODING: Mutex<()> = Mutex::new(());
++
++/// Pictures up to this many pixels across are kept whole when drawn a little smaller.
++const WHOLE_SIDE: u32 = 2048;
++
++/// Bounds the memory decoded pictures take: `bytes` for the cache, and for any one picture. A
++/// larger picture is drawn as a missing one, a metafile with fewer pixels. Never more than
++/// [`BUDGET`].
++pub fn limit_pictures(bytes: usize) {
++    LIMIT.store(bytes.min(BUDGET), Ordering::Relaxed);
++}
++
++/// Decoded bytes the cache holds now, animations not counted.
++pub fn picture_bytes() -> usize {
++    with(|c| c.bytes)
++}
++
++/// Drops every cached picture and the encoded bytes held with them.
++pub fn forget_pictures() {
++    with(|c| *c = Cache::default());
++}
++
+ /// Largest straight-RGBA picture a decode may produce (bytes, 4 per pixel). Checked from the
+ /// header before decoding and again before the conversion to RGBA, which the decoder's own
+ /// allocation limit doesn't cover (a grey image converts to four times its decoded size).
+@@ -122,18 +150,20 @@ fn duotone_rgb(a: &PictureAdjust) -> Option<(deckcraft_color::Rgba, deckcraft_co
+ /// Decode encoded bytes (PNG, JPEG, GIF, WebP, BMP, TIFF; WMF and EMF drawn at
+ /// [`crate::metafile::DEFAULT_SIDE`]) to straight RGBA.
+ pub fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
+-    decode_at(bytes, crate::metafile::DEFAULT_SIDE)
++    decode_at(bytes, crate::metafile::DEFAULT_SIDE, u32::MAX)
+ }
+ 
+-/// [`decode`], with a metafile drawn with its longer side `side` px.
+-fn decode_at(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
++/// [`decode`], with a metafile drawn with its longer side `side` px and any other picture scaled
++/// down to a longer side of `most` px if it is much larger.
++fn decode_at(bytes: &[u8], side: u32, most: u32) -> Option<image::RgbaImage> {
+     if bytes.len() > 512 << 20 {
+         return None;
+     }
+     if crate::metafile::is_metafile(bytes) {
+-        return crate::metafile::rasterize(bytes, side);
++        let fits = (LIMIT.load(Ordering::Relaxed) as f64 / 4.0).sqrt() as u32;
++        return crate::metafile::rasterize(bytes, side.min(fits));
+     }
+-    decode_raster(bytes, MAX_RGBA)
++    decode_raster(bytes, MAX_RGBA.min(LIMIT.load(Ordering::Relaxed) as u64), most)
+ }
+ 
+ impl Cache {
+@@ -164,19 +194,30 @@ fn fits(w: u32, h: u32, max: u64) -> bool {
+ }
+ 
+ /// Decode a raster picture to RGBA, refusing (before decoding, by its header, and again before
+-/// the RGBA conversion) any whose RGBA would exceed `max` bytes.
+-fn decode_raster(bytes: &[u8], max: u64) -> Option<image::RgbaImage> {
++/// the RGBA conversion) any whose RGBA would exceed `max` bytes. One much larger than
++/// `most` px across is decoded whole, then scaled down before the conversion to RGBA and the cache.
++fn decode_raster(bytes: &[u8], max: u64, most: u32) -> Option<image::RgbaImage> {
+     let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+     if let Ok((w, h)) = reader.into_dimensions()
+         && !fits(w, h, max)
+     {
+         return None;
+     }
+-    let img = image::load_from_memory(bytes).ok()?;
+-    if !fits(img.width(), img.height(), max) {
++    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
++    let mut limits = image::Limits::default();
++    limits.max_alloc = Some(limits.max_alloc.map_or(max, |most| most.min(max)));
++    reader.limits(limits);
++    let img = reader.decode().ok()?;
++    let (w, h) = (img.width(), img.height());
++    if !fits(w, h, max) {
+         return None;
+     }
+-    Some(img.to_rgba8())
++    if w.max(h) <= most.max(WHOLE_SIDE.min(most.saturating_mul(2))) {
++        return Some(img.into_rgba8());
++    }
++    let k = most as f64 / w.max(h) as f64;
++    let scaled = |v: u32| ((v as f64 * k).round() as u32).max(1);
++    Some(img.thumbnail_exact(scaled(w), scaled(h)).into_rgba8())
+ }
+ 
+ /// A raster picture's own size in 96-dpi pixels (so 0.75 pt each), read from its header: its
+@@ -338,27 +379,28 @@ fn decode_cached(bytes: &Arc<Vec<u8>>, want: f64, adj: &PictureAdjust) -> Option
+     // Power-of-two size buckets so zooming doesn't re-decode every frame.
+     let bucket = (want.max(16.0).log2().ceil() as u32).min(15);
+     let key = (addr, bucket, adjust_key(adj));
+-    if let Some(decoded) = with(|c| {
+-        c.clock += 1;
+-        let clock = c.clock;
+-        c.map.get_mut(&key).map(|e| {
+-            e.stamp = clock;
+-            (e.pm.clone(), e.visible)
++    let cached = || {
++        with(|c| {
++            c.clock += 1;
++            let clock = c.clock;
++            c.map.get_mut(&key).map(|e| {
++                e.stamp = clock;
++                (e.pm.clone(), e.visible)
++            })
+         })
+-    }) {
++    };
++    if let Some(decoded) = cached() {
++        return Some(decoded);
++    }
++    let _decoding = DECODING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
++    if let Some(decoded) = cached() {
+         return Some(decoded);
+     }
+     let target = 1u32 << bucket;
+-    let Some(mut img) = decode_at(bytes, target) else {
++    let Some(mut img) = decode_at(bytes, target, target) else {
+         with(|c| c.mark_bad(addr, bytes));
+         return None;
+     };
+-    let (w, h) = img.dimensions();
+-    if w.max(h) > target.max(16) && w.max(h) > 4096.min(target * 2) {
+-        let k = target as f64 / w.max(h) as f64;
+-        let (nw, nh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
+-        img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle);
+-    }
+     apply_adjust(&mut img, adj);
+     let (w, h) = img.dimensions();
+     let visible = img.pixels().any(|p| p[3] != 0);
+@@ -368,7 +410,7 @@ fn decode_cached(bytes: &Arc<Vec<u8>>, want: f64, adj: &PictureAdjust) -> Option
+         let n = w as usize * h as usize * 4;
+         c.bytes += n;
+         c.map.insert(key, Entry { _bytes: bytes.clone(), pm: pm.clone(), visible, stamp: c.clock });
+-        while c.bytes > BUDGET && c.map.len() > 1 {
++        while c.bytes > LIMIT.load(Ordering::Relaxed) && c.map.len() > 1 {
+             let Some(oldest) = c.map.iter().min_by_key(|(_, e)| e.stamp).map(|(k, _)| *k) else { break };
+             if let Some(e) = c.map.remove(&oldest) {
+                 c.bytes = c.bytes.saturating_sub(e.pm.width() as usize * e.pm.height() as usize * 4);
+@@ -632,14 +674,14 @@ mod tests {
+     fn rgba_conversion_is_refused_past_the_cap() {
+         let png = grey_png(100, 50);
+         let rgba = 100 * 50 * 4;
+-        assert!(decode_raster(&png, rgba - 1).is_none(), "grey decodes small, its RGBA does not fit");
+-        let img = decode_raster(&png, rgba).expect("fits exactly");
++        assert!(decode_raster(&png, rgba - 1, u32::MAX).is_none(), "grey decodes small, its RGBA does not fit");
++        let img = decode_raster(&png, rgba, u32::MAX).expect("fits exactly");
+         assert_eq!(img.dimensions(), (100, 50));
+         // A picture whose header claims a huge size is refused.
+         let mut huge = png.clone();
+         huge[16..20].copy_from_slice(&60_000u32.to_be_bytes());
+         huge[20..24].copy_from_slice(&60_000u32.to_be_bytes());
+-        assert!(decode_raster(&huge, MAX_RGBA).is_none());
++        assert!(decode_raster(&huge, MAX_RGBA, u32::MAX).is_none());
+         assert!(!fits(60_000, 60_000, MAX_RGBA) && fits(8192, 8192, MAX_RGBA));
+     }
+ 
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index ad2baa3..09e4b5c 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -50,7 +50,7 @@ use vello_cpu::{RenderContext, Resources, peniko};
+ 
+ pub use deckcraft_anim::{transition_frame, transition_layers, uses_slide_parts};
+ pub use extent::{Region, TILE, layout_extent, pasteboard_region, slide_extent};
+-pub use images::{decode as decode_image, gif_frame};
++pub use images::{decode as decode_image, forget_pictures, gif_frame, limit_pictures, picture_bytes};
+ pub use morph_path::PathMorph;
+ pub use morph_text::TextMorph;
+ pub use pattern::{is_fg as pattern_is_fg, presets as pattern_presets, tile as pattern_tile};
