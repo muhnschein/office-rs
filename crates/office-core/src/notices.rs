@@ -18,7 +18,8 @@ pub struct Notices {
 }
 
 impl Notices {
-    pub fn read(printed: &str) -> Notices {
+    #[must_use]
+    pub fn read(printed: &str) -> Self {
         let (parts, mut rest) = printed.split_once("== Text 1\n").unwrap_or((printed, ""));
         let mut texts = Vec::new();
         while !rest.is_empty() {
@@ -27,12 +28,13 @@ impl Notices {
             texts.push(text.trim().to_owned());
             rest = after;
         }
-        Notices {
+        Self {
             parts: parts.split("\n\n").filter_map(part).collect(),
             texts,
         }
     }
 
+    #[must_use]
     pub fn paragraphs(&self, part: usize) -> Vec<String> {
         self.parts
             .get(part)
