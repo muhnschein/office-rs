@@ -3,7 +3,7 @@
 Stand-ins for Calibri and Cambria: letters and digits as wide as theirs,
 lines as high. A few signs and accented letters differ, such as `$` in Caladea
 Bold Italic and `ƒ` in Carlito. Caladea has no Greek and no Cyrillic; the
-engines take those from Liberation Serif. Installed to `/usr/share/harbour-office-rs/fonts`.
+engines take those from Liberation Serif. Installed to `/usr/share/harbour-kirjo/fonts`.
 
 - `carlito/`: SIL Open Font License 1.1, reserved name "Carlito" (a changed
   copy must take another name). From https://github.com/google/fonts,

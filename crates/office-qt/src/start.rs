@@ -5,7 +5,7 @@ use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
 use std::path::Path;
 
-const FONTS: &str = "/usr/share/harbour-office-rs/fonts";
+const FONTS: &str = "/usr/share/harbour-kirjo/fonts";
 
 cpp! {{
     #include <QtGui/QGuiApplication>
