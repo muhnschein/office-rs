@@ -2,7 +2,7 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::{Spot, TextView, Writing};
+use crate::text::{Passage, Spot, TextView, Writing};
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
 
@@ -33,6 +33,7 @@ pub struct View {
     pub can_undo: bool,
     pub can_redo: bool,
     pub(crate) content: Arc<Content>,
+    pub(crate) passage: Option<Passage>,
 }
 
 impl View {
@@ -89,23 +90,33 @@ impl View {
     }
 
     pub fn writing(&self) -> Option<&Writing> {
-        None
+        self.passage.as_ref().map(Passage::writing)
     }
 
-    pub fn spot(&self, _page: usize, _x: f64, _y: f64) -> Option<Spot> {
-        None
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let (text, passage) = self.text()?;
+        passage.spot(text, page, (x, y))
     }
 
-    pub fn marks(&self, _from: f64, _to: f64) -> Vec<Area> {
-        Vec::new()
+    pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
+        self.text()
+            .map_or_else(Vec::new, |(text, passage)| passage.marks(text, from, to))
     }
 
     pub fn selected_text(&self) -> String {
-        String::new()
+        self.text()
+            .map_or_else(String::new, |(text, passage)| passage.selected_text(text))
     }
 
     pub fn styles(&self) -> Vec<(String, String)> {
-        Vec::new()
+        self.text().map_or_else(Vec::new, |(text, _)| text.styles())
+    }
+
+    fn text(&self) -> Option<(&TextView, &Passage)> {
+        match (self.content.as_ref(), &self.passage) {
+            (Content::Text(text), Some(passage)) => Some((text, passage)),
+            _ => None,
+        }
     }
 
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {

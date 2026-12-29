@@ -1,12 +1,30 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use office_core::tiles::Area;
 use office_core::typing::{Edit, Paragraph};
-use wordcraft_engine::doc::Pos;
+use std::fmt;
+use std::sync::Arc;
+use wordcraft_engine::doc::{Document, Pos};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct Spot {
     pub(crate) at: Pos,
     pub(crate) caret: Pos,
+    pub(crate) seen: Arc<Document>,
+}
+
+impl PartialEq for Spot {
+    fn eq(&self, other: &Spot) -> bool {
+        self.at == other.at && self.caret == other.caret && Arc::ptr_eq(&self.seen, &other.seen)
+    }
+}
+
+impl fmt::Debug for Spot {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Spot")
+            .field("at", &self.at)
+            .field("caret", &self.caret)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

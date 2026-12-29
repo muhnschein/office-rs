@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::{TextStep, TextView};
+use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
@@ -59,7 +59,7 @@ pub enum Change {
 pub struct Refusal(pub String);
 
 impl Refusal {
-    fn from_engine(error: impl Display) -> Refusal {
+    pub(crate) fn from_engine(error: impl Display) -> Refusal {
         Refusal(error.to_string())
     }
 }
@@ -85,6 +85,8 @@ impl Open {
                 let document = wordcraft_engine::io::open_bytes(name, bytes).map_err(|e| failed(&e))?;
                 let mut session = wordcraft_engine::Session::new(document);
                 session.view.proofing = false;
+                session.prefs.autocorrect.enabled = false;
+                session.prefs.paste_adjusts_spacing = false;
                 session.view.mode = wordcraft_layout::ViewMode::Web;
                 Open::Text(Box::new(session))
             }
@@ -189,6 +191,7 @@ pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure
 
 pub(crate) struct Session {
     open: Open,
+    writer: Writer,
     original: Arc<[u8]>,
     limits: Limits,
     shown: Option<(Mark, Arc<Content>)>,
@@ -244,6 +247,7 @@ impl Session {
     fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
         Ok(Session {
             open: Open::from_bytes(name, &bytes)?,
+            writer: Writer::default(),
             original: bytes.into(),
             limits,
             shown: None,
@@ -276,12 +280,19 @@ impl Session {
         };
         self.shown = Some((mark, Arc::clone(&content)));
         let (can_undo, can_redo) = self.open.history();
+        let passage = match (&self.open, content.as_ref()) {
+            (Open::Text(session), Content::Text(text)) => {
+                Some(Passage::new(session, text, self.writer.composed()))
+            }
+            _ => None,
+        };
         Ok(View {
             revision: self.revision,
             last_step: self.last_step,
             can_undo,
             can_redo,
             content,
+            passage,
         })
     }
 
@@ -289,10 +300,18 @@ impl Session {
         self.last_step = number;
         match change {
             Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
-            Change::Undo => self.open.run("edit.undo"),
-            Change::Redo => self.open.run("edit.redo"),
-            Change::Text(_) => Err(Refusal::default()),
+            Change::Undo => self.run("edit.undo"),
+            Change::Redo => self.run("edit.redo"),
+            Change::Text(step) => match &mut self.open {
+                Open::Text(session) => self.writer.step(session, step),
+                Open::Book(_) | Open::Slides(_) => Err(Refusal::default()),
+            },
         }
+    }
+
+    fn run(&mut self, command: &str) -> Result<(), Refusal> {
+        self.writer = Writer::default();
+        self.open.run(command)
     }
 
     pub fn save(&self) -> Result<Saved, Failure> {
