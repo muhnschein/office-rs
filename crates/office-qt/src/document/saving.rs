@@ -1,23 +1,35 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::{whole, Document, OUT_OF_MEMORY};
-use office_engine::{Job, Loss, SaveProblem};
+use office_engine::{Accepted, Job, Loss, SaveProblem};
 use qmetaobject::prelude::*;
 use qttypes::{QVariantList, QVariantMap};
 
 impl Document {
     pub(super) fn save(&mut self) {
-        self.start_saving(false);
+        self.start_saving(Accepted::default());
     }
 
     pub(super) fn saveOver(&mut self) {
-        self.start_saving(true);
+        self.start_saving(self.accepted);
     }
 
-    fn start_saving(&mut self, over_changes: bool) {
-        let save = Job::Save { over_changes };
-        if !self.saving && self.engine.as_ref().is_some_and(|engine| engine.send(save)) {
-            self.saving = true;
-            self.savingChanged();
+    fn start_saving(&mut self, accepted: Accepted) {
+        if self.saving || self.engine.is_none() {
+            return;
+        }
+        self.accepted = accepted;
+        self.saving = true;
+        self.held_save = true;
+        self.send_held_save();
+        self.savingChanged();
+    }
+
+    pub(super) fn send_held_save(&mut self) {
+        if self.held_save && !self.isMoving() {
+            self.held_save = false;
+            if let Some(engine) = &self.engine {
+                engine.send(Job::Save(self.accepted));
+            }
         }
     }
 
@@ -26,12 +38,16 @@ impl Document {
         self.savingChanged();
         match outcome {
             Ok(lost) => self.saved(QString::default(), losses(&lost)),
-            Err(problem) => self.saved(problem.name().into(), QVariantList::default()),
+            Err(problem) => {
+                self.accepted = self.accepted.and(problem);
+                self.saved(problem.name().into(), QVariantList::default());
+            }
         }
     }
 
     pub(super) fn give_up_saving(&mut self) {
         self.edited = false;
+        self.held_save = false;
         self.tell_unsaved();
         if self.saving {
             self.saving = false;

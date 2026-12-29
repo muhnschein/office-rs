@@ -416,5 +416,35 @@
         <source>Your changes are saved. The saved file no longer has:</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-save-memory">
+        <source>Not saved: this document is too large to be saved on this phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-title">
+        <source>Lose parts of the document?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-text">
+        <source>office-rs can&apos;t keep everything in %1 this time. Parts it doesn&apos;t know, such as some formatting, pictures or notes, would be gone from the file.</source>
+        <oldsource>office-rs can&apos;t save %1 without losing parts of it. Your text stays, but formatting, pictures or anything office-rs doesn&apos;t know may be gone from the file.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-accept">
+        <source>Save anyway</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-undrawn">
+        <source>Too little memory to show everything. Save your changes, then close office-rs.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost">
+        <source>The changes since you last saved are lost</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost-hint">
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close office-rs first.</source>
+        <oldsource>office-rs could not go on with this document. The file is as you last saved it. Close office-rs before you open it again.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

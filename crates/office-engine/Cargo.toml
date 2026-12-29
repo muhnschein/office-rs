@@ -24,7 +24,7 @@ deckcraft-engine = { path = "../../engines/src/deckcraft/crates/engine" }
 vello_cpu = "0.2"
 kurbo = "0.13"
 serde_json = "1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 tempfile = "3"
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

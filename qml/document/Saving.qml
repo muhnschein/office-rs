@@ -29,6 +29,9 @@ Item {
         case "unwritable":
             //% "Not saved: the file can't be written"
             return qsTrId("office-save-unwritable")
+        case "memory":
+            //% "Not saved: this document is too large to be saved on this phone"
+            return qsTrId("office-save-memory")
         default:
             //% "Not saved: something went wrong"
             return qsTrId("office-save-refused")
@@ -49,8 +52,8 @@ Item {
     }
 
     function tellProblem(problem) {
-        if (problem === "changed") {
-            ask()
+        if (problem === "changed" || problem === "lossy") {
+            ask(problem === "changed" ? replacing() : losing())
             return
         }
         leaving = false
@@ -66,17 +69,32 @@ Item {
             settle()
     }
 
-    function ask() {
-        var question = pageStack.push(Qt.resolvedUrl("../pages/QuestionDialog.qml"), {
+    function replacing() {
+        return {
             //% "Replace the file?"
             title: qsTrId("office-replace-title"),
             //% "%1 was changed by something else since you opened it. Saving now replaces that with your version."
             text: qsTrId("office-replace-text").arg(fileName),
             //% "Replace"
-            acceptText: qsTrId("office-replace-accept"),
-            //% "Cancel"
-            cancelText: qsTrId("office-replace-cancel")
-        })
+            acceptText: qsTrId("office-replace-accept")
+        }
+    }
+
+    function losing() {
+        return {
+            //% "Lose parts of the document?"
+            title: qsTrId("office-lossy-title"),
+            //% "office-rs can't keep everything in %1 this time. Parts it doesn't know, such as some formatting, pictures or notes, would be gone from the file."
+            text: qsTrId("office-lossy-text").arg(fileName),
+            //% "Save anyway"
+            acceptText: qsTrId("office-lossy-accept")
+        }
+    }
+
+    function ask(words) {
+        //% "Cancel"
+        words.cancelText = qsTrId("office-replace-cancel")
+        var question = pageStack.push(Qt.resolvedUrl("../pages/QuestionDialog.qml"), words)
         question.accepted.connect(document.saveOver)
         question.rejected.connect(function() { saving.leaving = false })
     }
@@ -86,6 +104,10 @@ Item {
         onSaved: {
             saving.outcome = { problem: problem, lost: lost }
             later.restart()
+        }
+        onUndrawn: {
+            //% "Too little memory to show everything. Save your changes, then close office-rs."
+            Notices.show(qsTrId("office-document-undrawn"), Notice.Long)
         }
     }
     Connections {

@@ -48,7 +48,8 @@ Text:
 
 | What | Limit | Then |
 |---|---|---|
-| Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine or drawing thread stops for good, document says so; app stays, but opens nothing more until restarted |
+| Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine thread stops for good, page says document needs too much memory, or that changes since last save are lost; app stays, but opens nothing more until restarted |
+| Heap, drawing | 7/8 of that | drawing thread stops for good; document with unsaved changes stays open, can be saved, notice says so; others close as above |
 | Heap, any other thread | 1.5 × that | app ends; phone doesn't |
 | File | quarter of heap limit; regular files only | refused before reading |
 | Text drawn per cell | 1024 characters | rest left out |
@@ -82,8 +83,11 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. No autosave.
 - Writing (`disk.rs`): whole new file `.office-rs-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
 - File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
-- Problems by name: `changed`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
-- `room` = heap limit − heap in use − what opening file again takes (`office_core::Room`, estimated from file size and first opening). Too little even for opening again → `EngineOnly` with loss told, instead of engine thread stopped with edits in it.
+- Losses that can't be named (`EngineOnly`, or kind `Unknown`) → `lossy`, nothing written, page asks; `saveOver()` accepts whatever was asked since last `save()`, so `lossy` and `changed` can follow each other. Accepted once → not asked again for this document. Named losses told after saving.
+- Problems by name: `changed`, `lossy`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
+- Save while keys wait behind an unanswered tap (`Typing`) → goes to engine after them.
+- Memory (`office_core::Room`) checked before each step, so engine thread never stops with edits in it. Saving plans with 3/4 of heap limit; rest for drawing and error. Estimates: unpacked XML and media of file, what first opening kept, text written since; factors measured per kind (letters of long, short, empty, many-styled paragraphs, tables; sheets of numbers, words, formulas; slides of shapes, lines; photos in all three), rounded up.
+- Engine's own write doesn't fit (needs 3 × media, about 5 × XML + 2 × model for text) → `memory`, document stays open. That fits but opening again doesn't → `EngineOnly`, so `lossy`. Photos in one letter: woven up to 1/16 to 1/13 of heap limit, writable up to 1/8 to 1/7 (engine holds each photo in next power of two).
 - `unsaved`: compared with last saved state, so undo back to it clears it.
 - Leaving page with unsaved changes → back on first page, question Save or Discard; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
 - App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.

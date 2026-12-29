@@ -150,6 +150,8 @@ Item {
         Find.same(body, null, "body of a locked document")
         Find.same(Find.named(page, "problem").text, "Documents with a password can't be opened yet", "problem shown")
         Find.same(Find.named(page, "opening").running, false, "opening sign after a failure")
+        Find.same(page.problem("lost"), "The changes since you last saved are lost", "words about lost changes")
+        Find.same(page.hint("lost").indexOf("The file is as you last saved it."), 0, "words about the file after changes were lost")
     }
 
     function look() {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::Limits;
-use office_engine::{Change, Engine, Job, Loss, News, Request, SaveProblem, View};
+use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep, View};
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{symlink, PermissionsExt};
@@ -81,8 +81,8 @@ impl Desk {
         self.step(rent(input));
     }
 
-    fn save_with(&mut self, over_changes: bool) -> Outcome {
-        assert!(self.engine.send(Job::Save { over_changes }));
+    fn save_with(&mut self, accepted: Accepted) -> Outcome {
+        assert!(self.engine.send(Job::Save(accepted)));
         loop {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.shown = view,
@@ -93,7 +93,7 @@ impl Desk {
     }
 
     fn save(&mut self) -> Outcome {
-        self.save_with(false)
+        self.save_with(Accepted::default())
     }
 }
 
@@ -185,7 +185,7 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
     let folder = folder_with(&["budget.xlsx"]);
     let path = folder.path().join("budget.xlsx");
     let mut desk = Desk::open(path.clone());
-    let save = Job::Save { over_changes: false };
+    let save = Job::Save(Accepted::default());
     for job in [Job::Step(1, rent("1")), save, Job::Step(2, rent("2"))] {
         assert!(desk.engine.send(job));
     }
@@ -231,7 +231,8 @@ fn a_file_changed_by_someone_else_is_only_replaced_when_asked() {
     assert!(fs::read(&path).unwrap() == theirs);
     assert!(desk.shown.unsaved);
     assert_eq!(names_in(&folder), ["budget.xlsx", "letter.docx"]);
-    assert_eq!(desk.save_with(true), Ok(vec![]));
+    let accepted = Accepted::default().and(SaveProblem::Changed);
+    assert_eq!(desk.save_with(accepted), Ok(vec![]));
     assert_eq!(rent_on_disk(path), "1000");
 }
 
@@ -330,15 +331,63 @@ fn what_an_interrupted_save_left_behind_goes_with_the_next_one() {
     assert_eq!(names_in(&folder), ["budget.xlsx"]);
 }
 
+const MIB: u64 = 1024 * 1024;
+
+fn no_room_to_compare() -> u64 {
+    191 * MIB
+}
+
 #[test]
-fn without_memory_to_compare_the_change_is_saved_and_the_loss_told() {
+fn a_save_that_may_lose_parts_waits_for_a_yes_and_a_yes_lasts() {
+    let folder = folder_with(&["budget.xlsx", "letter.docx"]);
+    let path = folder.path().join("budget.xlsx");
+    let before = fs::read(&path).unwrap();
+    let mut desk = Desk::open_with(path.clone(), no_room_to_compare);
+    desk.set_rent("1000");
+    assert_eq!(desk.save(), Err(SaveProblem::Lossy));
+    assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
+    assert_eq!(names_in(&folder), ["budget.xlsx", "letter.docx"]);
+    fs::copy(folder.path().join("letter.docx"), &path).unwrap();
+    let mut accepted = Accepted::default().and(SaveProblem::Lossy);
+    assert_eq!(desk.save_with(accepted), Err(SaveProblem::Changed));
+    accepted = accepted.and(SaveProblem::Changed);
+    let lost = ["unknown", "formatting"].map(|kind| Loss { kind, count: 1 });
+    assert_eq!(desk.save_with(accepted), Ok(lost.to_vec()));
+    assert_eq!(rent_on_disk(path.clone()), "1000");
+    desk.set_rent("1001");
+    assert_eq!(desk.save(), Ok(lost.to_vec()));
+    assert_eq!(rent_on_disk(path), "1001");
+}
+
+#[test]
+fn a_document_too_large_to_be_written_stays_open_and_whole() {
     let folder = folder_with(&["budget.xlsx"]);
     let path = folder.path().join("budget.xlsx");
-    let mut desk = Desk::open_with(path.clone(), || u64::MAX);
+    let before = fs::read(&path).unwrap();
+    let mut desk = Desk::open_with(path.clone(), || 192 * MIB);
     desk.set_rent("1000");
-    let lost = ["unknown", "formatting"].map(|kind| Loss { kind, count: 1 });
-    assert_eq!(desk.save(), Ok(lost.to_vec()));
-    assert_eq!(rent_on_disk(path), "1000");
+    let accepted = Accepted {
+        changes: true,
+        losses: true,
+    };
+    assert_eq!(desk.save_with(accepted), Err(SaveProblem::Memory));
+    assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
+    desk.set_rent("1001");
+    assert_eq!(rent_in(&desk.shown), "1001");
+}
+
+#[test]
+fn text_written_since_the_opening_counts_as_memory_needed() {
+    let folder = folder_with(&["letter.docx"]);
+    let mut desk = Desk::open_with(folder.path().join("letter.docx"), || 180 * MIB);
+    let paste = |lines: usize| Change::Text(TextStep::Paste("Leeks\n".repeat(lines)));
+    desk.step(paste(1000));
+    let accepted = Accepted::default().and(SaveProblem::Lossy);
+    assert!(desk.save_with(accepted).is_ok());
+    desk.step(paste(1500));
+    assert_eq!(desk.save_with(accepted), Err(SaveProblem::Memory));
+    desk.step(Change::Undo);
+    assert!(desk.save_with(accepted).is_ok());
 }
 
 fn make_strict(from: &Path, to: &Path) {

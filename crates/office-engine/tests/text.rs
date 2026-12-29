@@ -3,7 +3,9 @@
 use office_core::tiles::{Area, Tile};
 use office_core::typing::{Edit, Input, Paragraph, Step, Typing, Written};
 use office_core::Limits;
-use office_engine::{Align, Change, Engine, Format, Job, Look, News, Request, Spot, TextStep, View};
+use office_engine::{
+    Accepted, Align, Change, Engine, Format, Job, Look, News, Request, Spot, TextStep, View,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -268,7 +270,7 @@ impl Desk {
 
     fn saved(&mut self) -> Document {
         self.catch_up();
-        assert!(self.engine.send(Job::Save { over_changes: false }));
+        assert!(self.engine.send(Job::Save(Accepted::default())));
         while let News::Shown(view) = self.next_until_saved() {
             self.view = view;
         }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
-use crate::saving::{Loss, Saver};
+use crate::saving::{Accepted, Loss, Saver};
 use crate::session::{Change, Failure, Refusal, Session};
 use crate::text::TextStep;
 use crate::view::View;
@@ -26,7 +26,7 @@ pub struct Request {
 pub enum Job {
     Width(f64),
     Step(u64, Change),
-    Save { over_changes: bool },
+    Save(Accepted),
 }
 
 pub enum News {
@@ -80,9 +80,9 @@ fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Res
                     untold.answers.push((number, session.step(number, &change)));
                     untold.stale = true;
                 }
-                Job::Save { over_changes } => {
+                Job::Save(accepted) => {
                     untold.tell(&mut session, tell)?;
-                    let outcome = session.save(&mut saver, over_changes);
+                    let outcome = session.save(&mut saver, accepted);
                     untold.stale = outcome.is_ok();
                     untold.tell(&mut session, tell)?;
                     tell(News::Saved(outcome));
@@ -160,7 +160,7 @@ mod tests {
         let drag = Change::Text(TextStep::Drag(spot()));
         for next in [
             None,
-            Some(Job::Save { over_changes: false }),
+            Some(Job::Save(Accepted::default())),
             Some(Job::Step(2, Change::Text(TextStep::Drop))),
         ] {
             assert!(!is_passed_over(&drag, next.as_ref()));
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn only_the_newest_width_is_laid_out() {
-        let save = || Job::Save { over_changes: false };
+        let save = || Job::Save(Accepted::default());
         let jobs = vec![Job::Width(1.0), save(), Job::Width(2.0), Job::Width(3.0), save()];
         assert_eq!(newest_width_only(jobs), [save(), Job::Width(3.0), save()]);
         assert_eq!(newest_width_only(vec![save()]), [save()]);
