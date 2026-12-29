@@ -24,6 +24,10 @@ Item {
         return y >= cut + gap
     }
 
+    function toPage(y) {
+        return y < cut ? y : y + gap
+    }
+
     function toDocument(y) {
         return y < cut ? y : Math.max(cut, y - gap)
     }

@@ -52,7 +52,7 @@ Page {
     }
 
     function openGap() {
-        motion.openAt(box(last).bottom + 5 * unit)
+        motion.openAt(box(last).bottom + 5 * unit, "")
     }
 
     function drop() {
@@ -119,7 +119,7 @@ Page {
 
                 Rectangle {
                     x: modelData.x
-                    y: modelData.y
+                    y: split.toPage(modelData.y)
                     width: modelData.width
                     height: modelData.height
                     color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
@@ -142,7 +142,7 @@ Page {
                 above: true
                 visible: !!at
                 x: at ? at.x - width / 2 : 0
-                y: at ? at.y - height : 0
+                y: at ? split.toPage(at.y) - height : 0
                 onMovedTo: page.select(Math.min(page.nearest(px, py), page.last), page.last)
             }
             Handle {
@@ -153,7 +153,7 @@ Page {
                 space: split
                 visible: !!at
                 x: at ? at.x + at.width - width / 2 : 0
-                y: at ? at.y + at.height : 0
+                y: at ? split.toPage(at.y) + at.height : 0
                 onMovedTo: page.select(page.first, Math.max(page.nearest(px, py), page.first))
             }
         }

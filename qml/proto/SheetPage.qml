@@ -17,8 +17,7 @@ Page {
     function pick(pickedRow, pickedColumn) {
         row = pickedRow
         column = pickedColumn
-        gap.place = String.fromCharCode(65 + column) + (row + 1)
-        motion.openAt((row + 1) * cellHeight)
+        motion.openAt((row + 1) * cellHeight, String.fromCharCode(65 + column) + (row + 1))
     }
 
     function drop() {
@@ -161,7 +160,7 @@ Page {
                 Rectangle {
                     visible: page.row >= 0
                     x: page.column * page.cellWidth
-                    y: page.row * page.cellHeight
+                    y: split.toPage(page.row * page.cellHeight)
                     width: page.cellWidth
                     height: page.cellHeight
                     color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)

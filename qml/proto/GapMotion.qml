@@ -15,24 +15,27 @@ Item {
     property int length: 200
     property string phase
     property real next: -1
+    property string nextPlace
 
-    function openAt(cut) {
+    function openAt(cut, place) {
         if (open && Math.abs(cut - split.cut) < 1)
             return
         if (split.gap > 0) {
             next = cut
+            nextPlace = place
             if (open)
                 shut(cut > split.cut)
             return
         }
-        begin(cut)
+        begin(cut, place)
     }
 
-    function begin(cut) {
+    function begin(cut, place) {
         console.log("PROTO begin open " + label)
         next = -1
         split.cut = cut
         split.prepared = true
+        gap.place = place
         gap.wanted = true
         reserved = gap.fullHeight
         open = true
@@ -74,7 +77,7 @@ Item {
             motion.reserved = 0
             motion.gap.wanted = false
             if (motion.next >= 0)
-                motion.begin(motion.next)
+                motion.begin(motion.next, motion.nextPlace)
         }
 
         NumberAnimation {

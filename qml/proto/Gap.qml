@@ -52,7 +52,7 @@ Item {
 
                     visible: gap.place.length > 0
                     x: Theme.horizontalPageMargin
-                    height: visible ? Theme.itemSizeExtraSmall : 0
+                    height: gap.place.length > 0 ? Theme.itemSizeExtraSmall : 0
                     verticalAlignment: Text.AlignVCenter
                     color: Theme.highlightColor
                     text: gap.place
