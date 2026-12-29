@@ -69,6 +69,9 @@ impl TextView {
             .unwrap_or_default();
         let (a, b) = (self.word(page, story, from)?, self.word(page, story, to)?);
         let turned = a.0 > b.0;
+        let reached = self.layout.caret(&b.0).map_or(to, |caret| {
+            (caret.x.into(), (caret.top + caret.height / 2.0).into())
+        });
         let start = if a.0 <= b.0 { a.0 } else { b.0 };
         let end = if a.1 >= b.1 { a.1 } else { b.1 };
         let rects = self.layout.selection_rects(&self.document, &start, &end, page);
@@ -81,6 +84,7 @@ impl TextView {
             text: self.text_between(&start, &end),
             areas,
             turned,
+            reached,
             ..Place::default()
         })
     }
@@ -318,6 +322,10 @@ mod tests {
         assert!(!reached.is_empty() && end.starts_with(reached), "{reached}");
         let up = view.words(0, *bottom, *top).unwrap();
         assert!(!up.text.is_empty() && note.starts_with(&up.text), "{}", up.text);
+        for (held, passage) in [(*top, down), (*bottom, up)] {
+            let other = view.words(0, passage.reached, held).unwrap();
+            assert_eq!((other.text, other.areas), (passage.text, passage.areas));
+        }
     }
 
     #[test]

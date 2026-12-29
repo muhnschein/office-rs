@@ -13,7 +13,7 @@ index dac4b6a..26b53a3 100644
      /// Heights of the paragraph's inline text boxes that resize to fit their text, by object
      /// index: they take these instead of their saved heights.
 diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
-index 642294a..dcf7058 100644
+index 642294a..bf387cc 100644
 --- a/crates/layout/src/para/paragraph.rs
 +++ b/crates/layout/src/para/paragraph.rs
 @@ -33,8 +33,10 @@ struct Cx<'a> {
@@ -54,8 +54,8 @@ index 642294a..dcf7058 100644
 +    // The rest of the text: its longest run in another size.
 +    let text_size = runs.clone().filter(|(_, size)| *size != cap_size).max_by_key(|(len, _)| *len).map_or(cap_size, |(_, size)| size);
 +    let enlarged = cap_size > text_size * 1.5;
-+    // Words after it that are only a little larger than the text aren't part of it.
-+    let saved: usize = runs.by_ref().take_while(|(_, size)| *size > (cap_size * 0.5).max(text_size * 1.5)).map(|(len, _)| len).sum();
++    // Words after it in a size between the two (an opening phrase) aren't part of it.
++    let saved: usize = runs.by_ref().take_while(|(_, size)| *size > (cap_size * 0.75).max(text_size * 1.5)).map(|(len, _)| len).sum();
 +    let saved = p.text.find(is_special).map_or(saved, |at| at.min(saved));
 +    let len = if (1..=MAX_CAP_LEN).contains(&saved) { saved } else { first.len_utf8() };
 +    if len < p.text.len() { (len, enlarged) } else { (0, false) }
@@ -209,10 +209,10 @@ index 0ad3999..3ebe5da 100644
      }
 diff --git a/crates/layout/src/tests/drop_cap_text.rs b/crates/layout/src/tests/drop_cap_text.rs
 new file mode 100644
-index 0000000..b3132d9
+index 0000000..402e075
 --- /dev/null
 +++ b/crates/layout/src/tests/drop_cap_text.rs
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,104 @@
 +//! Drop caps of more than one character, as Word saves them (a quotation mark and a letter, two
 +//! letters, whole words), and drop caps in the margin in the web view.
 +
@@ -275,9 +275,11 @@ index 0000000..b3132d9
 +#[test]
 +fn larger_words_after_a_drop_cap_are_text() {
 +    for words in ["HE QUICK", "HE QUICK BROWN FOX JUMPED"] {
-+        let pl = laid(ViewMode::Print, &[("T", 58.0), (words, 18.0)], false);
-+        assert_eq!(pl.drop_cap.unwrap().0, 1, "{words}");
-+        assert_eq!(pl.styles[pl.clusters[0].style as usize].size, 58.0, "{words}");
++        for (cap, lead) in [(58.0, 18.0), (40.0, 22.0)] {
++            let pl = laid(ViewMode::Web, &[("T", cap), (words, lead)], false);
++            assert_eq!(pl.drop_cap.unwrap().0, 1, "{words} {lead}");
++            assert_eq!(pl.styles[pl.clusters[0].style as usize].size, cap, "{words} {lead}");
++        }
 +    }
 +}
 +

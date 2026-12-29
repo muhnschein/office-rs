@@ -22,6 +22,8 @@ QtObject {
                 root.same(pageWidth(0), 400, "width of a letter")
                 root.same(place(0, 40, 40, 40, 40).text, "The", "first word")
                 root.same(place(0, 40, 40, 40, 40).areas.length, 1, "areas of one word")
+                var reached = place(0, 60, 200, 40, 40).reached
+                root.same(place(0, reached.x, reached.y, reached.x, reached.y).text, "The", "word a passage reaches back to")
                 root.same(place(1, 40, 40, 40, 40).text, undefined, "word on a page that is not there")
                 firstHeight = pageHeight(0)
                 layoutWidth = 200

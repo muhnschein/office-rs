@@ -49,9 +49,9 @@ Item {
 
     function moveOnly(start) {
         if (held && held.turned !== start) {
-            var first = to
+            var reached = held.reached
             to = from
-            from = first
+            from = reached
         }
     }
 

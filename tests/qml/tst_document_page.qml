@@ -136,6 +136,9 @@ Item {
         Find.same(gap.copied.length > word.length, true, "passage grows after " + name + " left its text")
         var kept = handle.above ? gap.copied.slice(-word.length) : gap.copied.slice(0, word.length)
         Find.same(kept, word, "held word after " + name + " left its text")
+        var passage = gap.copied
+        Find.named(body, handle.above ? "endHandle" : "startHandle").grabbed()
+        Find.same(gap.copied, passage, "passage after the handle opposite " + name + " was grabbed")
         body.drop()
     }
 
