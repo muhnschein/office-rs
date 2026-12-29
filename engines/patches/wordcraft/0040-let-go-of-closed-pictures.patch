@@ -1,0 +1,37 @@
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index b769ac2..1a48f06 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -20,7 +20,7 @@ mod media;
+ 
+ #[cfg(test)]
+ use media::{CACHE_BYTES, MediaCache, OVERSIZED_GLYPHS_NOTED, cacheable, decode_pixmap_within, note_oversized_glyphs, shrink};
+-pub use media::{decode_pixmap, decode_pixmap_fx, image_size, metafile_size};
++pub use media::{decode_pixmap, decode_pixmap_fx, forget_closed_pictures, image_size, metafile_size, picture_bytes};
+ use media::{draw_page_picture, draw_vector, lock, pixmap_for, placed_for, premul_pixmap, vector_for, vectors};
+ 
+ mod color_glyph;
+diff --git a/crates/render/src/media.rs b/crates/render/src/media.rs
+index 86c409e..56cc1d7 100644
+--- a/crates/render/src/media.rs
++++ b/crates/render/src/media.rs
+@@ -134,6 +134,19 @@ pub(crate) fn vectors() -> &'static VectorCache {
+     C.get_or_init(|| Mutex::new(MediaCache::default()))
+ }
+ 
++/// Lets go of the decoded pictures of documents that are gone. Otherwise they stay until another
++/// picture needs their room.
++pub fn forget_closed_pictures() {
++    lock(images()).levels.prune_dead();
++    lock(vectors()).prune_dead();
++}
++
++/// Bytes the decoded pictures kept between renders take, about.
++pub fn picture_bytes() -> usize {
++    let rasters = lock(images()).levels.bytes;
++    rasters.saturating_add(lock(vectors()).bytes)
++}
++
+ /// Largest side (pixels) a document picture may decode to: what a `Pixmap` can hold (`u16`
+ /// sides, which [`premul_pixmap`] enforces after decoding). Applying it as a decode limit rejects
+ /// a small file that declares a bigger image at header time, before anything is allocated.
