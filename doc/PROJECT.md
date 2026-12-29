@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing in UI yet; engine side already takes cell changes and saves.
+Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx. No cell or slide editing in UI yet; engine side already takes cell changes and saves.
 
 ## How a file gets on screen
 
@@ -26,6 +26,23 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing
 Row without saved height grows with its text's size, but not for merged cells (gridcraft's rule): large title in a merged cell can be cut off. Excel saves heights; files made by other programs often don't.
 
 Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
+
+## Editing
+
+Shared by text, sheets, slides:
+
+- Interface numbers every change: `Job::Step(number, Change)`. Engine answers each number once (`News::Answered`), also refused ones; waiting steps are taken together, one `View` for all. `View.last_step` = newest step in it. No confirmation → interface knows its view is old.
+- `View.revision` rises only when drawn content changed; caret and selection moves don't repaint tiles. QML: `changed` = revision, status, pages; `stepped` = every view.
+- Undo, Redo = steps like others. Letters typed in one go = one undo step, each Backspace its own; tap ends it.
+- `dragging` body → no swipe back.
+
+Text:
+
+- `KeyTarget` (QML item, `office-qt/src/keyboard.rs`) = input method's partner. Keyboard asks for text around caret synchronously, engine is on another thread: so `office_core::typing::Typing` keeps copy of caret's paragraph, applies keys to it at once, sends them on. UTF-16 units toward keyboard, code points toward engine.
+- After tap or command, copy is old: keys wait there until engine answered. Composed word that lost its place → `lostWord`, keyboard starts anew.
+- Word being composed is in the engine's text already, underlined in page.
+- Selection's tools open in gap below last selected line; keyboard and gap never together. Handles: finger's offset kept, line above finger; drag to edge scrolls.
+- Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
 ## Limits
 
@@ -51,11 +68,34 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
   - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-office-rs/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
 
+## Saving
+
+- Engines write whole file anew from their own model: what model does not know is gone, even far from edit. So app never stores an engine's save as is.
+- `keep::save(original, edited, room, reopen)`: `original` = bytes as first opened (stays so over repeated saves), `room` = bytes of memory `keep` may take, `reopen` = open in engine and save again. Difference between `reopen(original)` and `edited` = person's edit; only that goes into `original`. Result must open in engine as same document as `edited`.
+- `Saved.how`, best first: `Untouched`, `Woven` (letters, runs, cells), `Coarse` (whole changed paragraphs), `PartsReplaced` (changed parts anew), `EngineOnly`. `Saved.lost` names what is missing in result, for a warning before saving over original.
+- Digital signatures go on any edit, reported as lost. Calculation order (`calcChain`) goes on any sheet edit; office programs rebuild it.
+- Strict OOXML file: open and keep `keep::transitional(bytes)`; strict original is never woven.
+- Encrypted or damaged original, or part too large for `room`: `EngineOnly`, loss kind `Unknown`. Memory taken: about 14 times XML of largest part.
+- Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
+- Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
+- Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`.
+- `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. No autosave.
+- Writing (`disk.rs`): whole new file `.office-rs-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
+- File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
+- Problems by name: `changed`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
+- `room` = heap limit − heap in use − what opening file again takes (`office_core::Room`, estimated from file size and first opening). Too little even for opening again → `EngineOnly` with loss told, instead of engine thread stopped with edits in it.
+- `unsaved`: compared with last saved state, so undo back to it clears it.
+- Leaving page with unsaved changes → back on first page, question Save or Discard; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
+- App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.
+
 ## Sandbox
 
 | Permission | Why |
 |---|---|
 | `Documents`, `Downloads` | user's files |
 | `RemovableMedia` | files on SD card, USB drive |
+
+Writable by sailjail-permissions 1.1.22 (folders whitelisted, nothing read-only); not tried on phone.
+Cards: FAT and exFAT rename over old file, keep no mode bits, dates to 2 s (FAT; hence content check). Card mounted read-only → `read-only`; pulled out → `unwritable`.
 
 Not requested: `Internet` (engines' download code isn't even built in), `UserDirs`, `MediaIndexing`.

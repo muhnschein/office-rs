@@ -11,7 +11,7 @@ export LUPDATE LRELEASE
 
 export QT_QPA_PLATFORM ?= offscreen
 
-.PHONY: engines check fmt-check comments-check notices-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths rpm check-rpm clean
+.PHONY: engines check fmt-check comments-check notices-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths fuzz rpm check-rpm clean
 
 engines:
 	./tools/engines.sh
@@ -65,15 +65,20 @@ coverage: engines
 	python3 -m coverage xml --data-file=coverage/python.data -o coverage/python.xml
 
 MUTANTS_DIFF ?= mutants.diff
-MUTANTS_PATHS = crates/office-core/src
-MUTANTS_ARGS = --gitignore false --no-shuffle -j 2 --timeout 300 --test-tool nextest -p office-core --in-diff $(MUTANTS_DIFF)
+MUTANTS_PATHS = crates/office-core/src crates/keep/src
+MUTANTS_ARGS = --gitignore false --no-shuffle -j 2 --timeout 300 --test-tool nextest -p office-core -p keep --in-diff $(MUTANTS_DIFF)
 
 mutants-diff: engines
 	@test -s $(MUTANTS_DIFF) || { echo "mutants-diff: nothing to mutate in $(MUTANTS_DIFF)"; exit 0; }; \
-	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS)
+	CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=none NEXTEST_PROFILE=mutants $(CARGO) mutants $(MUTANTS_ARGS)
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)
+
+FUZZ_SECONDS ?= 60
+
+fuzz: engines
+	$(CARGO) +nightly fuzz run save -- -max_total_time=$(FUZZ_SECONDS) -max_len=40000 -timeout=10
 
 rpm: engines
 	./tools/ci/build-rpm.sh

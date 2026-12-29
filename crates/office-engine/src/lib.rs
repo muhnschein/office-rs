@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod disk;
 mod engine;
 mod painter;
 mod raster;
+mod saving;
 mod session;
 mod sheet;
 mod slides;
 mod text;
 mod view;
 
+pub use disk::SaveProblem;
 pub use engine::{Engine, Job, News, Request};
 pub use painter::{Drawn, Painter};
 pub use raster::Raster;
-pub use session::{resave, view_of, Change, Failure, Saved};
-pub use text::Spot;
+pub use saving::Loss;
+pub use session::{resave, view_of, Change, Failure, Refusal};
+pub use text::{Align, Format, Look, Mark, Spot, TextStep, Writing};
 pub use view::{Line, Place, View};

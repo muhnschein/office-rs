@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::session::{Change, Failure, Saved, Session};
+use crate::disk::SaveProblem;
+use crate::saving::{Loss, Saver};
+use crate::session::{Change, Failure, Refusal, Session};
+use crate::text::TextStep;
 use crate::view::View;
 use office_core::Limits;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -16,20 +19,21 @@ pub struct Request {
     pub width: f64,
     pub limits: Limits,
     pub on_start: fn(),
+    pub heap_used: fn() -> u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
     Width(f64),
-    Change(Change),
-    Save,
+    Step(u64, Change),
+    Save { over_changes: bool },
 }
 
 pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
-    Changed(Change, Result<(), Failure>),
-    Saved(Result<Saved, Failure>),
+    Answered(u64, Result<(), Refusal>),
+    Saved(Result<Vec<Loss>, SaveProblem>),
 }
 
 pub struct Engine {
@@ -59,38 +63,65 @@ impl Engine {
 }
 
 fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Result<(), Failure> {
-    let mut session = Session::open(&request.path, request.limits)?;
+    let (mut session, mut saver) = Saver::open(request)?;
     session.set_width(request.width);
     tell(News::Shown(Arc::new(session.view()?)));
     while let Ok(job) = waiting.recv() {
         let jobs = newest_width_only(std::iter::once(job).chain(waiting.try_iter()).collect());
-        if run_all(&mut session, jobs, tell) {
-            tell(News::Shown(Arc::new(session.view()?)));
+        let mut jobs = jobs.into_iter().peekable();
+        let mut untold = Untold::default();
+        while let Some(job) = jobs.next() {
+            match job {
+                Job::Width(width) => untold.stale |= session.set_width(width),
+                Job::Step(number, change) if is_passed_over(&change, jobs.peek()) => {
+                    untold.answers.push((number, Ok(())));
+                }
+                Job::Step(number, change) => {
+                    untold.answers.push((number, session.step(number, &change)));
+                    untold.stale = true;
+                }
+                Job::Save { over_changes } => {
+                    untold.tell(&mut session, tell)?;
+                    let outcome = session.save(&mut saver, over_changes);
+                    untold.stale = outcome.is_ok();
+                    untold.tell(&mut session, tell)?;
+                    tell(News::Saved(outcome));
+                }
+            }
         }
+        untold.tell(&mut session, tell)?;
     }
     Ok(())
 }
 
-fn run_all(session: &mut Session, jobs: Vec<Job>, tell: &impl Fn(News)) -> bool {
-    let mut stale = false;
-    for job in jobs {
-        stale |= run(session, job, tell);
-    }
-    stale
+fn is_passed_over(change: &Change, next: Option<&Job>) -> bool {
+    matches!(
+        (change, next),
+        (
+            Change::Text(TextStep::Drag(_)),
+            Some(Job::Step(_, Change::Text(TextStep::Drag(_))))
+        ) | (
+            Change::Text(TextStep::Stretch(_)),
+            Some(Job::Step(_, Change::Text(TextStep::Stretch(_))))
+        )
+    )
 }
 
-fn run(session: &mut Session, job: Job, tell: &impl Fn(News)) -> bool {
-    match job {
-        Job::Width(width) => session.set_width(width),
-        Job::Change(change) => {
-            let done = session.change(&change);
-            tell(News::Changed(change, done));
-            done.is_ok()
+#[derive(Default)]
+struct Untold {
+    stale: bool,
+    answers: Vec<(u64, Result<(), Refusal>)>,
+}
+
+impl Untold {
+    fn tell(&mut self, session: &mut Session, tell: &impl Fn(News)) -> Result<(), Failure> {
+        if std::mem::take(&mut self.stale) {
+            tell(News::Shown(Arc::new(session.view()?)));
         }
-        Job::Save => {
-            tell(News::Saved(session.save()));
-            false
+        for (number, answer) in self.answers.drain(..) {
+            tell(News::Answered(number, answer));
         }
+        Ok(())
     }
 }
 
@@ -108,33 +139,39 @@ fn newest_width_only(mut jobs: Vec<Job>) -> Vec<Job> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::Spot;
+    use wordcraft_engine::doc::{Document, Pos};
 
     #[test]
-    fn two_changes_at_once_are_shown_too() {
-        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
-        let mut session = Session::from_bytes("budget.xlsx", bytes.to_vec(), Limits::for_memory(0)).unwrap();
-        let change = |cell: &str| {
-            Job::Change(Change::Cell {
-                page: 0,
-                cell: cell.to_owned(),
-                input: "1".to_owned(),
-            })
+    fn a_drag_is_passed_over_only_when_the_same_drag_goes_on() {
+        let spot = || Spot {
+            at: Pos::default(),
+            caret: Pos::default(),
+            seen: Arc::new(Document::new()),
         };
-        assert!(run_all(&mut session, vec![change("B3"), change("B4")], &|_| {}));
-        assert!(run_all(&mut session, vec![change("B3"), Job::Save], &|_| {}));
-        assert!(!run_all(&mut session, vec![Job::Save, Job::Save], &|_| {}));
+        let kinds = [TextStep::Drag, TextStep::Stretch, TextStep::Caret, TextStep::Word];
+        for (first, kind) in kinds.iter().enumerate() {
+            for (then, other) in kinds.iter().enumerate() {
+                let next = Job::Step(2, Change::Text(other(spot())));
+                let passed = is_passed_over(&Change::Text(kind(spot())), Some(&next));
+                assert_eq!(passed, first == then && first < 2);
+            }
+        }
+        let drag = Change::Text(TextStep::Drag(spot()));
+        for next in [
+            None,
+            Some(Job::Save { over_changes: false }),
+            Some(Job::Step(2, Change::Text(TextStep::Drop))),
+        ] {
+            assert!(!is_passed_over(&drag, next.as_ref()));
+        }
     }
 
     #[test]
     fn only_the_newest_width_is_laid_out() {
-        let jobs = vec![
-            Job::Width(1.0),
-            Job::Save,
-            Job::Width(2.0),
-            Job::Width(3.0),
-            Job::Save,
-        ];
-        assert_eq!(newest_width_only(jobs), [Job::Save, Job::Width(3.0), Job::Save]);
-        assert_eq!(newest_width_only(vec![Job::Save]), [Job::Save]);
+        let save = || Job::Save { over_changes: false };
+        let jobs = vec![Job::Width(1.0), save(), Job::Width(2.0), Job::Width(3.0), save()];
+        assert_eq!(newest_width_only(jobs), [save(), Job::Width(3.0), save()]);
+        assert_eq!(newest_width_only(vec![save()]), [save()]);
     }
 }

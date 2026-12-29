@@ -2,8 +2,9 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::{Spot, TextView};
+use crate::text::{Mark, Passage, Spot, TextView, Writing};
 use office_core::tiles::{Area, Tile};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -29,16 +30,17 @@ pub(crate) enum Content {
 
 pub struct View {
     pub revision: u64,
-    content: Content,
+    pub last_step: u64,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub unsaved: bool,
+    pub(crate) content: Arc<Content>,
+    pub(crate) passage: Option<Passage>,
 }
 
 impl View {
-    pub(crate) fn new(revision: u64, content: Content) -> View {
-        View { revision, content }
-    }
-
     pub fn page_count(&self) -> usize {
-        match &self.content {
+        match self.content.as_ref() {
             Content::Text(text) => text.page_count(),
             Content::Book(book) => book.page_count(),
             Content::Slides(slides) => slides.page_count(),
@@ -46,21 +48,21 @@ impl View {
     }
 
     pub fn first_page(&self) -> usize {
-        match &self.content {
+        match self.content.as_ref() {
             Content::Book(book) => book.first_page(),
             Content::Text(_) | Content::Slides(_) => 0,
         }
     }
 
     pub fn page_name(&self, page: usize) -> &str {
-        match &self.content {
+        match self.content.as_ref() {
             Content::Book(book) => book.page_name(page),
             Content::Text(_) | Content::Slides(_) => "",
         }
     }
 
     pub fn page_size(&self, page: usize) -> (f64, f64) {
-        match &self.content {
+        match self.content.as_ref() {
             Content::Text(text) => text.page_size(page),
             Content::Book(book) => book.page_size(page),
             Content::Slides(slides) => slides.page_size(),
@@ -68,38 +70,68 @@ impl View {
     }
 
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
-        match &self.content {
+        match self.content.as_ref() {
             Content::Book(book) => book.columns(page, from, to),
             Content::Text(_) | Content::Slides(_) => Vec::new(),
         }
     }
 
     pub fn rows(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
-        match &self.content {
+        match self.content.as_ref() {
             Content::Book(book) => book.rows(page, from, to),
             Content::Text(_) | Content::Slides(_) => Vec::new(),
         }
     }
 
     pub fn place(&self, page: usize, from: (f64, f64), to: (f64, f64)) -> Option<Place> {
-        match &self.content {
+        match self.content.as_ref() {
             Content::Text(text) => text.words(page, from, to),
             Content::Book(book) => book.place(page, to.0, to.1),
             Content::Slides(_) => None,
         }
     }
 
-    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
-        match &self.content {
-            Content::Text(text) => text.spot(page, x, y),
+    pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
+        match self.content.as_ref() {
+            Content::Text(text) => text.mark(page, x, y),
             Content::Book(_) | Content::Slides(_) => None,
         }
     }
 
-    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
-        match &self.content {
-            Content::Text(text) => text.point(spot),
+    pub fn point(&self, mark: &Mark) -> Option<(f64, f64)> {
+        match self.content.as_ref() {
+            Content::Text(text) => text.point(mark),
             Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn writing(&self) -> Option<&Writing> {
+        self.passage.as_ref().map(Passage::writing)
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let (text, passage) = self.text()?;
+        passage.spot(text, page, (x, y))
+    }
+
+    pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
+        self.text()
+            .map_or_else(Vec::new, |(text, passage)| passage.marks(text, from, to))
+    }
+
+    pub fn selected_text(&self) -> String {
+        self.text()
+            .map_or_else(String::new, |(text, passage)| passage.selected_text(text))
+    }
+
+    pub fn styles(&self) -> Vec<(String, String)> {
+        self.text().map_or_else(Vec::new, |(text, _)| text.styles())
+    }
+
+    fn text(&self) -> Option<(&TextView, &Passage)> {
+        match (self.content.as_ref(), &self.passage) {
+            (Content::Text(text), Some(passage)) => Some((text, passage)),
+            _ => None,
         }
     }
 
@@ -110,7 +142,7 @@ impl View {
         if area.is_empty() {
             return Raster::default();
         }
-        match &self.content {
+        match self.content.as_ref() {
             Content::Text(text) => text.paint(page, zoom, &area),
             Content::Book(book) => book.paint(page, zoom, &area),
             Content::Slides(slides) => slides.paint(page, zoom, &area),

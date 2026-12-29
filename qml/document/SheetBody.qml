@@ -149,6 +149,7 @@ Item {
         contentWidth: paper.fullWidth
         contentHeight: paper.fullHeight + motion.reserved
 
+        SaveMenu { document: body.document }
         Item {
             width: paper.fullWidth
             height: paper.fullHeight + motion.size
@@ -177,9 +178,14 @@ Item {
                 visible: height > 0
                 place: body.shown.name
                 content: body.shown.input
-                copied: body.shown.text
                 onFullHeightChanged: motion.fullSize = fullHeight
                 Component.onCompleted: motion.fullSize = fullHeight
+
+                CopyButton {
+                    objectName: "copy"
+                    width: parent.width / 4
+                    copied: body.shown.text
+                }
             }
         }
     }

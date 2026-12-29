@@ -4,7 +4,10 @@ pub mod fingers;
 pub mod kind;
 pub mod layers;
 pub mod limits;
+pub mod room;
 pub mod tiles;
+pub mod typing;
 
 pub use kind::DocumentKind;
 pub use limits::Limits;
+pub use room::Room;

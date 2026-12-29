@@ -53,6 +53,10 @@ pub fn used() -> i64 {
     USED.load(Ordering::Relaxed)
 }
 
+pub fn used_bytes() -> u64 {
+    u64::try_from(used()).unwrap_or(0)
+}
+
 pub fn is_exhausted() -> bool {
     *EXHAUSTED.lock().unwrap_or_else(PoisonError::into_inner)
 }

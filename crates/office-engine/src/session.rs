@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::disk::SaveProblem;
+use crate::saving::{quietly, Loss, Saver};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::TextView;
+use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
 use std::sync::Arc;
+use wordcraft_engine::doc::Document;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -50,12 +50,18 @@ pub enum Change {
         cell: String,
         input: String,
     },
+    Undo,
+    Redo,
+    Text(TextStep),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Saved {
-    pub original: Arc<[u8]>,
-    pub written: Vec<u8>,
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Refusal(pub String);
+
+impl Refusal {
+    pub(crate) fn from_engine(error: impl Display) -> Refusal {
+        Refusal(error.to_string())
+    }
 }
 
 enum Open {
@@ -73,6 +79,8 @@ impl Open {
                 let document = wordcraft_engine::io::open_bytes(name, bytes).map_err(|e| failed(&e))?;
                 let mut session = wordcraft_engine::Session::new(document);
                 session.view.proofing = false;
+                session.prefs.autocorrect.enabled = false;
+                session.prefs.paste_adjusts_spacing = false;
                 session.view.mode = wordcraft_layout::ViewMode::Web;
                 Open::Text(Box::new(session))
             }
@@ -102,6 +110,77 @@ impl Open {
         }
         .ok_or(Failure::Refused)
     }
+
+    fn version(&self) -> Result<Version, Failure> {
+        Ok(match self {
+            Open::Text(session) => Version::Text(session.rev(), Box::new(session.doc.clone())),
+            Open::Book(session) => Version::Book(workbook(session)?),
+            Open::Slides(_) => Version::Slides,
+        })
+    }
+
+    fn mark(&self) -> Result<Mark, Failure> {
+        Ok(match self {
+            Open::Text(session) => Mark::Text {
+                edits: session.rev(),
+                width: session.view.web_width,
+            },
+            Open::Book(session) => Mark::Book(workbook(session)?),
+            Open::Slides(_) => Mark::Slides,
+        })
+    }
+
+    fn content(&mut self, limits: Limits) -> Result<Content, Failure> {
+        Ok(match self {
+            Open::Text(session) => {
+                let layout = session.layout();
+                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+            }
+            Open::Book(session) => Content::Book(BookView::new(workbook(session)?, limits.cell_characters)),
+            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
+        })
+    }
+
+    fn history(&self) -> (bool, bool) {
+        match self {
+            Open::Text(session) => (session.can_undo(), session.can_redo()),
+            Open::Book(session) => session.doc().map_or((false, false), |document| {
+                (!document.undo.is_empty(), !document.redo.is_empty())
+            }),
+            Open::Slides(_) => (false, false),
+        }
+    }
+
+    fn run(&mut self, command: &str) -> Result<(), Refusal> {
+        match self {
+            Open::Text(session) => session
+                .run_ime(command, &json!({}))
+                .map_err(Refusal::from_engine)?,
+            Open::Book(session) => session
+                .execute(command, json!({}))
+                .map_err(Refusal::from_engine)?,
+            Open::Slides(_) => return Err(Refusal::default()),
+        };
+        Ok(())
+    }
+
+    fn set_cell(&mut self, page: usize, cell: &str, input: &str) -> Result<(), Refusal> {
+        let Open::Book(session) = self else {
+            return Err(Refusal::default());
+        };
+        let book = workbook(session).map_err(|_| Refusal::default())?;
+        let sheet = BookView::new(book, 0)
+            .sheet_index(page)
+            .ok_or_else(Refusal::default)?;
+        let input = json!({"sheet": sheet, "cell": cell, "input": input});
+        session.execute("cell.set", input).map_err(Refusal::from_engine)?;
+        Ok(())
+    }
+}
+
+fn workbook(session: &gridcraft_engine::Session) -> Result<Arc<gridcraft_engine::model::Workbook>, Failure> {
+    let document = session.doc().map_err(|_| Failure::Damaged)?;
+    Ok(Arc::clone(&document.wb))
 }
 
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
@@ -109,51 +188,76 @@ pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
 }
 
 pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure> {
-    Session::from_bytes(name, bytes.to_vec(), limits)?.view()
+    let usual = keep::transitional(bytes);
+    Session::from_bytes(name, usual.as_deref().unwrap_or(bytes), limits)?.view()
 }
 
 pub(crate) struct Session {
     open: Open,
-    original: Arc<[u8]>,
+    writer: Writer,
+    saved: Version,
     limits: Limits,
+    shown: Option<(Mark, Arc<Content>)>,
     revision: u64,
+    last_step: u64,
 }
 
-pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
-    let about = std::fs::metadata(path).map_err(|_| Failure::Unreadable)?;
-    if !about.is_file() {
-        return Err(Failure::Unreadable);
+enum Mark {
+    Text { edits: u64, width: f32 },
+    Book(Arc<gridcraft_engine::model::Workbook>),
+    Slides,
+}
+
+impl Mark {
+    fn same(&self, other: &Mark) -> bool {
+        match (self, other) {
+            (Mark::Text { edits, width }, Mark::Text { edits: e, width: w }) => edits == e && width == w,
+            (Mark::Book(book), Mark::Book(other)) => Arc::ptr_eq(book, other),
+            _ => matches!((self, other), (Mark::Slides, Mark::Slides)),
+        }
     }
-    if about.len() > most {
-        return Err(Failure::TooLarge);
+}
+
+enum Version {
+    Text(u64, Box<Document>),
+    Book(Arc<gridcraft_engine::model::Workbook>),
+    Slides,
+}
+
+impl Version {
+    fn is_of(&mut self, open: &Open) -> bool {
+        match (self, open) {
+            (Version::Text(edits, saved), Open::Text(session)) => {
+                let same = *edits == session.rev() || same_document(saved, &session.doc);
+                if same {
+                    *edits = session.rev();
+                }
+                same
+            }
+            (Version::Book(saved), Open::Book(session)) => session
+                .doc()
+                .is_ok_and(|document| Arc::ptr_eq(saved, &document.wb)),
+            _ => true,
+        }
     }
-    let mut bytes = Vec::with_capacity(usize::try_from(about.len()).unwrap_or(0));
-    let file = File::open(path).map_err(|_| Failure::Unreadable)?;
-    file.take(most + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Failure::Unreadable)?;
-    if bytes.len() as u64 > most {
-        return Err(Failure::TooLarge);
-    }
-    Ok(bytes)
+}
+
+fn same_document(one: &Document, other: &Document) -> bool {
+    let shared = one.body.iter().zip(&other.body).all(|(a, b)| Arc::ptr_eq(a, b));
+    one.body.len() == other.body.len() && shared && one == other
 }
 
 impl Session {
-    pub fn open(path: &Path, limits: Limits) -> Result<Session, Failure> {
-        let name = path
-            .file_name()
-            .map(std::ffi::OsStr::to_string_lossy)
-            .unwrap_or_default();
-        DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
-        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)
-    }
-
-    pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
+    pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits) -> Result<Session, Failure> {
+        let open = Open::from_bytes(name, bytes)?;
         Ok(Session {
-            open: Open::from_bytes(name, &bytes)?,
-            original: bytes.into(),
+            saved: open.version()?,
+            open,
+            writer: Writer::default(),
             limits,
+            shown: None,
             revision: 0,
+            last_step: 0,
         })
     }
 
@@ -170,64 +274,80 @@ impl Session {
     }
 
     pub fn view(&mut self) -> Result<View, Failure> {
-        self.revision += 1;
-        let content = match &mut self.open {
-            Open::Text(session) => {
-                let layout = session.layout();
-                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+        let mark = self.open.mark()?;
+        let known = self.shown.take().filter(|(shown, _)| shown.same(&mark));
+        let content = match known {
+            Some((_, content)) => content,
+            None => {
+                self.revision += 1;
+                Arc::new(self.open.content(self.limits)?)
             }
-            Open::Book(session) => {
-                let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);
-                Content::Book(BookView::new(book, self.limits.cell_characters))
+        };
+        self.shown = Some((mark, Arc::clone(&content)));
+        let (can_undo, can_redo) = self.open.history();
+        let passage = match (&self.open, content.as_ref()) {
+            (Open::Text(session), Content::Text(text)) => {
+                Some(Passage::new(session, text, self.writer.composed()))
             }
-            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
+            _ => None,
         };
-        Ok(View::new(self.revision, content))
-    }
-
-    pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
-        let Change::Cell { page, cell, input } = change;
-        let Open::Book(session) = &mut self.open else {
-            return Err(Failure::Refused);
-        };
-        let book = Arc::clone(&session.doc().map_err(|_| Failure::Refused)?.wb);
-        let sheet = BookView::new(book, 0)
-            .sheet_index(*page)
-            .ok_or(Failure::Refused)?;
-        let input = json!({"sheet": sheet, "cell": cell, "input": input});
-        session
-            .execute("cell.set", input)
-            .map(drop)
-            .map_err(|_| Failure::Refused)
-    }
-
-    pub fn save(&self) -> Result<Saved, Failure> {
-        Ok(Saved {
-            original: Arc::clone(&self.original),
-            written: self.open.to_bytes()?,
+        Ok(View {
+            revision: self.revision,
+            last_step: self.last_step,
+            can_undo,
+            can_redo,
+            unsaved: !self.saved.is_of(&self.open),
+            content,
+            passage,
         })
+    }
+
+    pub fn step(&mut self, number: u64, change: &Change) -> Result<(), Refusal> {
+        self.last_step = number;
+        match change {
+            Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
+            Change::Undo => self.run("edit.undo"),
+            Change::Redo => self.run("edit.redo"),
+            Change::Text(step) => match &mut self.open {
+                Open::Text(session) => self.writer.step(session, step),
+                Open::Book(_) | Open::Slides(_) => Err(Refusal::default()),
+            },
+        }
+    }
+
+    fn run(&mut self, command: &str) -> Result<(), Refusal> {
+        self.writer = Writer::default();
+        self.open.run(command)
+    }
+
+    pub fn save(&mut self, saver: &mut Saver, over_changes: bool) -> Result<Vec<Loss>, SaveProblem> {
+        let edited = quietly(|| Some((self.open.to_bytes().ok()?, self.open.version().ok()?)));
+        let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
+        let lost = saver.save(edited, over_changes)?;
+        self.saved = version;
+        Ok(lost)
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_file_is_read_up_to_the_limit() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("five");
-        std::fs::write(&path, b"12345").unwrap();
-        assert_eq!(read(&path, 5).as_deref(), Ok(&b"12345"[..]));
-        assert_eq!(read(&path, 4), Err(Failure::TooLarge));
-    }
-
-    #[test]
-    fn a_file_longer_than_it_says_is_refused_too() {
-        let path = Path::new("/proc/self/status");
-        assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
-        assert_eq!(read(path, 10), Err(Failure::TooLarge));
-        assert!(read(path, 1 << 20).unwrap().len() > 10);
+    fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {
+        let bytes = include_bytes!("../../../tests/documents/letter.docx");
+        let mut session = Session::from_bytes("letter.docx", bytes, Limits::for_memory(0)).unwrap();
+        assert!(!session.view().unwrap().unsaved);
+        let Open::Text(letter) = &mut session.open else {
+            panic!("a letter is text");
+        };
+        letter.run_ime("text.insert", &json!({"text": "x"})).unwrap();
+        assert!(session.view().unwrap().unsaved);
+        session.step(1, &Change::Undo).unwrap();
+        assert!(!session.view().unwrap().unsaved);
+        session.step(2, &Change::Redo).unwrap();
+        assert!(session.view().unwrap().unsaved);
     }
 
     #[test]

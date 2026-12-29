@@ -6,18 +6,27 @@ MouseArea {
     id: handle
 
     property Item space
+    property GapMotion motion
+    property var area
+    property real zoom
     property bool above
+    property real grabX
+    property real grabY
 
-    signal grabbed()
     signal movedTo(real px, real py)
 
+    x: area ? area.x * zoom - width / 2 : 0
+    y: area ? motion.toView(area.y * zoom) + (above ? -height : area.height * zoom) : 0
     width: Theme.itemSizeSmall
     height: Theme.itemSizeSmall
     preventStealing: true
-    onPressed: grabbed()
+    onPressed: {
+        grabX = mouse.x - width / 2
+        grabY = above ? mouse.y - height : mouse.y
+    }
     onPositionChanged: {
         var point = mapToItem(space, mouse.x, mouse.y)
-        movedTo(point.x, point.y + height * (above ? 0.7 : -0.7))
+        movedTo(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
     }
 
     Rectangle {

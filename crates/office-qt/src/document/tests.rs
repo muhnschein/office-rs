@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use super::*;
+use office_core::Limits;
+use office_engine::{view_of, Failure};
+use qmetaobject::QObjectBox;
+
+fn open_letter() -> QObjectBox<Document> {
+    let document = QObjectBox::new(Document::default());
+    document.pinned().get_or_create_cpp_object();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/letter.docx");
+    let view = view_of(
+        "letter.docx",
+        &std::fs::read(path).unwrap(),
+        Limits::for_meminfo(""),
+    )
+    .unwrap();
+    document.pinned().borrow_mut().setPath(path.into());
+    document.pinned().borrow_mut().setLayoutWidth(400.0);
+    document.pinned().borrow_mut().hear(News::Shown(Arc::new(view)));
+    document
+}
+
+#[test]
+fn a_letter_that_fails_after_a_tap_drops_the_held_keys_and_takes_no_more() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    let document = letter.borrow();
+    document.tap(1.0, 40.0);
+    assert!(document.write(Input::Typed("a".to_owned())));
+    assert!(document.isMoving() && document.isWorking());
+    letter.borrow_mut().hear(News::Failed(Failure::Damaged));
+    assert_eq!(document.status.to_string(), FAILED);
+    assert!(!document.isMoving() && !document.isWorking());
+    assert!(!document.write(Input::Typed("b".to_owned())));
+    assert_eq!(document.typing().text(), "");
+    assert_eq!(document.undo(), 0);
+}
+
+#[test]
+fn a_view_older_than_the_newest_key_does_not_answer_the_keyboard() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    let document = letter.borrow();
+    let before = document.typing().text();
+    let shown = desk::view(document.number).unwrap();
+    document.write(Input::Typed("a".to_owned()));
+    letter.borrow_mut().hear(News::Shown(shown));
+    assert_eq!(document.typing().text(), format!("a{before}"));
+}

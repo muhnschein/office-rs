@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::{desk, heap};
+mod saving;
+
+use crate::{desk, heap, text};
+use office_core::tiles::Area;
+use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
-use office_engine::{Engine, Job, Line, News, Place, Request, Spot, View};
+use office_engine::{
+    Change, Engine, Job, Line, Mark, News, Place, Refusal, Request, Spot, TextStep, View, Writing,
+};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
-use std::cell::RefCell;
+use std::cell::{Cell, Ref, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,6 +38,43 @@ pub struct Document {
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
     changed: qt_signal!(),
+    lastStep: qt_property!(i32; NOTIFY stepped),
+    canUndo: qt_property!(bool; NOTIFY stepped),
+    canRedo: qt_property!(bool; NOTIFY stepped),
+    writing: qt_property!(bool; NOTIFY stepped),
+    selecting: qt_property!(bool; NOTIFY stepped),
+    moving: qt_property!(bool; READ isMoving NOTIFY stepped),
+    caret: qt_property!(QVariantMap; NOTIFY stepped),
+    start: qt_property!(QVariantMap; NOTIFY stepped),
+    end: qt_property!(QVariantMap; NOTIFY stepped),
+    composed: qt_property!(QVariantList; NOTIFY stepped),
+    look: qt_property!(QVariantMap; NOTIFY stepped),
+    stepped: qt_signal!(),
+    lostWord: qt_signal!(),
+    working: qt_property!(bool; READ isWorking NOTIFY workingChanged),
+    workingChanged: qt_signal!(),
+    answered: qt_signal!(step: i32, problem: QString),
+    undo: qt_method!(fn(&self) -> i32),
+    redo: qt_method!(fn(&self) -> i32),
+    changeCell: qt_method!(fn(&self, page: i32, cell: QString, input: QString) -> i32),
+    tap: qt_method!(fn(&self, x: f64, y: f64)),
+    holdWord: qt_method!(fn(&self, x: f64, y: f64)),
+    stretch: qt_method!(fn(&self, x: f64, y: f64)),
+    grab: qt_method!(fn(&self, end: bool)),
+    drag: qt_method!(fn(&self, x: f64, y: f64)),
+    letGo: qt_method!(fn(&self)),
+    paste: qt_method!(fn(&self, text: QString)),
+    erase: qt_method!(fn(&self)),
+    format: qt_method!(fn(&self, name: QString, value: QString)),
+    marks: qt_method!(fn(&self, from: f64, to: f64) -> QVariantList),
+    selectedText: qt_method!(fn(&self) -> QString),
+    styles: qt_method!(fn(&self) -> QVariantList),
+    unsaved: qt_property!(bool; READ isUnsaved NOTIFY savingChanged),
+    saving: qt_property!(bool; NOTIFY savingChanged),
+    savingChanged: qt_signal!(),
+    saved: qt_signal!(problem: QString, lost: QVariantList),
+    save: qt_method!(fn(&mut self)),
+    saveOver: qt_method!(fn(&mut self)),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -40,8 +83,14 @@ pub struct Document {
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
     marked: qt_method!(fn(&self, name: i32) -> QVariantMap),
-    marks: BTreeMap<i32, Spot>,
+    places: BTreeMap<i32, Mark>,
     engine: Option<Engine>,
+    sent: Cell<u64>,
+    done: Cell<u64>,
+    worked: Cell<bool>,
+    typing: RefCell<Typing<Change>>,
+    edited: bool,
+    told_unsaved: Cell<bool>,
 }
 
 impl Document {
@@ -89,6 +138,7 @@ impl Document {
             width: self.layoutWidth,
             limits,
             on_start: heap::limit_this_thread,
+            heap_used: heap::used_bytes,
         };
         self.status = OPENING.into();
         self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
@@ -103,20 +153,201 @@ impl Document {
         match news {
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
-            News::Changed(..) | News::Saved(_) => {}
+            News::Answered(step, answer) => self.settle(step, answer),
+            News::Saved(outcome) => self.end_saving(outcome),
         }
+    }
+
+    fn undo(&self) -> i32 {
+        self.send(Change::Undo)
+    }
+
+    fn redo(&self) -> i32 {
+        self.send(Change::Redo)
+    }
+
+    fn changeCell(&self, page: i32, cell: QString, input: QString) -> i32 {
+        self.send(Change::Cell {
+            page: usize::try_from(page).unwrap_or(usize::MAX),
+            cell: cell.to_string(),
+            input: input.to_string(),
+        })
+    }
+
+    fn tap(&self, x: f64, y: f64) {
+        self.touch(x, y, TextStep::Caret);
+    }
+
+    fn holdWord(&self, x: f64, y: f64) {
+        self.touch(x, y, TextStep::Word);
+    }
+
+    fn stretch(&self, x: f64, y: f64) {
+        self.touch(x, y, TextStep::Stretch);
+    }
+
+    fn grab(&self, end: bool) {
+        self.send(Change::Text(TextStep::Grab { end }));
+    }
+
+    fn drag(&self, x: f64, y: f64) {
+        self.touch(x, y, TextStep::Drag);
+    }
+
+    fn letGo(&self) {
+        self.send(Change::Text(TextStep::Drop));
+    }
+
+    fn paste(&self, text: QString) {
+        self.send(Change::Text(TextStep::Paste(text.to_string())));
+    }
+
+    fn erase(&self) {
+        self.send(Change::Text(TextStep::Erase));
+    }
+
+    fn format(&self, name: QString, value: QString) {
+        if let Some(format) = text::format(&name.to_string(), value.to_string()) {
+            self.send(Change::Text(TextStep::Format(format)));
+        }
+    }
+
+    fn touch(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
+        let spot = desk::view(self.number).and_then(|view| view.spot(0, x, y));
+        if let Some(spot) = spot {
+            self.send(Change::Text(step(spot)));
+        }
+    }
+
+    fn send(&self, change: Change) -> i32 {
+        if self.writing {
+            return self.give(Input::Command(change));
+        }
+        let step = self.post(change);
+        self.tell_working();
+        step
+    }
+
+    fn post(&self, change: Change) -> i32 {
+        let step = self.sent.get() + 1;
+        let taken = self
+            .engine
+            .as_ref()
+            .is_some_and(|engine| engine.send(Job::Step(step, change)));
+        if !taken {
+            return 0;
+        }
+        self.sent.set(step);
+        whole(step)
+    }
+
+    fn post_all(&self, steps: Vec<Step<Change>>) -> i32 {
+        steps.into_iter().fold(0, |_, step| {
+            self.post(match step {
+                Step::Edit(edit) => Change::Text(TextStep::Edit(edit)),
+                Step::Command(change) => change,
+            })
+        })
+    }
+
+    fn give(&self, input: Input<Change>) -> i32 {
+        let was_moving = self.isMoving();
+        let steps = self.typing.borrow_mut().give(input);
+        let step = self.post_all(steps);
+        if self.isMoving() != was_moving {
+            self.stepped();
+        }
+        self.tell_working();
+        self.tell_lost_word();
+        step
+    }
+
+    pub fn write(&self, input: Input<Change>) -> bool {
+        if self.writing {
+            self.give(input);
+        }
+        self.writing
+    }
+
+    pub fn typing(&self) -> Ref<'_, Typing<Change>> {
+        self.typing.borrow()
+    }
+
+    fn isMoving(&self) -> bool {
+        self.typing.borrow().is_moving()
+    }
+
+    fn isWorking(&self) -> bool {
+        self.engine.is_some() && self.done.get() < self.sent.get()
+    }
+
+    fn tell_working(&self) {
+        let working = self.isWorking();
+        if self.worked.replace(working) != working {
+            self.workingChanged();
+        }
+        self.tell_unsaved();
+    }
+
+    fn tell_lost_word(&self) {
+        let lost = self.typing.borrow_mut().take_lost_word();
+        if lost {
+            self.lostWord();
+        }
+    }
+
+    fn settle(&mut self, step: u64, answer: Result<(), Refusal>) {
+        self.done.set(step);
+        self.tell_working();
+        let problem = match answer {
+            Ok(()) => String::new(),
+            Err(Refusal(reason)) if reason.is_empty() => "refused".to_owned(),
+            Err(Refusal(reason)) => reason,
+        };
+        self.answered(whole(step), problem.into());
     }
 
     fn show(&mut self, view: Arc<View>) {
         if self.status.to_string() == FAILED {
             return;
         }
+        let revision = whole(view.revision);
+        let new = revision != self.revision;
         self.status = READY.into();
-        self.revision = whole(view.revision);
+        self.revision = revision;
         self.pageCount = whole(view.page_count());
         self.firstPage = whole(view.first_page());
+        self.lastStep = whole(view.last_step);
+        self.canUndo = view.can_undo;
+        self.canRedo = view.can_redo;
+        self.edited = view.unsaved;
+        let steps = match view.writing() {
+            Some(writing) => self.follow(writing, view.last_step),
+            None => Vec::new(),
+        };
         desk::publish(self.number, view);
-        self.changed();
+        self.post_all(steps);
+        if new {
+            self.changed();
+        }
+        self.stepped();
+        self.tell_unsaved();
+        self.tell_lost_word();
+    }
+
+    fn follow(&mut self, writing: &Writing, last_step: u64) -> Vec<Step<Change>> {
+        self.writing = true;
+        self.selecting = writing.selecting;
+        self.caret = map(&writing.caret);
+        self.start = map(&writing.start);
+        self.end = map(&writing.end);
+        self.composed = maps(&writing.composed);
+        self.look = text::look(&writing.look);
+        if last_step == self.sent.get() {
+            self.typing.borrow_mut().adopt(&writing.paragraph)
+        } else {
+            Vec::new()
+        }
     }
 
     fn fail(&mut self, problem: &str) {
@@ -125,7 +356,14 @@ impl Document {
         self.status = FAILED.into();
         self.problem = problem.into();
         self.pageCount = 0;
+        self.writing = false;
+        self.selecting = false;
+        self.composed = QVariantList::default();
+        self.typing.replace(Typing::default());
         self.changed();
+        self.stepped();
+        self.tell_working();
+        self.give_up_saving();
     }
 
     fn pageWidth(&self, page: i32) -> f64 {
@@ -156,18 +394,32 @@ impl Document {
     }
 
     fn mark(&mut self, name: i32, page: i32, x: f64, y: f64) {
-        match self.on_page(page, |view, page| view.spot(page, x, y)) {
-            Some(spot) => self.marks.insert(name, spot),
-            None => self.marks.remove(&name),
+        match self.on_page(page, |view, page| view.mark(page, x, y)) {
+            Some(mark) => self.places.insert(name, mark),
+            None => self.places.remove(&name),
         };
     }
 
     fn marked(&self, name: i32) -> QVariantMap {
-        let find = |spot: &Spot| desk::view(self.number)?.point(spot);
-        match self.marks.get(&name).and_then(find) {
+        let find = |mark: &Mark| desk::view(self.number)?.point(mark);
+        match self.places.get(&name).and_then(find) {
             Some((x, y)) => QVariantMap::from([("x", QVariant::from(x)), ("y", y.into())]),
             None => QVariantMap::default(),
         }
+    }
+
+    fn marks(&self, from: f64, to: f64) -> QVariantList {
+        desk::view(self.number).map_or_else(QVariantList::default, |view| maps(&view.marks(from, to)))
+    }
+
+    pub fn selectedText(&self) -> QString {
+        desk::view(self.number)
+            .map_or_else(String::new, |view| view.selected_text())
+            .into()
+    }
+
+    fn styles(&self) -> QVariantList {
+        desk::view(self.number).map_or_else(QVariantList::default, |view| text::styles(view.styles()))
     }
 
     fn on_page<T: Default>(&self, page: i32, ask: impl FnOnce(&View, usize) -> T) -> T {
@@ -205,24 +457,25 @@ fn lines(lines: Vec<Line>) -> QVariantList {
     lines.into_iter().map(line).collect()
 }
 
+fn map(area: &Area) -> QVariantMap {
+    QVariantMap::from([
+        ("x", QVariant::from(area.x)),
+        ("y", area.y.into()),
+        ("width", area.width.into()),
+        ("height", area.height.into()),
+    ])
+}
+
+fn maps(areas: &[Area]) -> QVariantList {
+    areas.iter().map(|area| QVariant::from(map(area))).collect()
+}
+
 fn found(place: Place) -> QVariantMap {
-    let areas: QVariantList = place
-        .areas
-        .iter()
-        .map(|area| {
-            QVariant::from(QVariantMap::from([
-                ("x", QVariant::from(area.x)),
-                ("y", area.y.into()),
-                ("width", area.width.into()),
-                ("height", area.height.into()),
-            ]))
-        })
-        .collect();
     QVariantMap::from([
         ("name", QVariant::from(QString::from(place.name))),
         ("text", QString::from(place.text).into()),
         ("input", QString::from(place.input).into()),
-        ("areas", areas.into()),
+        ("areas", maps(&place.areas).into()),
         ("turned", place.turned.into()),
     ])
 }
@@ -234,9 +487,17 @@ fn deliver(number: i32, news: News) {
     }
 }
 
+pub fn with<T>(number: i32, ask: impl FnOnce(&Document) -> T) -> Option<T> {
+    let document = OPEN.with(|open| open.borrow().get(&number).cloned())?;
+    document.as_pinned().map(|document| ask(document.borrow()))
+}
+
 pub fn fail_all() {
     let open: Vec<QPointer<Document>> = OPEN.with(|open| open.borrow().values().cloned().collect());
     for document in open.iter().filter_map(QPointer::as_pinned) {
         document.borrow_mut().fail(OUT_OF_MEMORY);
     }
 }
+
+#[cfg(test)]
+mod tests;
