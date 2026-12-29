@@ -21,6 +21,9 @@ Item {
     readonly property int atOnce: Math.min(count, Math.ceil((flick.height + 2 * near) / (size(fit).y + labelHeight)) + 1)
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
+    property real placedAt
+    property var place: ({ x: 0, y: 0, slide: 0 })
+
     function size(zoom) {
         var open = document.revision > 0
         return {
@@ -31,6 +34,21 @@ Item {
 
     function at(y) {
         return Math.max(0, Math.min(count - 1, Math.floor(y / step)))
+    }
+
+    function remember() {
+        if (placedAt === fit)
+            place = pinch.toPaper(flick.contentX, flick.contentY)
+    }
+
+    function putBack() {
+        if (placedAt === fit)
+            return
+        var spot = pinch.toContent(place)
+        flick.contentX = Math.max(0, Math.min(spot.x, size(zoom).x - flick.width))
+        flick.contentY = Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
+        placedAt = fit
+        remember()
     }
 
     function top(slide) {
@@ -68,6 +86,9 @@ Item {
         interactive: !pinch.active
         contentWidth: body.enlarged > 1 ? body.slideWidth : width
         contentHeight: body.top(body.count)
+        onContentXChanged: body.remember()
+        onContentYChanged: body.remember()
+        onContentHeightChanged: body.putBack()
 
         Touch {
             objectName: "touch"

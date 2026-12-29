@@ -17,6 +17,7 @@ Item {
     property real startZoom
     property var held
     property var beside
+    property real seenAt
 
     signal stretched(real to)
     signal finished()
@@ -29,12 +30,14 @@ Item {
         held = toPaper(flick.contentX + px, flick.contentY + py)
         var place = toContent(held)
         beside = { x: flick.contentX + px - place.x, y: flick.contentY + py - place.y }
+        seenAt = place.y - flick.contentY
     }
 
     function keepUnder(px, py) {
         var place = toContent(held)
         flick.contentX = within(place.x + beside.x - px, flick.contentWidth - flick.width)
         flick.contentY = Math.max(0, Math.min(place.y + beside.y - py, flick.contentHeight - flick.height))
+        seenAt = place.y - flick.contentY
     }
 
     Fingers {

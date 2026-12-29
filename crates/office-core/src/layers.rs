@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::drawing::{Stamp, TileStore};
-use crate::tiles::{Area, Piece, Scene, Sight, Tile};
+use crate::tiles::{Area, Gap, Piece, Scene, Sight, Tile};
 
 const DRAW_LARGER_FROM: f64 = 1.6;
 const DRAW_SMALLER_FROM: f64 = 0.7;
@@ -20,7 +20,51 @@ fn zoom_to_draw(drawn: f64, live: f64, zooming: bool) -> f64 {
 #[derive(Clone, Copy, Debug)]
 struct Still {
     sight: Sight,
-    seen_from: (f64, f64),
+    from: (f64, f64),
+    zoom: f64,
+}
+
+impl Still {
+    fn grown(&self, now: &Sight) -> f64 {
+        now.zoom / self.zoom
+    }
+
+    fn moved(&self, now: &Sight) -> (f64, f64) {
+        let grown = self.grown(now);
+        (
+            now.window.x - self.from.0 * grown,
+            now.window.y - self.from.1 * grown,
+        )
+    }
+
+    fn sight(&self, now: &Sight) -> Sight {
+        let (grown, (dx, dy)) = (self.grown(now), self.moved(now));
+        let Sight {
+            page,
+            zoom,
+            window,
+            gap,
+        } = self.sight;
+        Sight {
+            page,
+            zoom: zoom * grown,
+            window: Area::new(
+                window.x * grown + dx,
+                window.y * grown + dy,
+                now.window.width,
+                now.window.height,
+            ),
+            gap: Gap {
+                at: gap.at * grown,
+                height: gap.height,
+            },
+        }
+    }
+
+    fn is_near(&self, now: &Sight) -> bool {
+        let (dx, dy) = self.moved(now);
+        dx.abs() < now.window.width / 2.0 && dy.abs() < now.window.height / 2.0
+    }
 }
 
 #[derive(Debug)]
@@ -39,34 +83,24 @@ impl<T> Layer<T> {
         }
     }
 
-    fn moved(&self, now: &Sight) -> (f64, f64) {
-        self.still.map_or((0.0, 0.0), |still| {
-            (now.window.x - still.seen_from.0, now.window.y - still.seen_from.1)
-        })
-    }
-
     fn sight(&self, now: &Sight) -> Sight {
-        let (dx, dy) = self.moved(now);
-        self.still.map_or(*now, |still| Sight {
-            window: still.sight.window.moved(dx, dy),
-            ..still.sight
-        })
+        self.still.map_or(*now, |still| still.sight(now))
     }
 
     fn scene(&self, now: &Sight) -> Scene {
         self.sight(now).scene(self.tiles.stamp().zoom)
     }
 
-    fn hold_still(&mut self, before: &Sight, window: &Area) {
+    fn hold_still(&mut self, before: &Sight, now: &Sight) {
         self.still = Some(Still {
             sight: self.sight(before),
-            seen_from: (window.x, window.y),
+            from: (now.window.x, now.window.y),
+            zoom: now.zoom,
         });
     }
 
     fn is_near(&self, now: &Sight) -> bool {
-        let (dx, dy) = self.moved(now);
-        dx.abs() < now.window.width / 2.0 && dy.abs() < now.window.height / 2.0
+        self.still.is_none_or(|still| still.is_near(now))
     }
 }
 
@@ -82,6 +116,7 @@ pub struct Layers<T> {
     front: Layer<T>,
     old: Vec<Layer<T>>,
     sight: Sight,
+    wrapped_in: u64,
 }
 
 impl<T> Default for Layers<T> {
@@ -90,6 +125,7 @@ impl<T> Default for Layers<T> {
             front: Layer::numbered(0),
             old: Vec::new(),
             sight: Sight::default(),
+            wrapped_in: 0,
         }
     }
 }
@@ -113,8 +149,9 @@ impl<T> Layers<T> {
             self.set_aside();
         }
         if wrapped_anew {
+            self.wrapped_in = revision;
             for layer in &mut self.old {
-                layer.hold_still(&self.sight, &sight.window);
+                layer.hold_still(&self.sight, &sight);
             }
         }
         self.front.tiles.show(Stamp { revision, page, zoom });
@@ -132,8 +169,9 @@ impl<T> Layers<T> {
         if !front.tiles.is_empty() {
             self.old.push(front);
         }
-        let too_many = self.old.len().saturating_sub(MOST_OLD_LAYERS);
-        self.old.drain(..too_many);
+        if self.old.len() > MOST_OLD_LAYERS {
+            self.old.remove(1);
+        }
     }
 
     pub fn wanted(&self, margin: f64) -> Vec<Tile> {
@@ -149,7 +187,7 @@ impl<T> Layers<T> {
     }
 
     pub fn put(&mut self, tile: Tile, stamp: Stamp, picture: T) -> bool {
-        self.front.tiles.put(tile, stamp, picture)
+        stamp.revision >= self.wrapped_in && self.front.tiles.put(tile, stamp, picture)
     }
 
     pub fn get_mut(&mut self, tile: Tile) -> Option<&mut T> {
