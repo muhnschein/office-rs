@@ -120,7 +120,12 @@ Item {
     }
 
     function checkNotes(page, body) {
-        var bottom = body.document.pageHeight(0) - 24
+        var gap = Find.named(body, "gap")
+        var bottom = body.document.pageHeight(0) - 44
+        body.hold(120 * body.zoom, bottom * body.zoom)
+        Find.named(body, "endHandle").movedTo(20 * body.zoom, 40 * body.zoom)
+        Find.same(gap.copied.indexOf("Its lamp") >= 0 && gap.copied.indexOf("\n") < 0, true, "last note reached from its middle")
+        body.drop()
         checkKept(body, "endHandle", [40, 40], [120, bottom])
         checkKept(body, "startHandle", [120, bottom], [20, 40])
     }
