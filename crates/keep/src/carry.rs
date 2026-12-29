@@ -272,7 +272,7 @@ impl Job<'_, '_> {
             Err(Error::Conflict) => weave.replace_root()?,
             other => other?,
         }
-        if weave.rough {
+        if weave.rough() {
             self.rough = true;
         }
         let new = weave.finish()?;

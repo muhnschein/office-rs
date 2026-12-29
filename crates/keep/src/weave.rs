@@ -37,9 +37,11 @@ pub struct Weave<'t> {
     root: BTreeMap<String, String>,
     pub coarse: bool,
     copies: Option<HashSet<u64>>,
+    shown: HashSet<String>,
+    redrawn: usize,
     next_effect: u32,
     saved: Load,
-    pub rough: bool,
+    rough: bool,
 }
 
 struct Kids {
@@ -70,7 +72,15 @@ const MARKS: &[&str] = &[
     "object",
 ];
 
-const UNSEEN: &[&str] = &["Fallback", "posOffset", "align", "pctWidth", "pctHeight"];
+const UNSEEN: &[&str] = &[
+    "Fallback",
+    "posOffset",
+    "align",
+    "pctWidth",
+    "pctHeight",
+    "pctPosHOffset",
+    "pctPosVOffset",
+];
 
 fn texts(tree: &Tree) -> Vec<(u64, u64)> {
     const STEP: u64 = 0x0100_0000_01b3;
@@ -214,6 +224,15 @@ fn shape_id(tree: &Tree, id: Id) -> Option<String> {
     Some(tree.attr_value(own).into_owned())
 }
 
+fn on_slide(tree: &Tree, id: Id) -> Option<String> {
+    let top = tree.parent(id).is_some_and(|p| tree.local(p) == "spTree");
+    shape_id(tree, id).filter(|_| top)
+}
+
+fn drawings(tree: &Tree) -> usize {
+    (0..tree.len()).filter(|id| tree.local(*id) == "drawing").count()
+}
+
 fn place(tree: &Tree, parent: Id, kid: Id) -> Option<Place> {
     crate::order::place(tree, parent, chosen(tree, kid))
 }
@@ -322,6 +341,8 @@ impl<'t> Weave<'t> {
             root: BTreeMap::new(),
             coarse: false,
             copies: None,
+            shown: (0..b.len()).filter_map(|id| on_slide(b, id)).collect(),
+            redrawn: 0,
             next_effect: top_effect(o).max(top_effect(n)),
             saved: Load::new(),
             rough: false,
@@ -330,6 +351,11 @@ impl<'t> Weave<'t> {
 
     pub fn same(&self) -> bool {
         self.hb[ROOT] == self.hn[ROOT]
+    }
+
+    pub fn rough(&self) -> bool {
+        let new = drawings(self.n).saturating_sub(drawings(self.b));
+        self.rough || self.redrawn > new
     }
 
     pub fn run(&mut self) -> Result<(), Error> {
@@ -778,6 +804,8 @@ impl<'t> Weave<'t> {
                 id = tree.below(id).end;
                 nested = true;
             } else {
+                self.rough |= on_slide(tree, id).is_some_and(|own| self.shown.contains(&own));
+                self.redrawn += usize::from(tree.local(id) == "drawing");
                 note_prefixes(tree, id, &mut used);
                 self.translate(id, &mut edits)?;
                 id += 1;
@@ -822,8 +850,7 @@ impl<'t> Weave<'t> {
     }
 
     pub fn remember(&mut self, o: Id, b: Id, depth: usize) {
-        let same =
-            self.o.name_key(o) == self.b.name_key(b) && self.text_o[o] == self.text_b[b] && self.agree(o, b);
+        let same = kin(self.o, o, self.b, b) && self.text_o[o] == self.text_b[b] && self.agree(o, b);
         if same && self.portable(o) {
             self.moved.entry(self.hb[b]).or_insert(o);
         }
@@ -1027,7 +1054,7 @@ impl<'t> Weave<'t> {
         for (j, to) in kids.o_of_b.iter().enumerate().filter(|(j, _)| !kids.kept[*j]) {
             if let Some(i) = to {
                 let small = self.b.below(kids.b[j]).len() <= MAX_MOVED;
-                self.remember(kids.o[*i], kids.b[j], if small { 3 } else { 0 });
+                self.remember(kids.o[*i], kids.b[j], if small { 6 } else { 0 });
             }
         }
     }
@@ -1085,13 +1112,13 @@ impl<'t> Weave<'t> {
     }
 
     pub fn node_or_replace(&mut self, o: Id, b: Option<Id>, n: Id) -> Result<(), Error> {
-        let (edits, rough) = (self.edits.len(), self.rough);
+        let (edits, rough, redrawn) = (self.edits.len(), self.rough, self.redrawn);
         let below = self.fill.split_off(&o);
         let mut done = self.node(o, b, n);
         if done == Err(Error::Conflict) {
             self.edits.truncate(edits);
             self.fill.split_off(&o);
-            self.rough = rough;
+            (self.rough, self.redrawn) = (rough, redrawn);
             done = self.renew(o, b, n);
         }
         self.fill.extend(below);
