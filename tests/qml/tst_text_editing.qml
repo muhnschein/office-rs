@@ -93,10 +93,24 @@ ApplicationWindow {
     function tapWord() {
         Find.same(Find.named(body, "strip").shown, false, "undo strip while reading")
         Find.same(Find.named(body, "caret").visible, false, "caret while reading")
-        send(function() { body.tap(40 * body.zoom, 40 * body.zoom) })
+        var touch = Find.named(body, "touch")
+        var word = 40 * body.zoom
+        touch.press(word, word)
+        touch.hold(word, word + 2 * Theme.startDragDistance)
+        touch.release(word, word + 2 * Theme.startDragDistance)
+        Find.same(file.moving, false, "text asked for anything by a slow swipe")
+        send(function() {
+            touch.press(word, word)
+            touch.release(word, word)
+        })
     }
 
     function caretStands() {
+        var header = Find.named(body, "header")
+        var strip = Find.named(body, "strip")
+        Find.same(Find.named(body, "flick").y, header.height, "top of the text below the title")
+        Find.same(strip.y >= 0 && strip.y + strip.height <= header.height, true, "undo beside the title")
+        Find.same(header.leftMargin, strip.x + strip.width, "room for the title beside undo")
         var handle = Find.named(body, "caretHandle")
         var keys = Find.named(body, "keys")
         Find.same(keys.focus, true, "keyboard's focus after a tap")

@@ -26,7 +26,7 @@ Requires:   sailfishsilica-qt5 >= 0.10.9
 
 %description
 office-rs opens text documents, spreadsheets and presentations. This early
-version shows them and copies from them; it can't change them yet.
+version shows them and copies from them, and changes text documents.
 
 %prep
 %setup -q -n %{name}-%{version}

@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing in UI yet; engine side already takes cell changes and saves.
+Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx. No cell or slide editing in UI yet; engine side already takes cell changes and saves.
 
 ## How a file gets on screen
 
@@ -16,10 +16,29 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing
 - After each job it publishes a `View`: finished layout or workbook, never changed again, rising `revision`. Interface asks the last `View` for sizes, words, cells; never waits for the engine.
 - `PageView` (QML item, as large as the visible part) cuts the page into 512 px tiles. Two drawing threads (`Painter`) paint wanted tiles from the `View`, nearest first. Old tile stays until its replacement arrives.
 - Gap (tools open in the page): `PageView` moves tiles below `gapAt` down by `gapHeight` itself; nothing is painted again.
-- Text: wordcraft's `Web` view, one long page as wide as the screen. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
+- Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
+Row without saved height grows with its text's size, but not for merged cells (gridcraft's rule): large title in a merged cell can be cut off. Excel saves heights; files made by other programs often don't.
+
 Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
+
+## Editing
+
+Shared by text, sheets, slides:
+
+- Interface numbers every change: `Job::Step(number, Change)`. Engine answers each number once (`News::Answered`), also refused ones; waiting steps are taken together, one `View` for all. `View.last_step` = newest step in it. No confirmation → interface knows its view is old.
+- `View.revision` rises only when drawn content changed; caret and selection moves don't repaint tiles. QML: `changed` = revision, status, pages; `stepped` = every view.
+- Undo, Redo = steps like others. Letters typed in one go = one undo step, each Backspace its own; tap ends it.
+- `dragging` body → no swipe back.
+
+Text:
+
+- `KeyTarget` (QML item, `office-qt/src/keyboard.rs`) = input method's partner. Keyboard asks for text around caret synchronously, engine is on another thread: so `office_core::typing::Typing` keeps copy of caret's paragraph, applies keys to it at once, sends them on. UTF-16 units toward keyboard, code points toward engine.
+- After tap or command, copy is old: keys wait there until engine answered. Composed word that lost its place → `lostWord`, keyboard starts anew.
+- Word being composed is in the engine's text already, underlined in page.
+- Selection's tools open in gap below last selected line; keyboard and gap never together. Handles: finger's offset kept, line above finger; drag to edge scrolls.
+- Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
 ## Limits
 

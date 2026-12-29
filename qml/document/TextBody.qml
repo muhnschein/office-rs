@@ -13,7 +13,7 @@ Item {
     readonly property bool selecting: document.writing && document.selecting
     readonly property bool dragging: startHandle.pressed || endHandle.pressed || caretHandle.pressed || touch.holding
     readonly property real band: Screen.height / Math.max(0.01, zoom)
-    readonly property int firstBand: Math.floor((flick.contentY - header.height) / Screen.height) - 1
+    readonly property int firstBand: Math.floor(flick.contentY / Screen.height) - 1
     readonly property var marks: selecting && document.start && document.end
                                  ? document.marks(firstBand * band, (firstBand + 3) * band) : []
     readonly property var heldEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
@@ -60,10 +60,10 @@ Item {
 
     function pull(px, py) {
         follow(px, py)
-        var y = header.height + py - flick.contentY
+        var y = py - flick.contentY
         scroller.px = px
         scroller.py = py
-        scroller.speed = y < strip.height + Theme.itemSizeLarge ? -1 : y > flick.height - Theme.itemSizeLarge ? 1 : 0
+        scroller.speed = y < Theme.itemSizeLarge ? -1 : y > flick.height - Theme.itemSizeLarge ? 1 : 0
     }
 
     function grab(end) {
@@ -121,8 +121,8 @@ Item {
             return
         seeking = false
         var box = selecting ? document.end : document.caret
-        var top = header.height + motion.toView(box.y * zoom) - Theme.paddingMedium - strip.height
-        var bottom = header.height + motion.toView((box.y + box.height) * zoom) + Theme.itemSizeSmall
+        var top = motion.toView(box.y * zoom) - Theme.paddingMedium
+        var bottom = motion.toView((box.y + box.height) * zoom) + Theme.itemSizeSmall
         var y = Math.min(top, Math.max(flick.contentY, bottom - flick.height))
         flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
     }
@@ -148,61 +148,60 @@ Item {
         onLostWord: Qt.inputMethod.reset()
     }
 
-    EditStrip {
-        id: strip
+    SilicaFlickable {
+        objectName: "pulley"
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: height
 
-        objectName: "strip"
-        document: body.document
-        writing: body.writing
-        onUsed: body.seeking = true
-    }
+        SaveMenu { document: body.document }
+        PageHeader {
+            id: header
 
-    Paper {
-        id: paper
-
-        anchors {
-            fill: parent
-            topMargin: strip.height
+            objectName: "header"
+            leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
+            title: body.title
         }
-        document: body.document
-        zoom: body.zoom
-        viewY: flick.contentY - header.height + strip.height
-        gapAt: motion.at
-        gapSize: motion.size
-    }
+        EditStrip {
+            id: strip
 
-    Item {
-        anchors.fill: paper
-        clip: true
+            objectName: "strip"
+            x: Theme.itemSizeSmall
+            y: header.topMargin + (header.titleHeight - height) / 2
+            document: body.document
+            writing: body.writing
+            onUsed: body.seeking = true
+        }
+        Paper {
+            id: paper
 
+            anchors.fill: flick
+            document: body.document
+            zoom: body.zoom
+            viewY: flick.contentY
+            gapAt: motion.at
+            gapSize: motion.size
+        }
         SilicaFlickable {
             id: flick
 
             objectName: "flick"
-            y: -strip.height
-            width: body.width
-            height: body.height
-            contentHeight: header.height + paper.fullHeight + motion.reserved
+            anchors {
+                top: header.bottom
+                bottom: parent.bottom
+            }
+            width: parent.width
+            clip: true
+            contentHeight: paper.fullHeight + motion.reserved
             onHeightChanged: body.reveal()
 
-            SaveMenu {
-                document: body.document
-            }
-
-            PageHeader {
-                id: header
-
-                opacity: strip.shown ? 0 : 1
-                title: body.title
-            }
             Item {
                 id: space
 
-                y: header.height
                 width: parent.width
                 height: paper.fullHeight + motion.size
 
-                MouseArea {
+                Touch {
                     id: touch
 
                     property bool holding
@@ -217,16 +216,13 @@ Item {
                     objectName: "touch"
                     anchors.fill: parent
                     preventStealing: holding
-                    onPressed: {
-                        var now = mapToItem(body, mouse.x, mouse.y)
+                    onTapped: body.tap(px, py)
+                    onHeld: {
+                        var now = mapToItem(body, px, py)
                         from = Qt.point(now.x, now.y)
                         stretching = false
+                        holding = body.hold(px, py)
                     }
-                    onClicked: {
-                        if (!hasMoved(mouse.x, mouse.y))
-                            body.tap(mouse.x, mouse.y)
-                    }
-                    onPressAndHold: holding = body.hold(mouse.x, mouse.y)
                     onPositionChanged: {
                         stretching = stretching || holding && hasMoved(mouse.x, mouse.y)
                         if (stretching)
@@ -343,9 +339,8 @@ Item {
 
         objectName: "motion"
         flick: flick
-        offset: header.height
-        inset: strip.height + Theme.itemSizeMedium
-        room: Math.max(flick.height, body.width > Screen.width ? Screen.width : Screen.height)
+        inset: Theme.itemSizeMedium
+        room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
         onMovingChanged: body.reveal()
     }

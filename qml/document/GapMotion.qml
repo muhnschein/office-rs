@@ -6,7 +6,6 @@ Item {
     id: motion
 
     property Item flick
-    property real offset
     property real paperHeight
     property real fullSize
     property real at
@@ -51,7 +50,7 @@ Item {
     }
 
     function lowestView() {
-        return offset + at + fullSize + Theme.paddingLarge - room
+        return at + fullSize + Theme.paddingLarge - room
     }
 
     function moveTo(cut) {
@@ -60,7 +59,7 @@ Item {
         if (!open || Math.abs(cut - at) < 1)
             return
         at = cut
-        var target = Math.max(0, lowestView(), Math.min(flick.contentY, offset + at - inset))
+        var target = Math.max(0, lowestView(), Math.min(flick.contentY, at - inset))
         if (moving)
             run(fullSize, target)
         else
@@ -83,8 +82,8 @@ Item {
 
     function shut(keepBelow) {
         open = false
-        var hidden = Math.max(0, Math.min(size, flick.contentY - offset - at))
-        var last = Math.max(0, offset + paperHeight - flick.height)
+        var hidden = Math.max(0, Math.min(size, flick.contentY - at))
+        var last = Math.max(0, paperHeight - flick.height)
         var target = flick.contentY - (keepBelow ? size : hidden)
         run(0, Math.max(0, Math.min(last, target)))
     }

@@ -349,4 +349,24 @@ mod tests {
         session.step(2, &Change::Redo).unwrap();
         assert!(session.view().unwrap().unsaved);
     }
+
+    #[test]
+    fn every_failure_has_the_name_the_page_asks_for() {
+        let page = include_str!("../../../qml/pages/DocumentPage.qml");
+        for failure in [
+            Failure::Unknown,
+            Failure::Unreadable,
+            Failure::TooLarge,
+            Failure::Locked,
+        ] {
+            assert!(
+                page.contains(&format!("case \"{}\":", failure.name())),
+                "{failure:?}"
+            );
+        }
+        assert_eq!(
+            (Failure::Damaged.name(), Failure::Refused.name()),
+            ("damaged", "refused")
+        );
+    }
 }

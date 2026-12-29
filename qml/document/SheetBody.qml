@@ -188,10 +188,9 @@ Item {
             width: paper.fullWidth
             height: paper.fullHeight + motion.size
 
-            MouseArea {
+            Touch {
                 id: touch
 
-                property real pressX
                 property bool leftwards
 
                 objectName: "touch"
@@ -199,10 +198,9 @@ Item {
                 onPressed: {
                     grid.locked = Flickable.HorizontalAndVerticalFlick
                     leftwards = false
-                    pressX = mouse.x
                 }
                 onPositionChanged: leftwards = mouse.x < pressX
-                onClicked: body.tap(mouse.x, mouse.y)
+                onTapped: body.tap(px, py)
             }
             Rectangle {
                 visible: !!body.area

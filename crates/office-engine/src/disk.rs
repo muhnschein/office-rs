@@ -226,4 +226,21 @@ mod tests {
         assert_eq!(SaveProblem::Changed.name(), "changed");
         assert_eq!(SaveProblem::Refused.name(), "refused");
     }
+
+    #[test]
+    fn a_file_is_read_up_to_the_limit() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("five");
+        std::fs::write(&path, b"12345").unwrap();
+        assert_eq!(read(&path, 5).unwrap().1, b"12345");
+        assert_eq!(read(&path, 4).err(), Some(Failure::TooLarge));
+    }
+
+    #[test]
+    fn a_file_longer_than_it_says_is_refused_too() {
+        let path = Path::new("/proc/self/status");
+        assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
+        assert_eq!(read(path, 10).err(), Some(Failure::TooLarge));
+        assert!(read(path, 1 << 20).unwrap().1.len() > 10);
+    }
 }

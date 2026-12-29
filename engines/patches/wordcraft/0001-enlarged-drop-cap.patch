@@ -1,0 +1,17 @@
+diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
+index 21dcbbb..de710e9 100644
+--- a/crates/layout/src/para/paragraph.rs
++++ b/crates/layout/src/para/paragraph.rs
+@@ -317,6 +317,12 @@ impl<'a> Shaped<'a> {
+         let mut big = (**rc).clone();
+         // `clamp` would panic here when the text itself is larger than 1000 pt.
+         big.size = (((lines - 1.0) * line_h + rc.size * 0.7) / 0.7).min(1000.0).max(rc.size);
++        // Word saves the letter already enlarged, and lowered to its line: take it as it is.
++        let text_size = cx.p.runs.iter().max_by_key(|r| r.len).map_or(rc.size, |r| cx.res.char(&r.props).size);
++        if rc.size > text_size * 1.5 {
++            big.size = rc.size;
++            big.position = 0.0;
++        }
+         if let Some(f) = &rp.drop_cap_font {
+             big.font = f.clone();
+             big.font_cs = f.clone();

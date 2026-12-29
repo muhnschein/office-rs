@@ -17,15 +17,16 @@ fn copy_files(from: &Path, to: &Path) {
 fn host_qml_tests_pass() {
     std::env::set_var("QT_QPA_PLATFORM", "offscreen");
     std::env::set_var("QT_QUICK_BACKEND", "software");
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let copy = tempfile::tempdir().unwrap();
-    let documents = copy.path().join("documents");
-    copy_files(&tests.join("documents"), &documents);
+    let documents = copy.path().join("tests/documents");
+    copy_files(&root.join("tests/documents"), &documents);
     let closed = documents.join("closed.xlsx");
     std::fs::copy(documents.join("budget.xlsx"), &closed).unwrap();
     std::fs::set_permissions(&closed, Permissions::from_mode(0o444)).unwrap();
-    let folder = copy.path().join("qml/host");
-    copy_files(&tests.join("qml/host"), &folder);
+    let folder = copy.path().join("tests/qml/host");
+    copy_files(&root.join("tests/qml/host"), &folder);
+    copy_files(&root.join("qml/document"), &copy.path().join("qml/document"));
     let files: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
         .map(|entry| {

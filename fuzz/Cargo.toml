@@ -1,6 +1,6 @@
 [package]
 name = "office-fuzz"
-description = "Feeds damaged files to office-engine and keep"
+description = "Feeds damaged files to the app's readers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

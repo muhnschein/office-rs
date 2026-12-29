@@ -73,12 +73,14 @@ impl TextView {
 
     pub fn words(&self, page: usize, from: (f64, f64), to: (f64, f64)) -> Option<Place> {
         let (a, b) = (self.word(page, from)?, self.word(page, to)?);
+        let turned = a.0 > b.0;
         let start = if a.0 <= b.0 { a.0 } else { b.0 };
         let end = if a.1 >= b.1 { a.1 } else { b.1 };
         let areas = self.areas(page, &start, &end);
         (!areas.is_empty()).then(|| Place {
             text: self.text_between(&start, &end),
             areas,
+            turned,
             ..Place::default()
         })
     }
@@ -204,14 +206,24 @@ fn items_near(page: &Page, top: f32, bottom: f32) -> Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wordcraft_engine::doc::Block;
     use wordcraft_engine::Session;
+
+    fn letter() -> Session {
+        let bytes = include_bytes!("../../../../tests/documents/letter.docx");
+        shown(wordcraft_engine::io::open_bytes("letter.docx", bytes).unwrap())
+    }
+
+    fn shown(document: Document) -> Session {
+        let mut session = Session::new(document);
+        session.view.mode = wordcraft_layout::ViewMode::Web;
+        session.view.web_width = 400.0;
+        session
+    }
 
     #[test]
     fn a_tile_drawn_from_nearby_items_looks_like_the_whole_page() {
-        let bytes = include_bytes!("../../../../tests/documents/letter.docx");
-        let mut session = Session::new(wordcraft_engine::io::open_bytes("letter.docx", bytes).unwrap());
-        session.view.mode = wordcraft_layout::ViewMode::Web;
-        session.view.web_width = 400.0;
+        let mut session = letter();
         let layout = session.layout();
         let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
         let page = &layout.pages[0];
@@ -234,5 +246,141 @@ mod tests {
             skipped += page.items.len() - items_near(page, top - REACH, top + 100.0 + REACH).items.len();
         }
         assert!(skipped > page.items.len());
+    }
+
+    #[test]
+    fn a_first_letter_word_has_enlarged_keeps_its_size() {
+        let mut session = letter();
+        let layout = session.layout();
+        let first = |item: &Placed| match item {
+            Placed::Lines { para, l0: 0, .. } if para.drop_cap.is_some() => {
+                let style = &para.styles[para.clusters[0].style as usize];
+                Some((style.size, style.shift))
+            }
+            _ => None,
+        };
+        let letters: Vec<_> = layout.pages[0].items.iter().filter_map(first).collect();
+        assert_eq!(letters, [(110.0, 0.0), (110.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_short_paragraph_after_a_big_first_letter_ends_there() {
+        let session = letter();
+        let texts: Vec<&str> = session
+            .doc
+            .body
+            .iter()
+            .filter_map(|block| match &**block {
+                Block::Para(paragraph) => Some(paragraph.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let at = texts.iter().position(|text| *text == "Short.").unwrap();
+        assert!(texts[at + 1].starts_with("Note 1."));
+    }
+
+    #[test]
+    fn letters_of_hundreds_of_points_run_on_into_the_next_tile() {
+        let mut document = Document::from_text("Wj");
+        for block in &mut document.body {
+            if let Block::Para(paragraph) = Arc::make_mut(block) {
+                paragraph.runs[0].props.size = Some(250.0);
+            }
+        }
+        let mut session = shown(document);
+        let layout = session.layout();
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let height = (2.0 * view.page_size(0).1).floor();
+        let whole = view.paint(0, 2.0, &Area::new(0.0, 0.0, 800.0, height));
+        for (column, row) in (0..16).flat_map(|c| (0..height as u32 / 50).map(move |r| (c * 50, r * 50))) {
+            let tile = view.paint(0, 2.0, &Area::new(column.into(), row.into(), 50.0, 50.0));
+            for (x, y) in (0..50).flat_map(|x| (0..50).map(move |y| (x, y))) {
+                let (here, there) = (
+                    tile.pixel(x, y).unwrap(),
+                    whole.pixel(column + x, row + y).unwrap(),
+                );
+                assert!(
+                    here[0].abs_diff(there[0]) < 8,
+                    "{column} {row}: {here:?} {there:?}"
+                );
+            }
+        }
+        assert!(whole.rgba.chunks_exact(4).any(|pixel| pixel[0] == 0));
+    }
+
+    fn assert_all_in_sight(name: &str, objects: usize) -> Session {
+        let path = format!("{}/../../tests/documents/{name}", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).unwrap();
+        let mut session = shown(wordcraft_engine::io::open_bytes(name, &bytes).unwrap());
+        session.view.web_width = 360.0;
+        let layout = session.layout();
+        let page = &layout.pages[0];
+        let inside = |x0: f32, x1: f32| x0 >= 17.0 && x1 <= 343.0;
+        let mut placed: Vec<Rect> = Vec::new();
+        for item in &page.items {
+            match item {
+                Placed::Object { rect, spin, .. } => {
+                    let bounds = spin.bounds(*rect);
+                    assert!(inside(bounds.x, bounds.right()), "{bounds:?}");
+                    assert!(bounds.bottom() <= page.h, "{bounds:?}");
+                    let inner = shrunk(bounds, 0.1);
+                    assert!(!placed.iter().any(|other| other.intersects(&inner)), "{bounds:?}");
+                    placed.push(bounds);
+                }
+                Placed::Rule { x0, x1, .. } => assert!(inside(*x0, *x1), "{x0} {x1}"),
+                _ => {}
+            }
+        }
+        assert_eq!(placed.len(), objects);
+        for item in &page.items {
+            let Placed::Lines {
+                story: StoryRef::Body,
+                path,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let edge = |off| Pos::new(StoryRef::Body, path.clone(), off);
+            let paragraph = session.doc.para_at(&edge(0)).unwrap();
+            let text = paragraph.text.trim_end_matches(wordcraft_engine::doc::para::OBJ);
+            for (_, line) in layout.selection_rects(&session.doc, &edge(0), &edge(text.len()), 0) {
+                assert!(inside(line.x, line.right()), "{text} {line:?}");
+                let inner = shrunk(line, 4.0);
+                let over = placed.iter().find(|object| object.intersects(&inner));
+                assert_eq!(over, None, "{text} {line:?}");
+            }
+        }
+        session
+    }
+
+    fn shrunk(rect: Rect, by: f32) -> Rect {
+        Rect::new(rect.x + by, rect.y + by, rect.w - 2.0 * by, rect.h - 2.0 * by)
+    }
+
+    #[test]
+    fn wide_and_floating_pictures_fit_the_page_and_hide_nothing() {
+        assert_all_in_sight("pictures.docx", 7);
+    }
+
+    #[test]
+    fn boxes_turned_pictures_and_pictures_in_cells_hide_nothing_either() {
+        let mut session = assert_all_in_sight("objects.docx", 9);
+        let layout = session.layout();
+        let boxes: Vec<_> = layout.pages[0]
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Placed::Lines {
+                    story: StoryRef::Part(_),
+                    para,
+                    l1,
+                    ..
+                } => Some((*l1, para.lines.len())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(boxes.len(), 2);
+        assert!(boxes.iter().all(|(shown, lines)| shown == lines), "{boxes:?}");
     }
 }

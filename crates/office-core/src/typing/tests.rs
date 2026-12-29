@@ -397,6 +397,17 @@ fn a_word_taken_back_after_a_tap_does_not_land_in_the_new_place() {
 }
 
 #[test]
+fn two_words_taken_back_after_a_tap_are_both_lost() {
+    let mut rig = Rig::new("say hello\none two", 9);
+    rig.give(Input::Command(Go::To(17)));
+    rig.write("hell", "", -4, 4);
+    rig.write("hel", "", -4, 4);
+    rig.settle();
+    assert_eq!(rig.page.text.iter().collect::<String>(), "say hello\none two");
+    assert!(rig.typing.take_lost_word());
+}
+
+#[test]
 fn a_command_ends_the_composed_word() {
     let mut rig = Rig::default();
     rig.compose("hel");

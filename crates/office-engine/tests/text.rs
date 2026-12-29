@@ -1034,8 +1034,9 @@ fn a_floating_box_isnt_taken_for_a_letter_of_the_text_it_hangs_on() {
         ],
     );
     let mut desk = Desk::with_document(&document);
-    let margin = (0.0, middle(&word(&desk.view, "text")).1);
-    desk.run(TextStep::Word(spot(&desk.view, margin)));
+    let first = word(&desk.view, "body");
+    let gap = (first.x - 5.0, middle(&first).1);
+    desk.run(TextStep::Word(spot(&desk.view, gap)));
     assert_eq!(desk.view.selected_text(), "body");
     desk.compose("new");
     assert_eq!(desk.text().replace('\u{fffc}', ""), "start\nnew text");
