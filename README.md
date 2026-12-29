@@ -11,6 +11,8 @@ presentations, built on [wordcraft](https://github.com/storytold/wordcraft),
 Work has just started. The app opens .docx, .xlsx and .pptx files for reading,
 and you can copy words and cells from them. Editing comes next.
 
+It works offline and collects nothing about you: see [PRIVACY.md](PRIVACY.md).
+
 To build it or help, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 office-rs is free software under the

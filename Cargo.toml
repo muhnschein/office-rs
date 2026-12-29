@@ -5,6 +5,7 @@ members = [
     "crates/office-engine",
     "crates/office-qt",
     "crates/harbour-office-rs",
+    "crates/realfiles",
     "fuzz",
 ]
 exclude = ["engines/src"]

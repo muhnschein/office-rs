@@ -69,7 +69,9 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 - No code comments, in any language: no why, no TODO, no doc comment, no commented-out code. Names and tests say what code does. `make check` runs `tools/no_comments.py`.
 - Kept, because a tool reads them: shebang; SPDX line; `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` above a `pub unsafe fn`; `# vX.Y.Z` after an action pinned by commit. Not checked: `third_party/`, CodeQL query copy, `doc/`, Markdown.
 - `doc/*.md`, this file: caveman-full. What is true now and why; no history.
-- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, release notes, store and forum posts: plain prose for users, short.
+- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `PRIVACY.md`, `CHANGELOG.md`, release notes, store and forum posts: plain prose for users, short.
+- User-visible change → own file `changelog.d/<PR number>.md`, same PR, one `- ` line per change, plain prose, no PR link (`tools/changelog.py --collect` adds it). Number: open draft PR first, never guess. Repair of something never released → no line. `make changelog-check` checks form.
+- App newly stores, reads or sends something, or gets a permission → `PRIVACY.md` says so, same PR.
 - No plans, research notes, scratch files in repo.
 
 ## Git and PRs
@@ -84,6 +86,8 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Releases
 
 - Only on user's go. Tag `vX.Y.Z` on main's merge commit. Version in `Cargo.toml`, `rpm/harbour-office-rs.spec`, `sonar-project.properties` (`tools/version-check.sh`).
+- Release PR: `python3 tools/changelog.py --collect`, then `## Unreleased` → `## X.Y.Z`. `changelog.d/` empty at tag. `PRIVACY.md` read against app.
+- Before release, on release commit: CI started by hand, job "RPM rebuilds byte for byte" green (`doc/VERIFYING.md`); `make realfiles` as expected on host, and same set on a test phone.
 - Harbour upload stays with user.
 
 ## Subagents
