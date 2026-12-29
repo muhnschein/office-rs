@@ -67,8 +67,7 @@ fn matched(ours: &[Tab], theirs: &[Tab], alike: impl Fn(&Tab, &Tab) -> bool) -> 
 }
 
 pub fn tabs(ours: (&Package, &str), theirs: (&Package, &str)) -> Option<Tabs> {
-    let is_book = |(package, part): (&Package, &str)| package.rels(part).iter().any(|r| r.is("worksheet"));
-    if !is_book(ours) || !is_book(theirs) {
+    if !ours.0.rels(ours.1).iter().any(|r| r.is("worksheet")) {
         return None;
     }
     let (old, new) = (listed(ours.0, ours.1), listed(theirs.0, theirs.1));
@@ -89,8 +88,9 @@ pub fn tabs(ours: (&Package, &str), theirs: (&Package, &str)) -> Option<Tabs> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::package::tests::{opened, zipped};
-    use crate::parts::{Parts, RELATIONSHIPS};
+    use crate::parts::Parts;
 
     fn links(all: &[(&str, &str)]) -> String {
         let link = |(at, (kind, target)): (usize, &(&str, &str))| {
@@ -137,6 +137,31 @@ mod tests {
         parts.push(("[Content_Types].xml".to_string(), "<Types/>".to_string()));
         let parts: Vec<(&str, &str)> = parts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
         zipped(&parts)
+    }
+
+    #[test]
+    fn half_of_the_cells_make_two_sheets_alike() {
+        let cells = |all: std::ops::Range<u64>| all.map(|value| (value, 1)).collect();
+        assert!(alike(&cells(0..10), &cells(5..20)));
+        assert!(!alike(&cells(0..10), &cells(6..20)));
+    }
+
+    #[test]
+    fn a_sheet_is_matched_once() {
+        let tab = |(link, (name, number)): (usize, &(&str, &str))| Tab {
+            link,
+            part: String::new(),
+            name: name.to_string(),
+            number: number.to_string(),
+        };
+        let all = |tabs: &[(&str, &str)]| -> Vec<Tab> { tabs.iter().enumerate().map(tab).collect() };
+        let pairs = |old: &[(&str, &str)], new: &[(&str, &str)]| matched(&all(old), &all(new), |_, _| true);
+        assert_eq!(pairs(&[("A", "1")], &[("B", "1"), ("A", "3")]), [(0, 1)]);
+        assert_eq!(pairs(&[("A", "1"), ("B", "2")], &[("A", "2")]), [(0, 0)]);
+        assert_eq!(
+            pairs(&[("A", "1"), ("B", "2")], &[("B", "2"), ("C", "1")]),
+            [(1, 0), (0, 1)]
+        );
     }
 
     #[test]

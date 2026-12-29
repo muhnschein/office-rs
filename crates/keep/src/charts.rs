@@ -23,10 +23,7 @@ fn read(tree: &Tree) -> Option<Chart> {
             "order" => out.orders.push(tree.get(id, "val")?.parse().ok()?),
             "f" | "sqref" if tree.is_leaf(id) && tree.leaf_text(id).contains('!') => {
                 let role = above.and_then(|up| tree.parent(up)).unwrap_or(ROOT);
-                let inside = std::iter::successors(above, |up| tree.parent(*up));
-                let own = inside.into_iter().any(|up| tree.local(up) == "ser");
-                let at = if own { series } else { 0 };
-                out.places.push((at, tree.local(role).to_string()));
+                out.places.push((series, tree.local(role).to_string()));
                 out.links.push(id);
             }
             name if name.ends_with("Chart") => {

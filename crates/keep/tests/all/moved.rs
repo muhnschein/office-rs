@@ -41,6 +41,21 @@ fn a_cell_that_moves_over_another_keeps_the_look_the_engine_forgets() {
 }
 
 #[test]
+fn a_cell_that_moves_over_one_of_another_look_brings_its_own() {
+    let quoted = look(0, 0).replace("/>", " quotePrefix=\"1\"/>");
+    let locked = look(0, 0).replace("/>", " pivotButton=\"1\"/>");
+    let styles = stylesheet("", FONT, &[look(0, 0), quoted, locked].concat(), "");
+    let other = number("B1", 7).replacen("\">", "\" s=\"2\">", 1);
+    let data = row(1, &format!("{}{other}", own_look(&number("A1", 5))));
+    let original = book_with(&data, "", &styles, LINKS, &[]);
+    let engine = forgetful().turning(" s=\"2\"", "");
+    let saved = engine.save(&original, |parts| put(parts, SHEET1, &cells(&[number("A1", 7)])));
+    assert_eq!(saved.how, How::Woven);
+    let got = unzip(&saved.bytes);
+    assert_eq!(text_of(&got, SHEET1), cells(&[other.replace("B1", "A1")]));
+}
+
+#[test]
 fn a_cell_that_moves_to_a_free_place_keeps_the_look_the_engine_forgets() {
     let got = moved_to(&[number("B1", 5), number("C1", 7)]);
     assert!(got.contains("<c s=\"1\" r=\"C1\"><v>7</v>"), "{got}");

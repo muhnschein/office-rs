@@ -759,6 +759,8 @@ mod tests {
     const HELLO_AGAIN: &str = "<s><t>hello and welcome to our monthly meeting</t></s>";
     const SALES: &str = "<s><t>sales went up by a third last quarter</t></s>";
     const SALES_AGAIN: &str = "<s><t>sales went up by a tenth last quarter</t></s>";
+    const OTHER_WORDS: &str = "<s><t>what we want to do about it next year</t></s>";
+    const LAST_WORDS: &str = "<s><t>thank you all for coming</t></s>";
     const OTHER: &str = "<z>0123456789 0123456789 0123456789</z>";
     const THIRD: &str = "<q>#####################</q>";
 
@@ -805,6 +807,38 @@ mod tests {
             Between::Session,
         );
         assert_eq!(got, pairs(&[("a", "f")]));
+    }
+
+    #[test]
+    fn a_slide_of_other_shapes_is_the_old_one_only_in_its_place() {
+        let slide =
+            |id: u32, text: &str| text.replace("<s>", &format!("<s><cNvPr id=\"{id}\" name=\"Box\"/>"));
+        let texts = [
+            slide(2, OTHER_WORDS),
+            slide(3, HELLO),
+            slide(4, SALES),
+            slide(5, LAST_WORDS),
+        ];
+        let again = slide(9, HELLO_AGAIN);
+        let list =
+            |names: &[&str]| -> String { names.iter().map(|id| format!("<x r:id=\"{id}\"/>")).collect() };
+        let ours = [
+            ("a", "slide", "s1.xml", &*texts[0]),
+            ("b", "slide", "s2.xml", &*texts[1]),
+            ("c", "slide", "s3.xml", &*texts[2]),
+            ("d", "slide", "s4.xml", &*texts[3]),
+        ];
+        let theirs = [ours[0], ("n", "slide", "s5.xml", &*again), ours[2], ours[3]];
+        let met = |order: &[&str]| {
+            let got = paired(
+                (&list(&["a", "b", "c", "d"]), &ours),
+                (&list(order), &theirs),
+                Between::Session,
+            );
+            got.contains(&("b".to_string(), "n".to_string()))
+        };
+        assert!(met(&["a", "n", "c", "d"]));
+        assert!(!met(&["a", "c", "n", "d"]));
     }
 
     #[test]

@@ -833,7 +833,9 @@ impl<'t> Weave<'t> {
                 id = tree.below(id).end;
                 nested = true;
             } else {
-                self.rough |= on_slide(tree, id).is_some_and(|own| self.shown.contains(&own));
+                if on_slide(tree, id).is_some_and(|own| self.shown.contains(&own)) {
+                    self.rough = true;
+                }
                 self.redrawn += usize::from(tree.local(id) == "drawing");
                 note_prefixes(tree, id, &mut used);
                 self.translate(id, &mut edits)?;
@@ -1020,7 +1022,7 @@ impl<'t> Weave<'t> {
         let b_keys: Vec<u64> = b.iter().map(|id| self.hb[*id]).collect();
         let n_keys: Vec<u64> = n.iter().map(|id| self.hn[*id]).collect();
         let score = |i: usize, j: usize| {
-            let row = linked(self.b, b[i]) || linked(self.n, n[j]);
+            let row = linked(self.n, n[j]);
             let same = kin(self.b, b[i], self.n, n[j])
                 && (!row || self.hb[b[i]] == self.hn[n[j]])
                 && steady(self.b, b[i]) == steady(self.n, n[j])
