@@ -37,10 +37,8 @@ fn with_pictures(
         limit,
     };
     let mut lines = Vec::new();
-    let wrong = run
-        .all(&entries(expected), |line| lines.push(line.to_owned()))
-        .unwrap();
-    (wrong, lines)
+    let wrong = run.all(&entries(expected), |line| lines.push(line.to_owned()));
+    (wrong.unwrap(), lines)
 }
 
 fn tool(files: &Path, pictures: &Path, expected: &[(&str, &str)]) -> Output {
@@ -127,6 +125,33 @@ fn a_crash_is_recorded_and_the_next_file_still_runs() {
         assert!(line.starts_with("WRONG\tshown\tcrash\t"), "{line}");
     }
     assert_eq!(lines[4], "ok\tshown\tshown\t5\t6\t70\t8\tgood.docx");
+}
+
+#[test]
+fn a_picture_that_cannot_be_written_is_the_tools_failure() {
+    let output = Command::new(env!("CARGO_BIN_EXE_realfiles"))
+        .args(["one", &format!("{DOCUMENTS}/letter.docx"), "/nowhere/letter.png"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!output.stderr.is_empty());
+}
+
+#[test]
+fn a_failure_of_the_tool_ends_the_run_and_names_the_file() {
+    let run = Run {
+        program: Path::new(CHILD),
+        files: Path::new("/nowhere"),
+        pictures: None,
+        limit: HANG,
+    };
+    let mut lines = Vec::new();
+    let expected = entries(&[("good.docx", "shown"), ("no-room.docx", "shown")]);
+    let error = run
+        .all(&expected, |line| lines.push(line.to_owned()))
+        .unwrap_err();
+    assert!(error.to_string().starts_with("no-room.docx: "), "{error}");
+    assert_eq!(lines.len(), 2);
 }
 
 #[test]

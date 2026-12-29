@@ -89,7 +89,8 @@ case "$*" in
     *NAME}.*) grep '^name ' "$file" ;;
     *FILEMODES*) grep '^files ' "$file" ;;
     *--scripts*) grep '^scripts ' "$file" ;;
-    *--requires*) grep '^requires ' "$file" ;;
+    *REQUIRENAME*REQUIREFLAGS*) grep '^requires ' "$file" ;;
+    *RECOMMENDNAME*) grep '^recommends ' "$file" ;;
     *) ;;
 esac
 STUB
@@ -115,7 +116,7 @@ chmod +x "$tmp"/bin/*
 package() {
     file=$1 name=$2 change=${3:-}
     {
-        printf 'name %s\nfiles 0755\npayload binary\nscripts none\nrequires qt\nbuilt monday\n' "$name"
+        printf 'name %s\nfiles 0755\npayload binary\nscripts none\nrequires qt 0\nrecommends none\nbuilt monday\n' "$name"
     } | sed "$change" > "$tmp/$file"
 }
 judged() {
@@ -138,7 +139,7 @@ package other.rpm other
 package named.txt app
 judged "the same file is verified" 0 '^VERIFIED: the build in rebuilt ' same.rpm
 judged "another build time alone is not called different" 1 '^SAME FILES' later.rpm
-for part in 's/binary/changed/' 's/0755/4755/' 's/scripts none/scripts evil/' 's/requires qt/requires evil/'; do
+for part in 's/binary/changed/' 's/0755/4755/' 's/scripts none/scripts evil/' 's/requires qt/requires evil/' 's/qt 0/qt 512/' 's/recommends none/recommends more/'; do
     package changed.rpm app "$part"
     judged "a package changed by $part is different" 2 '^DIFFERENT' changed.rpm
 done

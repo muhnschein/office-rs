@@ -5,5 +5,6 @@ case $2 in
     */late-crash*) echo shown; kill -SEGV $$ ;;
     */hang*) exec tail -f /dev/null ;;
     */silent*) ;;
+    */no-room*) exit 2 ;;
     *) printf 'shown\t5\t6\t70\t8\n' ;;
 esac

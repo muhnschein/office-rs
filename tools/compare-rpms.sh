@@ -24,10 +24,15 @@ inside() {
     (cd "$dir" && find . -type f -exec sha256sum {} + | sort -k 2) > "$dir.sums"
     rpm -qp --qf '[%{FILEMODES:perms} %{FILEUSERNAME}:%{FILEGROUPNAME} %{FILENAMES} %{FILELINKTOS}\n]' "$file" |
         sort -k 3 > "$dir.meta"
-    for asked in filecaps scripts triggers filetriggers requires provides obsoletes conflicts; do
-        echo "$asked:"
-        rpm -qp "--$asked" "$file" || return 1
-    done >> "$dir.meta"
+    {
+        for asked in filecaps scripts triggers filetriggers; do
+            echo "$asked:"
+            rpm -qp "--$asked" "$file" || return 1
+        done
+        for kind in REQUIRE PROVIDE OBSOLETE CONFLICT RECOMMEND SUGGEST SUPPLEMENT ENHANCE ORDER; do
+            rpm -qp --qf "[$kind %{${kind}NAME} %{${kind}FLAGS} %{${kind}VERSION}\n]" "$file" || return 1
+        done
+    } >> "$dir.meta"
 }
 
 n=0

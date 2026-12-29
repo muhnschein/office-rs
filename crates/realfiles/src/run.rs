@@ -7,6 +7,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+const TOOL_FAILED: i32 = 2;
 pub const CRASH: &str = "crash";
 pub const TIMEOUT: &str = "timeout";
 pub const HEADER: &str = "verdict\texpected\tresult\topen ms\tpaint ms\tpeak MiB\tpages\tname";
@@ -27,7 +28,9 @@ impl Run<'_> {
         let mut wrong = 0;
         say(HEADER);
         for entry in entries {
-            let line = self.one(entry)?;
+            let line = self
+                .one(entry)
+                .map_err(|error| std::io::Error::new(error.kind(), format!("{}: {error}", entry.name)))?;
             let as_expected = line.split('\t').next() == Some(entry.expected.as_str());
             wrong += usize::from(!as_expected);
             let verdict = if as_expected { "ok" } else { "WRONG" };
@@ -47,11 +50,7 @@ impl Run<'_> {
             }
             command.arg(picture);
         }
-        let child = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+        let child = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
         watch(child, self.limit)
     }
 }
@@ -71,9 +70,12 @@ fn watch(mut child: Child, limit: Duration) -> std::io::Result<String> {
         child.wait()?;
         return Ok(format!("{TIMEOUT}{NO_NUMBERS}"));
     }
-    let ended_well = child.wait()?.success();
+    let status = child.wait()?;
+    if status.code() == Some(TOOL_FAILED) {
+        return Err(std::io::Error::other("the tool failed, not the file"));
+    }
     match said {
-        Ok(Ok(text)) if ended_well && !text.is_empty() => Ok(text.trim_end().to_owned()),
+        Ok(Ok(text)) if status.success() && !text.is_empty() => Ok(text.trim_end().to_owned()),
         _ => Ok(format!("{CRASH}{NO_NUMBERS}")),
     }
 }
