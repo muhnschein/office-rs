@@ -6,9 +6,9 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 triple=aarch64-unknown-linux-gnu
-package=${3:-harbour-office-rs}
+package=${3:-harbour-kirjo}
 features=
-[ "$package" != harbour-office-rs ] || features=sailfish
+[ "$package" != harbour-kirjo ] || features=sailfish
 gcc="$sdk/bin/aarch64-meego-linux-gnu-gcc"
 
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$gcc"

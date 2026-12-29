@@ -93,7 +93,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Subagents
 
 - Delegate only with tight, written scope. Cheap-model output gets strong-model review.
-- Key steps: several reviewers, one on Sonnet 5.6 and one on Opus 5.6, both at high effort (user, 2026-12-28).
+- Key steps: several reviewers, one each on Fable 5.2, Opus 5.6, Sonnet 5.6, all at high effort (user, 2026-12-29).
 
 ## Reporting
 

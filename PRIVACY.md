@@ -1,6 +1,6 @@
 # Privacy
 
-office-rs collects nothing about you and sends nothing anywhere. It doesn't
+Kirjo collects nothing about you and sends nothing anywhere. It doesn't
 ask for permission to use the internet, so Sailfish OS keeps it offline.
 
 - **Your documents** stay on your phone. The app can reach the Documents and
