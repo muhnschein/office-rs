@@ -9,7 +9,7 @@ pictures the page is drawn from. The engines are wordcraft (text) and gridcraft 
 Tried on the OnePlus 6 and the MEDION E4504 (slow, about 1 GB of memory), both on
 Sailfish OS 5.2.0.22, with the real on-screen keyboard (English), taps made by the test
 tool, portrait. First run: commit ca8ca89, no word prediction. Second run: c6de197, with
-word prediction on the OnePlus 6. No crash.
+word prediction on the OnePlus 6. Third run: 8c473f0, only the last corrections. No crash.
 
 ## What works on the phone
 
@@ -99,18 +99,22 @@ text shows 250 to 280 ms late, 360 at worst.
 
 ## Open
 
-- Other layouts and scripts, landscape, a real finger, long sessions, documents over 110 pages, saving on the phone.
+- Other layouts and scripts, landscape, a real finger, long sessions, documents over 110
+  pages, saving on the phone.
 - Swiping back with a half-typed formula drops it without asking. The app has to ask or
   keep it.
 - On the E4504 an empty band of 88 px sits above the keyboard, also on an almost empty
   Silica page made for comparison.
 - Pasted text loses its formatting.
-
+- E4504, screenshots taken while the long document was still gliding: broken text lines
+  where two tiles meet, clean at rest. Not known whether the screen shows this too or only
+  the screenshot tool.
 - Seen once each: a thin dark line across the page where the gap cuts it, and a first flick
   after opening that opened the keyboard. The text page now checks the distance (point 10).
 
-The second phone run confirmed the corrections for points 2, 3, 9 and 10. Two did not hold:
-with the Sailfish keyboard open the old content was selected in only 5 of 16 moves between
-cells (point 8), and the pad still rose over the closing keyboard (point 11). Both, and
-point 13, are corrected since. Both faults were first reproduced against the real Silica
-in the SDK image (`bed/keyboard.txt`) and are gone there.
+The second phone run found two corrections that did not hold: with the Sailfish keyboard
+open the old content was selected in only 5 of 16 moves between cells (point 8), and the
+pad still rose over the closing keyboard (point 11). Both can be reproduced without a phone
+in the SDK image (`bed/keyboard.txt`). The third run confirmed their corrections and point
+13 on the phone: typing replaced the old content in 12 of 12 moves on the OnePlus 6, also
+20 ms after the tap, and the pad waited for the keyboard on both phones.
