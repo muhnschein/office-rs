@@ -4,7 +4,7 @@ members = [
     "crates/office-core",
     "crates/office-engine",
     "crates/office-qt",
-    "crates/harbour-office-rs",
+    "crates/harbour-kirjo",
     "crates/realfiles",
     "fuzz",
 ]

@@ -1,6 +1,6 @@
 # Code conventions
 
-What office-rs is: `PROJECT.md`.
+What Kirjo is: `PROJECT.md`.
 
 ## Toolchain
 
@@ -20,7 +20,7 @@ What office-rs is: `PROJECT.md`.
 ## Rules
 
 - No `unwrap()`/`expect()`/`panic!` outside tests (clippy denies). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function.
-- `unsafe` only in `office-qt` and `harbour-office-rs`; `realfiles` compiles `office-qt`'s `heap.rs` to count memory as app does.
+- `unsafe` only in `office-qt` and `harbour-kirjo`; `realfiles` compiles `office-qt`'s `heap.rs` to count memory as app does.
 - Logic in `office-core`, without Qt: CI runs `cargo-mutants` on its changed lines. New code ≥ 90 % line coverage (Sonar gates 80 %).
 - Reader of file bytes → cargo-fuzz target in same PR. `open`: opens all three kinds, paints first and last page, changes XML parts inside package. `make fuzz` runs every target 60 s (`FUZZ_SECONDS`); one target longer: `./tools/ci/fuzz.sh SECONDS TARGET`. `tools/ci/fuzz.sh` pins nightly and `cargo-fuzz`; no sanitizer and same checks as app's release build; whole-program linking off (needs over 15 GB with fuzzing hooks). CI (`fuzz.yml`): twice a week 30 min per target; found inputs = artifact `fuzz-reproducers`.
 - Real files: `make realfiles` fetches public files named in `tests/realfiles/manifest.tsv` (name, expected result, sha256, source's licence, URL, what it shows; files never in git), opens and paints each in own process like app, exits 1 when one differs. `shown` = painted without crash, hole or refusal; says nothing about looks (a sheet's grid alone counts): look at pictures in `target/realfiles/pictures`. `make realfiles-phone` → same tool for phone (`prebuilt/realfiles`; artifact `realfiles-aarch64` of a hand-started CI run): on phone `realfiles all manifest.tsv FILES PICTURES`. New file: pinned-commit URL, no names with contact details, no private letters.
@@ -37,7 +37,7 @@ What office-rs is: `PROJECT.md`.
 crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
-crates/harbour-office-rs     binary (exported C main)
+crates/harbour-kirjo         binary (exported C main)
 crates/realfiles             opens the real-files set; not shipped
 qml/                         pages/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
@@ -48,4 +48,4 @@ tests/qml/host               QML tests without Silica (make check)
 tests/qml                    QML tests on SDK target (make check-rpm)
 ```
 
-`harbour-office-rs --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).
+`harbour-kirjo --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).

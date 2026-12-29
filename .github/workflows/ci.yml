@@ -105,8 +105,8 @@ jobs:
         run: make rpm
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: harbour-office-rs-aarch64
-          path: RPMS/harbour-office-rs-*.rpm
+          name: harbour-kirjo-aarch64
+          path: RPMS/harbour-kirjo-*.rpm
       - name: Harbour validator, installability, QML on the target
         run: make check-rpm
       - name: Tool that opens the real files on a phone
