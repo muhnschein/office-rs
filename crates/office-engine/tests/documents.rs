@@ -7,8 +7,8 @@ use office_engine::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const HANG: Duration = Duration::from_secs(120);
 const WHITE: [u8; 4] = [255; 4];
@@ -296,6 +296,62 @@ fn a_sheet_answers_while_typing_and_other_documents_do_not() {
     assert!(matches!(desk.next(), News::Told(8, None)));
     let letter = Desk::open(sample("letter.docx"));
     assert!(!letter.engine.ask(1, typed("=6*7")));
+}
+
+#[test]
+fn a_typed_value_is_shown_before_the_document_has_it() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    let start = desk.view();
+    let typed = Change::Cell {
+        page: 0,
+        cell: "B3".to_owned(),
+        input: "1000".to_owned(),
+    };
+    assert!(desk.engine.send(Job::Step(1, typed)));
+    let (drawn, settled) = (desk.view(), desk.view());
+    for (view, revision) in [(&drawn, start.revision + 1), (&settled, start.revision + 2)] {
+        assert_eq!((view.revision, view.last_step), (revision, 1));
+        assert_eq!(cell(view, 0, "B3").text, "1,000.00 €");
+    }
+    assert!(matches!(desk.next(), News::Answered(1, Ok(()))));
+}
+
+#[test]
+fn a_document_that_failed_takes_no_more_jobs() {
+    for name in ["locked.docx", "locked.xlsx"] {
+        let desk = Desk::open(sample(name));
+        assert!(matches!(desk.next(), News::Failed(Failure::Locked)), "{name}");
+        let failed = Instant::now();
+        while desk.engine.send(Job::Width(300.0)) {
+            assert!(failed.elapsed() < HANG, "{name}");
+            std::thread::yield_now();
+        }
+    }
+}
+
+#[test]
+fn every_thread_is_prepared_before_it_works() {
+    static PREPARED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    for (name, threads) in [
+        ("letter.docx", &["document"][..]),
+        ("budget.xlsx", &["document", "sketch"]),
+    ] {
+        let on_start = || {
+            let thread = std::thread::current();
+            PREPARED.lock().unwrap().push(thread.name().unwrap().to_owned());
+        };
+        let (tell, news) = channel();
+        let request = Request {
+            on_start,
+            ..request(sample(name))
+        };
+        let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
+        assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))), "{name}");
+        let mut prepared = std::mem::take(&mut *PREPARED.lock().unwrap());
+        prepared.sort();
+        assert_eq!(prepared, threads, "{name}");
+        drop(engine);
+    }
 }
 
 #[test]

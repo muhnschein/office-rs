@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import "../../qml/document"
 import "../../qml/pages"
 import "find.js" as Find
 
@@ -150,6 +151,117 @@ Item {
         Find.same(body, null, "body of a locked document")
         Find.same(Find.named(page, "problem").text, "Documents with a password can't be opened yet", "problem shown")
         Find.same(Find.named(page, "opening").running, false, "opening sign after a failure")
+        page.saveAndLeave()
+        Find.same(Find.named(page, "saving").leaving, true, "leaving a page that shows no document")
+    }
+
+    function openGap(place, view) {
+        gap.reset()
+        gap.lift = 0
+        gap.room = 500
+        gap.paperHeight = 2000
+        gap.fullSize = 100
+        scroller.contentY = view
+        gap.openAt(place)
+        gap.arrive()
+    }
+
+    function closeGap(keepBelow) {
+        gap.close(keepBelow)
+        gap.arrive()
+        Find.same(gap.size + " " + gap.reserved, "0 0", "height of a closed gap")
+        return scroller.contentY
+    }
+
+    function checkGapInSight() {
+        openGap(300, 40)
+        Find.same(gap.at + " " + gap.size + " " + scroller.contentY, "300 100 40", "gap opened in sight")
+        openGap(450, 0)
+        Find.same(scroller.contentY, 50 + Theme.paddingLarge, "place that shows a gap near the lower edge")
+        scroller.contentY = 0
+        gap.keepInSight()
+        Find.same(scroller.contentY, 50 + Theme.paddingLarge, "place that shows the gap again")
+        closeGap()
+        scroller.contentY = 0
+        gap.keepInSight()
+        Find.same(scroller.contentY, 0, "place without a gap")
+        gap.openAt(450)
+        gap.keepInSight()
+        Find.same(gap.moving + " " + scroller.contentY, "true 0", "place while the gap is on its way")
+        gap.arrive()
+        openGap(300, 40)
+        closeGap()
+        gap.lift = 30
+        gap.openAt(300)
+        gap.arrive()
+        Find.same(scroller.contentY, 70, "place under a head that grows")
+        openGap(300, 20)
+        closeGap()
+        gap.lift = -80
+        gap.openAt(300)
+        gap.arrive()
+        Find.same(scroller.contentY, 0, "place under a head that shrinks")
+    }
+
+    function checkGapFollows() {
+        openGap(300, 50)
+        gap.follow(350)
+        Find.same(gap.moving + " " + gap.at + " " + scroller.contentY, "false 350 100", "gap at the next row")
+        gap.follow(280)
+        Find.same(gap.at + " " + scroller.contentY, "280 30", "gap at an earlier row")
+        openGap(450, 0)
+        scroller.contentY = 0
+        gap.follow(460)
+        Find.same(scroller.contentY, 60 + Theme.paddingLarge, "place that shows the followed gap")
+        openGap(300, 0)
+        gap.follow(551)
+        Find.same(gap.moving + " " + gap.open + " " + gap.at, "true false 300", "gap that closes before it opens far away")
+        gap.arrive()
+        Find.same(gap.open + " " + gap.at, "true 551", "gap opened far away")
+        gap.reset()
+        gap.openAt(300)
+        gap.follow(310)
+        Find.same(gap.moving + " " + gap.at + " " + gap.size, "false 310 100", "gap that followed on its way open")
+    }
+
+    function checkGapShut() {
+        openGap(300, 100)
+        Find.same(closeGap(), 100, "place after a gap below the view's edge closed")
+        openGap(300, 0)
+        scroller.contentY = 350
+        Find.same(closeGap(), 300, "place after a gap half above the view closed")
+        openGap(300, 0)
+        scroller.contentY = 600
+        Find.same(closeGap(), 500, "place after a gap above the view closed")
+        openGap(300, 0)
+        scroller.contentY = 350
+        Find.same(closeGap(true), 250, "place that keeps what is below the gap")
+        openGap(300, 100)
+        gap.lift = 30
+        Find.same(closeGap(), 130, "place after the gap closed under a head that grows")
+        openGap(600, 300)
+        gap.paperHeight = 700
+        gap.room = 400
+        Find.same(closeGap(), 200, "last place on the paper")
+        openGap(600, 300)
+        gap.paperHeight = 700
+        gap.room = 400
+        gap.lift = 30
+        Find.same(closeGap(), 300, "last place under a head that grows")
+        openGap(300, 10)
+        gap.lift = -80
+        Find.same(closeGap(), 0, "first place on the paper")
+    }
+
+    function checkGapGrows() {
+        openGap(450, 0)
+        gap.fullSize = 200
+        Find.same(gap.reserved, 200, "room for a gap that grows")
+        gap.arrive()
+        Find.same(gap.size + " " + scroller.contentY, "200 " + (150 + Theme.paddingLarge), "gap that grew in sight")
+        closeGap()
+        gap.fullSize = 300
+        Find.same(gap.moving + " " + gap.reserved, "false 0", "closed gap after its tools grew")
     }
 
     function look() {
@@ -163,6 +275,26 @@ Item {
         reachedEnd = waiting.length === 0
     }
 
+    Component.onCompleted: {
+        checkGapInSight()
+        checkGapFollows()
+        checkGapShut()
+        checkGapGrows()
+    }
+
+    Item {
+        id: scroller
+
+        property real contentY
+
+        height: 500
+    }
+    GapMotion {
+        id: gap
+
+        flick: scroller
+        zoom: 2
+    }
     Repeater {
         id: pages
 

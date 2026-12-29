@@ -74,6 +74,10 @@ fn a_typed_value_shows_without_waiting_for_the_document() {
     assert_eq!(seen, [(1, 0), (2, 1), (3, 2)]);
     assert_eq!([text(views[2], "H3"), text(views[2], "H4")], ["41", "42"]);
     assert!(views[2].can_undo && !views[2].can_redo);
+    assert_eq!(
+        views.iter().map(|view| view.unsaved).collect::<Vec<_>>(),
+        [false, true, true]
+    );
 }
 
 #[test]
@@ -100,7 +104,7 @@ fn the_document_has_the_last_word() {
     let news = told(vec![start, Hint::Step(1, typed("H3", "41")), shown(&mut session)]);
     let last = *views(&news).last().unwrap();
     assert_eq!((last.revision, last.last_step), (3, 1));
-    assert_eq!(text(last, "H3"), "40");
+    assert_eq!((text(last, "H3").as_str(), last.unsaved), ("40", true));
 }
 
 #[test]
@@ -127,9 +131,12 @@ fn an_undo_waits_for_the_document() {
 #[test]
 fn an_unchanged_page_keeps_its_revision() {
     let mut session = session();
-    let news = told(vec![shown(&mut session), shown(&mut session)]);
+    let start = [shown(&mut session), shown(&mut session)];
+    session.step(1, &typed("H3", "41")).unwrap();
+    let changed = [shown(&mut session), shown(&mut session)];
+    let news = told(start.into_iter().chain(changed).collect());
     let seen: Vec<_> = views(&news).iter().map(|view| view.revision).collect();
-    assert_eq!(seen, [1, 1]);
+    assert_eq!(seen, [1, 1, 2, 2]);
 }
 
 #[test]
@@ -150,7 +157,7 @@ fn other_news_passes_in_order() {
 #[test]
 fn only_the_newest_input_is_worked_out() {
     let mut session = session();
-    let area = "A1:B1".to_owned();
+    let area = "A2:B2".to_owned();
     let news = told(vec![
         shown(&mut session),
         result(1, "=1+1"),
@@ -164,10 +171,7 @@ fn only_the_newest_input_is_worked_out() {
             _ => None,
         })
         .collect();
-    assert_eq!(answers.len(), 2);
-    assert_eq!(answers[0].0, 2);
-    assert!(answers[0].1.contains('\t'));
-    assert_eq!(answers[1], (3, "5".to_owned()));
+    assert_eq!(answers, [(2, "Item\tJanuary\n".to_owned()), (3, "5".to_owned())]);
 }
 
 #[test]

@@ -313,7 +313,13 @@ mod tests {
         ] {
             assert_eq!(pointed(before, None, "B5").as_deref(), Some(after), "{before}");
         }
-        for text in ["12|", "|=", "=A1|", "=(1)|", "=\"a+|\"", "=|SUM(1)", "=1|+2"] {
+        for sign in "=(+-*/^&<>,;:".chars() {
+            let (before, after) = (format!("=2{sign}|"), format!("=2{sign}B5|"));
+            assert_eq!(pointed(&before, None, "B5"), Some(after), "{before}");
+        }
+        for text in [
+            "12|", "1+|", "|=", "=A1|", "=(1)|", "=\"a+|\"", "=|SUM(1)", "=1|+2", "=(1)|A1",
+        ] {
             assert_eq!(pointed(text, None, "B5"), None, "{text}");
         }
     }
@@ -329,6 +335,10 @@ mod tests {
             assert_eq!(pointed(before, None, "B5").as_deref(), Some(after), "{before}");
             assert_eq!(pointed(before, Some(1), "B5").as_deref(), Some(after), "{before}");
         }
+        assert_eq!(
+            pointed("=SUM(B2:B|4)", Some(8), "B5").as_deref(),
+            Some("=SUM(B5|)")
+        );
         for text in ["=\"A|1\"", "=Two!A|1", "=LOG|10(1)", "A|1"] {
             assert_eq!(pointed(text, None, "B5"), None, "{text}");
         }
@@ -355,5 +365,22 @@ mod tests {
         assert_eq!(pointed("=1+B5+|", Some(3), "C1").as_deref(), Some("=1+B5+C1|"));
         assert_eq!(pointed("=1+B5*2|", Some(3), "C1"), None);
         assert_eq!(pointed("=1+|B5", Some(3), "C1").as_deref(), Some("=1+C1|"));
+        assert_eq!(pointed("=1|+B5", Some(3), "C1"), None);
+        assert_eq!(pointed("=(1)|B5", Some(4), "C1"), None);
+        assert_eq!(pointed("=Two!B|2:B4", Some(5), "C1").as_deref(), Some("=Two!C1|"));
+    }
+
+    #[test]
+    fn the_next_tap_finds_the_cell_after_letters_of_any_size() {
+        let first = point("=\"é😀\"&", 7, None, "B5").unwrap();
+        assert_eq!(
+            (first.text.as_str(), first.start, first.caret),
+            ("=\"é😀\"&B5", 7, 9)
+        );
+        let second = point(&first.text, first.caret, Some(first.start), "C10").unwrap();
+        assert_eq!(
+            (second.text.as_str(), second.start, second.caret),
+            ("=\"é😀\"&C10", 7, 10)
+        );
     }
 }
