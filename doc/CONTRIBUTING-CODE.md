@@ -27,7 +27,7 @@ What Kirjo is: `PROJECT.md`.
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
 - CodeQL scans shipped code: no `crates/*/tests`, no `third_party`. `rust/access-invalid-pointer` is our copy (`.github/codeql/rust-queries`): silent on `#[derive(QObject)]` signal offsets; its query test runs in same job.
 - RPM ships notices of every linked crate and Rust's library (`tools/third_party_notices.py`, `licenses/` in package). Crate without licence text → its repository's text goes into `licenses/<repository>.txt`, else build fails.
-- Rulesets require jobs "CI passed" and "SonarQube passed" (`tools/ci/passed.sh`): red unless every job they need is green or skipped for a named reason. New job → add to `needs` there. Fork PR can't scan, so "SonarQube passed" stays red on it.
+- Rulesets require jobs "CI passed" and "SonarQube passed" (`tools/ci/passed.sh`): red unless every job they need is green or skipped for a named reason. On draft neither exists, so draft can't merge: skipped job of same name would count as passed, hence other name there. New job → add to `needs` there. Fork PR can't scan, so "SonarQube passed" stays red on it.
 - Actions pinned to commit, version in trailing comment. `zizmor` audits workflows.
 - SPDX line 1 of every source file (line 2 after a shebang). `third_party/` keeps own licences; `PATCH.md` beside each says origin and changes.
 
