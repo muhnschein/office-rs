@@ -233,7 +233,11 @@ mod tests {
     }
 
     fn meaning(uri: &str, inside: &str, loose: bool) -> u64 {
-        let bytes = with_links(&root(uri, inside));
+        meant(&root(uri, inside), loose)
+    }
+
+    fn meant(main: &str, loose: bool) -> u64 {
+        let bytes = with_links(main);
         let package = opened(&bytes);
         let mut sense = Sense::new(&package, "a.xml", None, &|part| Some(part.to_string()));
         (sense.loose, sense.results) = (loose, !loose);
@@ -433,5 +437,29 @@ mod tests {
         assert_ne!(known, of(deck("300", "c", "300", "256")));
         assert_ne!(known, of(deck("300", "a", "300", "300")));
         assert_ne!(known, of(deck("300", "a", "256", "256")));
+    }
+
+    #[test]
+    fn pictures_on_a_sheet_may_change_places_in_the_list_only() {
+        let alike = |name: &str, a: &str, b: &str, loose: bool| {
+            let of = |inside: &str| meant(&format!("<{name}>{inside}</{name}>"), loose);
+            of(a) == of(b)
+        };
+        for (a, b) in [
+            ("<p><to>1</to></p>", "<p><to>2</to></p>"),
+            ("<a/><b/>", "<b/><a/>"),
+            ("<p><ext cx=\"1\"/></p>", "<p><ext cx=\"2\"/></p>"),
+        ] {
+            assert!(alike("wsDr", a, b, true), "{a}");
+            assert!(!alike("wsDr", a, b, false), "{a}");
+            assert!(!alike("other", a, b, true), "{a}");
+        }
+        assert!(!alike(
+            "wsDr",
+            "<p><from>1</from></p>",
+            "<p><from>2</from></p>",
+            true
+        ));
+        assert!(!alike("wsDr", "<a><b/><c/></a>", "<a><c/><b/></a>", true));
     }
 }

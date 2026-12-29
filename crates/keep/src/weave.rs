@@ -83,7 +83,7 @@ fn texts(tree: &Tree) -> Vec<(u64, u64)> {
             for byte in tree.leaf_text(id).bytes() {
                 let (h, p) = out[id];
                 out[id] = (
-                    h.wrapping_mul(STEP).wrapping_add(u64::from(byte) + 1),
+                    h.wrapping_mul(STEP).wrapping_add(u64::from(byte)),
                     p.wrapping_mul(STEP),
                 );
             }
@@ -95,7 +95,7 @@ fn texts(tree: &Tree) -> Vec<(u64, u64)> {
         {
             let (h, p) = out[id];
             out[id] = (
-                h.wrapping_mul(STEP).wrapping_add(family(tree, id) | 1 << 8),
+                h.wrapping_mul(STEP).wrapping_add(family(tree, id)),
                 p.wrapping_mul(STEP),
             );
         }
@@ -1325,6 +1325,9 @@ mod tests {
         counts.sort_unstable();
         assert_eq!(counts, [3, 3, 3]);
         assert!(out.contains_key(&(tree.name_key(1), 0)));
+        let value = tree.attrs(1).iter().find(|a| tree.attr_name(a) == "x:val");
+        let value = value.map_or(0, |a| hash_of(tree.attr_key(a)));
+        assert!(out.contains_key(&(tree.name_key(1), value)));
         load(&tree, 1, -3, &mut out);
         assert!(out.values().all(|count| *count == 0));
     }
@@ -1639,5 +1642,33 @@ mod tests {
         ] {
             assert!(!alike(a, b) && !alike(b, a), "{a} {b}");
         }
+    }
+
+    #[test]
+    fn only_letters_and_marks_of_a_run_are_its_words() {
+        let words = |inside: &str| {
+            let tree = Tree::parse(format!("<p>{inside}</p>").into_bytes());
+            tree.map_or((0, 0), |tree| texts(&tree)[0])
+        };
+        let plain = words("<r><t>ab</t></r>");
+        assert_eq!(plain, words("<r><rPr/><t>a</t></r><r><t>b</t></r><tab/>"));
+        assert_eq!(plain, words("<r><t>ab</t><posOffset>7</posOffset></r>"));
+        assert_ne!(plain, words("<r><t>ba</t></r>"));
+        assert_ne!(plain, words("<r><t>ab</t><tab/></r>"));
+        assert_ne!(words("<r><tab/></r>"), words("<r><br/></r>"));
+    }
+
+    #[test]
+    fn a_table_grid_is_always_replaced_and_a_paragraph_only_if_told() {
+        let at_once = |inside: &str, coarse: bool| {
+            between(WORD, inside, inside, |weave| {
+                weave.coarse = coarse;
+                weave.at_once(1, Some(1), 1)
+            })
+        };
+        let whole = "<x:tblGrid/>";
+        assert!(at_once(whole, false) && at_once(whole, true));
+        assert!(!at_once("<x:p/>", false) && at_once("<x:p/>", true));
+        assert!(!at_once("<x:tbl/>", false) && !at_once("<x:tbl/>", true));
     }
 }

@@ -190,7 +190,7 @@ fn places(list: &str) -> Places {
 }
 
 fn table() -> &'static HashMap<(u64, &'static str), Places> {
-    static TABLE: OnceLock<HashMap<(u64, &'static str), Places>> = OnceLock::new();
+    static TABLE: OnceLock<HashMap<(u64, &str), Places>> = OnceLock::new();
     TABLE.get_or_init(|| {
         let known = [
             (WORD, WORD_ORDER),
