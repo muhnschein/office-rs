@@ -35,7 +35,7 @@ index 8376b22..932578e 100644
          }
      }
 diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
-index 1ce498c..1011d58 100644
+index 4fd028a..1e97b93 100644
 --- a/crates/calc/src/recalc.rs
 +++ b/crates/calc/src/recalc.rs
 @@ -11,12 +11,13 @@
@@ -96,10 +96,10 @@ index 1ce498c..1011d58 100644
          self.recalc_all_recording(wb, Some(&mut retained));
          let mut retained: Vec<_> = retained.into_iter().collect();
          retained.sort_by_key(|&((sheet, at), _)| (sheet, at.row, at.col));
-@@ -269,15 +270,18 @@ impl Calc {
- 
+@@ -270,15 +271,18 @@ impl Calc {
      /// Takes over a workbook as its file saved it, trusting the saved results as Excel does. Only
-     /// formulas saved without a result (or an array without part of it), volatile ones and what reads either are calculated (in
+     /// formulas saved without a result (or an array without part of it), volatile ones (INDIRECT and
+     /// OFFSET only when any other formula is calculated) and what reads either are calculated (in
 -    /// manual mode, only those without a result); a file that asks for it is calculated in full.
 -    /// Saved results of formulas needing an unavailable workbook or function are kept as in
 -    /// [`Calc::recalc_all_with_saved_unavailable`].
@@ -120,7 +120,7 @@ index 1ce498c..1011d58 100644
          self.rebuild(wb);
          // A file saves an array's `#SPILL!` and `#CALC!`, which its format lacks, as `#VALUE!`.
          let blocked = |c: &Cell| c.value == Value::Error(CellError::Value) && c.formula.as_ref().is_some_and(|f| f.dynamic);
-@@ -308,23 +312,47 @@ impl Calc {
+@@ -314,23 +318,47 @@ impl Calc {
          self.graph.dynamic.iter().filter(|k| through_names || formula(k).is_some_and(volatile)).copied().collect()
      }
  
@@ -182,7 +182,7 @@ index 1ce498c..1011d58 100644
      }
  
      fn now(&self) -> f64 {
-@@ -336,7 +364,6 @@ impl Calc {
+@@ -342,7 +370,6 @@ impl Calc {
  
      /// Rebuilds the graph from scratch.
      pub fn rebuild(&mut self, wb: &Workbook) {
@@ -190,7 +190,7 @@ index 1ce498c..1011d58 100644
          self.graph = Graph::default();
          self.iterative = wb.calc.iterative;
          let mut circ = Vec::new();
-@@ -391,7 +418,9 @@ impl Calc {
+@@ -397,7 +424,9 @@ impl Calc {
              names.give_back(old);
          }
          let before = names.stored();
@@ -201,7 +201,7 @@ index 1ce498c..1011d58 100644
          let charge = names.stored().saturating_sub(before);
          if charge > 0 {
              self.name_charges.insert(k, charge);
-@@ -575,13 +604,6 @@ impl Calc {
+@@ -581,13 +610,6 @@ impl Calc {
          let mut names = NameCache::with_stored(self.name_areas);
          self.give_back_charges(&mut names, changed);
          for &k in changed {
@@ -215,7 +215,7 @@ index 1ce498c..1011d58 100644
              if wb.sheet(k.0).and_then(|s| s.cell(k.1)).is_some_and(|c| c.value == Value::Error(CellError::Spill)) {
                  self.spill_errors.insert(k);
              } else {
-@@ -811,7 +833,7 @@ impl Calc {
+@@ -817,7 +839,7 @@ impl Calc {
              dirty.sort_by_key(|(s, c)| (*s, c.row, c.col));
              let mut exprs: HashMap<Key, std::sync::Arc<Expr>> = HashMap::with_capacity_and_hasher(dirty.len(), Default::default());
              for k in &dirty {
@@ -224,7 +224,7 @@ index 1ce498c..1011d58 100644
                      exprs.insert(*k, e);
                  }
              }
-@@ -824,10 +846,7 @@ impl Calc {
+@@ -830,10 +852,7 @@ impl Calc {
              let tp = prof_now();
              let (results, spills, cycles) = {
                  let mut host = PassHost::new(wb, &exprs, &mut rng, now).with_python(python);

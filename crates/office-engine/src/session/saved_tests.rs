@@ -190,6 +190,39 @@ fn formulas_that_follow_the_clock_are_calculated_on_opening() {
 }
 
 #[test]
+fn what_a_formula_looks_up_by_address_is_trusted_unless_something_was_calculated() {
+    let mut book = book(
+        &[("A1", 3.0)],
+        &[
+            ("B1", "=INDIRECT(\"A1\")", 99.0),
+            ("B2", "=OFFSET(A1,0,0)", 98.0),
+            ("B3", "=B1+1", 97.0),
+            ("B4", "=INDIRECT(\"C1\")", 96.0),
+            ("B5", "=Moved", 95.0),
+        ],
+    );
+    book.names_mut().push(named("Moved", "OFFSET(Sheet1!$C$1,0,0)"));
+    let mut session = open(&book);
+    assert_shows(
+        &session,
+        &[
+            ("B1", 99.0),
+            ("B2", 98.0),
+            ("B3", 97.0),
+            ("B4", 96.0),
+            ("B5", 95.0),
+        ],
+    );
+    enter(&mut session, "A1", "5");
+    assert_shows(&session, &[("B1", 5.0), ("B2", 5.0), ("B3", 6.0)]);
+    put(&mut book, "C1", "=A1*2", Value::Empty);
+    let document = take_over(book);
+    let sheet = document.wb.sheet(0).unwrap();
+    let shown = ["B1", "B2", "B3", "B4", "B5"].map(|cell| sheet.value(at(cell)));
+    assert_eq!(shown, [3.0, 3.0, 4.0, 6.0, 6.0].map(number));
+}
+
+#[test]
 fn a_formula_saved_without_a_result_is_calculated_with_what_reads_it() {
     let mut book = book(
         &[("A1", 1.0)],
