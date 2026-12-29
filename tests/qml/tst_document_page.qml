@@ -9,8 +9,8 @@ Item {
 
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    property var waiting: ["letter", "budget", "talk", "locked"]
+    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes })
+    property var waiting: ["letter", "budget", "talk", "locked", "notes"]
 
     function checkLetter(page, body) {
         var gap = Find.named(body, "gap")
@@ -119,9 +119,29 @@ Item {
         Find.same(Find.named(page, "opening").running, false, "opening sign after a failure")
     }
 
+    function checkNotes(page, body) {
+        var bottom = body.document.pageHeight(0) - 24
+        checkKept(body, "endHandle", [40, 40], [120, bottom])
+        checkKept(body, "startHandle", [120, bottom], [20, 40])
+    }
+
+    function checkKept(body, name, held, other) {
+        var gap = Find.named(body, "gap")
+        var handle = Find.named(body, name)
+        body.hold(held[0] * body.zoom, held[1] * body.zoom)
+        var word = gap.copied
+        Find.same(word.length > 0, true, "word held before " + name + " leaves its text")
+        handle.grabbed()
+        handle.movedTo(other[0] * body.zoom, other[1] * body.zoom)
+        Find.same(gap.copied.length > word.length, true, "passage grows after " + name + " left its text")
+        var kept = handle.above ? gap.copied.slice(-word.length) : gap.copied.slice(0, word.length)
+        Find.same(kept, word, "held word after " + name + " left its text")
+        body.drop()
+    }
+
     function look() {
         waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(["letter", "budget", "talk", "locked"].indexOf(name)).item
+            var page = pages.itemAt(["letter", "budget", "talk", "locked", "notes"].indexOf(name)).item
             if (!page || !page.ready && !page.failed)
                 return true
             checks[name](page, Find.named(page, "body").item)
@@ -133,7 +153,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
+        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.docx"]
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

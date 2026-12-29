@@ -57,7 +57,11 @@ impl TextView {
     }
 
     pub fn words(&self, page: usize, from: (f64, f64), to: (f64, f64)) -> Option<Place> {
-        let (a, b) = (self.word(page, from)?, self.word(page, to)?);
+        let story = self
+            .layout
+            .story_at(page, from.0 as f32, from.1 as f32)
+            .unwrap_or_default();
+        let (a, b) = (self.word(page, story, from)?, self.word(page, story, to)?);
         let turned = a.0 > b.0;
         let start = if a.0 <= b.0 { a.0 } else { b.0 };
         let end = if a.1 >= b.1 { a.1 } else { b.1 };
@@ -75,10 +79,8 @@ impl TextView {
         })
     }
 
-    fn word(&self, page: usize, at: (f64, f64)) -> Option<(Pos, Pos)> {
-        let (x, y) = (at.0 as f32, at.1 as f32);
-        let story = self.layout.story_at(page, x, y).unwrap_or_default();
-        let hit = self.layout.hit(page, x, y, story)?;
+    fn word(&self, page: usize, story: StoryRef, at: (f64, f64)) -> Option<(Pos, Pos)> {
+        let hit = self.layout.hit(page, at.0 as f32, at.1 as f32, story)?;
         let paragraph = self.document.para_at(&hit)?;
         let (start, end) = paragraph.word_at(hit.off);
         let word = paragraph.text.get(start..end)?.trim_end();
@@ -269,6 +271,47 @@ mod tests {
         let top = items_near(&session.doc, page, 0.0, 1.0);
         let is_note = |item: &Placed| matches!(item, Placed::Lines { story: StoryRef::Part(id), .. } if session.doc.parts.contains_key(id));
         assert!(!top.items.iter().any(is_note));
+    }
+
+    #[test]
+    fn a_passage_taken_past_its_text_or_note_stays_in_it() {
+        let mut session = opened("notes.docx");
+        let layout = session.layout();
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let mut texts: Vec<(StoryRef, String, (f64, f64))> = Vec::new();
+        for item in &layout.pages[0].items {
+            let Placed::Lines { story, path, .. } = item else {
+                continue;
+            };
+            let at = Pos::new(*story, path.clone(), 0);
+            let text = session.doc.para_at(&at).map_or("", |paragraph| &paragraph.text);
+            if text.is_empty() {
+                continue;
+            }
+            let caret = layout.caret(&at).unwrap();
+            let start = (
+                f64::from(caret.x) + 1.0,
+                f64::from(caret.top + caret.height / 2.0),
+            );
+            texts.push((*story, text.to_owned(), start));
+        }
+        let (_, first, top) = texts.first().unwrap();
+        let (_, note, bottom) = texts.last().unwrap();
+        let body: Vec<_> = texts
+            .iter()
+            .filter(|(story, ..)| *story == StoryRef::Body)
+            .collect();
+        let (_, end, _) = body.last().unwrap();
+        let down = view.words(0, *top, *bottom).unwrap();
+        assert!(
+            !down.turned && down.text.starts_with(first.as_str()),
+            "{}",
+            down.text
+        );
+        let reached = down.text.lines().last().unwrap();
+        assert!(!reached.is_empty() && end.starts_with(reached), "{reached}");
+        let up = view.words(0, *bottom, *top).unwrap();
+        assert!(!up.text.is_empty() && note.starts_with(&up.text), "{}", up.text);
     }
 
     #[test]

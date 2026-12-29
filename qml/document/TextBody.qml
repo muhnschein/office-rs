@@ -47,8 +47,8 @@ Item {
         to = undefined
     }
 
-    function straighten() {
-        if (held && held.turned) {
+    function moveOnly(start) {
+        if (held && held.turned !== start) {
             var first = to
             to = from
             from = first
@@ -133,8 +133,8 @@ Item {
                 visible: !!body.firstMark
                 x: visible ? body.firstMark.x * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.firstMark.y * body.zoom) - height : 0
-                onGrabbed: body.straighten()
-                onMovedTo: body.from = body.spot(px, py)
+                onGrabbed: body.moveOnly(true)
+                onMovedTo: body.to = body.spot(px, py)
             }
             Handle {
                 id: endHandle
@@ -144,7 +144,7 @@ Item {
                 visible: !!body.lastMark
                 x: visible ? (body.lastMark.x + body.lastMark.width) * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.lastMark.y * body.zoom) + body.lastMark.height * body.zoom : 0
-                onGrabbed: body.straighten()
+                onGrabbed: body.moveOnly(false)
                 onMovedTo: body.to = body.spot(px, py)
             }
         }
