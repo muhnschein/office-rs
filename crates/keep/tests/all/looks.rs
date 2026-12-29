@@ -127,3 +127,45 @@ fn a_look_no_cell_uses_any_more_is_found_again() {
     assert_eq!(styles, original);
     assert!(cells.contains(&dated("A1", 1)), "{cells}");
 }
+
+fn restyled(ours: &str, theirs: &str) -> String {
+    let named = |styles: &str| {
+        let plain = stylesheet("", FONT, &look(0, 0), "");
+        plain.replace("<cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>", styles)
+    };
+    let bold = format!("{FONT}<font><b/></font>");
+    let looks = format!("{}{}", look(0, 0), look(0, 1));
+    let edited = named(theirs).replace(FONT, &bold).replace(&look(0, 0), &looks);
+    let (saved, styles, _) = relooked(&named(ours), &edited);
+    assert_eq!(saved.how, How::Woven);
+    styles
+}
+
+#[test]
+fn a_new_look_uses_the_default_style_under_its_own_name() {
+    let own = "<cellStyle name=\"Vanlig\" xfId=\"0\" builtinId=\"0\"/>";
+    let styles = restyled(own, "<cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>");
+    assert!(
+        styles.contains(&format!("<cellStyles count=\"1\">{own}</cellStyles>")),
+        "{styles}"
+    );
+}
+
+#[test]
+fn a_new_look_tells_styles_of_the_same_number_apart_by_name() {
+    let style = |name: &str, xf: u32| format!("<cellStyle name=\"{name}\" xfId=\"{xf}\" builtinId=\"53\"/>");
+    let own = format!("{}{}", style("Head", 7), style("Text", 4));
+    let styles = restyled(&own, &style("Text", 0));
+    assert!(styles.contains(&format!("{own}</cellStyles>")), "{styles}");
+    let new = look(0, 1).replace("xfId=\"0\"", "xfId=\"4\"");
+    assert!(styles.contains(&new), "{styles}");
+}
+
+#[test]
+fn a_new_look_tells_the_levels_of_a_style_apart() {
+    let style = |level: u32, xf: u32| {
+        format!("<cellStyle name=\"Level {level}\" xfId=\"{xf}\" builtinId=\"1\" iLevel=\"{level}\"/>")
+    };
+    let styles = restyled(&style(0, 0), &style(1, 0));
+    assert!(styles.contains(&style(1, 0)), "{styles}");
+}

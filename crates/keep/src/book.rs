@@ -462,25 +462,30 @@ impl Book {
         next
     }
 
+    fn same_style(&self, own: Id) -> Option<usize> {
+        let (o, n) = (self.o.styles.as_ref()?, self.n.styles.as_ref()?);
+        let ours = self.o.section("cellStyles");
+        let alike = |names: &[&str]| -> Vec<Id> {
+            let same = |id: &Id| names.iter().all(|name| o.get(*id, name) == n.get(own, name));
+            ours.iter().copied().filter(same).collect()
+        };
+        let built_in = n.get(own, "builtinId").map(|_| alike(&["builtinId", "iLevel"]));
+        let same = built_in.filter(|all| all.len() == 1);
+        let same = same.unwrap_or_else(|| alike(&["name"]));
+        self.o.number(*same.first()?, "xfId")
+    }
+
     fn named_style(&mut self, xf: usize) -> Result<usize, Error> {
-        let Some(name) = self.n.style_name(xf) else {
+        let Some(own) = self.n.names.get(&xf).copied() else {
             return Ok(0);
         };
-        let ours = self.o.section("cellStyles");
-        let same = ours.iter().find(|id| {
-            self.o
-                .styles
-                .as_ref()
-                .is_some_and(|t| t.get(**id, "name").as_deref() == Some(&name))
-        });
-        if let Some(known) = same.and_then(|id| self.o.number(*id, "xfId")) {
+        if let Some(known) = self.same_style(own) {
             return Ok(known);
         }
         let look = self.look("cellStyleXfs", xf, None)?;
         let Some(n) = &self.n.styles else {
             return Err(Error::Conflict);
         };
-        let own = *self.n.names.get(&xf).ok_or(Error::Conflict)?;
         let edits = attr_edit(n, own, "xfId", look).into_iter().collect();
         let xml = graft(n, own, self.o.styles.as_ref(), edits)?;
         self.add("cellStyles", xml);
