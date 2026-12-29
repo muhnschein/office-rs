@@ -9,8 +9,8 @@ Item {
 
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, values: checkValues, old: checkOld })
-    readonly property var names: ["letter", "budget", "talk", "locked", "notes", "values", "old"]
+    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, values: checkValues, old: checkOld, damaged: checkDamaged })
+    readonly property var names: ["letter", "budget", "talk", "locked", "notes", "values", "old", "damaged"]
     property var waiting: names
 
     function checkLetter(page, body) {
@@ -145,11 +145,12 @@ Item {
         Find.same(body.count, 2, "slides of an old presentation")
         var note = Find.named(body.headerItem, "note")
         Find.same(note.text + note.height, "0", "note on slides that are shown whole")
-        var bare = Find.named(body.headerItem, "slidesHeader").height
-        Find.same(body.headerItem.height, bare, "header without a note")
-        note.note = "parts-missing"
+    }
+
+    function checkDamaged(page, body) {
+        var note = Find.named(body.headerItem, "note")
         Find.same(note.text, "Some parts of this file can't be shown", "note on slides")
-        Find.same(body.headerItem.height > bare, true, "header with a note")
+        Find.same(note.height > note.implicitHeight, true, "room for a note on slides")
     }
 
     function look() {
@@ -166,7 +167,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt"]
+        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx"]
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

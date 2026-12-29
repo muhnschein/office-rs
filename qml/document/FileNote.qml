@@ -27,7 +27,7 @@ Label {
     objectName: "note"
     x: Theme.horizontalPageMargin
     width: parent.width - 2 * x
-    height: visible ? implicitHeight + Theme.paddingLarge : 0
+    height: text.length > 0 ? implicitHeight + Theme.paddingLarge : 0
     visible: text.length > 0
     text: words(note)
     wrapMode: Text.Wrap
