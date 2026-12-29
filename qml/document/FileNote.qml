@@ -11,7 +11,7 @@ Label {
             //% "Only values are shown, without formulas and formatting"
             return qsTrId("office-document-note-values-only")
         case "old-sheet":
-            //% "Charts, pictures and comments of xls files are not shown"
+            //% "Charts, pictures, comments and conditional formatting of xls files are not shown"
             return qsTrId("office-document-note-old-sheet")
         case "parts-missing":
             //% "Some parts of this file can't be shown"

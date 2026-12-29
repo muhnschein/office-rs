@@ -126,6 +126,7 @@ Page {
             document: file
             title: documentPage.fileName
             zoom: documentPage.sheetZoom
+            turned: documentPage.isLandscape
         }
     }
     Component {

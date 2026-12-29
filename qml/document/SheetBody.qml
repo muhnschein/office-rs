@@ -8,6 +8,7 @@ Item {
 
     property Document document: Document { }
     property string title
+    property bool turned
     property real zoom
     property int page: document.firstPage
     property var held
@@ -54,6 +55,7 @@ Item {
         NotedHeader {
             title: body.title
             note: body.document.note
+            sideBySide: body.turned
         }
         ComboBox {
             objectName: "sheets"

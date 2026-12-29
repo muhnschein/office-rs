@@ -140,6 +140,15 @@ Item {
         Find.same(note.height > note.implicitHeight, true, "room for the note on an ods")
         var letters = Find.named(body, "letters")
         Find.same(letters.y >= note.mapToItem(body, 0, note.height).y, true, "sheet starts below the note")
+        var head = note.parent
+        var title = head.children[0]
+        Find.same(title.title, "budget.ods", "title above the note")
+        Find.same(head.height, title.height + note.height, "header with the note below the title")
+        body.turned = true
+        Find.same(head.height, Math.max(title.height, note.height), "header with the note beside the title")
+        Find.same(title.x, note.x + note.width, "title starts after the note")
+        Find.same(title.x + title.width, head.width, "title ends at the edge")
+        Find.same(note.y >= 0 && note.y + note.implicitHeight <= head.height, true, "whole note in the header")
     }
 
     function checkOld(page, body) {

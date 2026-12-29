@@ -18,7 +18,7 @@ Today: opens files below, shows them, copies words and cells. No editing in UI y
 | .odt | .odt | see below |
 | .ods | not at all | gridcraft reads values only: no formulas, formatting, hidden state. View only, page says so |
 | .doc, .rtf, .txt | .docx | |
-| .xls | .xlsx | charts, pictures, comments not read; page says so |
+| .xls | .xlsx | charts, pictures, comments, conditional formatting not read; page says so |
 | .csv | .xlsx | every field stays text as written: gridcraft reads dates and numbers the American way until a region is set |
 | .ppt | .pptx | |
 | .odp | not opened | deckcraft can't read it; page says so |

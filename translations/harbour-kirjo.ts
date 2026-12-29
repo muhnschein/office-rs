@@ -142,7 +142,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-note-old-sheet">
-        <source>Charts, pictures and comments of xls files are not shown</source>
+        <source>Charts, pictures, comments and conditional formatting of xls files are not shown</source>
+        <oldsource>Charts, pictures and comments of xls files are not shown</oldsource>
         <translation type="unfinished"></translation>
     </message>
 </context>
