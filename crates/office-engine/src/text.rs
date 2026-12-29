@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::pictures::Pictures;
 use crate::raster::Raster;
 use crate::view::Place;
 use office_core::tiles::Area;
@@ -14,11 +15,16 @@ const REACH: f32 = 60.0;
 pub struct TextView {
     document: Document,
     layout: Arc<DocLayout>,
+    _pictures: Option<Arc<Pictures>>,
 }
 
 impl TextView {
-    pub fn new(document: Document, layout: Arc<DocLayout>) -> TextView {
-        TextView { document, layout }
+    pub fn new(document: Document, layout: Arc<DocLayout>, pictures: Option<Arc<Pictures>>) -> TextView {
+        TextView {
+            document,
+            layout,
+            _pictures: pictures,
+        }
     }
 
     pub fn page_count(&self) -> usize {
@@ -199,7 +205,7 @@ mod tests {
 
     fn items_skipped_by_tiles_that_look_like_the_page(session: &mut Session) -> usize {
         let layout = session.layout();
-        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let page = &layout.pages[0];
         let options = RenderOptions {
             baseline_snap: true,
@@ -238,7 +244,7 @@ mod tests {
         let mut session = opened("notes.docx");
         let layout = session.layout();
         let page = &layout.pages[0];
-        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let mut below = 0.0;
         let mut notes = Vec::new();
         for item in &page.items {
@@ -277,7 +283,7 @@ mod tests {
     fn a_passage_taken_past_its_text_or_note_stays_in_it() {
         let mut session = opened("notes.docx");
         let layout = session.layout();
-        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let mut texts: Vec<(StoryRef, String, (f64, f64))> = Vec::new();
         for item in &layout.pages[0].items {
             let Placed::Lines { story, path, .. } = item else {
@@ -355,7 +361,7 @@ mod tests {
         }
         let mut session = shown(document);
         let layout = session.layout();
-        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let height = (2.0 * view.page_size(0).1).floor();
         let whole = view.paint(0, 2.0, &Area::new(0.0, 0.0, 800.0, height));
         for (column, row) in (0..16).flat_map(|c| (0..height as u32 / 50).map(move |r| (c * 50, r * 50))) {
