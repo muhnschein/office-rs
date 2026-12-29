@@ -24,9 +24,8 @@ Label {
         }
     }
 
-    objectName: "note"
     x: Theme.horizontalPageMargin
-    width: parent.width - 2 * x
+    width: parent ? parent.width - 2 * x : 0
     height: text.length > 0 ? implicitHeight + Theme.paddingLarge : 0
     visible: text.length > 0
     text: words(note)

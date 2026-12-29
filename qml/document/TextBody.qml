@@ -86,17 +86,11 @@ Item {
         anchors.fill: parent
         contentHeight: header.height + paper.fullHeight + motion.reserved
 
-        Column {
+        NotedHeader {
             id: header
 
-            width: parent.width
-
-            PageHeader {
-                title: body.title
-            }
-            FileNote {
-                note: body.document.note
-            }
+            title: body.title
+            note: body.document.note
         }
         Item {
             id: space

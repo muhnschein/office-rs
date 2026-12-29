@@ -106,7 +106,7 @@ Item {
 
     function checkTalk(page, body) {
         Find.same(body.count, 3, "slides in the list")
-        Find.same(Find.named(body.headerItem, "slidesHeader").description, "3 slides", "slides in the header")
+        Find.same(body.headerItem.description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")
         Find.same(slide.height, slide.fullHeight, "drawn part of a slide in full sight")
@@ -137,6 +137,7 @@ Item {
     function checkValues(page, body) {
         var note = Find.named(body, "note")
         Find.same(note.text.indexOf("Only values"), 0, "note on an ods")
+        Find.same(note.height > note.implicitHeight, true, "room for the note on an ods")
         var letters = Find.named(body, "letters")
         Find.same(letters.y >= note.mapToItem(body, 0, note.height).y, true, "sheet starts below the note")
     }

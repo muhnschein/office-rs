@@ -51,10 +51,8 @@ Item {
 
         width: parent.width
 
-        PageHeader {
+        NotedHeader {
             title: body.title
-        }
-        FileNote {
             note: body.document.note
         }
         ComboBox {
