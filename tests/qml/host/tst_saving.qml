@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
-import OfficeRs 1.0
+import Kirjo 1.0
 
 QtObject {
     id: root
@@ -26,7 +26,12 @@ QtObject {
         }
         onSaved: {
             ++root.rounds
-            root.same(problem, "", "problem of save " + root.rounds)
+            root.same(problem, root.rounds === 3 ? "changed" : "", "problem of save " + root.rounds)
+            if (root.rounds > 2) {
+                root.reachedEnd = root.rounds === 4
+                saveOver()
+                return
+            }
             root.same(lost.length + " " + lost[0].kind + " " + lost[0].count, "1 signatures 1", "losses of save " + root.rounds)
             root.same(saving, false, "saving after save " + root.rounds)
             if (root.rounds === 1) {
@@ -54,11 +59,16 @@ QtObject {
     }
     property Document again: Document {
         layoutWidth: 400
-        onStatusChanged: if (status === "ready" && !root.reachedEnd) {
+        onStatusChanged: if (status === "ready" && lastStep === 0 && !working) {
             root.same(place(0, 0, 0, 150, 45).text, "2 000,00 €".replace(" ", String.fromCharCode(160)), "rent in the file")
             root.same(root.told.join(), "1,2", "answered steps")
             root.same(root.rounds, 2, "saves, one of three asked for during another")
-            root.reachedEnd = true
+            changeCell(0, "B3", "3000")
+            save()
+        }
+        onSaved: {
+            root.same(problem, "", "problem of a save by another document")
+            root.signed.save()
         }
     }
 

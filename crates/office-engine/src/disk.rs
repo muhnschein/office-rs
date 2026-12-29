@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
-const DRAFT: &str = ".office-rs-saving";
+const DRAFT: &str = ".kirjo-saving";
 const OWNER_ONLY: u32 = 0o600;
 const AS_USUAL: u32 = 0o666;
 
@@ -18,6 +18,8 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveProblem {
     Changed,
+    Lossy,
+    Memory,
     ReadOnly,
     Full,
     Unwritable,
@@ -28,6 +30,8 @@ impl SaveProblem {
     pub fn name(self) -> &'static str {
         match self {
             SaveProblem::Changed => "changed",
+            SaveProblem::Lossy => "lossy",
+            SaveProblem::Memory => "memory",
             SaveProblem::ReadOnly => "read-only",
             SaveProblem::Full => "full",
             SaveProblem::Unwritable => "unwritable",
@@ -223,8 +227,14 @@ mod tests {
             let problem = SaveProblem::from(io::Error::from_raw_os_error(code));
             assert_eq!(problem.name(), name, "{code}");
         }
-        assert_eq!(SaveProblem::Changed.name(), "changed");
-        assert_eq!(SaveProblem::Refused.name(), "refused");
+        for (problem, name) in [
+            (SaveProblem::Changed, "changed"),
+            (SaveProblem::Lossy, "lossy"),
+            (SaveProblem::Memory, "memory"),
+            (SaveProblem::Refused, "refused"),
+        ] {
+            assert_eq!(problem.name(), name);
+        }
     }
 
     #[test]

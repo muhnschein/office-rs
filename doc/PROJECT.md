@@ -1,4 +1,4 @@
-# office-rs
+# Kirjo
 
 *Office suite for Sailfish OS, aimed at Jolla's Harbour store.*
 
@@ -21,8 +21,9 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and 
 - Opening a sheet trusts results saved in file, as Excel does. Calculated on opening: formulas without saved result, clock and other volatile ones, what reads either; everything when file asks (`fullCalcOnLoad`). Formula needing another workbook or a macro keeps saved result.
 - Zoom: `zoom` changes with fingers; tiles stay at zoom they were drawn at, stretched, until drawn anew (`office_core::layers`). Drawn anew once fingers lift, or earlier when pinch went far. Old layer goes when new one covers window: never white between.
 - Pinch: `Fingers` watches window's touches. Second finger down → takes both from everything below, so no tap, hold, scroll or back swipe. QML's own `PinchArea` doesn't start once a Flickable has first finger. `PinchZoom.qml` keeps point under fingers in place.
-- Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Picture as wide as screen can't grow. Largest size also bound by wordcraft: no page narrower than 144 points.
+- Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Until `PageView` says `whole`, marks and handles stay hidden and open gap stays where old picture has it. Picture as wide as screen can't grow. Largest size also bound by wordcraft: no page narrower than 144 points.
 - Sheets 0.4 to 3 times plain size, slides screen width to 5 times.
+- Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales them. Making texts during pinch costs frames.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
 Row without saved height grows with its cells' font size, but not for merged cells or larger letters inside a string (gridcraft's rule): large title there can be cut off. Excel saves heights; files made by other programs often don't.
@@ -43,7 +44,12 @@ Text:
 - `KeyTarget` (QML item, `office-qt/src/keyboard.rs`) = input method's partner. Keyboard asks for text around caret synchronously, engine is on another thread: so `office_core::typing::Typing` keeps copy of caret's paragraph, applies keys to it at once, sends them on. UTF-16 units toward keyboard, code points toward engine.
 - After tap or command, copy is old: keys wait there until engine answered. Composed word that lost its place → `lostWord`, keyboard starts anew.
 - Word being composed is in the engine's text already, underlined in page.
-- Selection's tools open in gap below last selected line; keyboard and gap never together. Handles: finger's offset kept, line above finger; drag to edge scrolls.
+- Selection's tools open in gap below last selected line; keyboard and gap never together. Handles: finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down.
+- Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy and Share only. Hold while writing keeps all tools. Hold on empty line = tap.
+- Tools without words carry name for screen readers. Rarer ones on page "More"; any choice there goes straight back to text, gap still open.
+- Own signs: `qml/icons`, 32 units wide, outline 1 unit, so as thick as Sailfish's at medium size (needs Qt's SVG plugin, in RPM's `Requires`). Theme's sign where one fits; its clipboard already means Copy, so Paste has its own.
+- Font list: document's font first, then Word's usual ones and all of phone. Not installed → says so; engine draws with nearest one.
+- Protected document: engine refuses change (`answered`) → keyboard closes, one notice per opening.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
 Sheets:
@@ -61,11 +67,17 @@ Sheets:
 
 | What | Limit | Then |
 |---|---|---|
-| Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine or drawing thread stops for good, document says so; app stays, but opens nothing more until restarted |
+| Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine thread stops for good, page says document needs too much memory, or that changes since last save are lost; app stays, but opens nothing more until restarted |
+| Heap, drawing | 7/8 of that | drawing thread stops for good; document with unsaved changes stays open, can be saved, notice says so; others close as above |
 | Heap, any other thread | 1.5 × that | app ends; phone doesn't |
 | File | quarter of heap limit; regular files only | refused before reading |
+| Pictures of slides kept unpacked | quarter of heap limit, together | least recently drawn go; all go when document closes |
+| One picture in a slide, unpacked | same | grey box instead; WMF and EMF drawings get fewer pixels |
+| Pictures of text documents kept unpacked | 128 MiB for photos, 128 MiB for WMF and EMF drawings (engine's own) | least recently drawn go; all go when document closes |
 | Text drawn per cell | 1024 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
+
+`TODAY()` and `NOW()` follow phone's time zone; after a change of zone or day, cells catch up at next recalculation.
 
 Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one.
 
@@ -75,10 +87,10 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 
 - Sailfish OS 5.2+, aarch64, Qt 5.6, Silica.
 - Harbour validator is authority; CI runs it on every RPM. Rules design leans on:
-  - Files only under `/usr/bin/harbour-office-rs`, `/usr/share/harbour-office-rs/`, desktop file, icons.
+  - Files only under `/usr/bin/harbour-kirjo`, `/usr/share/harbour-kirjo/`, desktop file, icons.
   - Links only libraries on Harbour's list; `tools/ci/check-rpm.sh` names those in use. No RPATH. Rest static Rust.
-  - QML imports only from Harbour's allowed list; own module `OfficeRs`.
-  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-office-rs/build.rs` exports it.
+  - QML imports only from Harbour's allowed list; own module `Kirjo`.
+  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-kirjo/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
 
 ## Saving
@@ -93,12 +105,15 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
 - Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`.
 - `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. No autosave.
-- Writing (`disk.rs`): whole new file `.office-rs-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
+- Writing (`disk.rs`): whole new file `.kirjo-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
 - File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
-- Problems by name: `changed`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
-- `room` = heap limit − heap in use − what opening file again takes (`office_core::Room`, estimated from file size and first opening). Too little even for opening again → `EngineOnly` with loss told, instead of engine thread stopped with edits in it.
+- Losses that can't be named (`EngineOnly`, or kind `Unknown`) → `lossy`, nothing written, page asks; `saveOver()` accepts whatever was asked since last `save()`, so `lossy` and `changed` can follow each other. Accepted once → not asked again for this document. Named losses told after saving.
+- Problems by name: `changed`, `lossy`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
+- Save while keys wait behind an unanswered tap (`Typing`) → goes to engine after them.
+- Memory (`office_core::Room`) checked before each step, so engine thread never stops with edits in it. Saving plans with 3/4 of heap limit; rest for drawing and error. Estimates: unpacked XML and media of file, what first opening kept, text written since; factors measured per kind (letters of long, short, empty, many-styled paragraphs, tables; sheets of numbers, words, formulas; slides of shapes, lines; photos in all three), rounded up.
+- Engine's own write doesn't fit (needs 3 × media, about 5 × XML + 2 × model for text) → `memory`, document stays open. That fits but opening again doesn't → `EngineOnly`, so `lossy`. Photos in one letter: woven up to 1/16 to 1/13 of heap limit, writable up to 1/8 to 1/7 (engine holds each photo in next power of two).
 - `unsaved`: compared with last saved state, so undo back to it clears it.
-- Leaving page with unsaved changes → back on first page, question Save or Discard; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
+- Leaving page with unsaved changes → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
 - App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.
 
 ## Sandbox

@@ -12,21 +12,38 @@ MouseArea {
     property bool above
     property real grabX
     property real grabY
+    property bool held
+    readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
+    signal taken(real px, real py)
     signal movedTo(real px, real py)
+
+    function line(x, y) {
+        var point = mapToItem(space, x, y)
+        return Qt.point(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
+    }
+    function take(x, y) {
+        grabX = x - width / 2
+        grabY = above ? y - height : y
+        var at = line(x, y)
+        taken(at.x, at.y)
+        held = true
+    }
+    function move(x, y) {
+        var at = line(x, y)
+        movedTo(at.x, at.y)
+    }
 
     x: area ? area.x * zoom - width / 2 : 0
     y: area ? motion.toView(area.y * zoom) + (above ? -height : area.height * zoom) : 0
     width: Theme.itemSizeSmall
     height: Theme.itemSizeSmall
     preventStealing: true
-    onPressed: {
-        grabX = mouse.x - width / 2
-        grabY = above ? mouse.y - height : mouse.y
-    }
-    onPositionChanged: {
-        var point = mapToItem(space, mouse.x, mouse.y)
-        movedTo(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
+    onPressed: take(mouse.x, mouse.y)
+    onPositionChanged: move(mouse.x, mouse.y)
+    onPressedChanged: {
+        if (!pressed)
+            held = false
     }
 
     Rectangle {
@@ -34,7 +51,7 @@ MouseArea {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(2, Theme.paddingSmall / 4)
         height: Theme.paddingMedium
-        color: Theme.highlightDimmerColor
+        color: handle.ink
     }
     Rectangle {
         y: handle.above ? handle.height - Theme.paddingMedium - height : Theme.paddingMedium
@@ -42,7 +59,7 @@ MouseArea {
         width: Theme.paddingLarge
         height: width
         radius: width / 2
-        color: Theme.highlightDimmerColor
-        scale: handle.pressed ? 1.5 : 1
+        color: handle.ink
+        scale: handle.held ? 1.5 : 1
     }
 }

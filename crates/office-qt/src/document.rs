@@ -2,13 +2,14 @@
 #![allow(clippy::useless_transmute)]
 mod saving;
 
-use crate::{desk, heap, locale, text};
+use crate::heap::{self, Exhausted};
+use crate::{desk, locale, text};
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Block, Change, Engine, Job, Line, Mark, News, Place, Question, Refusal, Request, Spot, TextStep, View,
-    Writing,
+    Accepted, Block, Change, Engine, Job, Line, Mark, News, Place, Question, Refusal, Request, Spot,
+    TextStep, View, Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -22,6 +23,7 @@ const OPENING: &str = "opening";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
 const OUT_OF_MEMORY: &str = "memory";
+const CHANGES_LOST: &str = "lost";
 
 thread_local! {
     static OPEN: RefCell<BTreeMap<i32, QPointer<Document>>> = const { RefCell::new(BTreeMap::new()) };
@@ -40,6 +42,7 @@ pub struct Document {
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
     changed: qt_signal!(),
+    undrawn: qt_signal!(),
     lastStep: qt_property!(i32; NOTIFY stepped),
     canUndo: qt_property!(bool; NOTIFY stepped),
     canRedo: qt_property!(bool; NOTIFY stepped),
@@ -66,7 +69,8 @@ pub struct Document {
     drag: qt_method!(fn(&self, x: f64, y: f64)),
     letGo: qt_method!(fn(&self)),
     paste: qt_method!(fn(&self, text: QString)),
-    erase: qt_method!(fn(&self)),
+    copy: qt_method!(fn(&self) -> QString),
+    cut: qt_method!(fn(&self) -> QString),
     format: qt_method!(fn(&self, name: QString, value: QString)),
     marks: qt_method!(fn(&self, from: f64, to: f64) -> QVariantList),
     selectedText: qt_method!(fn(&self) -> QString),
@@ -102,6 +106,8 @@ pub struct Document {
     worked: Cell<bool>,
     typing: RefCell<Typing<Change>>,
     edited: bool,
+    accepted: Accepted,
+    held_save: bool,
     told_unsaved: Cell<bool>,
     asked: Cell<u64>,
 }
@@ -140,7 +146,7 @@ impl Document {
         self.kind = DocumentKind::of_file_name(&path)
             .map_or("", DocumentKind::name)
             .into();
-        if heap::is_exhausted() {
+        if heap::exhausted() != Exhausted::default() {
             self.fail(OUT_OF_MEMORY);
             return;
         }
@@ -150,7 +156,7 @@ impl Document {
             path: PathBuf::from(path),
             width: self.layoutWidth,
             limits,
-            on_start: heap::limit_this_thread,
+            on_start: heap::limit_document_thread,
             locale: locale::of_the_phone(),
             heap_used: heap::used_bytes,
         };
@@ -254,8 +260,18 @@ impl Document {
         self.send(Change::Text(TextStep::Paste(text.to_string())));
     }
 
-    fn erase(&self) {
-        self.send(Change::Text(TextStep::Erase));
+    fn copy(&self) -> QString {
+        self.take(TextStep::Copy)
+    }
+
+    fn cut(&self) -> QString {
+        self.take(TextStep::Cut)
+    }
+
+    fn take(&self, step: fn(String) -> TextStep) -> QString {
+        let text = self.selectedText();
+        self.send(Change::Text(step(text.to_string())));
+        text
     }
 
     fn format(&self, name: QString, value: QString) {
@@ -379,6 +395,7 @@ impl Document {
         };
         desk::publish(self.number, view);
         self.post_all(steps);
+        self.send_held_save();
         if new {
             self.changed();
         }
@@ -403,6 +420,10 @@ impl Document {
     }
 
     fn fail(&mut self, problem: &str) {
+        if self.status.to_string() == FAILED {
+            return;
+        }
+        let problem = if self.isUnsaved() { CHANGES_LOST } else { problem };
         desk::withdraw(self.number);
         self.engine = None;
         self.status = FAILED.into();
@@ -416,6 +437,14 @@ impl Document {
         self.stepped();
         self.tell_working();
         self.give_up_saving();
+    }
+
+    fn run_short(&mut self, exhausted: Exhausted) {
+        if exhausted.documents || !self.isUnsaved() {
+            self.fail(OUT_OF_MEMORY);
+        } else {
+            self.undrawn();
+        }
     }
 
     fn pageWidth(&self, page: i32) -> f64 {
@@ -526,7 +555,7 @@ fn index(page: i32) -> usize {
     usize::try_from(page).unwrap_or(usize::MAX)
 }
 
-pub(crate) fn whole<T>(number: T) -> i32
+pub fn whole<T>(number: T) -> i32
 where
     i32: TryFrom<T>,
 {
@@ -594,10 +623,10 @@ pub fn with<T>(number: i32, ask: impl FnOnce(&Document) -> T) -> Option<T> {
     document.as_pinned().map(|document| ask(document.borrow()))
 }
 
-pub fn fail_all() {
+pub fn run_short(exhausted: Exhausted) {
     let open: Vec<QPointer<Document>> = OPEN.with(|open| open.borrow().values().cloned().collect());
     for document in open.iter().filter_map(QPointer::as_pinned) {
-        document.borrow_mut().fail(OUT_OF_MEMORY);
+        document.borrow_mut().run_short(exhausted);
     }
 }
 

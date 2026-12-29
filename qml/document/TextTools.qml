@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import Sailfish.Share 1.0
 
-Column {
+Item {
     id: tools
 
     property QtObject document
+    property bool editing
+    property QtObject sharing: ShareAction { mimeType: "text/plain" }
     readonly property var look: document && document.look ? document.look : ({})
+    readonly property var highlights: ["#ffff00", "#00ff00", "#00ffff", "#ff00ff", "#0000ff", "#ff0000", "#000080", "#008080",
+        "#008000", "#800080", "#800000", "#808000", "#808080", "#c0c0c0", "#000000"]
     readonly property var alignments: [
         //% "Left"
         { id: "left", name: qsTrId("office-text-align-left") },
@@ -18,47 +23,29 @@ Column {
         { id: "justify", name: qsTrId("office-text-align-justify") }
     ]
 
+    property bool copied
+
     signal write()
 
-    function act(name) {
-        if (name === "type")
-            write()
-        else if (name === "paste")
-            document.paste(Clipboard.text)
-        else
-            Clipboard.text = document.selectedText()
-        if (name === "cut")
-            document.erase()
+    function copy() {
+        Clipboard.text = document.copy()
+        copied = true
     }
 
-    function named(names, current) {
-        var all = current && names.indexOf(current) < 0 ? [current].concat(names) : names
-        return all.map(function(name) { return { id: name, name: name } })
+    function cut() {
+        Clipboard.text = document.cut()
+        copied = true
+        write()
     }
 
-    function sizes() {
-        var all = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72]
-        if (look.size > 0 && all.indexOf(look.size) < 0)
-            all.push(look.size)
-        all.sort(function(one, other) { return one - other })
-        return named(all.map(String))
+    function paste() {
+        document.paste(Clipboard.text)
+        write()
     }
 
-    function fonts() {
-        return named(["Arial", "Calibri", "Cambria", "Courier New", "Times New Roman"], look.font)
-    }
-
-    function choices(what) {
-        switch (what) {
-        case "style":
-            return document.styles()
-        case "size":
-            return sizes()
-        case "font":
-            return fonts()
-        default:
-            return alignments
-        }
+    function share() {
+        sharing.resources = [{ type: sharing.mimeType, name: "text.txt", data: document.selectedText() }]
+        sharing.trigger()
     }
 
     function alignment() {
@@ -66,168 +53,209 @@ Column {
         return found.length > 0 ? found[0].name : ""
     }
 
-    function choose(what, title, current) {
-        var page = pageStack.push(Qt.resolvedUrl("ChoicePage.qml"), { title: title, choices: choices(what), current: current })
-        page.chosen.connect(function(id) { document.format(what, id) })
-    }
-
-    function chooseColor() {
-        var page = pageStack.push(Qt.resolvedUrl("ColorPage.qml"), { current: look.color || "" })
-        page.chosen.connect(function(color) { document.format("color", color) })
-    }
-
-    Row {
-        Repeater {
-            model: [
-                //% "Type"
-                { name: "type", text: qsTrId("office-text-type") },
-                //% "Cut"
-                { name: "cut", text: qsTrId("office-text-cut") },
-                { name: "copy", text: qsTrId("office-document-copy") },
-                //% "Paste"
-                { name: "paste", text: qsTrId("office-text-paste") }
-            ]
-
-            BackgroundItem {
-                objectName: modelData.name
-                width: tools.width / 4
-                height: Theme.itemSizeSmall
-                enabled: modelData.name !== "paste" || Clipboard.hasText
-                onClicked: tools.act(modelData.name)
-
-                Label {
-                    anchors.centerIn: parent
-                    opacity: parent.enabled ? 1 : Theme.opacityLow
-                    text: modelData.text
-                }
-            }
+    function choices(what) {
+        switch (what) {
+        case "style":
+            return pageStack.push(Qt.resolvedUrl("ChoicePage.qml"), {
+                title: qsTrId("office-text-style"), choices: document.styles(), current: look.style || ""
+            })
+        case "align":
+            return pageStack.push(Qt.resolvedUrl("ChoicePage.qml"), {
+                title: qsTrId("office-text-align"), choices: alignments, current: alignment()
+            })
+        case "size":
+            return pageStack.push(Qt.resolvedUrl("SizePage.qml"), { current: String(look.size || "") })
+        case "font":
+            return pageStack.push(Qt.resolvedUrl("FontPage.qml"), { current: look.font || "" })
+        case "highlight":
+            return pageStack.push(Qt.resolvedUrl("ColorPage.qml"), {
+                title: qsTrId("office-text-highlight"),
+                //% "None"
+                none: qsTrId("office-text-highlight-none"),
+                current: look.highlight || "", colors: highlights
+            })
+        default:
+            return pageStack.push(Qt.resolvedUrl("ColorPage.qml"), {
+                title: qsTrId("office-text-color"),
+                //% "Automatic"
+                none: qsTrId("office-text-color-automatic"),
+                current: look.color || ""
+            })
         }
     }
+
+    function apply(name, value, home) {
+        document.format(name, value)
+        pageStack.pop(home)
+    }
+
+    function choose(what, home) {
+        choices(what).chosen.connect(function(value) { tools.apply(what, value, home) })
+    }
+
+    function chooseMore(home) {
+        var page = pageStack.push(Qt.resolvedUrl("MorePage.qml"), { document: document, alignment: alignment() })
+        page.asked.connect(function(what) { tools.choose(what, home) })
+        page.chosen.connect(function(name, value) { tools.apply(name, value, home) })
+    }
+
+    height: (editing ? 3 : 1) * Theme.itemSizeSmall
+
     Row {
-        Repeater {
-            model: [
-                //% "B"
-                { name: "bold", letter: qsTrId("office-text-bold-letter") },
-                //% "I"
-                { name: "italic", letter: qsTrId("office-text-italic-letter") },
-                //% "U"
-                { name: "underline", letter: qsTrId("office-text-underline-letter") },
-                //% "A"
-                { name: "color", letter: qsTrId("office-text-color-letter") },
-                { name: "bullets", letter: "" }
-            ]
+        objectName: "readingTools"
+        visible: !tools.editing
 
-            BackgroundItem {
-                id: mark
+        SignButton {
+            objectName: "copyOnly"
+            width: tools.width / 2
+            sign: "../icons/copy.svg"
+            name: qsTrId("office-document-copy")
+            onClicked: tools.copy()
+        }
+        SignButton {
+            objectName: "share"
+            width: tools.width / 2
+            sign: "image://theme/icon-m-share"
+            //% "Share"
+            name: qsTrId("office-text-share")
+            onClicked: tools.share()
+        }
+    }
+    Column {
+        objectName: "writingTools"
+        visible: tools.editing
 
-                readonly property string name: modelData.name
-                readonly property bool lit: tools.look[name] === true
+        Row {
+            SignButton {
+                objectName: "cut"
+                width: tools.width / 3
+                sign: "../icons/cut.svg"
+                //% "Cut"
+                name: qsTrId("office-text-cut")
+                onClicked: tools.cut()
+            }
+            SignButton {
+                objectName: "copy"
+                width: tools.width / 3
+                sign: "../icons/copy.svg"
+                name: qsTrId("office-document-copy")
+                onClicked: tools.copy()
+            }
+            SignButton {
+                objectName: "paste"
+                width: tools.width / 3
+                sign: "../icons/paste.svg"
+                //% "Paste"
+                name: qsTrId("office-text-paste")
+                enabled: Clipboard.hasText || tools.copied
+                onClicked: tools.paste()
+            }
+        }
+        Row {
+            Repeater {
+                model: [
+                    //% "Bold"
+                    { name: "bold", words: qsTrId("office-text-bold") },
+                    //% "Italic"
+                    { name: "italic", words: qsTrId("office-text-italic") },
+                    //% "Underline"
+                    { name: "underline", words: qsTrId("office-text-underline") }
+                ]
 
-                objectName: name
+                SignButton {
+                    readonly property bool lit: tools.look[modelData.name] === true
+
+                    objectName: modelData.name
+                    width: tools.width / 5
+                    sign: "../icons/" + modelData.name + ".svg"
+                    name: modelData.words
+                    highlighted: down || lit
+                    onClicked: tools.document.format(modelData.name, "")
+                }
+            }
+            SignButton {
+                objectName: "color"
                 width: tools.width / 5
-                height: Theme.itemSizeSmall
+                sign: "../icons/color.svg"
+                //% "Text color"
+                name: qsTrId("office-text-color")
+                onClicked: tools.choose("color", pageStack.currentPage)
+            }
+            SignButton {
+                readonly property bool lit: tools.look.bullets === true
+
+                objectName: "bullets"
+                width: tools.width / 5
+                sign: "../icons/bullets.svg"
+                //% "Bullets"
+                name: qsTrId("office-text-bullets")
                 highlighted: down || lit
-                onClicked: {
-                    if (name === "color")
-                        tools.chooseColor()
-                    else
-                        tools.document.format(name, "")
-                }
+                onClicked: tools.document.format("bullets", "")
+            }
+        }
+        Row {
+            Repeater {
+                model: [
+                    //% "Style"
+                    { name: "style", label: qsTrId("office-text-style") },
+                    //% "Size"
+                    { name: "size", label: qsTrId("office-text-size") },
+                    //% "Font"
+                    { name: "font", label: qsTrId("office-text-font") }
+                ]
 
-                Label {
-                    id: letter
+                BackgroundItem {
+                    id: choice
 
-                    anchors.centerIn: parent
-                    color: mark.highlighted ? Theme.highlightColor : Theme.primaryColor
-                    font {
-                        pixelSize: Theme.fontSizeLarge
-                        bold: mark.name === "bold"
-                        italic: mark.name === "italic"
-                        underline: mark.name === "underline"
-                    }
-                    text: modelData.letter
-                }
-                Rectangle {
-                    objectName: "swatch"
-                    visible: mark.name === "color"
-                    anchors {
-                        top: letter.baseline
-                        topMargin: Theme.paddingSmall / 2
-                        horizontalCenter: parent.horizontalCenter
-                    }
-                    width: Theme.iconSizeSmall
-                    height: Theme.paddingSmall
-                    color: tools.look.color || Theme.primaryColor
-                }
-                Column {
-                    visible: mark.name === "bullets"
-                    anchors.centerIn: parent
-                    spacing: Theme.paddingSmall
+                    readonly property string value: String(tools.look[modelData.name] || "")
 
-                    Repeater {
-                        model: 3
+                    objectName: modelData.name
+                    width: tools.width / 4
+                    height: Theme.itemSizeSmall
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.label + ", " + value
+                    onClicked: tools.choose(modelData.name, pageStack.currentPage)
 
-                        Row {
-                            spacing: Theme.paddingSmall
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - x
 
-                            Repeater {
-                                model: [1, 5]
-
-                                Rectangle {
-                                    width: modelData * Theme.paddingSmall
-                                    height: Theme.paddingSmall / 2
-                                    color: letter.color
-                                }
-                            }
+                        Label {
+                            width: parent.width
+                            font.pixelSize: Theme.fontSizeExtraSmall
+                            color: choice.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
+                            truncationMode: TruncationMode.Fade
+                            text: modelData.label
+                        }
+                        Label {
+                            width: parent.width
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.highlightColor
+                            textFormat: Text.PlainText
+                            truncationMode: TruncationMode.Fade
+                            text: choice.value
                         }
                     }
                 }
             }
-        }
-    }
-    Row {
-        Repeater {
-            model: [
-                //% "Style"
-                { name: "style", label: qsTrId("office-text-style") },
-                //% "Size"
-                { name: "size", label: qsTrId("office-text-size") },
-                //% "Font"
-                { name: "font", label: qsTrId("office-text-font") },
-                //% "Alignment"
-                { name: "align", label: qsTrId("office-text-align") }
-            ]
-
             BackgroundItem {
-                id: choice
+                id: more
 
-                readonly property string value: modelData.name === "align" ? tools.alignment() : String(tools.look[modelData.name] || "")
-
-                objectName: modelData.name
+                objectName: "more"
                 width: tools.width / 4
                 height: Theme.itemSizeSmall
-                onClicked: tools.choose(modelData.name, modelData.label, value)
+                Accessible.role: Accessible.Button
+                Accessible.name: moreLabel.text
+                onClicked: tools.chooseMore(pageStack.currentPage)
 
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: Theme.paddingMedium
-                    width: parent.width - 2 * x
+                Label {
+                    id: moreLabel
 
-                    Label {
-                        width: parent.width
-                        font.pixelSize: Theme.fontSizeExtraSmall
-                        color: Theme.secondaryColor
-                        truncationMode: TruncationMode.Fade
-                        text: modelData.label
-                    }
-                    Label {
-                        width: parent.width
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.highlightColor
-                        textFormat: Text.PlainText
-                        truncationMode: TruncationMode.Fade
-                        text: choice.value
-                    }
+                    anchors.centerIn: parent
+                    color: more.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    //% "More"
+                    text: qsTrId("office-text-more")
                 }
             }
         }

@@ -12,6 +12,7 @@ ApplicationWindow {
     property real zoomBefore
     property real placeBefore
     property real widthBefore
+    property real gapPlace
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property Item page: pageStack.currentPage
     property Item body
@@ -21,6 +22,7 @@ ApplicationWindow {
     readonly property var steps: [
         { until: opened, check: holdWord },
         { until: gapOpen, check: stretchHeldWord },
+        { until: wrapped, check: oldPictureStaysWhole },
         { until: wrapped, check: heldWordStays },
         { until: wrappedUnderFingers, check: gapStaysUnderFingers },
         { until: wrapped, check: letGoOfWord },
@@ -28,7 +30,8 @@ ApplicationWindow {
         { until: wrapped, check: shrinkAtTheEnd },
         { until: wrapped, check: endStays },
         { until: answered, check: stretchWhileWriting },
-        { until: wrapped, check: placeWinsOverCaret }
+        { until: wrapped, check: placeWinsOverCaret },
+        { until: wider, check: oldPictureStaysAfterTurning }
     ]
 
     function near(found, wanted, what) {
@@ -91,12 +94,31 @@ ApplicationWindow {
         Find.same(page.backNavigation, false, "back swipe during a pinch")
         Find.same(flick.interactive, false, "scrolling during a pinch")
         placeBefore = file.start.y * body.zoom - flick.contentY
+        gapPlace = motion.at - flick.contentY
         fingers.ended()
         Find.same(body.stretching, true, "large page shown until the text is wrapped anew")
         Find.same(motion.open, true, "gap during a pinch")
         body.unfolding = true
         body.refold()
         Find.same(body.unfolding, true, "gap waits for the text wrapped anew")
+    }
+
+    function oldPictureStaysWhole() {
+        var gap = Find.named(body, "gap")
+        var view = Find.named(body, "view")
+        var handle = Find.named(body, "endHandle")
+        near(gap.y - flick.contentY, gapPlace, "gap on screen while the old picture is shown")
+        Find.same(handle.opacity, 0, "handle on the old picture")
+        Find.same(Find.named(body, "marks").shown, false, "marks on the old picture")
+        body.tap(1, 1)
+        Find.same(file.moving, false, "tap on the old picture")
+        Find.same(body.hold(60 * body.zoom, 20 * body.zoom), false, "hold on the old picture")
+        view.whole(body.revision - 1)
+        Find.same(handle.opacity, 0, "handle after late news of an older picture")
+        view.whole(body.revision)
+        Find.same(handle.opacity, 1, "handle once the new picture is there")
+        Find.same(Find.named(body, "marks").shown, true, "marks once the new picture is there")
+        near(gap.y, motion.at, "gap once the new picture is there")
     }
 
     function heldWordStays() {
@@ -163,6 +185,21 @@ ApplicationWindow {
     function placeWinsOverCaret() {
         Find.same(body.writing, true, "writing after a pinch")
         Find.same(flick.contentY > 500 * body.zoom, true, "place under the fingers kept with the caret out of sight")
+        Find.named(body, "view").whole(body.revision)
+        Find.same(Find.named(body, "caret").visible, true, "caret once the new picture is there")
+        widthBefore = body.pageWidth
+        page.width = 700
+    }
+
+    function wider() {
+        return body.pageWidth !== widthBefore && wrapped()
+    }
+
+    function oldPictureStaysAfterTurning() {
+        Find.same(body.waiting, true, "marks wait after the page became wider")
+        Find.same(Find.named(body, "caret").visible, false, "caret on the page before turning")
+        Find.named(body, "view").whole(body.revision)
+        Find.same(body.waiting, false, "marks wait once the wider page is there")
     }
 
     function look() {

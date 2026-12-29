@@ -4,7 +4,7 @@
 <context>
     <name></name>
     <message id="office-app-name">
-        <source>office-rs</source>
+        <source>Kirjo</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-title">
@@ -16,11 +16,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source-description">
-        <source>office-rs is free software under the LGPL-2.1.</source>
+        <source>Kirjo is free software under the LGPL-2.1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
-        <source>This is not a document office-rs knows</source>
+        <source>This is not a document Kirjo knows</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-menu-about">
@@ -75,11 +75,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-memory-hint">
-        <source>Close office-rs before you open another document</source>
+        <source>Close Kirjo before you open another document</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-damaged-hint">
-        <source>The file is damaged, or made in a way office-rs doesn&apos;t know</source>
+        <source>The file is damaged, or made in a way Kirjo doesn&apos;t know</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-opening">
@@ -118,32 +118,12 @@
         <source>Justified</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-type">
-        <source>Type</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-text-cut">
         <source>Cut</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-paste">
         <source>Paste</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-bold-letter">
-        <source>B</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-italic-letter">
-        <source>I</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-underline-letter">
-        <source>U</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-color-letter">
-        <source>A</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-style">
@@ -215,7 +195,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-leave-discard">
-        <source>Discard</source>
+        <source>Discard changes</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-text" numerus="yes">
@@ -405,7 +385,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-unknown">
-        <source>Parts office-rs can&apos;t read</source>
+        <source>Parts Kirjo can&apos;t read</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-title">
@@ -596,6 +576,118 @@
     </message>
     <message id="office-sheet-width-unit">
         <source>Characters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-document">
+        <source>In this document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-others">
+        <source>Other fonts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-missing">
+        <source>Not on this phone, shown in another font</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight">
+        <source>Highlight</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-clear">
+        <source>Clear formatting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-paragraph">
+        <source>Paragraph</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-table">
+        <source>Table</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-above">
+        <source>Add row above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-below">
+        <source>Add row below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-delete">
+        <source>Delete row</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-any">
+        <source>Any size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-limits">
+        <source>From 1 to 1638, in halves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-protected">
+        <source>This document is protected against this change</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-share">
+        <source>Share</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bold">
+        <source>Bold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-italic">
+        <source>Italic</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-underline">
+        <source>Underline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bullets">
+        <source>Bullets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-memory">
+        <source>Not saved: this document is too large to be saved on this phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-title">
+        <source>Lose parts of the document?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-text">
+        <source>Kirjo can&apos;t keep everything in %1 this time. Parts it doesn&apos;t know, such as some formatting, pictures or notes, would be gone from the file.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-accept">
+        <source>Save anyway</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-undrawn">
+        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost">
+        <source>The changes since you last saved are lost</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost-hint">
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

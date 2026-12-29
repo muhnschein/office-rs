@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
+use crate::pictures::Pictures;
 use crate::region::Locale;
-use crate::saving::{quietly, Loss, Saver};
+use crate::saving::{quietly, Accepted, Loss, Saver};
 use crate::sheet::{edit, BookView, Decoded};
 use crate::slides::SlidesView;
 use crate::text::{Passage, TextStep, TextView, Writer};
@@ -10,7 +11,10 @@ use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
 use std::sync::Arc;
-use wordcraft_engine::doc::Document;
+use wordcraft_engine::doc::{Block, Document};
+
+const BYTES_PER_PARAGRAPH: u64 = 2048;
+const BYTES_PER_LETTER: u64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -97,6 +101,7 @@ impl Open {
                 let base64 = gridcraft_engine::io::base64_encode(bytes);
                 let file = json!({"name": name, "base64": base64, "readOnly": true});
                 session.execute("file.open", file).map_err(|e| failed(&e))?;
+                session.journal.clear();
                 Open::Book(Box::new(session))
             }
             DocumentKind::Slides => {
@@ -116,7 +121,18 @@ impl Open {
                 .and_then(|document| gridcraft_engine::io::save_bytes(&document.wb, "document.xlsx").ok()),
             Open::Slides(slides) => deckcraft_engine::cmd::file::save_bytes(slides, "pptx").ok(),
         }
+        .map(|mut bytes| {
+            bytes.shrink_to_fit();
+            bytes
+        })
         .ok_or(Failure::Refused)
+    }
+
+    fn weight(&self) -> u64 {
+        match self {
+            Open::Text(session) => session.doc.body.iter().map(|block| weight_of(block)).sum(),
+            Open::Book(_) | Open::Slides(_) => 0,
+        }
     }
 
     fn version(&self) -> Result<Version, Failure> {
@@ -138,18 +154,25 @@ impl Open {
         })
     }
 
-    fn content(&mut self, limits: Limits, pictures: Decoded) -> Result<Content, Failure> {
+    fn content(
+        &mut self,
+        limits: Limits,
+        pictures: Option<Arc<Pictures>>,
+        decoded: Decoded,
+    ) -> Result<Content, Failure> {
         Ok(match self {
             Open::Text(session) => {
                 let layout = session.layout();
-                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+                Content::Text(Box::new(TextView::new(session.doc.clone(), layout, pictures)))
             }
             Open::Book(session) => Content::Book(Box::new(BookView::with_pictures(
                 workbook(session)?,
                 limits.cell_characters,
-                pictures,
+                decoded,
             ))),
-            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
+            Open::Slides(slides) => {
+                Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
+            }
         })
     }
 
@@ -189,6 +212,17 @@ fn workbook(session: &gridcraft_engine::Session) -> Result<Arc<gridcraft_engine:
     Ok(Arc::clone(&document.wb))
 }
 
+fn weight_of(block: &Block) -> u64 {
+    match block {
+        Block::Para(paragraph) => BYTES_PER_PARAGRAPH + BYTES_PER_LETTER * paragraph.len() as u64,
+        Block::Table(table) => {
+            let cells = table.rows.iter().flat_map(|row| &row.cells);
+            let blocks = cells.flat_map(|cell| cell.blocks.iter());
+            blocks.map(|block| weight_of(block)).sum()
+        }
+    }
+}
+
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
     Open::from_bytes(name, bytes, &Locale::default())?.to_bytes()
 }
@@ -207,9 +241,11 @@ pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure
 pub(crate) struct Session {
     open: Open,
     writer: Writer,
+    first_weight: u64,
     saved: Version,
     limits: Limits,
     shown: Option<(Mark, Arc<Content>)>,
+    pictures: Option<Arc<Pictures>>,
     revision: u64,
     last_step: u64,
 }
@@ -262,12 +298,19 @@ fn same_document(one: &Document, other: &Document) -> bool {
 impl Session {
     pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits, locale: &Locale) -> Result<Session, Failure> {
         let open = Open::from_bytes(name, bytes, locale)?;
+        let pictures = match open {
+            Open::Text(_) => Some(Pictures::InText),
+            Open::Slides(_) => Some(Pictures::in_slides(&limits)),
+            Open::Book(_) => None,
+        };
         Ok(Session {
+            first_weight: open.weight(),
             saved: open.version()?,
             open,
             writer: Writer::default(),
             limits,
             shown: None,
+            pictures: pictures.map(Arc::new),
             revision: 0,
             last_step: 0,
         })
@@ -291,8 +334,9 @@ impl Session {
             Some((shown, content)) if shown.same(&mark) => content,
             older => {
                 self.revision += 1;
-                let pictures = older.and_then(|(_, content)| content.decoded());
-                Arc::new(self.open.content(self.limits, pictures.unwrap_or_default())?)
+                let decoded = older.and_then(|(_, content)| content.decoded());
+                let decoded = decoded.unwrap_or_default();
+                Arc::new(self.open.content(self.limits, self.pictures.clone(), decoded)?)
             }
         };
         self.shown = Some((mark, Arc::clone(&content)));
@@ -336,14 +380,18 @@ impl Session {
     }
 
     fn run(&mut self, command: &str) -> Result<(), Refusal> {
-        self.writer = Writer::default();
+        self.writer.rest();
         self.open.run(command)
     }
 
-    pub fn save(&mut self, saver: &mut Saver, over_changes: bool) -> Result<Vec<Loss>, SaveProblem> {
+    pub fn save(&mut self, saver: &mut Saver, accepted: Accepted) -> Result<Vec<Loss>, SaveProblem> {
+        let grown = self.open.weight().saturating_sub(self.first_weight);
+        if !saver.can_write(grown) {
+            return Err(SaveProblem::Memory);
+        }
         let edited = quietly(|| Some((self.open.to_bytes().ok()?, self.open.version().ok()?)));
         let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
-        let lost = saver.save(edited, over_changes)?;
+        let lost = saver.save(edited, grown, accepted)?;
         self.saved = version;
         Ok(lost)
     }

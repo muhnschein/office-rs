@@ -19,9 +19,12 @@ ApplicationWindow {
     property Item motion
     property Item tools
     property QtObject file
+    property real placeBefore
+    property var spotBefore
     readonly property var steps: [
-        { until: opened, check: tapWord },
-        { until: answered, check: caretStands },
+        { until: opened, check: holdWhileReading },
+        { until: gapOpen, check: onlyCopyAndShare },
+        { until: gapShutAfterTap, check: caretStands },
         { until: gapOpen, check: wordHeld },
         { until: gapOpen, check: passageStretched },
         { until: gapOpen, check: startIsPastEnd },
@@ -31,13 +34,25 @@ ApplicationWindow {
         { until: sizePicked, check: gapFollowsTallerLine },
         { until: laidOutAgain, check: gapFollowsNarrowPage },
         { until: colorPageShown, check: pickAutomatic },
-        { until: backOnPage, check: cutWord },
+        { until: backOnPage, check: openMore },
+        { until: moreShown, check: askForAlignment },
+        { until: alignmentsShown, check: pickRight },
+        { until: rightPicked, check: cutWord },
         { until: answered, check: wordIsCut },
         { until: answered, check: cutIsUndone },
-        { until: gapOpen, check: typeOverSelection },
-        { until: gapShut, check: keyboardOverSelection },
-        { until: gapOpen, check: gapReplacesKeyboard },
-        { until: gapShut, check: keyboardSwipedAway },
+        { until: gapOpen, check: stretchByFinger },
+        { until: gapOpen, check: stretchedByFinger },
+        { until: gapOpen, check: holdNearTheEdge },
+        { until: scrolledAway, check: fingerIsTakenAway },
+        { until: gapOpen, check: takeHandleNearTheEdge },
+        { until: scrolledAway, check: handleIsTakenAway },
+        { until: gapOpen, check: tapAtTheTop },
+        { until: answered, check: breakLine },
+        { until: answered, check: breakLineAgain },
+        { until: answered, check: holdEmptyLine },
+        { until: answered, check: emptyLineTakesCaret },
+        { until: answered, check: keyboardSwipedAway },
+        { until: gapOpen, check: readingAgain },
         { until: farDown, check: caretStaysInSight }
     ]
 
@@ -56,6 +71,10 @@ ApplicationWindow {
 
     function gapShut() {
         return !motion.open && !motion.moving && motion.reserved === 0
+    }
+
+    function gapShutAfterTap() {
+        return answered() && gapShut()
     }
 
     function lowest() {
@@ -90,7 +109,7 @@ ApplicationWindow {
         return true
     }
 
-    function tapWord() {
+    function holdWhileReading() {
         Find.same(Find.named(body, "strip").shown, false, "undo strip while reading")
         Find.same(Find.named(body, "caret").visible, false, "caret while reading")
         var touch = Find.named(body, "touch")
@@ -99,7 +118,24 @@ ApplicationWindow {
         touch.hold(word, word + 2 * Theme.startDragDistance)
         touch.release(word, word + 2 * Theme.startDragDistance)
         Find.same(file.moving, false, "text asked for anything by a slow swipe")
+        holdWord()
+    }
+
+    function onlyCopyAndShare() {
+        Find.same(Find.named(tools, "writingTools").visible, false, "tools for writing while reading")
+        Find.same(Find.named(tools, "readingTools").visible, true, "tools for reading while reading")
+        Find.same(motion.size, motion.fullSize, "height of the gap while reading")
+        Find.same(tools.height, Theme.itemSizeSmall, "height of the tools while reading")
+        Clipboard.text = ""
+        Find.named(tools, "copyOnly").clicked(null)
+        Find.same(Clipboard.text, "The", "text copied while reading")
+        tools.sharing = shares
+        Find.named(tools, "share").clicked(null)
+        Find.same(shares.asked, 1, "times shared")
+        Find.same(shares.resources[0].data, "The", "shared text")
         send(function() {
+            var touch = Find.named(body, "touch")
+            var word = 40 * body.zoom
             touch.press(word, word)
             touch.release(word, word)
         })
@@ -126,6 +162,8 @@ ApplicationWindow {
     }
 
     function wordHeld() {
+        Find.same(Find.named(tools, "writingTools").visible, true, "tools for writing after a hold while writing")
+        Find.same(tools.height, 3 * Theme.itemSizeSmall, "height of the tools for writing")
         Find.same(file.selectedText(), "The", "held word")
         Find.same(motion.size, motion.fullSize, "height of the open gap")
         Find.same(motion.at >= lowest(), true, "gap below the word")
@@ -144,7 +182,7 @@ ApplicationWindow {
         Find.same(file.selectedText().indexOf("The allotment in spring\n"), 0, "passage starts at the held word")
         Find.same(motion.at > cutBefore, true, "gap below the longer passage")
         Find.same(motion.at >= lowest(), true, "gap below the last line")
-        tools.act("copy")
+        Find.named(tools, "copy").clicked(null)
         Find.same(Clipboard.text, file.selectedText(), "copied text")
         endBefore = file.end.y
         pull(false, 60, 400)
@@ -166,16 +204,15 @@ ApplicationWindow {
         Find.same(Find.named(tools, "bold").lit, !boldBefore, "light on the bold button")
         Find.same(file.selectedText(), "The", "word held after the bold button")
         Find.same(Find.named(tools, "size").value, String(file.look.size), "size shown in the gap")
-        Find.same(tools.fonts().filter(function(font) { return font.name === file.look.font }).length, 1, "the text's own font in the list")
         send(function() { Find.named(tools, "size").clicked(null) })
     }
 
     function pickerShown() {
-        return current !== page && !!current.choices && !pageStack.busy
+        return current !== page && !!Find.named(current, "choices") && !pageStack.busy
     }
 
     function pickSize() {
-        Find.same(current.title, "Size", "title of the size page")
+        Find.same(Find.named(current, "anySize").text, String(file.look.size), "size in the field")
         var list = Find.named(current, "choices")
         list.currentIndex = list.count - 1
         cutBefore = motion.at
@@ -208,58 +245,197 @@ ApplicationWindow {
     }
 
     function colorPageShown() {
-        return current !== page && !!Find.named(current, "automatic") && !pageStack.busy
+        return current !== page && !!Find.named(current, "none") && !pageStack.busy
     }
 
     function pickAutomatic() {
-        send(function() { Find.named(current, "automatic").clicked(null) })
+        send(function() { Find.named(current, "none").clicked(null) })
     }
 
     function backOnPage() {
         return current === page && !pageStack.busy && !file.moving
     }
 
-    function cutWord() {
+    function openMore() {
         Find.same(file.look.color, "", "automatic colour")
-        send(function() { tools.act("cut") })
+        Find.same(motion.open, true, "gap after picking a colour")
+        Find.named(tools, "more").clicked(null)
+    }
+
+    function moreShown() {
+        return current !== page && !!Find.named(current, "clear") && !pageStack.busy
+    }
+
+    function askForAlignment() {
+        Find.same(Find.named(Find.named(current, "align"), "value").text, "Left", "alignment on the page with more")
+        Find.same(Find.named(current, "above").visible, false, "rows of a table outside a table")
+        Find.named(current, "align").clicked(null)
+    }
+
+    function alignmentsShown() {
+        return !!current.choices && !pageStack.busy
+    }
+
+    function pickRight() {
+        var list = Find.named(current, "choices")
+        list.currentIndex = 2
+        send(function() { list.currentItem.clicked(null) })
+    }
+
+    function rightPicked() {
+        return backOnPage() && answered()
+    }
+
+    function cutWord() {
+        Find.same(file.look.align, "right", "picked alignment")
+        Find.same(motion.open, true, "gap after picking an alignment")
+        Find.same(pageStack.depth, 1, "pages left after a choice two pages away")
+        send(function() { Find.named(tools, "cut").clicked(null) })
         Find.same(Clipboard.text, "The", "text on the clipboard after cutting")
     }
 
     function wordIsCut() {
         Find.same(file.selecting, false, "selection after cutting")
         Find.same(motion.open, false, "gap after cutting")
+        Find.same(body.writing, true, "writing after cutting")
+        page.width = 540
         send(function() { Find.named(body, "undo").clicked(null) })
     }
 
     function cutIsUndone() {
         Find.same(file.canRedo, true, "redo after an undo")
         Find.same(Find.named(body, "redo").enabled, true, "redo button after an undo")
+        send(function() { body.tap(40 * body.zoom, motion.toView(40 * body.zoom)) })
         holdWord()
     }
 
-    function typeOverSelection() {
-        Find.same(file.selectedText(), "The", "word back after an undo")
-        tools.act("type")
-        Find.same(motion.open, false, "gap once the keyboard is wanted")
+    function holdByFinger(x, y) {
+        var touch = Find.named(body, "touch")
+        touch.press(x, y)
+        touch.hold(x, y)
+        return touch
     }
 
-    function keyboardOverSelection() {
-        Find.same(file.selecting, true, "selection under the keyboard")
-        Find.same(body.writing, true, "writing over a selection")
-        pull(true, 60, 200)
-        Find.same(body.writing, false, "writing while a handle is held")
+    function stretchByFinger() {
+        spotBefore = { x: 40 * body.zoom, y: 440 * body.zoom }
+        send(function() {
+            var touch = holdByFinger(spotBefore.x, spotBefore.y)
+            Find.same(touch.preventStealing, true, "held finger kept from the page")
+            Find.same(page.backNavigation, false, "back swipe while a word is held")
+            touch.move(spotBefore.x + Theme.startDragDistance / 2, spotBefore.y)
+            Find.same(touch.dragging, false, "drag after a tremble of the finger")
+            touch.move(spotBefore.x, spotBefore.y + 60 * body.zoom)
+            touch.leave()
+            Find.same(touch.preventStealing, false, "finger kept from the page after it is gone")
+        })
     }
 
-    function gapReplacesKeyboard() {
-        tools.act("type")
+    function stretchedByFinger() {
+        Find.same(/\S\s+\S/.test(file.selectedText()), true, "passage after a held finger moved down")
+        stepBefore = file.lastStep
+        var touch = Find.named(body, "touch")
+        touch.press(spotBefore.x, spotBefore.y)
+        touch.move(spotBefore.x, spotBefore.y + 200)
+        Find.same(file.moving, false, "text asked for anything by a swipe after a held finger")
+        var flick = Find.named(body, "flick")
+        flick.contentY = 0
+        send(function() {
+            holdByFinger(spotBefore.x, 100 * body.zoom)
+            touch.leave()
+        })
+    }
+
+    function holdNearTheEdge() {
+        var flick = Find.named(body, "flick")
+        var edge = flick.height - 5
+        placeBefore = flick.contentY
+        send(function() {
+            var touch = holdByFinger(spotBefore.x, placeBefore + edge - 3 * Theme.startDragDistance)
+            touch.move(spotBefore.x, placeBefore + edge - 5 * Theme.startDragDistance)
+            Find.same(body.scrolling, false, "scrolling after the finger moved away from the edge")
+            touch.move(spotBefore.x, placeBefore + edge)
+            Find.same(body.scrolling, true, "scrolling after the finger moved to the edge")
+        })
+    }
+
+    function scrolledAway() {
+        return Find.named(body, "flick").contentY > placeBefore + Theme.paddingLarge
+    }
+
+    function fingerIsTakenAway() {
+        Find.named(body, "touch").leave()
+        Find.same(body.scrolling, false, "scrolling without a finger")
+    }
+
+    function takeHandleNearTheEdge() {
+        var flick = Find.named(body, "flick")
+        var handle = Find.named(body, "endHandle")
+        flick.contentY = file.end.y * body.zoom + handle.height - flick.height
+        placeBefore = flick.contentY
+        var x = handle.width / 2
+        send(function() {
+            handle.take(x, 5)
+            handle.move(x, 6)
+            Find.same(body.scrolling, false, "scrolling after a handle near the edge was touched")
+            handle.move(x, 7 + Theme.startDragDistance)
+            Find.same(body.scrolling, true, "scrolling after a handle was pulled to the edge")
+        })
+    }
+
+    function handleIsTakenAway() {
+        Find.named(body, "endHandle").held = false
+        Find.same(body.scrolling, false, "scrolling without a finger on the handle")
+    }
+
+    function tapAtTheTop() {
+        Find.named(body, "flick").contentY = 0
+        send(function() { body.tap(40 * body.zoom, 40 * body.zoom) })
+    }
+
+    function breakLine() {
+        send(function() { file.paste("\n") })
+    }
+
+    function breakLineAgain() {
+        spotBefore = file.caret
+        breakLine()
+    }
+
+    function holdEmptyLine() {
+        Find.same(file.caret.y > spotBefore.y, true, "caret below the empty line")
+        var line = (spotBefore.y + file.caret.y) / 2
+        placeBefore = line
+        send(function() {
+            var touch = holdByFinger(40 * body.zoom, motion.toView(line * body.zoom))
+            Find.same(body.writing, false, "writing while an empty line is held")
+            touch.leave()
+        })
+    }
+
+    function emptyLineTakesCaret() {
+        if (!body.writing)
+            return false
+        Find.same(file.selecting, false, "selection after holding an empty line")
+        Find.same(motion.open, false, "gap after holding an empty line")
+        Find.same(file.caret.y < placeBefore && placeBefore < file.caret.y + file.caret.height, true, "caret on the held empty line")
+        stepBefore = file.lastStep - 1
+        return true
     }
 
     function keyboardSwipedAway() {
         Find.named(body, "keys").focus = false
         Find.same(body.writing, false, "writing after the keyboard was swiped away")
         Find.same(Find.named(body, "strip").shown, true, "undo strip while there is something to undo")
+        send(function() {
+            body.hold(40 * body.zoom, 440 * body.zoom)
+            body.letGo()
+        })
+    }
+
+    function readingAgain() {
+        Find.same(Find.named(tools, "readingTools").visible, true, "tools for reading after the keyboard was swiped away")
         page.height = 400
-        send(function() { body.tap(40 * body.zoom, 1200 * body.zoom) })
+        send(function() { body.tap(40 * body.zoom, motion.toView(1200 * body.zoom)) })
     }
 
     function farDown() {
@@ -280,9 +456,22 @@ ApplicationWindow {
     function look() {
         if (!steps[done].until())
             return
-        steps[done].check()
+        if (steps[done].check() === false)
+            return
         done += 1
         reachedEnd = done === steps.length
+    }
+
+    QtObject {
+        id: shares
+
+        property int asked
+        property string mimeType: "text/plain"
+        property var resources
+
+        function trigger() {
+            asked += 1
+        }
     }
 
     initialPage: Qt.resolvedUrl("../../qml/pages/DocumentPage.qml")

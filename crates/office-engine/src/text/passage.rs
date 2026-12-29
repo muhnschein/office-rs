@@ -99,20 +99,24 @@ fn paragraph(session: &Session) -> Paragraph {
     }
 }
 
+pub fn web_color(hex: &str) -> String {
+    if hex.is_empty() || hex == "auto" {
+        return String::new();
+    }
+    format!("#{}", hex.to_ascii_lowercase())
+}
+
 pub fn look(session: &Session) -> Look {
     let state = cached_state(session);
     let on = |name: &str| state[name].as_bool().unwrap_or(false);
     let name = |name: &str| state[name].as_str().unwrap_or_default().to_owned();
-    let color = name("color");
     Look {
         bold: on("bold"),
         italic: on("italic"),
         underline: on("underline"),
-        color: if color.is_empty() || color == "auto" {
-            String::new()
-        } else {
-            format!("#{}", color.to_ascii_lowercase())
-        },
+        color: web_color(&name("color")),
+        highlight: web_color(&name("highlight")),
+        table: session.sel.focus.path.0.len() > 1,
         size: state["size"].as_f64().map_or(0.0, |size| size as f32),
         font: name("font"),
         ..paragraphs_look(session)

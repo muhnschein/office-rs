@@ -2,6 +2,7 @@
 mod disk;
 mod engine;
 mod painter;
+mod pictures;
 mod raster;
 mod region;
 mod saving;
@@ -17,8 +18,8 @@ pub use engine::{Engine, Job, News, Question, Request};
 pub use painter::{Drawn, Painter};
 pub use raster::Raster;
 pub use region::Locale;
-pub use saving::Loss;
+pub use saving::{Accepted, Loss};
 pub use session::{resave, view_of, Change, Failure, Refusal};
 pub use sheet::edit::{formula_problem, functions};
-pub use text::{Align, Format, Look, Mark, Spot, TextStep, Writing};
+pub use text::{Align, Format, Look, Mark, Row, Spot, TextStep, Writing};
 pub use view::{Block, Line, Place, View};

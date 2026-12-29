@@ -162,6 +162,7 @@ pub struct BookView {
 }
 
 impl BookView {
+    #[cfg(test)]
     pub fn new(book: Arc<Workbook>, characters: usize) -> BookView {
         BookView::with_pictures(book, characters, Decoded::default())
     }

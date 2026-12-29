@@ -9,11 +9,15 @@ Dialog {
     property alias acceptText: header.acceptText
     property alias cancelText: header.cancelText
     property alias text: words.text
+    property alias otherText: other.text
+
+    signal otherChosen()
 
     allowedOrientations: Orientation.All
 
     Column {
         width: parent.width
+        spacing: Theme.paddingLarge
 
         DialogHeader {
             id: header
@@ -28,6 +32,14 @@ Dialog {
             width: parent.width - 2 * x
             wrapMode: Text.Wrap
             color: Theme.highlightColor
+        }
+        Button {
+            id: other
+
+            objectName: "other"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: text.length > 0
+            onClicked: question.otherChosen()
         }
     }
 }

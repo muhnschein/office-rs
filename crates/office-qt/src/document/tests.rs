@@ -34,6 +34,46 @@ fn a_letter_that_fails_after_a_tap_drops_the_held_keys_and_takes_no_more() {
     assert!(!document.write(Input::Typed("b".to_owned())));
     assert_eq!(document.typing().text(), "");
     assert_eq!(document.undo(), 0);
+    assert_eq!(document.problem.to_string(), CHANGES_LOST);
+}
+
+const NO_DRAWING: Exhausted = Exhausted {
+    documents: false,
+    drawing: true,
+};
+
+#[test]
+fn a_letter_with_changes_outlives_the_drawing_and_says_when_they_are_lost() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    let document = letter.borrow();
+    document.write(Input::Typed("a".to_owned()));
+    let shown = || (document.status.to_string(), document.problem.to_string());
+    let ready = || (READY.to_owned(), String::new());
+    run_short(NO_DRAWING);
+    assert_eq!(shown(), ready());
+    assert!(document.isUnsaved() && document.write(Input::Typed("b".to_owned())));
+    run_short(Exhausted {
+        documents: true,
+        ..NO_DRAWING
+    });
+    let lost = (FAILED.to_owned(), CHANGES_LOST.to_owned());
+    assert_eq!(shown(), lost);
+    assert!(!document.isUnsaved());
+    letter.borrow_mut().fail(OUT_OF_MEMORY);
+    assert_eq!(shown(), lost);
+}
+
+#[test]
+fn a_letter_without_changes_closes_when_it_can_not_be_drawn() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    run_short(NO_DRAWING);
+    let problem = letter.borrow().problem.to_string();
+    assert_eq!(
+        (letter.borrow().status.to_string().as_str(), problem.as_str()),
+        (FAILED, OUT_OF_MEMORY)
+    );
 }
 
 #[test]

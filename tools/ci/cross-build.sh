@@ -6,6 +6,9 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 triple=aarch64-unknown-linux-gnu
+package=${3:-harbour-kirjo}
+features=
+[ "$package" != harbour-kirjo ] || features=sailfish
 gcc="$sdk/bin/aarch64-meego-linux-gnu-gcc"
 
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$gcc"
@@ -42,6 +45,6 @@ export CARGO_INCREMENTAL=0
 
 cd "$root"
 rustup target add "$triple" > /dev/null
-cargo build --release --locked --target "$triple" -p harbour-office-rs --features sailfish
-cp -f "$CARGO_TARGET_DIR/$triple/release/harbour-office-rs" "$out/harbour-office-rs"
-ls -l "$out/harbour-office-rs"
+cargo build --release --locked --target "$triple" -p "$package" --features "$features"
+cp -f "$CARGO_TARGET_DIR/$triple/release/$package" "$out/$package"
+ls -l "$out/$package"

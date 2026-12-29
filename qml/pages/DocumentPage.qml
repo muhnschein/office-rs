@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 import "../document"
 
 Page {
@@ -19,7 +19,7 @@ Page {
     function problem(name) {
         switch (name) {
         case "unknown":
-            //% "This is not a document office-rs knows"
+            //% "This is not a document Kirjo knows"
             return qsTrId("office-document-unknown")
         case "unreadable":
             //% "This file can't be read"
@@ -33,6 +33,9 @@ Page {
         case "memory":
             //% "This document needs more memory than this phone has"
             return qsTrId("office-document-memory")
+        case "lost":
+            //% "The changes since you last saved are lost"
+            return qsTrId("office-document-lost")
         default:
             //% "This document can't be opened"
             return qsTrId("office-document-damaged")
@@ -42,10 +45,13 @@ Page {
     function hint(name) {
         switch (name) {
         case "memory":
-            //% "Close office-rs before you open another document"
+            //% "Close Kirjo before you open another document"
             return qsTrId("office-document-memory-hint")
+        case "lost":
+            //% "The file is as you last saved it. If it can't be opened again, close Kirjo first."
+            return qsTrId("office-document-lost-hint")
         case "damaged":
-            //% "The file is damaged, or made in a way office-rs doesn't know"
+            //% "The file is damaged, or made in a way Kirjo doesn't know"
             return qsTrId("office-document-damaged-hint")
         default:
             return ""

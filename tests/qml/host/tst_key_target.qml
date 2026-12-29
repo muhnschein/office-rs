@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import QtQuick.Window 2.2
-import OfficeRs 1.0
+import Kirjo 1.0
 import OfficeTest 1.0
 
 Window {

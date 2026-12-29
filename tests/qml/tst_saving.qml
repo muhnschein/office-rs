@@ -15,7 +15,8 @@ ApplicationWindow {
     property Item home
     readonly property var stages: [
         openSigned, changeAndLeave, saveOnLeaving, readLosses, backHome,
-        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion, leaveAgain, discard, backHome,
+        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion,
+        meetLosses, saveAnyway, changeAgain, leave, changeMind, leaveAgain, discard, backHome,
         openSigned, checkDiscarded
     ]
 
@@ -65,7 +66,7 @@ ApplicationWindow {
             return false
         Find.same(current.title, "Save changes?", "question on leaving")
         Find.same(current.text, "signed.xlsx has changes that are not saved yet.", "words of the question")
-        Find.same(current.acceptText + " " + current.cancelText, "Save Discard", "answers to the question")
+        Find.same([current.cancelText, current.acceptText, current.otherText].join(", "), "Cancel, Save, Discard changes", "answers to the question")
         current.accept()
         return true
     }
@@ -134,11 +135,56 @@ ApplicationWindow {
         return true
     }
 
+    function leave() {
+        if (!sheet())
+            return false
+        pageStack.navigateBack()
+        return true
+    }
+
+    function changeMind() {
+        if (current.accept === undefined)
+            return false
+        pageStack.navigateBack()
+        return true
+    }
+
+    function meetLosses() {
+        if (!sheet())
+            return false
+        var saving = Find.named(current, "saving")
+        Find.same(saving.words("memory"), "Not saved: this document is too large to be saved on this phone", "words about a document too large to be saved")
+        saving.outcome = { problem: "lossy", lost: [] }
+        saving.settle()
+        return true
+    }
+
+    function saveAnyway() {
+        if (current.accept === undefined)
+            return false
+        Find.same(current.title, "Lose parts of the document?", "question about losses")
+        Find.same(current.text.indexOf("signed.xlsx") > 0, true, "file named in the question about losses")
+        Find.same(current.acceptText + ", " + current.cancelText, "Save anyway, Cancel", "answers to the question about losses")
+        current.accept()
+        return true
+    }
+
+    function changeAgain() {
+        var body = sheet()
+        if (!body || body.document.saving)
+            return false
+        Find.same(body.document.unsaved, false, "unsaved after saving anyway")
+        change("4000")
+        return true
+    }
+
     function leaveAgain() {
         var body = sheet()
         if (!body)
             return false
-        Find.same(body.document.unsaved, true, "unsaved after keeping the other version")
+        Find.same(current, home.document, "page after going back from the question")
+        Find.same(body.document.unsaved, true, "unsaved after going back from the question")
+        Find.same(rent(body), "3000", "rent after going back from the question")
         pageStack.navigateBack()
         return true
     }
@@ -147,7 +193,7 @@ ApplicationWindow {
         if (current.accept === undefined)
             return false
         Find.same(current.title, "Save changes?", "question on leaving again")
-        current.reject()
+        Find.named(current, "other").clicked(null)
         return true
     }
 
@@ -155,7 +201,7 @@ ApplicationWindow {
         var body = sheet()
         if (!body)
             return false
-        Find.same(rent(body), "2000", "rent after discarding the last change")
+        Find.same(rent(body), "3000", "rent after discarding the last change")
         reachedEnd = true
         return true
     }

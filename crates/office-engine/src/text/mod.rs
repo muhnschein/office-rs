@@ -5,9 +5,10 @@ mod step;
 mod writer;
 
 pub use passage::Passage;
-pub use step::{Align, Format, Look, Spot, TextStep, Writing};
+pub use step::{Align, Format, Look, Row, Spot, TextStep, Writing};
 pub use writer::Writer;
 
+use crate::pictures::Pictures;
 use crate::raster::Raster;
 use crate::view::Place;
 use office_core::tiles::Area;
@@ -32,13 +33,15 @@ pub struct Mark {
 pub struct TextView {
     document: Arc<Document>,
     layout: Arc<DocLayout>,
+    _pictures: Option<Arc<Pictures>>,
 }
 
 impl TextView {
-    pub fn new(document: Document, layout: Arc<DocLayout>) -> TextView {
+    pub fn new(document: Document, layout: Arc<DocLayout>, pictures: Option<Arc<Pictures>>) -> TextView {
         TextView {
             document: Arc::new(document),
             layout,
+            _pictures: pictures,
         }
     }
 
@@ -242,7 +245,7 @@ mod tests {
     fn a_tile_drawn_from_nearby_items_looks_like_the_whole_page() {
         let mut session = letter();
         let layout = session.layout();
-        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let page = &layout.pages[0];
         let options = RenderOptions {
             baseline_snap: true,
@@ -269,10 +272,10 @@ mod tests {
     fn a_word_is_found_again_after_the_text_was_wrapped_anew() {
         let mut session = letter();
         let layout = session.layout();
-        let wide = TextView::new(session.doc.clone(), layout);
+        let wide = TextView::new(session.doc.clone(), layout, None);
         session.view.web_width = 200.0;
         let layout = session.layout();
-        let narrow = TextView::new(session.doc.clone(), layout);
+        let narrow = TextView::new(session.doc.clone(), layout, None);
         let mut moved = 0;
         for y in (40..wide.page_size(0).1 as u32).step_by(90).map(f64::from) {
             let Some(word) = wide.words(0, (120.0, y), (120.0, y)) else {
@@ -338,7 +341,7 @@ mod tests {
         }
         let mut session = shown(document);
         let layout = session.layout();
-        let view = TextView::new(session.doc.clone(), Arc::clone(&layout));
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let height = (2.0 * view.page_size(0).1).floor();
         let whole = view.paint(0, 2.0, &Area::new(0.0, 0.0, 800.0, height));
         for (column, row) in (0..16).flat_map(|c| (0..height as u32 / 50).map(move |r| (c * 50, r * 50))) {

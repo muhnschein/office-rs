@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 
 Item {
     id: body
@@ -442,6 +442,7 @@ Item {
         y: body.headHeight
         height: Theme.itemSizeExtraSmall * 0.6
         zoom: body.zoom
+        leastZoom: pinch.least
         view: grid.contentX
         current: body.current.replace(/[0-9]/g, "")
         linesBetween: function(from, to) { return body.document.columns(body.page, from, to) }
@@ -458,6 +459,7 @@ Item {
         width: widest.width + 2 * Theme.paddingMedium
         upright: true
         zoom: body.zoom
+        leastZoom: pinch.least
         view: grid.contentY
         gapAt: motion.at
         gapSize: motion.size

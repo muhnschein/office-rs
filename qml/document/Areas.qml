@@ -10,6 +10,7 @@ Repeater {
     property real lineWidth
     property color color
     property int most
+    property bool shown: true
 
     model: most
     onListChanged: most = Math.max(most, list.length)
@@ -17,7 +18,7 @@ Repeater {
     Rectangle {
         readonly property var area: areas.list[index]
 
-        visible: !!area
+        visible: !!area && areas.shown
         x: area ? area.x * areas.zoom : 0
         y: area ? areas.motion.toView(area.y * areas.zoom) + (areas.lineWidth > 0 ? area.height * areas.zoom - height : 0) : 0
         width: area ? area.width * areas.zoom : 0

@@ -21,13 +21,11 @@ src=$work/src
 mkdir -p "$src"
 (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 cp --parents -t "$src")
 sdk=${SDK_CROSS_DIR:-$root/build-sdk-cross}
-if [ "$(cat "$sdk/lifted-from" 2>/dev/null)" != "$SDK_IMAGE $TARGET" ]; then
-    "$root/tools/ci/lift-sdk.sh" "$SDK_IMAGE" "$TARGET" "$sdk"
-fi
+"$root/tools/ci/lift-sdk.sh" "$SDK_IMAGE" "$TARGET" "$sdk"
 "$root/tools/ci/cross-build.sh" "$sdk" "$root/prebuilt"
 mkdir -p "$src/prebuilt"
 (cd "$root" && python3 tools/third_party_notices.py)
-cp -r "$root/prebuilt/harbour-office-rs" "$root/prebuilt/licenses" "$src/prebuilt/"
+cp -r "$root/prebuilt/harbour-kirjo" "$root/prebuilt/licenses" "$src/prebuilt/"
 chmod -R a+rwX "$work"
 docker run --rm ${DOCKER_ARGS:-} \
     ${SOURCE_DATE_EPOCH:+-e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH"} \

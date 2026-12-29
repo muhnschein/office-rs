@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::session::Refusal;
 use crate::text::shift::place_now;
-use crate::text::step::{Align, Format, Spot, TextStep};
+use crate::text::step::{Align, Format, Row, Spot, TextStep};
 use crate::text::word_around;
 use office_core::typing::Edit;
 use serde_json::{json, Value};
 use std::mem::take;
 use wordcraft_engine::doc::para::OBJ;
+use wordcraft_engine::doc::props::Highlight;
 use wordcraft_engine::doc::Pos;
 use wordcraft_engine::{Selection, Session};
 
@@ -23,11 +24,17 @@ enum Hold {
 pub struct Writer {
     composed: usize,
     hold: Hold,
+    copied: Option<String>,
 }
 
 impl Writer {
     pub fn composed(&self) -> usize {
         self.composed
+    }
+
+    pub fn rest(&mut self) {
+        self.composed = 0;
+        self.hold = Hold::Nothing;
     }
 
     pub fn step(&mut self, session: &mut Session, step: &TextStep) -> Result<(), Refusal> {
@@ -47,12 +54,22 @@ impl Writer {
                 self.hold = hold;
             }
             TextStep::Drop => {}
+            TextStep::Paste(text) if self.copied.as_ref() == Some(text) => {
+                return run(session, "edit.paste", json!({}));
+            }
             TextStep::Paste(text) if text.is_empty() => {}
             TextStep::Paste(text) => return run(session, "edit.pasteText", json!({"text": text})),
-            TextStep::Erase if session.sel.is_collapsed() => {}
-            TextStep::Erase => return write_over(session, ""),
+            TextStep::Copy(_) | TextStep::Cut(_) if session.sel.is_collapsed() => {}
+            TextStep::Copy(text) => return self.take(session, "edit.copy", text),
+            TextStep::Cut(text) => return self.take(session, "edit.cut", text),
             TextStep::Format(format) => return apply(session, format),
         }
+        Ok(())
+    }
+
+    fn take(&mut self, session: &mut Session, command: &str, text: &str) -> Result<(), Refusal> {
+        run(session, command, json!({}))?;
+        self.copied = Some(text.to_owned());
         Ok(())
     }
 
@@ -212,6 +229,16 @@ fn drag(session: &mut Session, hold: &Hold, spot: &Spot) {
     }
 }
 
+fn highlight_name(color: &str) -> &'static str {
+    let is_shown = |known: &&Highlight| {
+        known
+            .rgb()
+            .is_some_and(|rgb| super::passage::web_color(&rgb.hex()) == color)
+    };
+    let known = Highlight::ALL.iter().find(is_shown);
+    known.unwrap_or(&Highlight::None).ooxml()
+}
+
 fn apply(session: &mut Session, format: &Format) -> Result<(), Refusal> {
     let look = super::passage::look(session);
     let (command, params) = match format {
@@ -225,6 +252,11 @@ fn apply(session: &mut Session, format: &Format) -> Result<(), Refusal> {
         Format::Size(size) => ("format.size", json!({"size": size})),
         Format::Font(font) => ("format.font", json!({"name": font})),
         Format::Align(align) => ("para.align", json!({"value": align_name(*align)})),
+        Format::Highlight(color) => ("format.highlight", json!({"color": highlight_name(color)})),
+        Format::Clear => ("format.clear", json!({})),
+        Format::Row(Row::Above) => ("table.insertRowAbove", json!({})),
+        Format::Row(Row::Below) => ("table.insertRowBelow", json!({})),
+        Format::Row(Row::Delete) => ("table.deleteRow", json!({})),
     };
     run(session, command, params)
 }

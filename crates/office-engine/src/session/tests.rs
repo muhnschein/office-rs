@@ -364,3 +364,12 @@ fn pictures_stay_decoded_after_a_change() {
     let after = session.view().unwrap().content.decoded().unwrap();
     assert!(Arc::ptr_eq(&before, &after));
 }
+
+#[test]
+fn an_open_sheet_keeps_no_second_copy_of_its_file() {
+    let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
+    let Open::Book(book) = Open::from_bytes("budget.xlsx", bytes, &Locale::default()).unwrap() else {
+        panic!("a budget is a book");
+    };
+    assert!(book.journal.is_empty());
+}
