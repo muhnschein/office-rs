@@ -1,0 +1,5 @@
+[env]
+QMAKE = "qmake"
+
+[resolver]
+incompatible-rust-versions = "fallback"

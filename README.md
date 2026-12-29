@@ -1,9 +1,18 @@
 # office-rs
 
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=muhnschein_office-rs&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=muhnschein_office-rs)
+
 An office suite for Sailfish OS 5.2 and later, written in Rust with a Silica
 interface. It is meant to open and edit text documents, spreadsheets and
 presentations, built on [wordcraft](https://github.com/storytold/wordcraft),
 [gridcraft](https://github.com/storytold/gridcraft) and
 [deckcraft](https://github.com/storytold/deckcraft).
 
-Work has just started: there is nothing to install yet.
+Work has just started. The app installs and lets you pick a file, but it can't
+show one yet.
+
+To build it or help, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+office-rs is free software under the
+[GNU LGPL, version 2.1 or later](LICENSE). Code in `third_party/` keeps its own
+licence.
