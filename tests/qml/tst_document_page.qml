@@ -10,10 +10,10 @@ Item {
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
-    readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    readonly property var pageOf: ({ letter: 0, larger: 0, budget: 1, talk: 2, locked: 3 })
+    readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
+    readonly property var pageOf: ({ letter: 0, larger: 0, largest: 0, budget: 1, talk: 2, locked: 3 })
     property var seen: ({})
-    property var waiting: ["letter", "larger", "budget", "talk", "locked"]
+    property var waiting: ["letter", "larger", "largest", "budget", "talk", "locked"]
 
     function checkLetter(page, body) {
         var gap = Find.named(body, "gap")
@@ -74,8 +74,8 @@ Item {
             body.hold(60 * body.zoom, 440 * body.zoom)
             seen = { zoom: body.zoom, word: gap.copied, y: flick.contentY }
             Find.same(gap.copied.length > 0, true, "word held before the pinch")
-            var fingers = stretch(body, 1.5, 100, 200)
-            near(body.zoom / seen.zoom * 100, 150, "text size while two fingers are down, in percent")
+            var fingers = stretch(body, 1.4, 100, 200)
+            near(body.zoom / seen.zoom * 100, 140, "text size while two fingers are down, in percent")
             Find.same(page.backNavigation, false, "back swipe during a pinch")
             Find.same(flick.interactive, false, "scrolling during a pinch")
             seen.place = body.firstMark.y * body.zoom - flick.contentY
@@ -85,15 +85,37 @@ Item {
         }
         if (body.stretching)
             return false
-        near(body.zoom / seen.zoom * 100, 150, "text size after the pinch, in percent")
+        near(body.zoom / seen.zoom * 100, 140, "text size after the pinch, in percent")
         near(body.pageWidth * body.zoom, page.width, "width of the text wrapped anew")
         Find.same(flick.contentX, 0, "sideways place after the pinch")
         Find.same(gap.copied, seen.word, "word held after the pinch")
         near(motion.at, (body.lastMark.y + body.lastMark.height) * body.zoom + Theme.paddingSmall, "gap below the held word")
         Find.same(Math.abs(body.firstMark.y * body.zoom - flick.contentY - seen.place) < 40 * body.zoom, true, "held word stays near its place on screen")
         Find.same(page.backNavigation, true, "back swipe after the pinch")
-        stretch(body, 100, 100, 200).ended()
-        near(body.stretchedZoom, page.width / body.leastPageWidth, "largest text")
+        return true
+    }
+
+    function checkLargestText(page, body) {
+        var flick = Find.named(body, "flick")
+        if (seen.step === undefined) {
+            stretch(body, 100, 100, 200).ended()
+            near(body.stretchedZoom, page.width / body.leastPageWidth, "largest text")
+            stretch(body, page.width / body.pageWidth / body.zoom, 100, 200).ended()
+            Find.same(body.stretching, false, "waiting after a pinch back to the size on screen")
+            near(page.textZoom / seen.zoom * 100, 140, "size asked for after a pinch back, in percent")
+            flick.contentY = flick.contentHeight - flick.height
+            stretch(body, 0.5, 100, 200).ended()
+            seen.step = 1
+        }
+        if (body.stretching || !body.arrived())
+            return false
+        near(body.zoom / seen.zoom * 100, 70, "size of smaller text, in percent")
+        Find.same(flick.contentY <= flick.contentHeight - flick.height, true, "place inside the smaller text")
+        var pinch = Find.named(body, "pinch")
+        var place = pinch.toContent(pinch.held).y - pinch.seenAt
+        near(flick.contentY, Math.min(place, flick.contentHeight - flick.height), "place of the held line in smaller text")
+        body.scrollTo(1e9)
+        near(flick.contentY, flick.contentHeight - flick.height, "farthest place in the text")
         return true
     }
 
@@ -156,11 +178,10 @@ Item {
         var at = motion.cut
         grid.contentX = 0
         grid.contentY = 0
-        var size = motion.size
         var fingers = stretch(body, 2, numbers.width + 100, 100)
         near(body.zoom, zoom * 2, "sheet zoom")
         near(motion.at, at * zoom * 2, "gap at its row in the larger sheet")
-        Find.same(motion.size, size, "height of the gap in the larger sheet")
+        Find.same(motion.size, motion.fullSize, "height of the gap in the larger sheet")
         near(grid.contentX, 100, "sideways place that keeps the cell under the fingers")
         fingers.moved(0.01, numbers.width + 100, 100)
         near(body.zoom * 100, body.plainZoom * 40, "smallest sheet, in percent")
@@ -189,13 +210,34 @@ Item {
         fingers.ended()
         Find.same(body.enlarged, 1, "smallest slides fill the width")
         Find.same(flick.contentX + " " + flick.contentWidth, "0 " + page.width, "nothing beside the smallest slides")
-        for (var place = 0; place <= flick.contentHeight - flick.height; place += 150) {
-            flick.contentY = place
-            var first = body.at(place)
+        checkTurned(page, body, flick)
+        checkPassing(page, body, flick)
+    }
+
+    function checkTurned(page, body, flick) {
+        flick.contentY = body.top(0) + 0.5 * body.slideHeight
+        page.width = 960
+        page.height = 540
+        near(flick.contentY, body.top(0) + 0.5 * body.slideHeight, "place in the first slide after turning the phone")
+        page.width = 540
+        page.height = 960
+        near(flick.contentY, Math.min(body.top(0) + 0.5 * body.slideHeight, flick.contentHeight - flick.height), "place after turning it back")
+    }
+
+    function checkPassing(page, body, flick) {
+        page.width = 1600
+        page.height = 100
+        Find.same(body.atOnce < body.count, true, "fewer slides made than there are")
+        for (var slide = 0; slide < body.count; ++slide) {
+            flick.contentY = body.top(slide) + 10
             var shown = []
-            for (var i = 0; i < body.atOnce; ++i)
-                shown.push(body.first + i)
-            Find.same(shown.indexOf(first) >= 0, true, "slide " + first + " is there at " + place)
+            for (var i = 0; i < flick.contentItem.children.length; ++i) {
+                var child = flick.contentItem.children[i]
+                var paper = Find.named(child, "slide")
+                if (paper && child.y === body.top(slide))
+                    shown.push(paper.page)
+            }
+            Find.same(shown.join(), String(slide), "slides at the place of slide " + slide)
         }
     }
 
@@ -210,7 +252,7 @@ Item {
             var page = pages.itemAt(pageOf[name]).item
             if (!page || !page.ready && !page.failed)
                 return true
-            if (name === "larger" && waiting.indexOf("letter") >= 0)
+            if (name === "larger" && waiting.indexOf("letter") >= 0 || name === "largest" && waiting.indexOf("larger") >= 0)
                 return true
             return checks[name](page, Find.named(page, "body").item) === false
         })
