@@ -355,6 +355,10 @@ fn lowered_and_raised_letters_are_small_and_off_the_line() {
 }
 
 fn with_strings(strings: &str) -> BookView {
+    with_parts(strings, |sheet| sheet)
+}
+
+fn with_parts(strings: &str, change_sheet: impl Fn(String) -> String) -> BookView {
     let mut book = Workbook::new();
     let sheet = bare(&mut book);
     for (cell, words) in [("A1", "one"), ("A2", "two"), ("A3", "three")] {
@@ -371,6 +375,9 @@ fn with_strings(strings: &str) -> BookView {
         format!("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">{strings}</sst>");
     let part = |name: &str| match name {
         "xl/sharedStrings.xml" => table.clone().into_bytes(),
+        "xl/worksheets/sheet1.xml" => {
+            change_sheet(String::from_utf8(package.get(name).unwrap().to_vec()).unwrap()).into_bytes()
+        }
         _ => package.get(name).unwrap().to_vec(),
     };
     let parts: Vec<_> = package
@@ -395,6 +402,32 @@ fn formatting_inside_a_cell_shows_where_it_was_typed() {
     let (left, right): (Vec<_>, Vec<_>) = black.into_iter().partition(|(x, _)| *x < 30);
     let reddish = |points: &[(u32, u32)]| points.iter().any(|(x, y)| first.pixel(*x, *y).unwrap()[0] > 200);
     assert!(!reddish(&left) && reddish(&right));
+}
+
+#[test]
+fn strings_with_the_same_text_show_their_own_formatting() {
+    let plain_first = MIXED.replace("<rPr><color rgb=\"FFFF0000\"/>", "<rPr><b/>");
+    let book = with_strings(&format!("{plain_first}{MIXED}<si><t>three</t></si>"));
+    let red = [0, 1].map(|row| red_in(&cell_of(&book, 0, row)));
+    assert!(red[0] == 0 && red[1] > 20, "{red:?}");
+}
+
+#[test]
+fn formatting_inside_a_string_kept_in_its_cell_shows() {
+    let inline = MIXED.replace("si>", "is>");
+    let plain = "<is><t>ab cd</t></is>";
+    let strings = "<si><t>one</t></si><si><t>two</t></si><si><t>three</t></si>";
+    let book = with_parts(strings, |sheet| {
+        let cell = |sheet: String, cell: &str, string: &str| {
+            let start = sheet.find(&format!("<c r=\"{cell}\"")).unwrap();
+            let end = start + sheet[start..].find("</c>").unwrap();
+            let typed = format!("<c r=\"{cell}\" t=\"inlineStr\">{string}");
+            format!("{}{typed}{}", &sheet[..start], &sheet[end..])
+        };
+        cell(cell(sheet, "A1", &inline), "A2", plain)
+    });
+    let red = [0, 1].map(|row| red_in(&cell_of(&book, 0, row)));
+    assert!(red[0] > 20 && red[1] == 0, "{red:?}");
 }
 
 #[test]

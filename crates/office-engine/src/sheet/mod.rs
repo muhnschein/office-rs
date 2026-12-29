@@ -448,9 +448,9 @@ impl BookView {
         let Value::Text(text) = value else {
             return None;
         };
-        let (known, runs) = self.book.rich_text.0.get_key_value(text.as_ref())?;
+        let runs = self.book.rich_text.runs(text)?;
         let typed = sheet.cell(at).is_some_and(|cell| cell.formula.is_none());
-        (typed && Arc::ptr_eq(known, text)).then_some(runs)
+        typed.then_some(runs)
     }
 
     fn room_beside(&self, page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> Room {
