@@ -4,6 +4,7 @@ mod engine;
 mod note;
 mod opendocument;
 mod painter;
+mod pictures;
 mod raster;
 mod session;
 mod sheet;

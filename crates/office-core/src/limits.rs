@@ -8,6 +8,7 @@ const MOST_HEAP: u64 = 1536 * MIB;
 pub struct Limits {
     pub heap_bytes: u64,
     pub file_bytes: u64,
+    pub picture_bytes: u64,
     pub cell_characters: usize,
 }
 
@@ -17,6 +18,7 @@ impl Limits {
         Limits {
             heap_bytes,
             file_bytes: heap_bytes / 4,
+            picture_bytes: heap_bytes / 4,
             cell_characters: 1024,
         }
     }
@@ -41,6 +43,7 @@ mod tests {
         let limits = Limits::for_meminfo("MemFree: 12 kB\nMemTotal:        2097152 kB\n");
         assert_eq!(limits.heap_bytes, 1024 * MIB);
         assert_eq!(limits.file_bytes, 256 * MIB);
+        assert_eq!(limits.picture_bytes, 256 * MIB);
     }
 
     #[test]

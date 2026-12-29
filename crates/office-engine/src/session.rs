@@ -2,6 +2,7 @@
 use crate::columns;
 use crate::note::{self, Note};
 use crate::opendocument;
+use crate::pictures::Pictures;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
@@ -192,6 +193,7 @@ pub(crate) struct Session {
     note: Option<Note>,
     original: Arc<[u8]>,
     limits: Limits,
+    pictures: Option<Arc<Pictures>>,
     revision: u64,
 }
 
@@ -227,12 +229,18 @@ impl Session {
     pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
         let format = format_of(name)?;
         let (open, note) = Open::from_bytes(name, format, &bytes)?;
+        let pictures = match open {
+            Open::Text(_) => Some(Pictures::InText),
+            Open::Slides(_) => Some(Pictures::in_slides(&limits)),
+            Open::Book(_) => None,
+        };
         Ok(Session {
             open,
             format,
             note,
             original: bytes.into(),
             limits,
+            pictures: pictures.map(Arc::new),
             revision: 0,
         })
     }
@@ -254,13 +262,20 @@ impl Session {
         let content = match &mut self.open {
             Open::Text(session) => {
                 let layout = session.layout();
-                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+                Content::Text(Box::new(TextView::new(
+                    session.doc.clone(),
+                    layout,
+                    self.pictures.clone(),
+                )))
             }
             Open::Book(session) => {
                 let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);
                 Content::Book(BookView::new(book, self.limits.cell_characters))
             }
-            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
+            Open::Slides(slides) => {
+                let pictures = self.pictures.clone();
+                Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
+            }
         };
         Ok(View::new(self.revision, self.note, content))
     }
