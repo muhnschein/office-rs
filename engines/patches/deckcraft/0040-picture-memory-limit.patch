@@ -77,7 +77,7 @@ index f13be21..a63411d 100644
 -/// the RGBA conversion) any whose RGBA would exceed `max` bytes.
 -fn decode_raster(bytes: &[u8], max: u64) -> Option<image::RgbaImage> {
 +/// the RGBA conversion) any whose RGBA would exceed `max` bytes. One much larger than
-+/// `most` px across is scaled down before the conversion, so the full size is never held as RGBA.
++/// `most` px across is decoded whole, then scaled down before the conversion to RGBA and the cache.
 +fn decode_raster(bytes: &[u8], max: u64, most: u32) -> Option<image::RgbaImage> {
      let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
      if let Ok((w, h)) = reader.into_dimensions()
