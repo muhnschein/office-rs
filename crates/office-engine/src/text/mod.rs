@@ -107,12 +107,8 @@ impl TextView {
     }
 
     pub fn styles(&self) -> Vec<(String, String)> {
-        let sheet = &self.document.styles;
-        let of_paragraphs = |style: &&Style| style.kind == StyleKind::Paragraph && !style.hidden;
-        let mut styles: Vec<&Style> = sheet.gallery().into_iter().filter(of_paragraphs).collect();
-        if styles.is_empty() {
-            styles = sheet.styles.iter().filter(of_paragraphs).collect();
-        }
+        let mut styles = self.document.styles.gallery();
+        styles.retain(|style| style.kind == StyleKind::Paragraph);
         styles.sort_by_key(|style| style.id != "Normal");
         let named = |style: &Style| (style.id.clone(), style.name.clone());
         styles.into_iter().take(STYLES).map(named).collect()

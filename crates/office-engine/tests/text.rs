@@ -363,10 +363,12 @@ fn moving_the_caret_with_the_keyboard_keeps_the_composed_word() {
             ..Written::default()
         })
     };
-    desk.key(place(7));
-    assert_eq!(desk.text(), "one twos");
-    assert_eq!(desk.view.writing().unwrap().composed.len(), 1);
-    assert_eq!(paragraph_of(&desk.view).caret, 8);
+    for (to, text) in [(7, "one twos"), (0, "sone two")] {
+        desk.key(place(to));
+        assert_eq!(desk.text(), text);
+        assert_eq!(desk.view.writing().unwrap().composed.len(), 1);
+        assert_eq!(paragraph_of(&desk.view).caret, to as usize + 1);
+    }
 }
 
 #[test]
@@ -382,6 +384,7 @@ fn any_other_step_ends_the_composed_word() {
         desk.compose("s");
         desk.run(step);
         assert!(desk.view.writing().unwrap().composed.is_empty());
+        assert!(desk.refused.is_empty());
     }
     let mut desk = Desk::at_end_of("one two", "two");
     desk.compose("s");
@@ -600,6 +603,11 @@ fn a_composed_word_that_shrinks_stays_in_the_same_undo_step() {
     desk.key(written("", "hello", 0, 0));
     assert_eq!(desk.text(), "hello");
     assert_eq!(desk.undo_all(), [""]);
+    desk.compose("no");
+    desk.key(written("", "", 0, 0));
+    desk.key(written("", "yes", 0, 0));
+    assert_eq!(desk.text(), "yes");
+    assert_eq!(desk.undo_all(), [""]);
 }
 
 #[test]
@@ -809,6 +817,7 @@ fn letters_and_paragraphs_can_be_formatted_and_the_look_tells() {
     let mixed = look(&desk.view);
     assert!(!mixed.bold && !mixed.italic && !mixed.underline);
     assert_eq!((mixed.size, mixed.font.as_str(), mixed.align), (0.0, "", None));
+    assert_eq!(mixed.style, "Normal");
     desk.format(Format::Bold);
     desk.format(Format::Color(String::new()));
     assert!(look(&desk.view).bold);
@@ -843,8 +852,16 @@ fn a_format_chosen_at_the_caret_goes_to_what_is_typed_there_only() {
     desk.key(written("", "the", 0, 0));
     assert!(look(&desk.view).bold);
     desk.tap_after("one");
+    assert!(!look(&desk.view).bold);
     desk.format(Format::Bold);
+    assert!(look(&desk.view).bold);
     desk.tap(before(&desk.view, "one"));
+    assert!(!look(&desk.view).bold);
+    desk.tap_after("one");
+    desk.format(Format::Bold);
+    desk.hold("one");
+    assert!(!look(&desk.view).bold);
+    desk.key(written("", "1", 0, 0));
     assert!(!look(&desk.view).bold);
 }
 
@@ -881,21 +898,10 @@ fn a_style_from_the_list_can_be_given_to_a_paragraph() {
     assert_ne!(look(&desk.view).style, name);
     desk.format(Format::Style(id));
     assert_eq!(look(&desk.view).style, name);
+    desk.select("Radishes", "Spinach");
+    assert_eq!(look(&desk.view).style, "");
     desk.run(TextStep::Format(Format::Style("no such style".to_owned())));
     assert_eq!(desk.refused, [desk.sent]);
-}
-
-#[test]
-fn a_document_that_recommends_no_styles_still_offers_its_own() {
-    let mut document = Document::from_text("one");
-    for style in &mut Arc::make_mut(&mut document.styles).styles {
-        style.quick = false;
-        style.hidden = style.id == "Heading2";
-    }
-    let styles = Desk::with_document(&document).view.styles();
-    let has = |id: &str| styles.iter().any(|(known, _)| known == id);
-    assert!(has("Normal") && has("Heading1") && !has("Heading2"));
-    assert!(!has("DefaultParagraphFont") && !has("TableGrid"));
 }
 
 #[test]
@@ -994,6 +1000,10 @@ fn a_text_box_is_written_in_where_it_is_tapped() {
     desk.hold("beside");
     desk.run(TextStep::Grab { end: true });
     desk.drag(after(&desk.view, "remarks"));
+    assert_eq!(desk.view.selected_text(), "beside");
+    desk.run(TextStep::Drop);
+    desk.hold("beside");
+    desk.run(TextStep::Stretch(spot(&desk.view, after(&desk.view, "remarks"))));
     assert_eq!(desk.view.selected_text(), "beside");
     desk.run(TextStep::Caret(late));
     desk.compose("x");
