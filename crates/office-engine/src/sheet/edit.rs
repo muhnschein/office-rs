@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use super::select::whole_merges;
 use crate::region::{typed, typed_into};
 use gridcraft_engine::cmd::formulas::function_list;
-use gridcraft_engine::core::CellRef;
+use gridcraft_engine::core::{CellRef, RangeRef};
 use gridcraft_engine::model::{Visibility, Workbook};
 use gridcraft_engine::{formula, functions as built_in, Session};
 use serde_json::{json, Value as Json};
@@ -10,7 +11,10 @@ use std::sync::Arc;
 const NO_CELL: &str = "no such cell";
 const NO_SHEET: &str = "no such sheet";
 const NO_TOOL: &str = "no such tool";
+const NO_WIDTH: &str = "no such width";
 const PASTE: &str = "paste";
+const ROWS_BELOW: &str = "insertRowsBelow";
+const COLUMN_WIDTH: &str = "columnWidth";
 
 pub fn sheet_index(book: &Workbook, page: usize) -> Option<usize> {
     let visible = |index: &usize| book.sheets[*index].visibility == Visibility::Visible;
@@ -42,11 +46,35 @@ pub fn use_tool(
     value: &str,
 ) -> Result<(), String> {
     let (command, option) = command(tool).ok_or(NO_TOOL)?;
-    let given = option.filter(|_| !value.is_empty());
-    let plain = (tool == PASTE).then(|| without_region(session, value));
-    let value = plain.as_deref().unwrap_or(value);
-    let with = given.map_or_else(|| json!({}), |option| json!({option: value}));
+    let given = given(session, page, area, tool, value)?;
+    let with = option
+        .zip(given)
+        .map_or_else(|| json!({}), |(option, given)| json!({option: given}));
     on_area(session, page, area, command, with).map(drop)
+}
+
+fn given(
+    session: &Session,
+    page: usize,
+    area: &str,
+    tool: &str,
+    value: &str,
+) -> Result<Option<Json>, String> {
+    Ok(Some(match tool {
+        ROWS_BELOW => rows_below(book(session)?, page, area)?.into(),
+        _ if value.is_empty() => return Ok(None),
+        PASTE => without_region(session, value).into(),
+        COLUMN_WIDTH => value.parse::<f64>().map_err(|_| NO_WIDTH)?.into(),
+        _ => value.into(),
+    }))
+}
+
+fn rows_below(book: &Workbook, page: usize, area: &str) -> Result<String, String> {
+    let sheet = sheet_index(book, page).and_then(|index| book.sheet(index));
+    let sheet = sheet.ok_or(NO_SHEET)?;
+    let range = whole_merges(sheet, RangeRef::parse(area).ok_or(NO_CELL)?);
+    let last = range.end.row + 1;
+    Ok(format!("{}:{}", last + 1, last + range.height()))
 }
 
 fn without_region(session: &Session, text: &str) -> String {
@@ -95,9 +123,11 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
         "border" => ("home.borders", Some("preset")),
         "bold" => ("home.bold", None),
         "insertRows" => ("home.insertRows", None),
+        ROWS_BELOW => ("home.insertRows", Some("rows")),
         "insertColumns" => ("home.insertColumns", None),
         "deleteRows" => ("home.deleteRows", None),
         "deleteColumns" => ("home.deleteColumns", None),
+        COLUMN_WIDTH => ("home.columnWidth", Some("chars")),
         "sortUp" => ("data.sortAscending", Some("column")),
         "sortDown" => ("data.sortDescending", Some("column")),
         _ => return None,
@@ -107,7 +137,16 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
 pub fn keeps_places(tool: &str) -> bool {
     matches!(
         tool,
-        "copy" | "cut" | "fillDown" | "fillRight" | "clear" | "colour" | "number" | "border" | "bold"
+        "copy"
+            | "cut"
+            | "fillDown"
+            | "fillRight"
+            | "clear"
+            | "colour"
+            | "number"
+            | "border"
+            | "bold"
+            | COLUMN_WIDTH
     )
 }
 

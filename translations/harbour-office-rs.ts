@@ -106,7 +106,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-colour">
-        <source>Colour</source>
+        <source>Fill colour</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-border">
@@ -161,28 +161,19 @@
         <source>Outside</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-sheet-insert-rows">
-        <source>Insert rows</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-insert-columns">
-        <source>Insert columns</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-delete-rows">
-        <source>Delete rows</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-delete-columns">
-        <source>Delete columns</source>
-        <translation type="unfinished"></translation>
+    <message id="office-sheet-delete-rows" numerus="yes">
+        <source>Delete %n rows</source>
+        <translation>
+            <numerusform>Delete %n row</numerusform>
+            <numerusform>Delete %n rows</numerusform>
+        </translation>
     </message>
     <message id="office-sheet-sort-up">
-        <source>Sort A to Z</source>
+        <source>A to Z</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-sort-down">
-        <source>Sort Z to A</source>
+        <source>Z to A</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-bold">
@@ -251,6 +242,38 @@
     </message>
     <message id="office-sheet-refused">
         <source>This change is not possible here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-cells">
+        <source>Cells</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-on">
+        <source>On</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort">
+        <source>Sort</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-lines">
+        <source>Rows and columns</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-above">
+        <source>Add rows above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-below">
+        <source>Add rows below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-column-width">
+        <source>Column width</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-width-unit">
+        <source>Characters</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

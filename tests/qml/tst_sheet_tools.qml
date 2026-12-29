@@ -29,7 +29,7 @@ Item {
     }
 
     function choose(set, button, wanted) {
-        press(tools, "open-" + set)
+        press(tools, set)
         Find.same(heard, "", "tool used by opening " + set)
         Find.same(Find.named(tools, "copy").visible, false, "first set in sight behind " + set)
         press(tools, button)
@@ -38,33 +38,67 @@ Item {
     }
 
     function checkTools() {
-        ["copy", "cut", "paste", "fillDown", "clear"].forEach(function(name) {
+        ["cut", "copy", "paste", "clear"].forEach(function(name) {
             press(tools, name)
             Find.same(heard, name + "=", "tool of " + name)
         })
         for (var code in formats)
-            choose("number", "number" + code, "number=" + code)
+            choose("open-number", "number" + code, "number=" + code)
         colours.concat("none").forEach(function(colour) {
             choose("colour", colour === "none" ? "colournone" : colour, "colour=" + colour)
         });
         ["none", "all", "outside"].forEach(function(lines) {
-            choose("border", "border" + lines, "border=" + lines)
-        });
-        ["bold", "insertRows", "insertColumns", "deleteRows", "deleteColumns"].forEach(function(name) {
-            choose("more", name, name + "=")
+            choose("open-border", "border" + lines, "border=" + lines)
         })
-        choose("more", "sortUpAB", "sortUp=AB")
-        choose("more", "sortDownAB", "sortDown=AB")
+        press(tools, "open-more")
+        Find.same(heard, "more", "signal of the button More")
+        Find.same(Find.named(tools, "copy").visible, true, "first set in sight behind the page More")
+    }
+
+    function checkRow() {
+        var spoken = ["Cut", "Copy", "Paste", "Clear", "Fill colour"]
+        var reached = 0;
+        ["cut", "copy", "paste", "clear", "colour"].forEach(function(name, index) {
+            var button = Find.named(tools, name)
+            Find.same(button.Accessible.name, spoken[index], "spoken name of " + name)
+            Find.same(button.x >= reached, true, "place of " + name + " after the one before")
+            Find.same(button.width >= Theme.itemSizeSmall && button.height >= Theme.itemSizeSmall, true, "room for a finger on " + name)
+            reached = button.x + button.width
+        })
+        Find.same(reached <= tools.width, true, "one row of buttons in the gap")
+    }
+
+    function checkWidth() {
+        var slider = Find.named(tools, "slider")
+        Find.same(slider.visible, false, "slider on the first set")
+        tools.pick("columnWidth", "")
+        Find.same(Find.named(tools, "title").text, "Column width", "title of the width")
+        Find.same(slider.visible, true, "slider of the width")
+        Find.same(slider.value, 8.43, "width at the start")
+        Find.same(slider.valueText, "8", "width in words")
+        heard = ""
+        slider.value = 30
+        Find.same(heard, "", "tool used while the slider moves")
+        slider.released(null)
+        Find.same(heard, "columnWidth=" + slider.value, "tool used when the slider is let go")
+        Find.same(slider.visible, true, "slider after a new width")
+        tools.columnWidth = slider.value
+        slider.released(null)
+        Find.same(heard, "columnWidth=" + slider.value, "tool used for the width there is")
+        tools.columnWidth = 75
+        Find.same(slider.value + " " + slider.maximumValue, "75 75", "width changed by undo")
+        tools.reset()
+        tools.columnWidth = 8.43
     }
 
     function checkWaysBack() {
-        ["number", "colour", "border", "more"].forEach(function(set) {
+        ["open-number", "colour", "open-border"].forEach(function(set) {
             Find.same(Find.named(tools, "back").visible, false, "way back on the first set")
-            press(tools, "open-" + set)
+            press(tools, set)
             press(tools, "back")
             Find.same(heard, "", "tool used by going back from " + set)
             Find.same(Find.named(tools, "copy").visible, true, "first set after going back from " + set)
-            press(tools, "open-" + set)
+            press(tools, set)
             tools.reset()
             Find.same(Find.named(tools, "copy").visible, true, "first set after a reset from " + set)
         })
@@ -98,14 +132,11 @@ Item {
         tools.pasting = false
         Find.same(Find.named(tools, "copy").enabled, true, "copy with nothing to paste")
         Find.same(Find.named(tools, "cut").enabled, true, "cut with nothing to paste")
-        Find.same(Find.named(tools, "paste").enabled, false, "paste with nothing to paste");
-        ["paste", "clear"].forEach(function(name) {
-            Find.same(Find.named(Find.named(tools, name), "icon").status, Image.Ready, "theme icon of " + name)
-        })
+        Find.same(Find.named(tools, "paste").enabled, false, "paste with nothing to paste")
     }
 
     function checkHeights() {
-        ["", "number", "colour", "border", "more"].forEach(function(set) {
+        ["", "number", "colour", "border", "columnWidth"].forEach(function(set) {
             tools.open = set
             var share = tools.fullHeight * 110 / Theme.itemSizeMedium / 960
             Find.same(share > 0.1 && share <= 0.45, true, "share " + share + " of the screen for the set '" + set + "'")
@@ -160,8 +191,9 @@ Item {
         last: "D8"
         filled: true
         pasting: true
-        held: "AB"
+        columnWidth: 8.43
         onTool: root.heard += name + "=" + value
+        onMore: root.heard += "more"
     }
     UndoStrip {
         id: strip
@@ -192,6 +224,8 @@ Item {
 
     Component.onCompleted: {
         checkTools()
+        checkRow()
+        checkWidth()
         checkWaysBack()
         checkTexts()
         checkOffers()

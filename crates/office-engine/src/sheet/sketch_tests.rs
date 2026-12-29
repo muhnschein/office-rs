@@ -102,6 +102,7 @@ fn a_refused_step_changes_nothing() {
 fn a_step_that_moves_cells_stops_the_drawing_until_the_real_one_has_it() {
     for moving in [
         "insertRows",
+        "insertRowsBelow",
         "deleteRows",
         "insertColumns",
         "deleteColumns",
@@ -142,6 +143,22 @@ fn copying_and_cutting_keep_the_drawing_going() {
     assert!(sketch.step(2, area("A1", "cut")).is_none());
     let drawn = sketch.step(3, area("A1:A3", "fillDown")).unwrap();
     assert_eq!(shown(&drawn, "A1 A2 A3 B1"), ["1", "1", "1", "10"]);
+}
+
+#[test]
+fn a_column_is_drawn_at_its_new_width_at_once() {
+    let mut sketch = sketch(&real());
+    let width = |drawn: &Drawn| drawn.book.block(0, "B1", "B1").unwrap().area.width;
+    let before = width(&sketch.step(1, cell("A1", "5")).unwrap());
+    let wider = Change::Area {
+        page: 0,
+        area: "B1".to_owned(),
+        tool: "columnWidth".to_owned(),
+        value: "20".to_owned(),
+    };
+    let drawn = sketch.step(2, wider).unwrap();
+    assert!(width(&drawn) > before * 2.0);
+    assert!(sketch.step(3, cell("C1", "7")).is_some());
 }
 
 #[test]

@@ -31,6 +31,9 @@ pub struct Block {
     pub cells: u64,
     pub area: Area,
     pub number: String,
+    pub bold: bool,
+    pub rows: u32,
+    pub column_width: f64,
 }
 
 pub(crate) enum Content {

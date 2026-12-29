@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use super::edit::use_tool;
 use super::edit_tests::{book, typed};
 use super::BookView;
 use crate::session::view_of;
@@ -56,6 +57,20 @@ fn a_block_covers_the_cells_between_two_corners() {
     );
     assert_eq!(block.number, "General");
     assert!(first.area.x > 0.0 && first.area.width > 0.0);
+}
+
+#[test]
+fn a_block_tells_how_its_first_cell_looks_and_how_tall_it_is() {
+    let mut session = typed(&[("B2", "1")]);
+    use_tool(&mut session, 0, "B2", "bold", "").unwrap();
+    use_tool(&mut session, 0, "B2", "columnWidth", "20").unwrap();
+    let view = BookView::new(Arc::clone(book(&session)), 1024);
+    let told = |from: &str, to: &str| {
+        let block = view.block(0, from, to).unwrap();
+        (block.bold, block.rows, block.column_width)
+    };
+    assert_eq!(told("C5", "B2"), (true, 4, 20.0));
+    assert_eq!(told("A2", "B2"), (false, 1, 8.43));
 }
 
 #[test]

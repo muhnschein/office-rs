@@ -10,46 +10,40 @@ Item {
     property string number: "General"
     property bool filled
     property bool pasting
-    property string held
+    property real columnWidth
     property string open
     //% "%1 to %2"
     readonly property string place: last === "" || last === first ? first : qsTrId("office-sheet-place").arg(first).arg(last)
     readonly property bool wide: width > Screen.width
-    readonly property int columns: ({ number: wide ? 4 : 2, colour: 1, border: 3, more: wide ? 4 : 2 })[open] || 1
+    readonly property int columns: ({ number: wide ? 4 : 2, colour: 1, border: 3 })[open] || 1
     readonly property var choices: sets[open] || []
     readonly property real titleHeight: Theme.itemSizeExtraSmall
     readonly property real choiceHeight: Theme.itemSizeExtraSmall
-    readonly property real swatchHeight: open === "colour" ? Theme.itemSizeExtraSmall : 0
+    readonly property real setHeight: ({ colour: swatchRow.height, columnWidth: slider.height })[open] || 0
     readonly property real fullHeight: titleHeight + (open === ""
-                                                      ? Theme.itemSizeMedium + Theme.itemSizeSmall
-                                                      : swatchHeight + Math.ceil(choices.length / columns) * choiceHeight)
+                                                      ? actionRow.height + openers.height
+                                                      : setHeight + Math.ceil(choices.length / columns) * choiceHeight)
     readonly property var actions: [
-        //% "Copy"
-        { name: "copy", text: qsTrId("office-document-copy"), icon: "",
-          bright: "M13.5 11.5H22.5A1 1 0 0 1 23.5 12.5V23.5A1 1 0 0 1 22.5 24.5H13.5A1 1 0 0 1 12.5 23.5V12.5A1 1 0 0 1 13.5 11.5Z",
-          dim: "M10.5 20.5H9.5A1 1 0 0 1 8.5 19.5V8.5A1 1 0 0 1 9.5 7.5H18.5A1 1 0 0 1 19.5 8.5V9.5" },
         //% "Cut"
-        { name: "cut", text: qsTrId("office-sheet-cut"), icon: "",
-          bright: "M14 21.5A3 3 0 1 1 8 21.5A3 3 0 1 1 14 21.5M12.8 19.1L21.5 7.5",
-          dim: "M24 21.5A3 3 0 1 1 18 21.5A3 3 0 1 1 24 21.5M19.2 19.1L10.5 7.5" },
+        { name: "cut", text: qsTrId("office-sheet-cut"),
+          path: "M8.5 18a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0M20.5 18a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0M8 16L18 4M16 16L6 4" },
+        //% "Copy"
+        { name: "copy", text: qsTrId("office-document-copy"), path: "M8 8h12v12H8zM16 8V4H4v12h4" },
         //% "Paste"
-        { name: "paste", text: qsTrId("office-sheet-paste"), icon: "image://theme/icon-m-clipboard", bright: "", dim: "" },
-        //% "Fill down"
-        { name: "fillDown", text: qsTrId("office-sheet-fill-down"), icon: "",
-          bright: "M8.5 7.5H23.5V12.5H8.5ZM16 15.5V24.5M12 20.5L16 24.5L20 20.5",
-          dim: "" },
+        { name: "paste", text: qsTrId("office-sheet-paste"), path: "M5 4h14v17H5zM9 4V2h6v2" },
         //% "Clear"
-        { name: "clear", text: qsTrId("office-sheet-clear"), icon: "image://theme/icon-m-delete", bright: "", dim: "" }
+        { name: "clear", text: qsTrId("office-sheet-clear"), path: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14" },
+        { name: "colour", text: titles.colour, path: "M12 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11z" }
     ]
     readonly property var titles: ({
         //% "Number"
         number: qsTrId("office-sheet-number"),
-        //% "Colour"
+        //% "Fill colour"
         colour: qsTrId("office-sheet-colour"),
         //% "Border"
         border: qsTrId("office-sheet-border"),
-        //% "More"
-        more: qsTrId("office-sheet-more")
+        //% "Column width"
+        columnWidth: qsTrId("office-sheet-column-width")
     })
     readonly property var sets: ({
         number: [
@@ -79,26 +73,11 @@ Item {
             { name: "border", value: "all", text: qsTrId("office-sheet-border-all") },
             //% "Outside"
             { name: "border", value: "outside", text: qsTrId("office-sheet-border-outside") }
-        ],
-        more: [
-            //% "Insert rows"
-            { name: "insertRows", value: "", text: qsTrId("office-sheet-insert-rows") },
-            //% "Insert columns"
-            { name: "insertColumns", value: "", text: qsTrId("office-sheet-insert-columns") },
-            //% "Delete rows"
-            { name: "deleteRows", value: "", text: qsTrId("office-sheet-delete-rows") },
-            //% "Delete columns"
-            { name: "deleteColumns", value: "", text: qsTrId("office-sheet-delete-columns") },
-            //% "Sort A to Z"
-            { name: "sortUp", value: held, text: qsTrId("office-sheet-sort-up") },
-            //% "Sort Z to A"
-            { name: "sortDown", value: held, text: qsTrId("office-sheet-sort-down") },
-            //% "Bold"
-            { name: "bold", value: "", text: qsTrId("office-sheet-bold") }
         ]
     })
 
     signal tool(string name, string value)
+    signal more
 
     function reset() {
         open = ""
@@ -109,6 +88,18 @@ Item {
         tool(name, value)
     }
 
+    function pick(name, value) {
+        if (titles[name] !== undefined && value === "")
+            open = name
+        else
+            choose(name, value)
+    }
+
+    function showWidth() {
+        if (!slider.down)
+            slider.value = columnWidth
+    }
+
     function numberName(code) {
         var known = sets.number.filter(function(choice) { return choice.value === code })
         //% "Custom"
@@ -117,6 +108,8 @@ Item {
 
     width: parent ? parent.width : 0
     height: fullHeight
+    onColumnWidthChanged: showWidth()
+    onOpenChanged: showWidth()
 
     Label {
         objectName: "title"
@@ -147,17 +140,11 @@ Item {
         }
     }
 
-    TextMetrics {
-        id: actionTexts
-
-        font.pixelSize: Theme.fontSizeExtraSmall
-        font.family: Theme.fontFamily
-        text: tools.actions.map(function(action) { return action.text }).join("")
-    }
     Row {
         id: actionRow
 
         y: tools.titleHeight
+        x: Theme.paddingMedium
         visible: tools.open === ""
 
         Repeater {
@@ -167,120 +154,106 @@ Item {
                 id: action
 
                 objectName: modelData.name
-                width: actionText.advanceWidth * Math.min(1, tools.width / actionTexts.advanceWidth)
-                       + Math.max(0, tools.width - actionTexts.advanceWidth) / tools.actions.length
-                height: Theme.itemSizeMedium
+                width: (tools.width - 2 * actionRow.x) / tools.actions.length
+                height: Theme.itemSizeSmall
                 enabled: modelData.name === "paste" ? tools.pasting
                                                     : tools.filled || modelData.name !== "copy" && modelData.name !== "cut"
                 opacity: enabled ? 1 : Theme.opacityLow
-                onClicked: tools.choose(modelData.name, "")
+                Accessible.role: Accessible.Button
+                Accessible.name: modelData.text
+                onClicked: tools.pick(modelData.name, "")
 
-                TextMetrics {
-                    id: actionText
-
-                    font: actionTexts.font
-                    text: modelData.text
-                }
-                Column {
+                StrokeIcon {
                     anchors.centerIn: parent
-
-                    Item {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Theme.iconSizeMedium
-                        height: Theme.iconSizeMedium
-
-                        Icon {
-                            objectName: "icon"
-                            anchors.centerIn: parent
-                            source: modelData.icon
-                        }
-                        Canvas {
-                            property color ink: action.highlighted ? Theme.highlightColor : Theme.primaryColor
-
-                            function draw(context, path, opacity) {
-                                context.globalAlpha = opacity
-                                context.path = path
-                                context.stroke()
-                            }
-
-                            anchors.fill: parent
-                            visible: modelData.icon === ""
-                            onInkChanged: requestPaint()
-                            onPaint: {
-                                var context = getContext("2d")
-                                context.reset()
-                                context.scale(width / 32, height / 32)
-                                context.strokeStyle = ink
-                                context.lineCap = "round"
-                                context.lineJoin = "round"
-                                draw(context, modelData.dim, 0.6)
-                                draw(context, modelData.bright, 1)
-                            }
-                        }
-                    }
-                    Label {
-                        width: action.width - Theme.paddingSmall
-                        horizontalAlignment: Text.AlignHCenter
-                        font.pixelSize: Theme.fontSizeExtraSmall
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: Theme.fontSizeTiny
-                        truncationMode: TruncationMode.Fade
-                        text: modelData.text
-                    }
+                    color: action.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    path: modelData.path
                 }
             }
         }
     }
-    Row {
-        y: tools.titleHeight + actionRow.height
+    Item {
+        id: openers
+
+        y: actionRow.y + actionRow.height
+        width: parent.width
+        height: Math.max(Theme.itemSizeSmall, numberTexts.height)
         visible: tools.open === ""
 
-        Repeater {
-            model: ["number", "colour", "border", "more"]
+        BackgroundItem {
+            id: numberOpener
 
-            BackgroundItem {
-                id: opener
+            objectName: "open-number"
+            width: parent.width * 0.42
+            height: parent.height
+            onClicked: tools.pick("number", "")
 
-                objectName: "open-" + modelData
-                width: tools.width * (modelData === "number" ? 0.34 : 0.22)
-                height: Theme.itemSizeSmall
-                onClicked: tools.open = modelData
+            Column {
+                id: numberTexts
 
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: modelData === "number" ? Theme.horizontalPageMargin : Theme.paddingSmall
-                    width: parent.width - x - Theme.paddingSmall
+                x: Theme.horizontalPageMargin
+                width: parent.width - x - Theme.paddingSmall
+                anchors.verticalCenter: parent.verticalCenter
 
-                    Label {
-                        width: parent.width
-                        height: modelData === "number" ? implicitHeight : opener.height
-                        horizontalAlignment: modelData === "number" ? Text.AlignLeft : Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        font.pixelSize: modelData === "number" ? Theme.fontSizeExtraSmall : Theme.fontSizeSmall
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: Theme.fontSizeTiny
-                        truncationMode: TruncationMode.Fade
-                        color: opener.highlighted ? Theme.highlightColor
-                                                  : modelData === "number" ? Theme.secondaryColor : Theme.primaryColor
-                        text: tools.titles[modelData]
-                    }
-                    Label {
-                        objectName: "look"
-                        width: parent.width
-                        visible: modelData === "number"
-                        font.pixelSize: Theme.fontSizeSmall
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: Theme.fontSizeTiny
-                        truncationMode: TruncationMode.Fade
-                        color: Theme.highlightColor
-                        text: tools.numberName(tools.number)
-                    }
+                Label {
+                    width: parent.width
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    truncationMode: TruncationMode.Fade
+                    color: numberOpener.highlighted ? Theme.highlightColor : Theme.secondaryColor
+                    text: tools.titles.number
                 }
+                Label {
+                    objectName: "look"
+                    width: parent.width
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: Theme.fontSizeExtraSmall
+                    truncationMode: TruncationMode.Fade
+                    color: Theme.highlightColor
+                    text: tools.numberName(tools.number)
+                }
+            }
+        }
+        BackgroundItem {
+            objectName: "open-border"
+            anchors.left: numberOpener.right
+            width: moreOpener.x - x
+            height: parent.height
+            onClicked: tools.pick("border", "")
+
+            Label {
+                x: Theme.paddingSmall
+                width: parent.width - 2 * x
+                anchors.verticalCenter: parent.verticalCenter
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Theme.fontSizeExtraSmall
+                truncationMode: TruncationMode.Fade
+                color: parent.highlighted ? Theme.highlightColor : Theme.primaryColor
+                text: tools.titles.border
+            }
+        }
+        BackgroundItem {
+            id: moreOpener
+
+            objectName: "open-more"
+            anchors.right: parent.right
+            width: moreText.implicitWidth + Theme.paddingLarge + Theme.horizontalPageMargin
+            height: parent.height
+            onClicked: tools.more()
+
+            Label {
+                id: moreText
+
+                x: Theme.paddingLarge
+                anchors.verticalCenter: parent.verticalCenter
+                color: parent.highlighted ? Theme.highlightColor : Theme.primaryColor
+                //% "More"
+                text: qsTrId("office-sheet-more")
             }
         }
     }
 
     Row {
+        id: swatchRow
+
         y: tools.titleHeight
         x: Theme.paddingMedium
         visible: tools.open === "colour"
@@ -311,9 +284,24 @@ Item {
             }
         }
     }
+    Slider {
+        id: slider
+
+        objectName: "slider"
+        y: tools.titleHeight
+        width: parent.width
+        visible: tools.open === "columnWidth"
+        minimumValue: 1
+        maximumValue: Math.max(60, Math.ceil(tools.columnWidth))
+        stepSize: 1
+        //% "Characters"
+        label: qsTrId("office-sheet-width-unit")
+        valueText: Math.round(sliderValue)
+        onReleased: if (value !== tools.columnWidth) tools.tool("columnWidth", value)
+    }
     Grid {
         x: Theme.paddingMedium
-        y: tools.titleHeight + tools.swatchHeight
+        y: tools.titleHeight + tools.setHeight
         columns: tools.columns
 
         Repeater {

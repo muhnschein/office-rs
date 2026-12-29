@@ -3,7 +3,7 @@ use super::{BookView, Page, LEAST_SIZE};
 use crate::view::Block;
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::display;
-use gridcraft_engine::model::{EditRange, LineIndex, Sheet, Workbook};
+use gridcraft_engine::model::{points_to_chars, EditRange, LineIndex, Sheet, Workbook};
 use office_core::tiles::Area;
 use std::sync::Arc;
 
@@ -29,6 +29,9 @@ impl BookView {
             cells: if single { 1 } else { range.count() },
             area: Area::new(rect.x0, rect.y0, rect.width(), rect.height()),
             number: style.num_fmt.as_str().to_owned(),
+            bold: style.font.bold,
+            rows: range.height(),
+            column_width: points_to_chars(f64::from(sheet.col_width(range.start.col))),
         })
     }
 
@@ -104,7 +107,7 @@ fn next_line(lines: &LineIndex, first: u32, last: u32, step: i64) -> Option<u32>
     }
 }
 
-fn whole_merges(sheet: &Sheet, mut range: RangeRef) -> RangeRef {
+pub fn whole_merges(sheet: &Sheet, mut range: RangeRef) -> RangeRef {
     if range.is_full_cols() || range.is_full_rows() {
         return range;
     }

@@ -16,6 +16,7 @@ QtObject {
                 return
             var block = budget.block(0, "C4", "B3")
             root.same(block.name + " " + block.first + " " + block.last + " " + block.cells, "B3:C4 B3 C4 4", "block")
+            root.same(block.rows + " " + block.bold + " " + block.columnWidth, "2 false 13.29", "rows, bold and width")
             root.same(block.area.width > block.area.height && block.area.x > 0, true, "place of the block")
             root.same(budget.block(0, "", "").name, undefined, "block of nothing")
             root.same(sum(0, "B3:B3"), "", "sum of one cell")

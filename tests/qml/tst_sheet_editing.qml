@@ -8,8 +8,18 @@ Item {
     id: root
 
     property bool reachedEnd
-    property var pageStack: ({ panelSize: 0 })
-    property var steps: [typing, pointing, mistakes, nextCell, selecting, dragging, colouring, inserting, undoing, leaving]
+    property Item more
+    property real plainWidth
+    property int newWidth
+    property var pageStack: ({
+        panelSize: 0,
+        push: function(url, properties) {
+            root.more = Qt.createComponent(url).createObject(root, properties)
+            return root.more
+        },
+        pop: function() { root.more = null }
+    })
+    property var steps: [typing, pointing, mistakes, nextCell, selecting, dragging, colouring, making, widening, narrowed, refused, inserting, undoing, leaving]
     readonly property var page: loader.item
     readonly property var body: page && page.ready ? Find.named(page, "body").item : null
     readonly property var field: body ? Find.named(body, "field") : null
@@ -124,9 +134,9 @@ Item {
         Find.same(Find.named(body, "summary").cells, 6, "number of cells")
         handle = Find.named(body, "startHandle")
         handle.grabbed()
-        to = middle("C4")
+        to = middle("B4")
         handle.movedTo(to.x, to.y)
-        Find.same(body.block.name, "C4:C5", "cells after dragging the upper handle")
+        Find.same(body.block.name, "B4:C5", "cells after dragging the upper handle")
         body.pull = 0
         body.openTools()
     }
@@ -137,10 +147,57 @@ Item {
         Find.same(body.blocked, false, "taps held back by a colour")
     }
 
+    function choose(name) {
+        Find.named(body, "open-more").clicked(null)
+        Find.same(more.rows + " " + more.column, "2 C", "what the page More is told")
+        Find.named(more, name).clicked(null)
+        Find.same(more, null, "page More after a choice")
+    }
+
+    function making() {
+        if (file.working)
+            return false
+        choose("bold")
+        Find.same(body.selecting + " " + body.blocked, "true false", "selection after bold")
+    }
+
+    function widening() {
+        if (file.working)
+            return false
+        Find.named(body, "open-more").clicked(null)
+        Find.same(more.bold, true, "bold told to the page More")
+        more.destroy()
+        var tools = Find.named(body, "tools")
+        var slider = Find.named(tools, "slider")
+        plainWidth = body.block.area.width
+        choose("columnWidth")
+        Find.same(tools.open + " " + slider.value, "columnWidth 13.29", "slider at the width there is")
+        slider.released(null)
+        newWidth = slider.value
+        Find.same(body.selecting + " " + body.blocked, "true false", "selection after a new width")
+    }
+
+    function narrowed() {
+        if (file.working)
+            return false
+        var tools = Find.named(body, "tools")
+        Find.same(body.block.columnWidth, newWidth, "width of the column")
+        Find.same(body.block.area.width < plainWidth / 2, true, "column drawn narrower")
+        Find.same(tools.open, "columnWidth", "set in the gap after a new width")
+        tools.tool("columnWidth", "999")
+    }
+
+    function refused() {
+        if (file.working)
+            return false
+        Find.same(body.block.columnWidth, newWidth, "width after a refused one")
+        Find.same(Find.named(body, "tools").open, "", "set in the gap after a refused width")
+    }
+
     function inserting() {
         if (file.working)
             return false
-        Find.named(body, "tools").tool("insertRows", "")
+        choose("insertRowsBelow")
         Find.same(body.blocked + " " + body.mode, "true ", "taps held back while rows move")
         tap("B3")
         Find.same(body.mode, "", "typing while rows move")
@@ -149,6 +206,7 @@ Item {
     function undoing() {
         if (body.blocked)
             return false
+        Find.same(shows("C4").input + "|" + shows("C6").input, "298.4|", "cells above and in the new rows")
         Find.same(shows("B9").input, "18.75", "cell after two rows were put above it")
         Find.same(shows("B11").input, "=C3+B3", "formula moved down")
         motion.arrive()

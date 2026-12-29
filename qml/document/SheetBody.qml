@@ -216,6 +216,13 @@ Item {
             wait(step)
     }
 
+    function openMore() {
+        var more = pageStack.push(Qt.resolvedUrl("SheetMorePage.qml"), {
+            bold: block.bold, rows: block.rows, column: from.replace(/[0-9]/g, "")
+        })
+        more.picked.connect(tools.pick)
+    }
+
     function showColumn(area) {
         var left = area.x * zoom
         var right = left + area.width * zoom
@@ -284,9 +291,11 @@ Item {
         onAnswered: {
             if (step >= body.blockedBy)
                 body.blockedBy = 0
-            if (problem !== "")
+            if (problem !== "") {
+                tools.reset()
                 //% "This change is not possible here"
                 Notices.show(qsTrId("office-sheet-refused"))
+            }
         }
     }
 
@@ -518,8 +527,9 @@ Item {
                     number: body.shown.number || "General"
                     filled: true
                     pasting: Clipboard.hasText
-                    held: body.from.replace(/[0-9]/g, "")
+                    columnWidth: body.shown.columnWidth || 0
                     onTool: body.use(name, value)
+                    onMore: body.openMore()
                 }
             }
             Handle {

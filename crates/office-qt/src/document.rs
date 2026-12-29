@@ -363,6 +363,9 @@ fn block(block: Block) -> QVariantMap {
         ("last", QString::from(block.last).into()),
         ("number", QString::from(block.number).into()),
         ("cells", whole(block.cells).into()),
+        ("rows", whole(block.rows).into()),
+        ("bold", block.bold.into()),
+        ("columnWidth", block.column_width.into()),
         ("area", spot(&block.area).into()),
     ])
 }

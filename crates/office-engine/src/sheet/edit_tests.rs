@@ -11,6 +11,7 @@ use gridcraft_engine::model::{
 };
 use gridcraft_engine::{display, io, DocState, Session, Trust};
 use office_core::Limits;
+use serde_json::json;
 use std::sync::Arc;
 
 const OWN_THREAD_STACK: usize = 8 * 1024 * 1024;
@@ -148,7 +149,7 @@ fn copied_cells_are_pasted_on_the_page_that_shows() {
     );
     assert_eq!(text(after, 0, "B3"), "");
     assert_eq!(after.active_sheet(), 0);
-    session.execute("edit.undo", serde_json::json!({})).unwrap();
+    session.execute("edit.undo", json!({})).unwrap();
     assert_eq!(book(&session).active_sheet(), 0);
 }
 
@@ -233,6 +234,64 @@ fn whole_rows_and_columns_come_and_go_with_the_area() {
     assert_eq!(texts(&session, "A4 B4 C4 F9"), ["", "", "below", "below"]);
     tool(&mut session, "A2:B7", "deleteColumns", "");
     assert_eq!(texts(&session, "A4 D9"), ["below", "below"]);
+}
+
+#[test]
+fn rows_added_below_are_as_many_as_the_area_has() {
+    let mut session = typed(&[("A4", "in"), ("A8", "last"), ("A9", "below")]);
+    tool(&mut session, "B4:D8", "insertRowsBelow", "");
+    assert_eq!(
+        texts(&session, "A4 A8 A9 A13 A14"),
+        ["in", "last", "", "", "below"]
+    );
+    session.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(texts(&session, "A8 A9"), ["last", "below"]);
+}
+
+#[test]
+fn rows_added_below_a_merged_cell_leave_it_whole() {
+    let mut session = session(|book| {
+        let sheet = book.sheet_mut(0).unwrap();
+        sheet.merges.push(RangeRef::parse("B2:B4").unwrap());
+    });
+    set_cell(&mut session, 0, "A5", "below").unwrap();
+    tool(&mut session, "B2", "insertRowsBelow", "");
+    assert_eq!(texts(&session, "A5 A7 A8"), ["", "", "below"]);
+    let merges = &book(&session).sheet(0).unwrap().merges;
+    assert_eq!(merges.as_slice(), [RangeRef::parse("B2:B4").unwrap()]);
+}
+
+#[test]
+fn rows_below_the_last_one_are_refused() {
+    let mut session = typed(&[("A1", "1"), ("A1048575", "end")]);
+    let before = Arc::clone(book(&session));
+    for area in ["A1048576", "A1048575:A1048576", "A1048574:A1048575", "A1"] {
+        assert!(
+            use_tool(&mut session, 0, area, "insertRowsBelow", "").is_err() == (area != "A1"),
+            "{area}"
+        );
+        assert_eq!(Arc::ptr_eq(book(&session), &before), area != "A1", "{area}");
+    }
+    assert!(use_tool(&mut session, 0, "nowhere", "insertRowsBelow", "").is_err());
+}
+
+#[test]
+fn a_width_goes_to_every_column_of_the_area() {
+    let mut session = typed(&[("B2", "1")]);
+    let widths = |session: &Session| {
+        let sheet = book(session).sheet(0).unwrap();
+        [0, 1, 2, 3].map(|column| sheet.col_width(column))
+    };
+    let before = widths(&session);
+    tool(&mut session, "B2:C3", "columnWidth", "20");
+    assert_eq!(widths(&session), [before[0], 145.0, 145.0, before[3]]);
+    session.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(widths(&session), before);
+    for wrong in ["", "wide", "256", "-1", "NaN"] {
+        let refused = use_tool(&mut session, 0, "B2", "columnWidth", wrong);
+        assert!(refused.is_err(), "{wrong}");
+    }
+    assert_eq!(widths(&session), before);
 }
 
 #[test]
