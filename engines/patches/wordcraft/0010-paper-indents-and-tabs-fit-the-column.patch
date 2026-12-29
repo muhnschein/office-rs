@@ -127,10 +127,10 @@ index 7c6d4b9..9f8f301 100644
      pub fitted: &'a [(usize, f32)],
 diff --git a/crates/layout/src/para/narrow.rs b/crates/layout/src/para/narrow.rs
 new file mode 100644
-index 0000000..97c3ecd
+index 0000000..a5615fa
 --- /dev/null
 +++ b/crates/layout/src/para/narrow.rs
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,77 @@
 +//! Indents and tab stops are set for paper. The web view's column can be much narrower, so there they
 +//! are drawn together: small ones keep their size, large ones leave room for the text.
 +use super::{ResolvedPara, TabAlign, TabLeader, TabStop};
@@ -158,7 +158,10 @@ index 0000000..97c3ecd
 +/// while the paragraph's own indent can give way.
 +pub(crate) fn fit_indents(rp: &mut ResolvedPara, width: f32) {
 +    let edge = rp.indent_left.min(rp.indent_left + rp.indent_first);
-+    let (lead, right, hang) = (edge.max(-OVERHANG), rp.indent_right.max(-OVERHANG), rp.indent_first.abs());
++    let (lead, right) = (edge.max(-OVERHANG), rp.indent_right.max(-OVERHANG));
++    // Only a number out in the margin needs its room back: other first lines stay where they start.
++    let moved = if rp.indent_first > 0.0 { lead - edge } else { 0.0 };
++    let hang = (rp.indent_first.abs() - moved).max(0.0);
 +    let used = (lead + hang).max(0.0) + right.max(0.0);
 +    let room = drawn_in(used, width);
 +    if lead == edge && right == rp.indent_right && room == used {
@@ -246,10 +249,10 @@ index ef531da..8ee8d7c 100644
  mod nested_table;
 diff --git a/crates/layout/src/tests/narrow.rs b/crates/layout/src/tests/narrow.rs
 new file mode 100644
-index 0000000..5b94967
+index 0000000..468250b
 --- /dev/null
 +++ b/crates/layout/src/tests/narrow.rs
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,138 @@
 +//! Indents and tab stops set for paper, in the web view's narrower column.
 +use super::*;
 +use crate::para::{Line, ParaLayout};
@@ -306,6 +309,13 @@ index 0000000..5b94967
 +    assert!((deep.lines[1].left - deep.lines[0].left - 36.0).abs() < 0.1, "{:?}", deep.lines);
 +    let out = web(TEXT, &indented(-72.0, 0.0, -72.0));
 +    assert!(out.lines[0].left > -18.0 && out.lines[0].right < COLUMN + 18.0, "{:?}", out.lines[0]);
++}
++
++#[test]
++fn a_first_line_back_at_the_margin_stays_there_when_the_rest_hangs_out() {
++    let para = web(TEXT, &indented(-54.0, 54.0, 0.0));
++    assert!(para.lines[0].left.abs() < 0.1, "{:?}", para.lines[0]);
++    assert!(para.lines[1].left < 0.0 && para.lines[1].left > -18.0, "{:?}", para.lines[1]);
 +}
 +
 +fn stops(list: &[(f32, TabAlign)]) -> impl Fn(&mut ParaProps) {
