@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 mod borders;
 mod cell;
+mod fills;
+mod icons;
 mod ink;
 mod look;
+mod marks;
 mod objects;
+mod pens;
+mod pixels;
 mod shapes;
 mod words;
 
 use crate::raster::Raster;
 use crate::view::{Line, Place};
+use borders::Slots;
 use cell::Cell;
 use gridcraft_chart::Prim;
 use gridcraft_engine::cf::CfCache;
@@ -17,7 +23,9 @@ use gridcraft_engine::model::{Anchor, LineIndex, LineInfo, Shape, Sheet, Visibil
 use ink::{opaque, Ink};
 use kurbo::{Affine, Rect};
 use look::Look;
+use marks::Buttons;
 use office_core::tiles::Area;
+use pixels::Pixels;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,7 +35,7 @@ use words::Room;
 const GRID_LINE: [u8; 3] = [0xD9; 3];
 const GRID_LINE_WIDTH: f64 = 0.5;
 const SPILL_REACH: u32 = 64;
-const BORDER_REACH: f64 = 2.0;
+const BORDER_REACH: f64 = 4.0;
 const LEAST_SIZE: f32 = 1.0;
 const LEAST_COLUMNS: u32 = 26;
 const LEAST_ROWS: u32 = 60;
@@ -254,27 +262,33 @@ impl BookView {
         if !sheet.show_gridlines {
             return;
         }
-        let range = page.axes.seen(area);
-        for column in page.axes.columns.visible(range.start.col, range.end.col) {
-            let x = page.axes.columns.start(column + 1);
-            ink.rect(
-                Rect::new(x - GRID_LINE_WIDTH, area.y0, x, area.y1),
-                opaque(GRID_LINE),
-            );
-        }
-        for row in page.axes.rows.visible(range.start.row, range.end.row) {
-            let y = page.axes.rows.start(row + 1);
-            ink.rect(
-                Rect::new(area.x0, y - GRID_LINE_WIDTH, area.x1, y),
-                opaque(GRID_LINE),
-            );
-        }
+        let pixels = Pixels::of(ink);
+        let (width, tile) = (pixels.size(GRID_LINE_WIDTH), pixels.tile);
+        let range = page.axes.seen(area.inflate(1.0 / pixels.zoom, 1.0 / pixels.zoom));
+        ink.in_pixels(|ink| {
+            for column in page.axes.columns.visible(range.start.col, range.end.col) {
+                let x = pixels.x(page.axes.columns.start(column + 1));
+                ink.rect(Rect::new(x - width, tile.y0, x, tile.y1), opaque(GRID_LINE));
+            }
+            for row in page.axes.rows.visible(range.start.row, range.end.row) {
+                let y = pixels.y(page.axes.rows.start(row + 1));
+                ink.rect(Rect::new(tile.x0, y - width, tile.x1, y), opaque(GRID_LINE));
+            }
+        });
     }
 
     fn paint_cells(&self, ink: &mut Ink, page: &Page, sheet: &Sheet, area: Rect) {
         let mut looks = self.take_looks(page.index);
-        let range = page.axes.seen(area.inflate(BORDER_REACH, BORDER_REACH));
+        let pixels = Pixels::of(ink);
+        let reach = BORDER_REACH.max(BORDER_REACH / pixels.zoom);
+        let range = page.axes.seen(area.inflate(reach, reach));
         let near = merges_near(sheet, range);
+        let (rows, columns) = (&page.axes.rows, &page.axes.columns);
+        let mut slots = Slots::new(
+            rows.visible(range.start.row, range.end.row).collect(),
+            columns.visible(range.start.col, range.end.col).collect(),
+            &near,
+        );
         let mut cell = |range: RangeRef, merged: bool| Cell {
             at: range.start,
             rect: page.axes.rect(range),
@@ -292,13 +306,27 @@ impl BookView {
             for column in columns_with_ink(page, sheet, row, range) {
                 let at = CellRef::new(row, column);
                 if !here.iter().any(|merge| merge.contains(at)) {
-                    cells.push(cell(RangeRef::new(at, at), false));
+                    let cell = cell(RangeRef::new(at, at), false);
+                    slots.state(at, cell.look.style.borders);
+                    cells.push(cell);
                 }
             }
         }
+        for outline in slots.merge_outlines(&page.axes) {
+            let look = Look::of(&self.book, page.index, sheet, outline.from, &mut looks);
+            slots.state_outline(&outline, look.style.borders);
+        }
         self.keep_looks(page.index, looks);
+        let net = slots.net(&pixels, &page.axes, &self.book.theme);
+        let grid = if sheet.show_gridlines {
+            pixels.size(GRID_LINE_WIDTH)
+        } else {
+            0.0
+        };
+        net.clear_grid(ink, &pixels, grid);
         for cell in &cells {
-            cell.paint_ground(ink);
+            cell.paint_ground(ink, &pixels, grid);
+            cell.paint_icon(ink);
         }
         for cell in &cells {
             let value = sheet.value(cell.at);
@@ -307,8 +335,11 @@ impl BookView {
                 cell.paint_text(ink, &self.book, &value, self.characters, room);
             }
         }
+        net.paint(ink, &pixels);
+        let buttons = Buttons::near(sheet, range);
         for cell in &cells {
-            cell.paint_borders(ink, &self.book);
+            cell.paint_diagonals(ink, &pixels, &self.book.theme);
+            cell.paint_marks(ink, sheet, &buttons);
         }
     }
 
