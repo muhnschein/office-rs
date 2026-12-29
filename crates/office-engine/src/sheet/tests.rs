@@ -277,3 +277,13 @@ fn a_wrapped_line_in_a_shape_is_centred_without_its_space() {
     assert!(picture("aaaaaaa        bbbbbbb") == picture("aaaaaaa\nbbbbbbb"));
     assert!(picture("aaaaaaa") != picture("aaaaaaa\nbbbbbbb"));
 }
+
+#[test]
+fn drawing_can_stop_twice_at_every_cell() {
+    let book = view(|_| {});
+    let lines = |lines: Vec<Line>| u64::try_from(lines.len()).unwrap();
+    let cells = lines(book.columns(0, 0.0, SIDE)) * lines(book.rows(0, 0.0, SIDE));
+    let points = stop::testing::points(|| drop(book.paint(0, 1.0, &Area::new(0.0, 0.0, SIDE, SIDE))));
+    assert!(cells > 10, "{cells}");
+    assert!(points >= 2 * cells, "{points} for {cells} cells");
+}
