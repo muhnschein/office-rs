@@ -68,12 +68,17 @@ impl SlidesView {
 mod tests {
     use super::*;
     use deckcraft_engine::model::text::TextBody;
+    use deckcraft_engine::model::Slide;
 
     fn notes(text: &str) -> Vec<String> {
-        let mut slides = Presentation::default();
-        let mut slide = deckcraft_engine::model::Slide::default();
-        slide.notes = TextBody::from_text(text);
-        slides.slides = vec![slide.into()];
+        let slide = Slide {
+            notes: TextBody::from_text(text),
+            ..Slide::default()
+        };
+        let slides = Presentation {
+            slides: vec![slide.into()],
+            ..Presentation::default()
+        };
         SlidesView::new(slides).notes(0)
     }
 
