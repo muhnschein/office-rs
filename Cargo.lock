@@ -1090,6 +1090,7 @@ version = "0.1.0"
 dependencies = [
  "quick-xml 0.41.0",
  "serde",
+ "stop",
  "thiserror 2.0.27",
 ]
 
@@ -1338,6 +1339,7 @@ dependencies = [
  "kurbo",
  "log",
  "skrifa 0.47.0",
+ "stop",
  "vello_common",
  "vello_cpu",
 ]
@@ -1353,6 +1355,7 @@ dependencies = [
  "deckcraft-geom",
  "deckcraft-model",
  "image",
+ "stop",
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
@@ -1750,6 +1753,7 @@ dependencies = [
  "gridcraft-model",
  "gridcraft-numfmt",
  "log",
+ "stop",
 ]
 
 [[package]]
@@ -1886,6 +1890,7 @@ dependencies = [
  "gridcraft-model",
  "quick-xml 0.42.0",
  "sha2 0.11.3",
+ "stop",
  "thiserror 2.0.27",
  "zip",
 ]
@@ -2728,6 +2733,7 @@ dependencies = [
  "kurbo",
  "office-core",
  "serde_json",
+ "stop",
  "tempfile",
  "vello_cpu",
  "wordcraft-engine",
@@ -3475,6 +3481,10 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "stop"
+version = "0.1.0"
 
 [[package]]
 name = "strict-num"
@@ -4371,6 +4381,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "stop",
  "thiserror 2.0.27",
  "unicode-segmentation",
  "url",
@@ -4502,6 +4513,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "stop",
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
@@ -4535,6 +4547,7 @@ dependencies = [
  "craft-metafile",
  "image",
  "log",
+ "stop",
  "vello_cpu",
  "wordcraft-doc",
  "wordcraft-fonts",

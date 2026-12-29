@@ -14,7 +14,8 @@ What office-rs is: `PROJECT.md`.
 - `engines/pins`: commit of craft-libs, wordcraft, gridcraft, deckcraft. `tools/engines.sh` (part of every `make` target that builds) checks them out into `engines/src`, applies `engines/patches/<engine>/*.patch` in name order. Not in git.
 - One craft-libs for all three: `Cargo.toml` patches every craft-libs crate to our checkout. New craft crate in tree → add its line, else a second copy gets linked.
 - Own patch: edit in `engines/src/<engine>`, `git add -N . && git diff > ../../patches/<engine>/NNNN-what.patch`, then `ENGINES_DISCARD=1 ./tools/engines.sh`. Without that variable script refuses to throw edits away.
-- Patches today: deckcraft fits craft-libs' newer interface; video decoders and font downloads become optional and stay off.
+- Patches today: deckcraft fits craft-libs' newer interface; video decoders and font downloads become optional and stay off; `0050-stop-points` in each engine.
+- Stop point: `stop::point()` unwinds the thread once nobody holds the job's `Wanted`. Belongs into loops over lines, cells, formulas, shapes, XML events. Never while a process-wide lock is held or inside a `LazyLock`: unwinding poisons them. `Job` that must survive closing → `Job::must_finish`.
 - Program limit 70 MB (`check-rpm.sh`). Release profile: small code, but speed for crates that draw, lay out, unpack.
 
 ## Rules
@@ -37,6 +38,7 @@ crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing que
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/harbour-office-rs     binary (exported C main)
+crates/stop                  ends work nobody wants any more; engines call it
 qml/                         pages/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
 fuzz/                        cargo-fuzz target
