@@ -8,12 +8,13 @@ Item {
 
     property Document document: Document { }
     property string title
-    property real zoom
+    property real zoom: plainZoom
     property int page: document.firstPage
     property var held
     property var shown: ({ name: "", input: "", text: "" })
     readonly property var area: held ? held.areas[0] : null
-    readonly property bool dragging: false
+    readonly property bool dragging: pinch.active
+    readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
 
     function tap(px, py) {
         if (!motion.covers(py))
@@ -127,35 +128,15 @@ Item {
         document: body.document
         page: body.page
         zoom: body.zoom
+        zooming: pinch.active
         viewX: grid.contentX
         viewY: grid.contentY
         gapAt: motion.at
         gapSize: motion.size
     }
 
-    SilicaFlickable {
+    WideFlick {
         id: grid
-
-        readonly property bool atFirstColumn: contentX <= 0
-        property real startX
-        property real startY
-        property real seenY
-        property int locked: Flickable.HorizontalAndVerticalFlick
-
-        function lock(x, y) {
-            if (!dragging || locked !== Flickable.HorizontalAndVerticalFlick)
-                return
-            var across = Math.abs(x - startX)
-            var down = Math.abs(y - startY)
-            if (Math.max(across, down) < Theme.startDragDistance)
-                return
-            if (across < down * 0.45) {
-                locked = Flickable.VerticalFlick
-                contentX = startX
-            } else if (down < across * 0.45) {
-                locked = Flickable.HorizontalFlick
-            }
-        }
 
         objectName: "grid"
         anchors {
@@ -164,42 +145,19 @@ Item {
             top: letters.bottom
             bottom: parent.bottom
         }
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        flickableDirection: atFirstColumn && !moving && !touch.leftwards ? Flickable.VerticalFlick : locked
-        pixelAligned: true
+        interactive: !pinch.active
         contentWidth: paper.fullWidth
         contentHeight: paper.fullHeight + motion.reserved
-        onContentXChanged: lock(contentX, contentY)
-        onContentYChanged: {
-            lock(contentX, seenY)
-            seenY = contentY
-        }
-        onDraggingChanged: {
-            startX = contentX
-            startY = contentY
-        }
-        onMovementEnded: {
-            touch.leftwards = false
-            locked = Flickable.HorizontalAndVerticalFlick
-        }
 
         Item {
             width: paper.fullWidth
             height: paper.fullHeight + motion.size
 
             Touch {
-                id: touch
-
-                property bool leftwards
-
                 objectName: "touch"
                 anchors.fill: parent
-                onPressed: {
-                    grid.locked = Flickable.HorizontalAndVerticalFlick
-                    leftwards = false
-                }
-                onPositionChanged: leftwards = mouse.x < pressX
+                onPressed: grid.press(mouse.x)
+                onPositionChanged: grid.steer(mouse.x)
                 onTapped: body.tap(px, py)
             }
             Rectangle {
@@ -226,11 +184,32 @@ Item {
         }
     }
 
+    PinchZoom {
+        id: pinch
+
+        objectName: "pinch"
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: letters.top
+            bottom: parent.bottom
+        }
+        flick: grid
+        zoom: body.zoom
+        least: body.plainZoom * 0.4
+        most: body.plainZoom * 3
+        toPaper: function(x, y) { return { x: x / body.zoom, y: motion.toPaper(y) / body.zoom } }
+        toContent: function(spot) { return { x: spot.x * body.zoom, y: motion.toView(spot.y * body.zoom) } }
+        onActiveChanged: motion.arrive()
+        onStretched: body.zoom = to
+    }
+
     GapMotion {
         id: motion
 
         objectName: "motion"
         flick: grid
+        zoom: body.zoom
         paperHeight: paper.fullHeight
     }
 }

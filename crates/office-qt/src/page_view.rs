@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::desk;
 use crate::paper::Paper;
-use office_core::drawing::{Stamp, TileStore};
-use office_core::tiles::{Area, Gap, Scene, Tile, TILE};
+use office_core::layers::Layers;
+use office_core::tiles::{Area, Gap, Sight, Tile, TILE};
 use office_engine::Drawn;
 use qmetaobject::prelude::*;
 use qmetaobject::scenegraph::{ContainerNode, SGNode};
@@ -28,12 +28,13 @@ pub struct PageView {
     revision: qt_property!(i32; WRITE setRevision),
     page: qt_property!(i32; WRITE setPage),
     zoom: qt_property!(f64; WRITE setZoom),
+    zooming: qt_property!(bool; WRITE setZooming),
     viewX: qt_property!(f64; WRITE setViewX),
     viewY: qt_property!(f64; WRITE setViewY),
     gapAt: qt_property!(f64; WRITE setGapAt),
     gapHeight: qt_property!(f64; WRITE setGapHeight),
     viewer: u64,
-    tiles: TileStore<Option<Picture>>,
+    layers: Layers<Option<Picture>>,
 }
 
 impl PageView {
@@ -54,6 +55,11 @@ impl PageView {
 
     fn setZoom(&mut self, zoom: f64) {
         self.zoom = zoom;
+        self.redraw();
+    }
+
+    fn setZooming(&mut self, zooming: bool) {
+        self.zooming = zooming;
         self.redraw();
     }
 
@@ -82,54 +88,50 @@ impl PageView {
     }
 
     fn put(&mut self, drawn: &Drawn, picture: Picture) {
-        if self.tiles.put(drawn.tile, drawn.stamp, Some(picture)) {
+        if self.layers.put(drawn.tile, drawn.stamp, Some(picture)) {
             self.redraw();
         }
     }
 
-    fn scene(&self, size: (f64, f64)) -> Scene {
+    fn sight(&self, page: (f64, f64)) -> Sight {
         let bounds = (self as &dyn QQuickItem).bounding_rect();
-        let window = Area::new(self.viewX, self.viewY, bounds.width, bounds.height);
-        let gap = Gap {
-            at: self.gapAt,
-            height: self.gapHeight,
-        };
-        Scene::new(size.0 * self.zoom, size.1 * self.zoom, window, gap)
+        Sight {
+            page,
+            zoom: self.zoom,
+            window: Area::new(self.viewX, self.viewY, bounds.width, bounds.height),
+            gap: Gap {
+                at: self.gapAt,
+                height: self.gapHeight,
+            },
+        }
     }
 
     fn lay_tiles(&mut self, paper: &mut Paper) {
         let view = desk::view(self.document).filter(|_| self.zoom > 0.0);
         let (Some(view), Ok(page), Some(painter)) = (view, usize::try_from(self.page), desk::painter())
         else {
+            self.layers.clear();
+            paper.keep(&[]);
             paper.show(&[]);
             return;
         };
-        let stamp = Stamp {
-            revision: view.revision,
-            page,
-            zoom: self.zoom,
-        };
-        self.tiles.show(stamp);
-        let scene = self.scene(view.page_size(page));
-        let wanted = scene.wanted(f64::from(TILE));
-        self.tiles.keep(&wanted);
-        painter.wish(self.viewer, stamp, view, self.tiles.missing(&wanted));
-        let held = |tile: &Tile| self.tiles.get_mut(*tile).is_some();
-        paper.keep(&wanted.iter().copied().filter(held).collect::<Vec<Tile>>());
+        let sight = self.sight(view.page_size(page));
+        self.layers.show(view.revision, page, sight, self.zooming);
+        let wanted = self.layers.wanted(f64::from(TILE));
+        self.layers.keep(&wanted);
+        let stamp = self.layers.stamp();
+        painter.wish(self.viewer, stamp, view, self.layers.missing(&wanted));
+        paper.keep(&self.layers.held());
         self.load(paper, &wanted);
-        let pieces: Vec<(Tile, Area, Area)> = scene
-            .pieces()
-            .iter()
-            .map(|piece| (piece.tile, piece.source, piece.target))
-            .collect();
-        paper.show(&pieces);
+        self.layers.drop_covered(Option::is_none);
+        paper.show(&self.layers.shown());
     }
 
     fn load(&mut self, paper: &mut Paper, wanted: &[Tile]) {
-        let item = self.get_cpp_object();
+        let (item, layer) = (self.get_cpp_object(), self.layers.number());
         let mut left = MOST_NEW_TILES;
         for tile in wanted {
-            let Some(picture) = self.tiles.get_mut(*tile).filter(|picture| picture.is_some()) else {
+            let Some(picture) = self.layers.get_mut(*tile).filter(|picture| picture.is_some()) else {
                 continue;
             };
             if left == 0 {
@@ -138,7 +140,7 @@ impl PageView {
             }
             left -= 1;
             if let Some(Picture { size, pixels }) = picture.take() {
-                paper.put(item, *tile, size, &pixels);
+                paper.put(item, (layer, *tile), size, &pixels);
             }
         }
     }
@@ -164,7 +166,7 @@ impl QQuickItem for PageView {
     fn update_paint_node(&mut self, node: SGNode<ContainerNode>) -> SGNode<ContainerNode> {
         let node = node.into_raw();
         if node.is_null() {
-            self.tiles.clear();
+            self.layers.clear();
         }
         let mut paper = unsafe { Paper::on(node) };
         self.lay_tiles(&mut paper);

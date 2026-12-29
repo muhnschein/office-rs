@@ -12,4 +12,5 @@ pub use engine::{Engine, Job, News, Request};
 pub use painter::{Drawn, Painter};
 pub use raster::Raster;
 pub use session::{resave, view_of, Change, Failure, Saved};
+pub use text::Spot;
 pub use view::{Line, Place, View};

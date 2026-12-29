@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::useless_transmute)]
+
+use crate::desk;
+use cpp::cpp;
+use office_core::fingers::{Finger, Heard, Pinch};
+use qmetaobject::prelude::*;
+use qmetaobject::{QPointer, QQuickItem};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+const LEAVE: i32 = 0;
+const SWALLOW: i32 = 1;
+const TAKE_OVER: i32 = 2;
+
+cpp! {{
+    #include <QtCore/QCoreApplication>
+    #include <QtCore/QPointer>
+    #include <QtCore/QVector>
+    #include <QtGui/QTouchEvent>
+    #include <QtQuick/QQuickItem>
+    #include <QtQuick/QQuickWindow>
+
+    struct OfficeFinger {
+        int id;
+        double x;
+        double y;
+        bool lifted;
+        bool outside;
+    };
+
+    class OfficeTouches : public QObject {
+    public:
+        OfficeTouches(QQuickItem *item, int number) : QObject(item), item(item), number(number)
+        {
+            QObject::connect(item, &QQuickItem::windowChanged, this, [this](QQuickWindow *next) { watch(next); });
+            watch(item->window());
+        }
+
+    protected:
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (passing)
+                return false;
+            switch (event->type()) {
+            case QEvent::TouchCancel:
+                hear({}, true);
+                tell();
+                return false;
+            case QEvent::TouchBegin:
+            case QEvent::TouchUpdate:
+            case QEvent::TouchEnd:
+                return touched(static_cast<QTouchEvent *>(event));
+            default:
+                return false;
+            }
+        }
+
+    private:
+        void watch(QQuickWindow *next)
+        {
+            if (window)
+                window->removeEventFilter(this);
+            window = next;
+            if (window)
+                window->installEventFilter(this);
+        }
+
+        bool touched(QTouchEvent *event)
+        {
+            const bool closed = !item->isVisible() || !item->isEnabled();
+            QVector<OfficeFinger> fingers;
+            for (const QTouchEvent::TouchPoint &point : event->touchPoints()) {
+                const QPointF at = item->mapFromScene(point.scenePos());
+                const bool outside = closed || !item->contains(item->mapFromScene(point.startScenePos()));
+                fingers << OfficeFinger{point.id(), at.x(), at.y(), point.state() == Qt::TouchPointReleased, outside};
+            }
+            const int answer = hear(fingers, false);
+            if (answer == 0)
+                return false;
+            if (answer == 2)
+                takeOver(event);
+            event->accept();
+            tell();
+            return true;
+        }
+
+        void takeOver(QTouchEvent *event)
+        {
+            passing = true;
+            QCoreApplication::sendEvent(window, event);
+            QTouchEvent cancel(QEvent::TouchCancel, event->device(), event->modifiers());
+            QCoreApplication::sendEvent(window, &cancel);
+            if (QQuickItem *grabber = window->mouseGrabberItem())
+                grabber->ungrabMouse();
+            passing = false;
+        }
+
+        int hear(const QVector<OfficeFinger> &fingers, bool cancelled)
+        {
+            const OfficeFinger *first = fingers.constData();
+            const int count = fingers.size();
+            const int number = this->number;
+            return rust!(OfficeFingers_hear [number: i32 as "int", first: *const Finger as "const OfficeFinger *",
+                                             count: i32 as "int", cancelled: bool as "bool"] -> i32 as "int" {
+                let heard = if first.is_null() || count <= 0 {
+                    &[]
+                } else {
+                    unsafe { std::slice::from_raw_parts(first, count.unsigned_abs() as usize) }
+                };
+                hear(number, heard, cancelled)
+            });
+        }
+
+        void tell()
+        {
+            const int number = this->number;
+            rust!(OfficeFingers_tell [number: i32 as "int"] { tell(number) });
+        }
+
+        QQuickItem *item;
+        QPointer<QQuickWindow> window;
+        int number;
+        bool passing = false;
+    };
+}}
+
+thread_local! {
+    static WATCHING: RefCell<BTreeMap<i32, QPointer<Fingers>>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+#[derive(QObject, Default)]
+pub struct Fingers {
+    base: qt_base_class!(trait QQuickItem),
+    slack: qt_property!(f64),
+    began: qt_signal!(px: f64, py: f64),
+    moved: qt_signal!(by: f64, px: f64, py: f64),
+    ended: qt_signal!(),
+    number: i32,
+    pinch: Pinch,
+    heard: Option<Heard>,
+}
+
+impl QQuickItem for Fingers {
+    fn component_complete(&mut self) {
+        self.number = desk::next_number();
+        let (number, item) = (self.number, self.get_cpp_object());
+        WATCHING.with(|watching| watching.borrow_mut().insert(number, QPointer::from(&*self)));
+        unsafe {
+            cpp!([item as "QQuickItem *", number as "int"] { new OfficeTouches(item, number); });
+        }
+    }
+}
+
+impl Drop for Fingers {
+    fn drop(&mut self) {
+        let gone = WATCHING.try_with(|watching| watching.borrow_mut().remove(&self.number));
+        drop(gone);
+    }
+}
+
+fn watching(number: i32) -> Option<QPointer<Fingers>> {
+    WATCHING.with(|watching| watching.borrow().get(&number).cloned())
+}
+
+fn hear(number: i32, fingers: &[Finger], cancelled: bool) -> i32 {
+    let item = watching(number);
+    let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
+        return LEAVE;
+    };
+    let mut item = item.borrow_mut();
+    let (before, slack) = (item.pinch.has_taken(), item.slack);
+    let heard = if cancelled {
+        item.pinch.cancel()
+    } else {
+        item.pinch.hear(fingers, slack)
+    };
+    item.heard = Some(heard);
+    match heard {
+        Heard::NotOurs => LEAVE,
+        _ if before => SWALLOW,
+        _ => TAKE_OVER,
+    }
+}
+
+fn tell(number: i32) {
+    let item = watching(number);
+    let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
+        return;
+    };
+    let heard = item.borrow_mut().heard.take();
+    let item = item.borrow();
+    match heard {
+        Some(Heard::Began { x, y }) => item.began(x, y),
+        Some(Heard::Moved { by, x, y }) => item.moved(by, x, y),
+        Some(Heard::Ended) => item.ended(),
+        Some(Heard::NotOurs | Heard::Nothing) | None => {}
+    }
+}
