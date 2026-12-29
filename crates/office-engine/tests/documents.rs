@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
+use deckcraft_engine::model::ShapeKind;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View};
@@ -258,6 +259,26 @@ fn an_unchanged_document_is_written_the_same_each_time() {
         assert!(resave(name, &bytes).unwrap() == desk.save().written, "{name}");
     }
     assert_eq!(resave("letter.odt", b""), Err(Failure::Unknown));
+}
+
+#[test]
+fn a_sound_in_a_slide_is_kept_when_saving() {
+    let bytes = include_bytes!("../../../tests/documents/sound.pptx");
+    let sound = |bytes: &[u8]| {
+        let (slides, _) = deckcraft_engine::cmd::file::open_checked("sound.pptx", bytes).unwrap();
+        slides.slides[0]
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.kind {
+                ShapeKind::Media(sound) if !sound.video => {
+                    slides.media(sound.media).map(|item| item.data.clone())
+                }
+                _ => None,
+            })
+    };
+    let first = sound(bytes);
+    assert!(first.as_ref().is_some_and(|data| data.starts_with(b"RIFF")));
+    assert_eq!(sound(&resave("sound.pptx", bytes).unwrap()), first);
 }
 
 #[test]

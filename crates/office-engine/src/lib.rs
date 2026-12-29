@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 mod engine;
 mod painter;
+mod pictures;
 mod raster;
 mod session;
 mod sheet;
