@@ -10,7 +10,7 @@ Item {
     property string copied
     readonly property real paperAbove: Theme.itemSizeExtraSmall * 0.6
     readonly property real paperBelow: Theme.paddingSmall
-    readonly property real toolsHeight: tools.y + tools.height
+    readonly property real toolsHeight: tools.y + tools.height + Theme.paddingSmall
     readonly property real fullHeight: paperAbove + toolsHeight + paperBelow
 
     clip: true

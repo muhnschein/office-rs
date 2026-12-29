@@ -89,10 +89,10 @@ Item {
             width: parent.width
             height: paper.fullHeight + motion.size
 
-            MouseArea {
+            Touch {
                 objectName: "touch"
                 anchors.fill: parent
-                onClicked: body.tap(mouse.y)
+                onTapped: body.tap(py)
                 onPressAndHold: body.hold(mouse.x, mouse.y)
             }
             Repeater {

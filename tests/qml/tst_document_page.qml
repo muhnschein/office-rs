@@ -45,7 +45,13 @@ Item {
         Find.same(gap.copied, "820.00 €", "what the cell shows")
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
         var sum = (numbers.lines[7].start + 5) * body.zoom
-        body.hold(x, sum)
+        var touch = Find.named(body, "touch")
+        touch.pressX = x
+        touch.pressY = sum - 2 * Theme.startDragDistance
+        touch.release(x, sum)
+        Find.same(gap.place, "B3", "cell held after a swipe that could not scroll")
+        touch.pressY = sum
+        touch.release(x, sum)
         Find.same(gap.content, "=SUM(B3:B7)", "formula in the gap")
         body.hold(x, sum)
         Find.same(body.held, undefined, "cell held after a second tap")
