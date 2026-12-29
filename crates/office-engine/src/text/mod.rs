@@ -1,28 +1,39 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod passage;
+mod shift;
 mod step;
+mod writer;
 
+pub use passage::Passage;
 pub use step::{Align, Format, Look, Spot, TextStep, Writing};
+pub use writer::Writer;
 
 use crate::raster::Raster;
 use crate::view::Place;
 use office_core::tiles::Area;
 use std::sync::Arc;
+use wordcraft_engine::doc::para::OBJ;
 use wordcraft_engine::doc::props::TextDirection;
-use wordcraft_engine::doc::{Document, Pos, StoryRef};
+use wordcraft_engine::doc::styles::{Style, StyleKind};
+use wordcraft_engine::doc::{Document, InlineObject, Pos, StoryRef};
 use wordcraft_geom::Rect;
 use wordcraft_layout::{DocLayout, Page, ParaLayout, Placed};
 use wordcraft_render::{render_area_to, RenderOptions};
 
 const REACH: f32 = 60.0;
+const STYLES: usize = 60;
 
 pub struct TextView {
-    document: Document,
+    document: Arc<Document>,
     layout: Arc<DocLayout>,
 }
 
 impl TextView {
     pub fn new(document: Document, layout: Arc<DocLayout>) -> TextView {
-        TextView { document, layout }
+        TextView {
+            document: Arc::new(document),
+            layout,
+        }
     }
 
     pub fn page_count(&self) -> usize {
@@ -64,12 +75,7 @@ impl TextView {
         let (a, b) = (self.word(page, from)?, self.word(page, to)?);
         let start = if a.0 <= b.0 { a.0 } else { b.0 };
         let end = if a.1 >= b.1 { a.1 } else { b.1 };
-        let rects = self.layout.selection_rects(&self.document, &start, &end, page);
-        let areas: Vec<Area> = rects
-            .iter()
-            .filter(|(on, _)| *on == page)
-            .map(|(_, r)| Area::new(r.x.into(), r.y.into(), r.w.into(), r.h.into()))
-            .collect();
+        let areas = self.areas(page, &start, &end);
         (!areas.is_empty()).then(|| Place {
             text: self.text_between(&start, &end),
             areas,
@@ -78,15 +84,37 @@ impl TextView {
     }
 
     fn word(&self, page: usize, at: (f64, f64)) -> Option<(Pos, Pos)> {
+        word_around(&self.document, &self.hit(page, at)?)
+    }
+
+    fn hit(&self, page: usize, at: (f64, f64)) -> Option<Pos> {
         let (x, y) = (at.0 as f32, at.1 as f32);
         let story = self.layout.story_at(page, x, y).unwrap_or_default();
-        let hit = self.layout.hit(page, x, y, story)?;
-        let paragraph = self.document.para_at(&hit)?;
-        let (start, end) = paragraph.word_at(hit.off);
-        let word = paragraph.text.get(start..end)?.trim_end();
-        let end = if word.is_empty() { end } else { start + word.len() };
-        let edge = |off: usize| Pos::new(hit.story, hit.path.clone(), off);
-        Some((edge(start), edge(end)))
+        self.layout.hit(page, x, y, story)
+    }
+
+    fn areas(&self, page: usize, start: &Pos, end: &Pos) -> Vec<Area> {
+        let rects = self.layout.selection_rects(&self.document, start, end, page);
+        let here = rects.iter().filter(|(on, _)| *on == page);
+        here.map(|(_, r)| Area::new(r.x.into(), r.y.into(), r.w.into(), r.h.into()))
+            .collect()
+    }
+
+    fn bar(&self, at: &Pos) -> Area {
+        self.layout.caret(at).map_or_else(Area::default, |bar| {
+            Area::new(bar.x.into(), bar.top.into(), bar.width.into(), bar.height.into())
+        })
+    }
+
+    pub fn styles(&self) -> Vec<(String, String)> {
+        let sheet = &self.document.styles;
+        let of_paragraphs = |style: &&Style| style.kind == StyleKind::Paragraph && !style.hidden;
+        let mut styles: Vec<&Style> = sheet.gallery().into_iter().filter(of_paragraphs).collect();
+        if styles.is_empty() {
+            styles = sheet.styles.iter().filter(of_paragraphs).collect();
+        }
+        let named = |style: &Style| (style.id.clone(), style.name.clone());
+        styles.into_iter().take(STYLES).map(named).collect()
     }
 
     fn text_between(&self, start: &Pos, end: &Pos) -> String {
@@ -107,8 +135,23 @@ impl TextView {
             }
             text.push_str(paragraph.text.get(from..to).unwrap_or_default());
         }
+        text.retain(|c| c != OBJ);
         text
     }
+}
+
+fn word_around(document: &Document, at: &Pos) -> Option<(Pos, Pos)> {
+    let paragraph = document.para_at(at)?;
+    let is_unseen = |object: &InlineObject| object.is_marker() || object.is_floating();
+    let mut from = at.off;
+    while paragraph.object_at(from).is_some_and(is_unseen) {
+        from += OBJ.len_utf8();
+    }
+    let (start, end) = paragraph.word_at(from);
+    let word = paragraph.text.get(start..end)?.trim_end();
+    let end = if word.is_empty() { end } else { start + word.len() };
+    let edge = |off: usize| Pos::new(at.story, at.path.clone(), off);
+    Some((edge(start), edge(end)))
 }
 
 fn most(sizes: impl Iterator<Item = f32>) -> f32 {
