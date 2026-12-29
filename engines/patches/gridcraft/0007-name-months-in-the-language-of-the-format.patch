@@ -134,7 +134,7 @@ index 1cb808f..6200f7f 100644
          needs_date: false,
          ampm: false,
 diff --git a/crates/numfmt/src/render.rs b/crates/numfmt/src/render.rs
-index 767e8b3..994a7a1 100644
+index 767e8b3..174f0e5 100644
 --- a/crates/numfmt/src/render.rs
 +++ b/crates/numfmt/src/render.rs
 @@ -98,8 +98,8 @@ pub(crate) fn render_general(sec: &Section, general: &str) -> Out {
@@ -148,7 +148,7 @@ index 767e8b3..994a7a1 100644
  pub(crate) fn render_date(sec: &Section, calendar: Calendar, v: f64, sys: DateSystem, region: &Region) -> Option<Out> {
      if !v.is_finite() || !(0.0..max_serial(sys) as f64 + 1.0).contains(&v) {
          return None;
-@@ -128,13 +128,15 @@ pub(crate) fn render_date(sec: &Section, calendar: Calendar, v: f64, sys: DateSy
+@@ -128,13 +128,20 @@ pub(crate) fn render_date(sec: &Section, calendar: Calendar, v: f64, sys: DateSy
      let hijri = calendar == Calendar::Hijri;
      // A month name next to a day is the form dates use (Russian `1 января`).
      let with_day = sec.toks.iter().any(|t| matches!(t, Tok::Date(DatePart::Day(n)) if *n <= 2));
@@ -162,6 +162,11 @@ index 767e8b3..994a7a1 100644
 -    let month_initial = if hijri { date.month_name } else { region.months.get(month_idx).copied().unwrap_or("") };
 -    let day_full = if hijri { date.day_name } else { region.weekdays.get(dt.weekday as usize).copied().unwrap_or("") };
 -    let day_abbr = if hijri { date.day_short } else { region.weekdays_abbr.get(dt.weekday as usize).copied().unwrap_or("") };
++    // Finnish writes the ending of that form into the format itself: `d. mmmm"ta "yyyy`.
++    let plain_name = names.month_name(date.month, false);
++    let ending = names.month_name(date.month, true).strip_prefix(plain_name).filter(|e| !e.is_empty());
++    let spelled = |t: &[Tok]| matches!(t, [Tok::Date(DatePart::Month(4)), Tok::Lit(s)] if ending.is_some_and(|e| s.starts_with(e)));
++    let with_day = with_day && !sec.toks.windows(2).any(spelled);
 +    let month_full = if hijri { date.month_name } else { names.month_name(date.month, with_day) };
 +    let month_abbr = if hijri { date.month_short } else { names.months_abbr.get(month_idx).copied().unwrap_or("") };
 +    let month_initial = if hijri { date.month_name } else { names.months.get(month_idx).copied().unwrap_or("") };
@@ -170,7 +175,7 @@ index 767e8b3..994a7a1 100644
      let mut out = Out::default();
      for t in &sec.toks {
          match t {
-@@ -183,7 +185,7 @@ pub(crate) fn render_date(sec: &Section, calendar: Calendar, v: f64, sys: DateSy
+@@ -183,7 +190,7 @@ pub(crate) fn render_date(sec: &Section, calendar: Calendar, v: f64, sys: DateSy
                      DatePart::ElapsedH(n) => push_padded(text, total_ms / 3_600_000, n),
                      DatePart::ElapsedM(n) => push_padded(text, total_ms / 60_000, n),
                      DatePart::ElapsedS(n) => push_padded(text, total_ms / 1000, n),

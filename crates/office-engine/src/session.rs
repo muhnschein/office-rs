@@ -162,8 +162,7 @@ impl Session {
         let open = Open::from_bytes(name, &bytes, locale)?;
         let pictures = match open {
             Open::Text(_) => Some(Pictures::InText),
-            Open::Slides(_) => Some(Pictures::in_slides(&limits)),
-            Open::Book(_) => None,
+            Open::Slides(_) | Open::Book(_) => Some(Pictures::in_slides(&limits)),
         };
         Ok(Session {
             open,

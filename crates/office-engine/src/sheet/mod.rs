@@ -35,10 +35,10 @@ use marks::Buttons;
 use office_core::tiles::Area;
 use pixels::Pixels;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use vello_cpu::Pixmap;
-use words::{Content, Room};
+use words::{Content, GridLine, Room};
 
 const GRID_LINE: [u8; 3] = [0xD9; 3];
 const GRID_LINE_WIDTH: f64 = 0.5;
@@ -132,6 +132,7 @@ fn anchors(sheet: &Sheet) -> impl Iterator<Item = &Anchor> {
 struct Page {
     index: usize,
     axes: Axes,
+    merges: Vec<RangeRef>,
 }
 
 type Shared<T> = Mutex<HashMap<(usize, u32), Arc<T>>>;
@@ -161,6 +162,7 @@ impl BookView {
             (sheet.visibility == Visibility::Visible).then(|| Page {
                 index,
                 axes: Axes::of(sheet),
+                merges: apart(&sheet.merges),
             })
         };
         let pages = book.sheets.iter().enumerate().filter_map(visible).collect();
@@ -230,7 +232,7 @@ impl BookView {
             return None;
         }
         let hit = CellRef::new(axes.rows.at(y), axes.columns.at(x));
-        let range = sheet
+        let range = page
             .merges
             .iter()
             .find(|merge| merge.contains(hit))
@@ -294,7 +296,7 @@ impl BookView {
         let pixels = Pixels::of(ink);
         let reach = BORDER_REACH.max(BORDER_REACH / pixels.zoom);
         let range = page.axes.seen(area.inflate(reach, reach));
-        let near = merges_near(sheet, range);
+        let near = merges_near(&page.merges, range);
         let (rows, columns) = (&page.axes.rows, &page.axes.columns);
         let mut slots = Slots::new(
             rows.visible(range.start.row, range.end.row).collect(),
@@ -307,7 +309,6 @@ impl BookView {
             look: Look::of(&self.book, page.index, sheet, range.start, &mut looks),
             merged,
         };
-        let owners = slots.owners();
         let reaches = |merge: &RangeRef| {
             let level = (merge.start.row..=merge.end.row).contains(&range.start.row)
                 || (range.start.row..=range.end.row).contains(&merge.start.row);
@@ -315,7 +316,7 @@ impl BookView {
         };
         let mut cells: Vec<Cell> = near
             .iter()
-            .filter(|merge| owners.contains(merge) || reaches(merge))
+            .filter(|merge| merge.intersects(&range) || reaches(merge))
             .map(|merge| cell(*merge, true))
             .collect();
         for row in page.axes.rows.visible(range.start.row, range.end.row) {
@@ -346,6 +347,11 @@ impl BookView {
             cell.paint_ground(ink, &pixels, grid);
             cell.paint_icon(ink);
         }
+        let filled: HashSet<CellRef> = cells
+            .iter()
+            .filter(|cell| cell.look.fill.is_some())
+            .map(|cell| cell.at)
+            .collect();
         for cell in &cells {
             let value = sheet.value(cell.at);
             if !value.is_empty() {
@@ -356,7 +362,24 @@ impl BookView {
                     most: self.characters,
                     mirrored: sheet.right_to_left,
                 };
-                let room = || self.room_beside(page, sheet, &near, cell.at);
+                let room = || {
+                    let mut room = self.room_beside(page, sheet, &near, cell.at);
+                    if sheet.show_gridlines {
+                        let empty = |column: &u32| !filled.contains(&CellRef::new(cell.at.row, *column));
+                        let rect = pixels.rect(cell.rect);
+                        room.lines = columns
+                            .visible(range.start.col, range.end.col)
+                            .filter(empty)
+                            .map(|column| {
+                                let x = columns.start(column + 1);
+                                let right = pixels.x(x);
+                                let pixels = Rect::new(right - grid, rect.y0, right, rect.y1 - grid);
+                                GridLine { x, pixels }
+                            })
+                            .collect();
+                    }
+                    room
+                };
                 cell.paint_text(ink, content, room);
             }
         }
@@ -477,6 +500,7 @@ impl BookView {
             left: page.axes.columns.start(left),
             right: page.axes.columns.start(right),
             across: page.axes.columns.start(last),
+            lines: Vec::new(),
         }
     }
 
@@ -567,12 +591,34 @@ fn lines(index: &LineIndex, last: u32, from: f64, to: f64, name: impl Fn(u32) ->
         .collect()
 }
 
-fn merges_near(sheet: &Sheet, range: RangeRef) -> Vec<RangeRef> {
+fn apart(merges: &[RangeRef]) -> Vec<RangeRef> {
+    let mut merges = merges.to_vec();
+    merges.sort_by_key(|merge| (merge.start.row, merge.start.col));
+    let mut above: BTreeMap<u32, RangeRef> = BTreeMap::new();
+    merges.retain(|merge| {
+        let beside = |other: &RangeRef| other.end.col >= merge.start.col;
+        while let Some((column, other)) = above.range(..=merge.end.col).next_back() {
+            let (column, ended) = (*column, other.end.row < merge.start.row);
+            if !beside(other) {
+                break;
+            }
+            if !ended {
+                return false;
+            }
+            above.remove(&column);
+        }
+        above.insert(merge.start.col, *merge);
+        true
+    });
+    merges
+}
+
+fn merges_near(merges: &[RangeRef], range: RangeRef) -> Vec<RangeRef> {
     let wide = RangeRef::new(
         CellRef::new(range.start.row, range.start.col.saturating_sub(SPILL_REACH)),
         CellRef::new(range.end.row, range.end.col.saturating_add(SPILL_REACH)),
     );
-    let near = sheet.merges.iter().filter(|merge| merge.intersects(&wide));
+    let near = merges.iter().filter(|merge| merge.intersects(&wide));
     near.copied().collect()
 }
 

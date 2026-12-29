@@ -108,6 +108,12 @@ fn a_phone_in_finnish_shows_finnish_numbers_and_dates() {
         shown(NINTH_OF_DECEMBER_AT_SIX, "mmmm yyyy", &finnish),
         "joulukuu 2025"
     );
+    for code in ["[$-40B]d. mmmm\"ta \"yyyy", "d. mmmm yyyy"] {
+        assert_eq!(
+            shown(NINTH_OF_DECEMBER_AT_SIX, code, &finnish),
+            "9. joulukuuta 2025"
+        );
+    }
 }
 
 #[test]

@@ -161,6 +161,9 @@ fn date_without_closing_dot(text: &str, book: &Workbook) -> Option<String> {
     };
     let (first, second, third) = (number()?, number()?, number()?);
     let rest = parts.next()?;
+    if !rest.is_empty() && !rest.starts_with(' ') {
+        return None;
+    }
     let year = if region.date_order == DateOrder::Ymd {
         first
     } else {

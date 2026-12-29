@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
 use craft_opc::{zip_entries, Limits, Package};
-use gridcraft_engine::model::{Alignment, Cell, Font as Letters, Formula, NumFmt, VAlign, VertAlign};
+use gridcraft_engine::core::CellError;
+use gridcraft_engine::model::{Alignment, Cell, Fill, Font as Letters, Formula, NumFmt, VAlign, VertAlign};
 
 const COLUMN: f32 = 60.0;
 const ROW: f32 = 60.0;
@@ -348,10 +349,13 @@ fn lowered_and_raised_letters_are_small_and_off_the_line() {
             );
         });
         let (_, top, _, bottom) = bounds(&cell_of(&book, 1, 0));
-        bottom - top
+        (top, bottom)
     };
-    let level = letter(VertAlign::Baseline);
-    assert!(letter(VertAlign::Superscript) < level && letter(VertAlign::Subscript) < level);
+    let (top, bottom) = letter(VertAlign::Baseline);
+    let raised = letter(VertAlign::Superscript);
+    let lowered = letter(VertAlign::Subscript);
+    assert!(raised.1 - raised.0 < bottom - top && lowered.1 - lowered.0 < bottom - top);
+    assert!(raised.1 + 3 < bottom && lowered.0 > raised.0 + 3);
 }
 
 fn with_strings(strings: &str) -> BookView {
@@ -471,4 +475,114 @@ fn a_formatted_string_shown_as_another_text_is_plain() {
     let raster = cell_of(&book, 0, 0);
     assert!(!dark(&raster).is_empty());
     assert_eq!(red_in(&raster), 0);
+}
+
+#[test]
+fn truth_and_errors_stand_in_the_middle() {
+    for value in [Value::Bool(true), Value::Error(CellError::Div0)] {
+        let book = view(|book| bare(book).set_value(at("B1"), value.clone()));
+        let (left, _, right, _) = bounds(&cell_of(&book, 1, 0));
+        assert!((left + right).abs_diff(120) < 8 && left > 10, "{value:?}");
+    }
+}
+
+#[test]
+fn only_text_that_may_wrap_takes_several_lines() {
+    let height = |value: Value, wrap: bool| {
+        let align = Alignment {
+            wrap,
+            ..Alignment::default()
+        };
+        let book = view(|book| {
+            bare(book).set_value(at("B1"), value);
+            styled(book, "B1", aligned(align));
+        });
+        let (_, top, _, bottom) = bounds(&cell_of(&book, 1, 0));
+        bottom - top
+    };
+    let words = || Value::text("one\ntwo");
+    assert!(height(words(), true) > 40 && height(words(), false) < 34);
+    assert!(height(Value::Number(1.234_567_89e-7), true) < 34);
+}
+
+#[test]
+fn centred_text_keeps_a_margin_at_both_edges() {
+    let words = "mmmmmmmmmmmmmmmm";
+    let font = Font {
+        family: "Calibri",
+        size: 11.0 * row::PIXELS_PER_POINT,
+        bold: false,
+        italic: false,
+    };
+    let long = ink::Line::set(words, &font, 99).width;
+    for part in [1.0, 0.98, 0.96] {
+        let width = (long * part + 5.0).round() as f32;
+        let book = view(|book| {
+            let sheet = bare(book);
+            sheet.default_col_width = width;
+            for (cell, words) in [("A1", "."), ("B1", words), ("C1", ".")] {
+                text(sheet, cell, words);
+            }
+            let align = Alignment {
+                h: HAlign::Center,
+                ..Alignment::default()
+            };
+            styled(book, "B1", aligned(align));
+        });
+        let width = f64::from(width) * 2.0;
+        let raster = book.paint(0, 2.0, &Area::new(width, 0.0, width, 120.0));
+        let (left, _, right, _) = bounds(&raster);
+        assert!(left >= 4 && right + 4 < raster.width, "{part} {left} {right}");
+    }
+}
+
+#[test]
+fn grid_lines_stop_where_text_runs_over_them() {
+    let grey = |words: &str, align: HAlign| {
+        let book = view(|book| {
+            let sheet = bare(book);
+            sheet.show_gridlines = true;
+            text(sheet, "D1", words);
+            let align = Alignment {
+                h: align,
+                v: VAlign::Top,
+                ..Alignment::default()
+            };
+            styled(book, "D1", aligned(align));
+            let filled = Style {
+                fill: Fill::solid(Color::Rgb(0x00FF00)),
+                ..Style::default()
+            };
+            styled(book, "F1", filled);
+        });
+        assert_eq!(whole_equals_tiles(&book, 2.37), 0);
+        let raster = book.paint(0, 1.0, &Area::new(0.0, 0.0, 480.0, 120.0));
+        assert_eq!(raster.pixel(330, 50), Some([0, 255, 0, 255]));
+        assert_eq!(raster.pixel(359, 50), Some([0, 255, 0, 255]));
+        assert_eq!(raster.pixel(100, 59), Some([0xD9, 0xD9, 0xD9, 255]));
+        [59, 119, 179, 239, 299, 419].map(|x| raster.pixel(x, 50) != Some([255; 4]))
+    };
+    let long = "one two three four five six";
+    assert_eq!(grey("one", HAlign::Left), [true; 6]);
+    assert_eq!(grey(long, HAlign::Left), [true, true, true, false, false, true]);
+    assert_eq!(grey(long, HAlign::Right), [true, false, false, true, true, true]);
+}
+
+#[test]
+fn letters_out_of_sight_are_not_drawn() {
+    let font = Font {
+        family: "Calibri",
+        size: 15.0,
+        bold: false,
+        italic: false,
+    };
+    let line = ink::Line::set(&"a".repeat(1000), &font, 1000);
+    let mut ink = Ink::new(512, 512, Affine::IDENTITY);
+    ink.line(&line, Affine::translate((0.0, 20.0)), opaque([0; 3]));
+    assert!((60..90).contains(&ink.letters));
+    let before = ink.letters;
+    ink.clipped(&Rect::new(100.0, 0.0, 104.0, 30.0), |ink| {
+        ink.line(&line, Affine::translate((0.0, 20.0)), opaque([0; 3]));
+    });
+    assert!((1..4).contains(&(ink.letters - before)));
 }

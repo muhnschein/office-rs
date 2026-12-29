@@ -172,16 +172,32 @@ fn a_gradient_survives_opening_and_saving() {
 }
 
 #[test]
-fn a_merged_area_inside_another_is_not_painted() {
-    let nested = |inner: bool| {
-        view(|book| {
-            sheet(book).merges.push(range("A1:C4"));
-            if inner {
-                sheet(book).merges.push(range("B2:C3"));
-                fill(book, "B2", Fill::solid(RED));
+fn of_merged_areas_that_overlap_one_is_painted() {
+    let painted = |merges: &[&str], zoom: f64| {
+        let book = view(|book| {
+            for merge in merges {
+                sheet(book).merges.push(range(merge));
             }
-        })
+            fill(book, "A1", Fill::solid(BLUE));
+            fill(book, "B2", Fill::solid(RED));
+        });
+        assert_eq!(whole_equals_tiles(&book, zoom), 0, "{merges:?}");
+        book.paint(0, zoom, &Area::new(0.0, 0.0, 600.0, 600.0))
     };
-    let area = Area::new(0.0, 0.0, 300.0, 100.0);
-    assert!(nested(true).paint(0, 1.0, &area) == nested(false).paint(0, 1.0, &area));
+    let outer = ["A1:T60"];
+    for (merges, zoom) in [
+        (["A1:T60", "B2:R50"], 1.0),
+        (["B2:R50", "A1:T60"], 1.0),
+        (["B2:Z90", "A1:T60"], 2.0),
+    ] {
+        assert!(painted(&merges, zoom) == painted(&outer, zoom), "{merges:?}");
+    }
+    let beside = ["A1:B2", "C1:D9", "A3:B9", "C10:C11", "A10:B10", "D10:F12"].map(range);
+    let sorted = |mut merges: Vec<RangeRef>| {
+        merges.sort_by_key(|merge| (merge.start.row, merge.start.col));
+        merges
+    };
+    assert_eq!(apart(&beside), sorted(beside.to_vec()));
+    let crowd: Vec<RangeRef> = (1..2000).map(|row| range(&format!("A1:B{row}"))).collect();
+    assert_eq!(apart(&crowd), crowd[..1]);
 }

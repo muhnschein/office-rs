@@ -14,6 +14,7 @@ const LOWERED: f64 = -0.14;
 struct Span<'a> {
     end: usize,
     font: Font<'a>,
+    part: f64,
     raise: f64,
     colour: [u8; 3],
     underline: Underline,
@@ -36,6 +37,7 @@ impl<'a> Span<'a> {
                 bold: font.bold,
                 italic: font.italic,
             },
+            part,
             raise: size * raise,
             colour: font.color.resolve(theme).unwrap_or([0; 3]),
             underline: font.underline,
@@ -164,8 +166,8 @@ pub struct Row {
 
 impl Row {
     fn push(&mut self, line: Line, span: &Span) {
-        self.up = self.up.max(line.up + span.raise);
-        self.down = self.down.max(line.down - span.raise);
+        self.up = self.up.max(line.up / span.part).max(line.up + span.raise);
+        self.down = self.down.max(line.down / span.part).max(line.down - span.raise);
         let x = self.width;
         self.width += line.width;
         self.pieces.push(Piece {

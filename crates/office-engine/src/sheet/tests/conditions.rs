@@ -187,6 +187,8 @@ fn icons_stand_at_the_left_beside_the_number_or_alone() {
     assert!(alone[0] < 5 && (12..20).contains(&alone[alone.len() - 1]));
     let centred = columns_inked(&icon_book(false, HAlign::Center));
     assert!(centred[0] > 40 && centred[centred.len() - 1] < 64);
+    let right = columns_inked(&icon_book(false, HAlign::Right));
+    assert!(right[0] > 80);
 }
 
 #[test]
