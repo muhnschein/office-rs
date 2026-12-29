@@ -6,7 +6,7 @@ import OfficeRs 1.0
 SilicaListView {
     id: body
 
-    property Document document
+    property Document document: Document { }
     property string title
     property real zoom: width / Math.max(1, document.pageWidth(0))
     readonly property bool dragging: false

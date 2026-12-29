@@ -6,7 +6,7 @@ import OfficeRs 1.0
 Item {
     id: body
 
-    property Document document
+    property Document document: Document { }
     property string title
     property real zoom
     property int page: document.firstPage
