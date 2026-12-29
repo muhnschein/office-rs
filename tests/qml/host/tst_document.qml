@@ -11,11 +11,12 @@ QtObject {
 
     property Document letter: Document {
         property real firstHeight
+        property string word
 
         path: root.folder + "letter.docx"
         layoutWidth: 400
         onRevisionChanged: {
-            if (revision === 1) {
+            if (revision === 1 && !word) {
                 root.same(kind, "text", "kind of a letter")
                 root.same(pageCount, 1, "pages of a letter")
                 root.same(pageWidth(0), 400, "width of a letter")
@@ -23,9 +24,19 @@ QtObject {
                 root.same(place(0, 40, 40, 40, 40).areas.length, 1, "areas of one word")
                 root.same(place(1, 40, 40, 40, 40).text, undefined, "word on a page that is not there")
                 firstHeight = pageHeight(0)
+                keep(0, 0, 500)
+                root.same(kept().page, undefined, "place kept while no layout is due")
+                word = place(0, 0, 500, 0, 500).text
                 layoutWidth = 200
+                keep(0, 0, 500)
+                keep(0, 0, 900)
+                root.same(Math.round(kept().y), 500, "place kept in the old layout")
             } else if (revision === 2) {
                 root.same(pageWidth(0), 200, "width of a narrow letter")
+                var y = kept().y
+                root.same(y > 600, true, "kept place further down in a narrow letter")
+                root.same(place(0, 0, y + 1, 200, y + 1).text.indexOf(word) >= 0, true, word + " at the kept place")
+                root.same(kept().page, undefined, "place kept after the new layout")
                 root.same(pageHeight(0) > firstHeight, true, "narrow letter is longer")
                 root.done()
             }

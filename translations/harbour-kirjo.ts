@@ -116,11 +116,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-gone">
-        <source>Not found</source>
+        <source>File not found</source>
+        <oldsource>Not found</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-card-out">
-        <source>On a memory card that isn&apos;t inserted</source>
+        <source>Memory card not inserted</source>
+        <oldsource>On a memory card that isn&apos;t inserted</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-place-and-time">
@@ -128,7 +130,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-forgotten">
-        <source>Removed from list</source>
+        <source>Removed from the list</source>
+        <oldsource>Removed from list</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-forget">

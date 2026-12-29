@@ -6,7 +6,7 @@ import Kirjo 1.0
 import "../home"
 
 Page {
-    id: page
+    id: homePage
 
     property var picked
 
@@ -31,7 +31,7 @@ Page {
 
     function clear() {
         //% "Cleared the list"
-        Remorse.popupAction(page, qsTrId("office-home-cleared"), function() { Recent.clear() })
+        Remorse.popupAction(homePage, qsTrId("office-home-cleared"), function() { Recent.clear() })
     }
 
     allowedOrientations: Orientation.All
@@ -44,7 +44,7 @@ Page {
         target: Qt.application
         onActiveChanged: {
             if (Qt.application.active)
-                page.look()
+                homePage.look()
         }
     }
 
@@ -52,7 +52,7 @@ Page {
         id: openLater
 
         interval: 0
-        onTriggered: page.openPicked()
+        onTriggered: homePage.openPicked()
     }
 
     Component {
@@ -60,7 +60,7 @@ Page {
 
         FilePickerPage {
             nameFilters: App.fileFilters
-            onSelectedContentPropertiesChanged: page.picked = selectedContentProperties
+            onSelectedContentPropertiesChanged: homePage.picked = selectedContentProperties
         }
     }
 
@@ -77,7 +77,7 @@ Page {
             title: qsTrId("office-home-title")
         }
         delegate: RecentFile {
-            onClicked: page.open(path, fileName)
+            onClicked: homePage.open(path, fileName)
         }
 
         PullDownMenu {
@@ -91,7 +91,7 @@ Page {
                 visible: list.count > 0
                 //% "Clear list"
                 text: qsTrId("office-home-menu-clear")
-                onClicked: page.clear()
+                onClicked: homePage.clear()
             }
             MenuItem {
                 objectName: "openDocument"

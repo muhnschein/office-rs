@@ -98,11 +98,24 @@ impl TextView {
     }
 
     pub fn find(&self, spot: &Spot) -> f64 {
+        if spot.paragraph.is_empty() {
+            return spot.y;
+        }
         let at = Pos::new(StoryRef::Body, Path(spot.paragraph.clone()), spot.letter);
-        let line = Some(&at)
-            .filter(|at| !at.path.0.is_empty())
-            .and_then(|at| self.layout.caret(at));
-        line.map_or(0.0, |line| f64::from(line.top)) + spot.y
+        self.layout.caret(&at).map_or_else(
+            || self.last_line_before(&at.path),
+            |line| f64::from(line.top) + spot.y,
+        )
+    }
+
+    fn last_line_before(&self, path: &Path) -> f64 {
+        let paths = self.document.para_paths(StoryRef::Body);
+        let before = paths.iter().rev().filter(|other| *other <= path);
+        let line = |path: &Path| self.layout.caret(&Pos::new(StoryRef::Body, path.clone(), 0));
+        before
+            .map(line)
+            .find_map(|line| line)
+            .map_or(0.0, |line| line.top.into())
     }
 
     fn heading_before(&self, path: &Path) -> Option<String> {

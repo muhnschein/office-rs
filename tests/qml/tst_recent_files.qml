@@ -17,10 +17,10 @@ ApplicationWindow {
             var list = Find.named(current, "recent")
             if (!list || list.count !== 3 || !row(list, 0).missing)
                 return false
-            Find.same(text(list, 0, "name"), "Old letter", "name of the first file")
-            Find.same(text(list, 0, "description"), "Not found", "line of a file that is gone")
-            Find.same(text(list, 1, "description"), "On a memory card that isn't inserted", "line of a file on a card")
-            Find.same(text(list, 2, "name"), "Spring.meeting", "name with a dot in it")
+            Find.same(text(list, 0, "name"), "Old letter.docx", "name of the first file")
+            Find.same(text(list, 0, "description"), "File not found", "line of a file that is gone")
+            Find.same(text(list, 1, "description"), "Memory card not inserted", "line of a file on a card")
+            Find.same(text(list, 2, "name"), "Spring.meeting.pptx", "name of the last file")
             Find.same(Find.named(current, "empty").enabled, false, "hint of an empty list beside files")
             Find.same(Find.named(current, "clear").visible, true, "menu entry to clear the list")
             row(list, 1).clicked(null)
@@ -54,7 +54,7 @@ ApplicationWindow {
             var list = Find.named(current, "recent")
             if (!list || list.count !== 4 || row(list, 0).missing)
                 return false
-            Find.same(text(list, 0, "name"), "budget", "name of the newest file")
+            Find.same(text(list, 0, "name"), "budget.xlsx", "name of the newest file")
             Find.same(text(list, 0, "description").indexOf("Sheet Rows, today "), 0, "line of the newest file")
             row(list, 0).clicked(null)
             return true
@@ -65,6 +65,7 @@ ApplicationWindow {
                 return false
             var at = body.item.position()
             Find.same(at.page + " " + Math.round(at.y), "1 300", "place after opening the file again")
+            Find.same(Find.named(body, "sheets").currentIndex, 1, "sheet named after opening the file again")
             Find.same(Math.round(opened.y), 300, "place the file was left at")
             pageStack.pop()
             return true

@@ -47,20 +47,21 @@ ListItem {
     function describe(now) {
         switch (presence) {
         case "gone":
-            //% "Not found"
+            //% "File not found"
             return qsTrId("office-recent-gone")
         case "card-out":
-            //% "On a memory card that isn't inserted"
+            //% "Memory card not inserted"
             return qsTrId("office-recent-card-out")
         default:
+            var parts = { "%1": placeText(), "%2": timeText(now) }
             //% "%1, %2"
-            return qsTrId("office-recent-place-and-time").arg(placeText()).arg(timeText(now))
+            return qsTrId("office-recent-place-and-time").replace(/%[12]/g, function(part) { return parts[part] })
         }
     }
 
     function forget() {
         var gone = path
-        //% "Removed from list"
+        //% "Removed from the list"
         remorseAction(qsTrId("office-recent-forgotten"), function() { Recent.forget(gone) })
     }
 
@@ -96,14 +97,14 @@ ListItem {
             rightMargin: Theme.horizontalPageMargin
             verticalCenter: parent.verticalCenter
         }
-        opacity: item.missing ? Theme.opacityHigh : 1
 
         Label {
             objectName: "name"
+            opacity: item.missing ? Theme.opacityHigh : 1
             width: parent.width
             truncationMode: TruncationMode.Fade
             textFormat: Text.PlainText
-            text: fileName.replace(/\.[^.]*$/, "")
+            text: fileName
         }
         Label {
             objectName: "description"

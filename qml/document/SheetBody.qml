@@ -52,6 +52,7 @@ Item {
         motion.reset()
         held = undefined
         page = sheet
+        sheets.currentIndex = sheet
         grid.contentX = 0
         grid.contentY = 0
     }
@@ -65,6 +66,8 @@ Item {
             title: body.title
         }
         ComboBox {
+            id: sheets
+
             objectName: "sheets"
             visible: body.document.pageCount > 1
             //% "Sheet"

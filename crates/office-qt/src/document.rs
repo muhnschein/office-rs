@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::{desk, heap, recent};
+use office_core::recent::Spot;
 use office_core::DocumentKind;
 use office_engine::{Engine, Job, Line, News, Place, Request, View};
 use qmetaobject::prelude::*;
@@ -10,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
@@ -40,7 +42,10 @@ pub struct Document {
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
+    keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
+    kept: qt_method!(fn(&mut self) -> QVariantMap),
     engine: Option<Engine>,
+    spot: Option<Spot>,
 }
 
 impl Document {
@@ -161,10 +166,35 @@ impl Document {
     }
 
     fn recall(&self) -> QVariantMap {
-        let view = desk::view(self.number);
-        let spot = recent::find(&self.path.to_string());
-        view.zip(spot)
-            .and_then(|(view, spot)| view.find(&spot))
+        recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn keep(&mut self, page: i32, x: f64, y: f64) {
+        if self.spot.is_none() && self.awaits_layout() {
+            self.spot = desk::view(self.number)
+                .zip(usize::try_from(page).ok())
+                .map(|(view, page)| view.spot(page, x, y));
+        }
+    }
+
+    fn kept(&mut self) -> QVariantMap {
+        let Some(spot) = self.spot.take() else {
+            return QVariantMap::default();
+        };
+        let place = self.find(&spot);
+        if self.awaits_layout() {
+            self.spot = Some(spot);
+        }
+        place
+    }
+
+    fn awaits_layout(&self) -> bool {
+        (self.pageWidth(0) - self.layoutWidth).abs() > SAME_WIDTH
+    }
+
+    fn find(&self, spot: &Spot) -> QVariantMap {
+        desk::view(self.number)
+            .and_then(|view| view.find(spot))
             .map_or_else(QVariantMap::default, |(page, x, y)| {
                 QVariantMap::from([
                     ("page", QVariant::from(whole(page))),

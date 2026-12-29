@@ -86,13 +86,17 @@ pub struct RecentFiles {
 
 impl RecentFiles {
     pub fn load(folder: Option<PathBuf>) -> RecentFiles {
-        let bytes = folder
-            .as_ref()
-            .and_then(|folder| fs::read(folder.join(FILE)).ok())
-            .unwrap_or_default();
-        RecentFiles {
-            folder,
-            files: parse(&bytes),
+        let bytes = folder.as_ref().map(|folder| fs::read(folder.join(FILE)));
+        match bytes {
+            Some(Ok(bytes)) => RecentFiles {
+                folder,
+                files: parse(&bytes),
+            },
+            Some(Err(error)) if error.kind() != ErrorKind::NotFound => RecentFiles::default(),
+            _ => RecentFiles {
+                folder,
+                files: Vec::new(),
+            },
         }
     }
 
@@ -283,6 +287,17 @@ mod tests {
         let mut recent = RecentFiles::load(Some(taken));
         recent.remember(file("/a", 1));
         assert_eq!(paths(recent.files()), ["/a"]);
+    }
+
+    #[test]
+    fn a_list_that_can_not_be_read_is_not_overwritten() {
+        let folder = tempfile::tempdir().unwrap();
+        let list = folder.path().join(FILE);
+        std::fs::create_dir(&list).unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        recent.remember(file("/a", 1));
+        assert_eq!(paths(recent.files()), ["/a"]);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 
     #[test]

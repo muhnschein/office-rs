@@ -368,21 +368,39 @@ fn a_place_is_named_after_the_heading_above_it() {
 }
 
 #[test]
-fn a_place_in_a_file_that_shrank_is_still_a_place() {
+fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
     let view = Desk::open(sample("letter.docx")).view();
+    let height = view.page_size(0).1;
+    let last = view.spot(0, 0.0, height);
+    let line = |spot: Spot| view.find(&Spot { y: 0.0, ..spot }).unwrap().2;
+    let last_line = line(Spot {
+        letter: 0,
+        ..last.clone()
+    });
+    assert!(last_line > height * 0.8);
     let lost = Spot {
         paragraph: vec![100_000, 3, 1, 0],
-        letter: usize::MAX,
         y: 12.0,
         ..Spot::default()
     };
-    assert_eq!(view.find(&lost), Some((0, 0.0, 12.0)));
-    let past_the_end = Spot {
-        letter: 1_000_000,
-        ..view.spot(0, 0.0, 100.0)
+    assert_eq!(view.find(&lost), Some((0, 0.0, last_line)));
+    let middle = view.spot(0, 0.0, 100.0);
+    let inside = Spot {
+        paragraph: [middle.paragraph.clone(), vec![7, 7, 7]].concat(),
+        ..Spot::default()
     };
-    assert!(view.find(&past_the_end).is_some());
-    assert_eq!(view.find(&Spot { page: 1, ..lost }), None);
+    let paragraph = Spot { letter: 0, ..middle };
+    assert_eq!(line(inside), line(paragraph.clone()));
+    let next = Spot {
+        paragraph: vec![paragraph.paragraph[0] + 1],
+        ..paragraph.clone()
+    };
+    let past_its_end = line(Spot {
+        letter: 1_000_000,
+        ..paragraph.clone()
+    });
+    assert!(line(paragraph) <= past_its_end && past_its_end < line(next));
+    assert_eq!(view.find(&Spot { page: 1, ..lost }), Some((0, 0.0, 0.0)));
 }
 
 #[test]
@@ -397,7 +415,7 @@ fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
     let spot = talk.spot(2, 0.0, -30.0);
     assert_eq!((spot.name.as_str(), spot.pages), ("", 3));
     assert_eq!(talk.find(&spot), Some((2, 0.0, -30.0)));
-    assert_eq!(talk.find(&Spot { page: 3, ..spot }), None);
+    assert_eq!(talk.find(&Spot { page: 3, ..spot }), Some((2, 0.0, 0.0)));
 }
 
 #[test]

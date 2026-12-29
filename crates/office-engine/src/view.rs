@@ -108,11 +108,15 @@ impl View {
     }
 
     pub fn find(&self, spot: &Spot) -> Option<(usize, f64, f64)> {
+        let last = self.page_count().checked_sub(1)?;
+        if spot.page > last {
+            return Some((last, 0.0, 0.0));
+        }
         let y = match &self.content {
             Content::Text(text) => text.find(spot),
             Content::Book(_) | Content::Slides(_) => spot.y,
         };
-        (spot.page < self.page_count()).then_some((spot.page, spot.x, y))
+        Some((spot.page, spot.x, y))
     }
 
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {

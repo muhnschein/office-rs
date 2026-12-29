@@ -8,6 +8,7 @@ Item {
     id: root
 
     property bool reachedEnd
+    property var turned: null
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
     property var waiting: ["letter", "budget", "talk", "locked"]
@@ -16,6 +17,24 @@ Item {
         body.moveTo(page, x, y)
         var at = body.position()
         Find.same([at.page, Math.round(at.x), Math.round(at.y)].join(" "), [page, x, y].join(" "), what)
+    }
+
+    function turn(page, body) {
+        body.moveTo(0, 0, 400)
+        var y = body.position().y
+        turned = { body: body, word: body.document.place(0, 0, y + 1, 0, y + 1).text, before: y }
+        page.width = 960
+    }
+
+    function checkTurned() {
+        var body = turned.body
+        if (Math.abs(body.document.pageWidth(0) - body.document.layoutWidth) > 0.01)
+            return
+        var y = body.position().y
+        var line = body.document.place(0, 0, y + 1, 1000, y + 1).text
+        Find.same(line.indexOf(turned.word) >= 0, true, turned.word + " on top after turning, in " + line)
+        Find.same(y < turned.before - 20, true, "place moved up in a wider letter")
+        turned = null
     }
 
     function checkLetter(page, body) {
@@ -39,6 +58,7 @@ Item {
         Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
         body.tap(motion.at + 60)
         Find.same(gap.copied, "", "words to copy after dropping them")
+        turn(page, body)
     }
 
     function checkBudget(page, body) {
@@ -124,7 +144,9 @@ Item {
             checks[name](page, Find.named(page, "body").item)
             return false
         })
-        reachedEnd = waiting.length === 0
+        if (turned)
+            checkTurned()
+        reachedEnd = waiting.length === 0 && !turned
     }
 
     Repeater {

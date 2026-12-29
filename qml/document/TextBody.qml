@@ -11,6 +11,7 @@ Item {
     property real zoom
     property var from
     property var to
+    readonly property real layoutWidth: document.layoutWidth
     readonly property var held: from && to ? document.place(0, from.x, from.y, to.x, to.y) : null
     readonly property var marks: held && held.areas ? held.areas : []
     readonly property var firstMark: marks.length > 0 ? marks[0] : null
@@ -29,6 +30,11 @@ Item {
     function moveTo(page, x, y) {
         var last = Math.max(0, flick.contentHeight - flick.height)
         flick.contentY = y > 0 ? Math.min(last, header.height + y * zoom) : 0
+        keep()
+    }
+
+    function keep() {
+        document.keep(0, 0, position().y)
     }
 
     function tap(py) {
@@ -57,6 +63,7 @@ Item {
         to = undefined
     }
 
+    onLayoutWidthChanged: keep()
     onDraggingChanged: {
         if (dragging)
             motion.close()
@@ -66,7 +73,12 @@ Item {
 
     Connections {
         target: body.document
-        onRevisionChanged: body.drop()
+        onRevisionChanged: {
+            body.drop()
+            var at = body.document.kept()
+            if (at.page !== undefined)
+                body.moveTo(at.page, at.x, at.y)
+        }
     }
 
     Paper {
