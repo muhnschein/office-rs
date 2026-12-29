@@ -9,7 +9,7 @@ Item {
     property Document document
     property int slide
     property bool upright
-    readonly property var notes: document.revision > 0 ? document.notes(slide) : []
+    readonly property var notes: document && document.revision > 0 ? document.notes(slide) : []
     readonly property bool withNotes: upright && notes.length > 0
     readonly property real above: Math.max(Theme.itemSizeExtraSmall, Screen.topCutout.height)
     readonly property real room: withNotes ? height / 2 : height
@@ -34,7 +34,7 @@ Item {
         height: Math.min(parent.height, fullHeight)
         document: body.document
         page: body.slide
-        zoom: body.document.revision > 0 ? Math.min(body.width / body.document.pageWidth(body.slide), body.room / body.document.pageHeight(body.slide)) : 0
+        zoom: body.document && body.document.revision > 0 ? Math.min(body.width / body.document.pageWidth(body.slide), body.room / body.document.pageHeight(body.slide)) : 0
     }
 
     SilicaListView {

@@ -8,7 +8,7 @@ import "../document"
 FullscreenContentPage {
     id: slidePage
 
-    property Document document
+    property Document document: Document { }
     property int from
     property var slides: []
     property bool barOpen
