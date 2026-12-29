@@ -120,6 +120,37 @@ fn a_region_the_engine_knows_is_used_as_it_is() {
 }
 
 #[test]
+fn a_known_region_gives_way_where_the_phone_differs() {
+    let british_with_hungarian_dates = Locale {
+        tag: "en_GB".to_owned(),
+        decimal: '.',
+        group: ',',
+        ..hungarian()
+    };
+    let region = british_with_hungarian_dates.region();
+    assert_eq!((region.tag, region.decimal), ("en-GB", '.'));
+    assert_eq!(region.date_order, DateOrder::Ymd);
+    assert_eq!(region.short_date, "yyyy. mm. dd.");
+    let american_with_commas = Locale {
+        tag: "en_US".to_owned(),
+        short_date: "M/d/yy".to_owned(),
+        ..finnish()
+    };
+    assert_eq!(shown(1234.5, "#,##0.0", &american_with_commas), "1\u{a0}234,5");
+    let british = Locale {
+        decimal: '.',
+        short_date: "dd/MM/yyyy".to_owned(),
+        ..known("en_GB")
+    };
+    assert!(std::ptr::eq(british.region(), find("en-GB").unwrap()));
+    let beyond_use = Locale {
+        decimal: ',',
+        ..known("de_CH")
+    };
+    assert!(std::ptr::eq(beyond_use.region(), find("de-CH").unwrap()));
+}
+
+#[test]
 fn a_locale_is_turned_into_a_region_once() {
     let first = swedish().region();
     assert_eq!(first.tag, "sv-SE");

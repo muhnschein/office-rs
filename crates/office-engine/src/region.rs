@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use gridcraft_engine::core::parse::canonical_typed_input;
+use gridcraft_engine::core::parse::{canonical_typed_input, parse_input_in};
 use gridcraft_engine::core::region::{default_region, find, DateOrder, Grouping};
-use gridcraft_engine::core::{CellRef, Region};
-use gridcraft_engine::model::Workbook;
+use gridcraft_engine::core::{CellRef, Region, Value};
+use gridcraft_engine::display::edit_text;
+use gridcraft_engine::model::{Sheet, Workbook};
 use std::sync::{Mutex, PoisonError};
 
 const HARD_SPACE: char = '\u{a0}';
@@ -32,24 +33,33 @@ pub struct Locale {
 
 impl Locale {
     pub(crate) fn region(&self) -> &'static Region {
-        if let Some(known) = find(&self.tag) {
-            return known;
+        let known = find(&self.tag);
+        if let Some(region) = known.filter(|region| self.agrees_with(region)) {
+            return region;
         }
+        let otherwise = known.unwrap_or_else(default_region);
         if self.tag == NO_LOCALE {
-            return default_region();
+            return otherwise;
         }
         let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, region)) = built.iter().find(|(locale, _)| locale == self) {
             return region;
         }
         if built.len() >= MOST_REGIONS {
-            return default_region();
+            return otherwise;
         }
         let region = self
             .build()
-            .map_or_else(default_region, |region| Box::leak(Box::new(region)));
+            .map_or(otherwise, |region| Box::leak(Box::new(region)));
         built.push((self.clone(), region));
         region
+    }
+
+    fn agrees_with(&self, region: &Region) -> bool {
+        let decimal = marks(self.decimal, char::default()).map(|(decimal, _)| decimal);
+        let order = DateCode::of(&self.short_date).order();
+        (self.decimal == char::default() || decimal == Some(region.decimal))
+            && (self.short_date.is_empty() || order == Some(region.date_order))
     }
 
     fn build(&self) -> Option<Region> {
@@ -102,24 +112,45 @@ impl Locale {
 }
 
 pub fn typed(text: &str, book: &Workbook) -> String {
-    let plain = without_closing_dot(text, book.region);
+    let plain = date_without_closing_dot(text, book);
     let text = plain.as_deref().unwrap_or(text);
     canonical_typed_input(text, book.date_system, book.region).unwrap_or_else(|| text.to_owned())
 }
 
 pub fn typed_into(text: &str, book: &Workbook, sheet: usize, cell: CellRef) -> String {
-    let keeps_text = book
+    let keeps = book
         .sheet(sheet)
-        .is_some_and(|sheet| book.styles.get(sheet.style_id(cell)).num_fmt.as_str() == "@");
-    if keeps_text {
+        .is_some_and(|sheet| keeps_text(book, sheet, cell));
+    if keeps {
         text.to_owned()
     } else {
         typed(text, book)
     }
 }
 
-fn without_closing_dot(text: &str, region: &Region) -> Option<String> {
-    if region.date_sep != '.' {
+pub fn offered(book: &Workbook, sheet: &Sheet, at: CellRef) -> String {
+    let text = edit_text(book, sheet, at);
+    let is_text = sheet.cell(at).is_some_and(|cell| {
+        cell.formula.is_none() && matches!(&cell.value, Value::Text(value) if value.as_ref() == text)
+    });
+    if !is_text || keeps_text(book, sheet, at) {
+        return text;
+    }
+    let read = typed(&text, book);
+    if read == text || read.strip_prefix('\'') == Some(text.as_str()) {
+        text
+    } else {
+        format!("'{text}")
+    }
+}
+
+fn keeps_text(book: &Workbook, sheet: &Sheet, cell: CellRef) -> bool {
+    book.styles.get(sheet.style_id(cell)).num_fmt.as_str() == "@"
+}
+
+fn date_without_closing_dot(text: &str, book: &Workbook) -> Option<String> {
+    let region = book.region;
+    if !region.short_date.ends_with('.') {
         return None;
     }
     let mut parts = text.splitn(4, '.');
@@ -130,7 +161,19 @@ fn without_closing_dot(text: &str, region: &Region) -> Option<String> {
     };
     let (first, second, third) = (number()?, number()?, number()?);
     let rest = parts.next()?;
-    (rest.is_empty() || rest.starts_with(' ')).then(|| format!("{first}.{second}.{third}{rest}"))
+    let year = if region.date_order == DateOrder::Ymd {
+        first
+    } else {
+        third
+    };
+    if year.len() != 4 {
+        return None;
+    }
+    let plain = format!("{first}.{second}.{third}{rest}");
+    let read = parse_input_in(&plain, book.date_system, region);
+    let is_date =
+        matches!(read.value, Value::Number(_)) && read.format.is_some_and(|code| code.contains('y'));
+    is_date.then_some(plain)
 }
 
 fn marks(decimal: char, group: char) -> Option<(char, Option<char>)> {

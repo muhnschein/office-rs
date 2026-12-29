@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::region::{typed_into, Locale};
+use crate::region::{offered, typed_into, Locale};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
@@ -202,8 +202,14 @@ impl Session {
         let sheet = BookView::new(Arc::clone(&book), 0)
             .sheet_index(*page)
             .ok_or(Failure::Refused)?;
-        let input =
-            CellRef::parse(cell).map_or_else(|| input.clone(), |at| typed_into(input, &book, sheet, at));
+        let at = CellRef::parse(cell);
+        let shown = at
+            .zip(book.sheet(sheet))
+            .map(|(at, sheet)| offered(&book, sheet, at));
+        if shown.as_ref() == Some(input) {
+            return Ok(());
+        }
+        let input = at.map_or_else(|| input.clone(), |at| typed_into(input, &book, sheet, at));
         drop(book);
         let input = json!({"sheet": sheet, "cell": cell, "input": input});
         session

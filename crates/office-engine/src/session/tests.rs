@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
 use crate::region::tests::{finnish, hungarian, known, swedish};
-use gridcraft_engine::core::Value;
-use gridcraft_engine::display::{cell_text, edit_text};
-use gridcraft_engine::model::{Cell, NumFmt, Workbook};
+use gridcraft_engine::core::{RangeRef, Value};
+use gridcraft_engine::display::cell_text;
+use gridcraft_engine::model::{Cell, Formula, NumFmt, Workbook};
 
 const CELLS: [(f64, &str); 18] = [
     (45999.0, "m/d/yyyy"),
@@ -24,6 +24,31 @@ const CELLS: [(f64, &str); 18] = [
     (-1234567.0, "#,##0"),
     (1234.5, "#,##0.00 [$€-407]"),
     (-99.5, "\"$\"#,##0.00"),
+];
+
+const TEXTS: [&str; 22] = [
+    "1.2.3.",
+    "10.11.12.",
+    "1,5",
+    "1.5",
+    "1.2.2025",
+    "9.12.2025.",
+    "9.12.2025. foo",
+    "2025. 12. 09.",
+    "2025.12.09. 18:00",
+    "12.30.45.",
+    "5.4.",
+    "12.30",
+    "12:30",
+    "1 000",
+    "1.000",
+    "50 %",
+    "TRUE",
+    "#N/A",
+    "=A1",
+    "'quoted",
+    "+5+4",
+    "9. joulukuuta 2025",
 ];
 
 fn locales() -> [Locale; 6] {
@@ -57,12 +82,14 @@ fn file(cells: &[(Value, &str)]) -> Vec<u8> {
     gridcraft_engine::io::save_bytes(&book, "book.xlsx").unwrap()
 }
 
+fn cells() -> Vec<(Value, &'static str)> {
+    let numbers = CELLS.map(|(number, code)| (Value::Number(number), code));
+    let texts = TEXTS.map(|text| (Value::text(text), "General"));
+    numbers.into_iter().chain(texts).collect()
+}
+
 fn numbers() -> Vec<u8> {
-    let cells: Vec<(Value, &str)> = CELLS
-        .iter()
-        .map(|&(number, code)| (Value::Number(number), code))
-        .collect();
-    file(&cells)
+    file(&CELLS.map(|(number, code)| (Value::Number(number), code)))
 }
 
 fn open(bytes: &[u8], locale: &Locale) -> Session {
@@ -90,7 +117,7 @@ fn shown(session: &Session, row: usize) -> String {
 
 fn offered(session: &Session, row: usize) -> String {
     let book = book(session);
-    edit_text(book, book.sheet(0).unwrap(), at(row))
+    crate::region::offered(book, book.sheet(0).unwrap(), at(row))
 }
 
 fn enter(session: &mut Session, row: usize, input: &str) {
@@ -122,22 +149,101 @@ fn a_file_opens_in_the_phones_formats() {
     }
 }
 
+fn same(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Number(one), Value::Number(other)) => (one - other).abs() < 1e-9,
+        _ => one == other,
+    }
+}
+
 #[test]
 fn confirming_a_cell_unchanged_changes_nothing() {
-    let bytes = numbers();
+    let cells = cells();
+    let bytes = file(&cells);
     for locale in locales() {
         let mut session = open(&bytes, &locale);
-        for (row, (number, code)) in CELLS.into_iter().enumerate() {
-            let before = stored(&session, row);
-            assert_eq!(before.1, code);
+        for (row, (value, code)) in cells.iter().enumerate() {
             let text = offered(&session, row);
             enter(&mut session, row, &text);
-            let (value, format) = stored(&session, row);
-            let close = matches!(value, Value::Number(now) if (now - number).abs() < 1e-9);
-            assert!(close, "{} {code}: {text:?} became {value:?}", locale.tag);
-            assert_eq!(format, code, "{}: {text:?}", locale.tag);
+            let expected = (value.clone(), (*code).to_owned());
+            assert_eq!(stored(&session, row), expected, "{}: {text:?}", locale.tag);
         }
     }
+}
+
+#[test]
+fn what_a_cell_offers_means_the_same_in_another_cell() {
+    let cells = cells();
+    let others: Vec<(Value, &str)> = cells
+        .iter()
+        .map(|(_, code)| (Value::Number(7.0), *code))
+        .collect();
+    let (bytes, others) = (file(&cells), file(&others));
+    for locale in locales() {
+        let session = open(&bytes, &locale);
+        let mut other = open(&others, &locale);
+        for (row, (value, code)) in cells.iter().enumerate() {
+            let text = offered(&session, row);
+            enter(&mut other, row, &text);
+            let (taken, format) = stored(&other, row);
+            assert!(
+                same(&taken, value),
+                "{} {code}: {text:?} became {taken:?}",
+                locale.tag
+            );
+            assert_eq!(format, *code, "{}: {text:?}", locale.tag);
+        }
+    }
+}
+
+#[test]
+fn a_page_offers_text_that_looks_like_a_date_as_text() {
+    let bytes = file(&[(Value::text("2025. 12. 09."), "General")]);
+    let mut session = open(&bytes, &hungarian());
+    let place = session.view().unwrap().place(0, (1.0, 1.0), (1.0, 1.0)).unwrap();
+    assert_eq!(
+        (place.text.as_str(), place.input.as_str()),
+        ("2025. 12. 09.", "'2025. 12. 09.")
+    );
+}
+
+#[test]
+fn confirming_an_array_keeps_it_an_array() {
+    let mut book = Workbook::new();
+    let mut formula = Formula::new("=SEQUENCE(3)*2");
+    formula.array = RangeRef::parse("A1:A3");
+    let sheet = book.sheet_mut(0).unwrap();
+    sheet.set_cell(at(0), Cell::formula(formula));
+    let bytes = gridcraft_engine::io::save_bytes(&book, "book.xlsx").unwrap();
+    let mut session = open(&bytes, &finnish());
+    let before = session.save().unwrap().written;
+    for row in 0..3 {
+        assert_eq!(stored(&session, row).0, Value::Number(2.0 * (row + 1) as f64));
+        let text = offered(&session, row);
+        enter(&mut session, row, &text);
+    }
+    assert!(session.save().unwrap().written == before);
+}
+
+#[test]
+fn only_a_whole_date_may_end_with_a_dot() {
+    let blank = file(&[]);
+    for locale in [known("de_DE"), finnish(), hungarian()] {
+        for text in [
+            "1.2.3.",
+            "10.11.12.",
+            "12.30.45.",
+            "2025. 13. 45.",
+            "2025. 12. 09. foo",
+        ] {
+            let mut session = open(&blank, &locale);
+            enter(&mut session, 0, text);
+            assert_eq!(stored(&session, 0).0, Value::text(text), "{}", locale.tag);
+        }
+    }
+    let mut session = open(&blank, &known("de_DE"));
+    enter(&mut session, 0, "9.12.2025.");
+    assert_eq!(stored(&session, 0).0, Value::text("9.12.2025."));
 }
 
 #[test]
