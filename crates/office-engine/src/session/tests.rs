@@ -99,7 +99,7 @@ fn enter(session: &mut Session, row: usize, input: &str) {
         cell: at(row).a1(),
         input: input.to_owned(),
     };
-    session.change(&change).unwrap();
+    session.step(1, &change).unwrap();
 }
 
 #[test]

@@ -134,7 +134,10 @@ impl Open {
                 let layout = session.layout();
                 Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
             }
-            Open::Book(session) => Content::Book(Box::new(BookView::new(workbook(session)?, limits.cell_characters))),
+            Open::Book(session) => Content::Book(Box::new(BookView::new(
+                workbook(session)?,
+                limits.cell_characters,
+            ))),
             Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
         })
     }
@@ -167,9 +170,11 @@ impl Open {
             return Err(Refusal::default());
         };
         let book = workbook(session).map_err(|_| Refusal::default())?;
-        let sheet = BookView::new(book, 0)
+        let sheet = BookView::new(Arc::clone(&book), 0)
             .sheet_index(page)
             .ok_or_else(Refusal::default)?;
+        let at = CellRef::parse(cell).ok_or_else(Refusal::default)?;
+        let input = typed_into(input, &book, sheet, at);
         let input = json!({"sheet": sheet, "cell": cell, "input": input});
         session.execute("cell.set", input).map_err(Refusal::from_engine)?;
         Ok(())

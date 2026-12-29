@@ -12,6 +12,7 @@ mod view;
 pub use engine::{Engine, Job, News, Request};
 pub use painter::{Drawn, Painter};
 pub use raster::Raster;
-pub use session::{resave, view_of, Change, Failure, Refusal, Saved};
 pub use region::Locale;
+pub use session::{resave, view_of, Change, Failure, Refusal, Saved};
+pub use text::Spot;
 pub use view::{Line, Place, View};

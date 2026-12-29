@@ -9,7 +9,9 @@ Item {
     property real offset
     property real paperHeight
     property real fullSize
-    property real at
+    property real zoom: 1
+    property real cut
+    readonly property real at: cut * zoom
     property real size
     property real reserved
     property bool open
@@ -28,24 +30,24 @@ Item {
         return y >= at && y < at + size
     }
 
-    function openAt(cut) {
-        if (open && Math.abs(cut - at) < 1)
+    function openAt(place) {
+        if (open && Math.abs(place - at) < 1)
             return
         if (size > 0) {
-            next = cut
+            next = place
             if (open)
-                shut(cut > at)
+                shut(place > at)
             return
         }
-        begin(cut)
+        begin(place)
     }
 
-    function begin(cut) {
+    function begin(place) {
         next = -1
-        at = cut
+        cut = place / zoom
         reserved = fullSize
         open = true
-        var bottom = offset + cut + fullSize + Theme.paddingLarge
+        var bottom = offset + at + fullSize + Theme.paddingLarge
         run(fullSize, Math.max(flick.contentY, bottom - flick.height))
     }
 
@@ -61,6 +63,11 @@ Item {
         animation.stop()
         size = 0
         reserved = 0
+    }
+
+    function arrive() {
+        while (animation.running)
+            animation.complete()
     }
 
     function shut(keepBelow) {

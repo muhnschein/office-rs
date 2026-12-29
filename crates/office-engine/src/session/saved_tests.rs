@@ -60,7 +60,7 @@ fn enter(session: &mut Session, cell: &str, input: &str) {
         cell: cell.to_owned(),
         input: input.to_owned(),
     };
-    session.change(&change).unwrap();
+    session.step(1, &change).unwrap();
 }
 
 fn assert_shows(session: &Session, expected: &[(&str, f64)]) {

@@ -8,6 +8,8 @@ Item {
     property Document document
     property int page
     property real zoom
+    property bool zooming
+    property bool wide
     property real viewX
     property real viewY
     property real gapAt
@@ -20,15 +22,15 @@ Item {
     clip: true
 
     Rectangle {
-        x: -paper.viewX
+        x: paper.wide ? 0 : -paper.viewX
         y: -paper.viewY
-        width: paper.fullWidth
+        width: paper.wide ? paper.width : paper.fullWidth
         height: paper.gapSize > 0 ? paper.gapAt : paper.fullHeight
     }
     Rectangle {
-        x: -paper.viewX
+        x: paper.wide ? 0 : -paper.viewX
         y: paper.gapAt + paper.gapSize - paper.viewY
-        width: paper.fullWidth
+        width: paper.wide ? paper.width : paper.fullWidth
         height: paper.fullHeight - paper.gapAt
         visible: paper.gapSize > 0
     }
@@ -38,6 +40,7 @@ Item {
         revision: paper.revision
         page: paper.page
         zoom: paper.zoom
+        zooming: paper.zooming
         viewX: paper.viewX
         viewY: paper.viewY
         gapAt: paper.gapAt

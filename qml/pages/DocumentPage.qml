@@ -11,8 +11,7 @@ Page {
     property string fileName
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
-    readonly property real textZoom: Theme.fontSizeSmall / 11
-    readonly property real sheetZoom: Theme.fontSizeMedium / (11 * 96 / 72)
+    property real textZoom: Theme.fontSizeSmall / 11
 
     function problem(name) {
         switch (name) {
@@ -86,7 +85,7 @@ Page {
         TextBody {
             document: file
             title: documentPage.fileName
-            zoom: documentPage.textZoom
+            onZoomed: documentPage.textZoom = to
         }
     }
     Component {
@@ -95,7 +94,6 @@ Page {
         SheetBody {
             document: file
             title: documentPage.fileName
-            zoom: documentPage.sheetZoom
         }
     }
     Component {

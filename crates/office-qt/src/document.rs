@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::{desk, heap, locale};
 use office_core::DocumentKind;
-use office_engine::{Change, Engine, Job, Line, News, Place, Refusal, Request, View};
+use office_engine::{Change, Engine, Job, Line, News, Place, Refusal, Request, Spot, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
@@ -48,6 +48,9 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
+    marked: qt_method!(fn(&self, name: i32) -> QVariantMap),
+    marks: BTreeMap<i32, Spot>,
     engine: Option<Engine>,
     sent: u64,
 }
@@ -219,6 +222,21 @@ impl Document {
             view.place(page, (fromX, fromY), (toX, toY))
                 .map_or_else(QVariantMap::default, found)
         })
+    }
+
+    fn mark(&mut self, name: i32, page: i32, x: f64, y: f64) {
+        match self.on_page(page, |view, page| view.spot(page, x, y)) {
+            Some(spot) => self.marks.insert(name, spot),
+            None => self.marks.remove(&name),
+        };
+    }
+
+    fn marked(&self, name: i32) -> QVariantMap {
+        let find = |spot: &Spot| desk::view(self.number)?.point(spot);
+        match self.marks.get(&name).and_then(find) {
+            Some((x, y)) => QVariantMap::from([("x", QVariant::from(x)), ("y", y.into())]),
+            None => QVariantMap::default(),
+        }
     }
 
     fn on_page<T: Default>(&self, page: i32, ask: impl FnOnce(&View, usize) -> T) -> T {

@@ -12,19 +12,27 @@ Item {
     property real gapSize
     property string current
     property var linesBetween
-    readonly property real chunk: Math.max(1, (upright ? height : width) / 2)
+    readonly property real inSight: zoom > 0 ? (upright ? height : width) / zoom : 0
+    readonly property real chunk: Math.pow(2, Math.ceil(Math.log(Math.max(1, inSight / 4)) / Math.LN2))
     readonly property real paperView: view < gapAt ? view : Math.max(gapAt, view - gapSize)
-    readonly property int first: Math.floor(paperView / chunk)
-    readonly property var lines: linesBetween && zoom > 0 ? linesBetween(first * chunk / zoom, (first + 3) * chunk / zoom) : []
-    property int most
+    readonly property int first: zoom > 0 ? Math.floor(paperView / zoom / chunk) : 0
+    readonly property int last: zoom > 0 ? Math.ceil((paperView / zoom + inSight) / chunk) : 0
+    readonly property var lines: linesBetween && zoom > 0 ? linesBetween(first * chunk, last * chunk) : []
 
     clip: true
-    onLinesChanged: most = Math.max(most, lines.length)
+    onLinesChanged: {
+        while (labels.count < lines.length)
+            labels.append({ used: true })
+    }
+
+    ListModel {
+        id: labels
+    }
 
     Repeater {
-        model: names.most
+        model: labels
 
-        Label {
+        Text {
             readonly property var line: names.lines[index]
             readonly property real start: line ? line.start * names.zoom : 0
             readonly property real place: start - names.view + (start >= names.gapAt ? names.gapSize : 0)
@@ -37,7 +45,8 @@ Item {
             height: names.upright ? size : names.height
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            font.pixelSize: Theme.fontSizeExtraSmall
+            font.family: Theme.fontFamily
+            font.pixelSize: Math.max(1, Math.min(Theme.fontSizeExtraSmall, Math.round(names.zoom * 14)))
             color: text === names.current ? Theme.highlightColor : Theme.secondaryColor
             text: line ? line.name : ""
         }

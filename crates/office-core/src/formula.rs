@@ -99,7 +99,10 @@ fn token(text: &str, at: usize) -> (usize, Token) {
     let first = rest.chars().next().unwrap_or(' ');
     match first {
         '"' => (at + quoted(rest, '"'), Token::Other),
-        '[' => (at + rest.find(']').map_or(rest.len(), |end| end + 1), Token::Other),
+        '[' => (
+            at + rest.find(']').map_or(rest.len(), |end| end + 1),
+            Token::Other,
+        ),
         '\'' => {
             let length = quoted(rest, '\'');
             if rest[length..].starts_with('!') {
@@ -241,7 +244,10 @@ mod tests {
             found("=B5*C5+b5+D1"),
             [("B5", 0), ("C5", 1), ("B5", 0), ("D1", 2)].map(|(name, n)| (name.to_owned(), n))
         );
-        assert_eq!(found("=B5+Two!B5+B5").iter().map(|f| f.1).collect::<Vec<_>>(), [0, 1, 0]);
+        assert_eq!(
+            found("=B5+Two!B5+B5").iter().map(|f| f.1).collect::<Vec<_>>(),
+            [0, 1, 0]
+        );
     }
 
     #[test]
@@ -312,12 +318,18 @@ mod tests {
         let first = point("=1+", 3, None, "B5").unwrap();
         assert_eq!((first.text.as_str(), first.start, first.caret), ("=1+B5", 3, 5));
         let second = point(&first.text, first.caret, Some(first.start), "C10").unwrap();
-        assert_eq!((second.text.as_str(), second.start, second.caret), ("=1+C10", 3, 6));
+        assert_eq!(
+            (second.text.as_str(), second.start, second.caret),
+            ("=1+C10", 3, 6)
+        );
         assert_eq!(
             pointed("=SUM(B2:B4|)", Some(5), "B2:B9").as_deref(),
             Some("=SUM(B2:B9|)")
         );
-        assert_eq!(pointed("=SUM(B2:B4|)", Some(8), "B7").as_deref(), Some("=SUM(B2:B7|)"));
+        assert_eq!(
+            pointed("=SUM(B2:B4|)", Some(8), "B7").as_deref(),
+            Some("=SUM(B2:B7|)")
+        );
         assert_eq!(pointed("=1+$B|$5*2", Some(3), "C1").as_deref(), Some("=1+C1|*2"));
         assert_eq!(pointed("=1+B5+|", Some(3), "C1").as_deref(), Some("=1+B5+C1|"));
         assert_eq!(pointed("=1+B5*2|", Some(3), "C1"), None);
