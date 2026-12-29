@@ -111,12 +111,69 @@ fn a_phone_in_finnish_shows_finnish_numbers_and_dates() {
 }
 
 #[test]
+fn a_date_in_a_language_of_its_own_keeps_it() {
+    let finnish = finnish();
+    let cases = [
+        ("[$-409]mmmm d, yyyy", "December 9, 2025"),
+        ("[$-10409]dddd ddd mmm", "Tuesday Tue Dec"),
+        ("[$-en-US]mmmmm h:mm AM/PM", "D 6:00 PM"),
+        ("[$-419]d mmmm yyyy", "9 декабря 2025"),
+        ("[$-407]hh:mm:ss.00", "18:00:00,00"),
+        ("[$-409]m/d/yyyy", "12/9/2025"),
+        ("[$-40B]mmmm", "joulukuu"),
+        ("[$-1000]mmmm", "joulukuu"),
+        ("[$-F800]mmmm", "tiistai 9. joulukuuta 2025"),
+        ("[$€-407] mmmm", "€ Dezember"),
+    ];
+    for (code, expected) in cases {
+        assert_eq!(
+            shown(NINTH_OF_DECEMBER_AT_SIX, code, &finnish),
+            expected,
+            "{code}"
+        );
+    }
+    let mixed = "[$-409]mmmm;[$-407]mmmm";
+    assert_eq!(shown(NINTH_OF_DECEMBER_AT_SIX, mixed, &finnish), "December");
+}
+
+#[test]
 fn a_region_the_engine_knows_is_used_as_it_is() {
     for tag in ["en_US", "de-DE", "ja_JP"] {
         let region = known(tag).region();
         assert_eq!(region.tag, tag.replace('_', "-"));
         assert!(std::ptr::eq(region, find(tag).unwrap()));
     }
+}
+
+#[test]
+fn a_known_region_gives_way_where_the_phone_differs() {
+    let british_with_hungarian_dates = Locale {
+        tag: "en_GB".to_owned(),
+        decimal: '.',
+        group: ',',
+        ..hungarian()
+    };
+    let region = british_with_hungarian_dates.region();
+    assert_eq!((region.tag, region.decimal), ("en-GB", '.'));
+    assert_eq!(region.date_order, DateOrder::Ymd);
+    assert_eq!(region.short_date, "yyyy. mm. dd.");
+    let american_with_commas = Locale {
+        tag: "en_US".to_owned(),
+        short_date: "M/d/yy".to_owned(),
+        ..finnish()
+    };
+    assert_eq!(shown(1234.5, "#,##0.0", &american_with_commas), "1\u{a0}234,5");
+    let british = Locale {
+        decimal: '.',
+        short_date: "dd/MM/yyyy".to_owned(),
+        ..known("en_GB")
+    };
+    assert!(std::ptr::eq(british.region(), find("en-GB").unwrap()));
+    let beyond_use = Locale {
+        decimal: ',',
+        ..known("de_CH")
+    };
+    assert!(std::ptr::eq(beyond_use.region(), find("de-CH").unwrap()));
 }
 
 #[test]

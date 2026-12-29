@@ -240,7 +240,7 @@ impl BookView {
         Some(Place {
             name: at.to_string(),
             text: gridcraft_engine::display::cell_text(&self.book, sheet, at),
-            input: gridcraft_engine::display::edit_text(&self.book, sheet, at),
+            input: crate::region::offered(&self.book, sheet, at),
             areas: vec![Area::new(rect.x0, rect.y0, rect.width(), rect.height())],
             turned: false,
         })
@@ -306,15 +306,21 @@ impl BookView {
             look: Look::of(&self.book, page.index, sheet, range.start, &mut looks),
             merged,
         };
+        let owners = slots.owners();
+        let reaches = |merge: &RangeRef| {
+            let level = (merge.start.row..=merge.end.row).contains(&range.start.row)
+                || (range.start.row..=range.end.row).contains(&merge.start.row);
+            level && !merge.intersects(&range) && self.slanted(sheet, merge.start)
+        };
         let mut cells: Vec<Cell> = near
             .iter()
-            .filter(|merge| merge.intersects(&range))
+            .filter(|merge| owners.contains(merge) || reaches(merge))
             .map(|merge| cell(*merge, true))
             .collect();
         for row in page.axes.rows.visible(range.start.row, range.end.row) {
             let across = |merge: &&RangeRef| (merge.start.row..=merge.end.row).contains(&row);
             let here: Vec<&RangeRef> = near.iter().filter(across).collect();
-            for column in columns_with_ink(page, sheet, row, range) {
+            for column in self.columns_with_ink(page, sheet, row, range) {
                 let at = CellRef::new(row, column);
                 if !here.iter().any(|merge| merge.contains(at)) {
                     let cell = cell(RangeRef::new(at, at), false);
@@ -406,13 +412,44 @@ impl BookView {
         objects::paint_chart(ink, &parts, rect);
     }
 
+    fn columns_with_ink(&self, page: &Page, sheet: &Sheet, row: u32, range: RangeRef) -> Vec<u32> {
+        let (first, last) = (range.start.col, range.end.col);
+        let columns = &page.axes.columns;
+        let filled = |from: u32, to: u32| {
+            let filled = sheet
+                .cells
+                .row(row, from, to)
+                .filter(|(_, cell)| !cell.value.is_empty());
+            filled.map(|(column, _)| column)
+        };
+        let slanted = |column: u32| self.slanted(sheet, CellRef::new(row, column));
+        let shown = |column: &u32| columns.start(*column) < columns.start(column + 1);
+        let before: Vec<u32> = filled(first.saturating_sub(SPILL_REACH), first)
+            .filter(|column| *column < first)
+            .collect();
+        let after: Vec<u32> = filled(last, last.saturating_add(SPILL_REACH).min(MAX_COLS - 1))
+            .filter(|column| *column > last)
+            .collect();
+        let (nearest_before, nearest_after) = (before.last().copied(), after.first().copied());
+        let reaching = |column: &u32, nearest: Option<u32>| Some(*column) == nearest || slanted(*column);
+        let before = before.iter().filter(|column| reaching(column, nearest_before));
+        let after = after.iter().filter(|column| reaching(column, nearest_after));
+        let near = before.copied().chain(columns.visible(first, last));
+        near.chain(after.copied()).filter(shown).collect()
+    }
+
+    fn slanted(&self, sheet: &Sheet, at: CellRef) -> bool {
+        let turn = self.book.styles.get(sheet.style_id(at)).align.rotation;
+        turn != 0 && (-89..90).contains(&turn)
+    }
+
     fn runs(&self, sheet: &Sheet, at: CellRef, value: &Value) -> Option<&[TextRun]> {
         let Value::Text(text) = value else {
             return None;
         };
-        let runs = self.book.rich_text.0.get(text.as_ref())?;
+        let (known, runs) = self.book.rich_text.0.get_key_value(text.as_ref())?;
         let typed = sheet.cell(at).is_some_and(|cell| cell.formula.is_none());
-        typed.then_some(runs)
+        (typed && Arc::ptr_eq(known, text)).then_some(runs)
     }
 
     fn room_beside(&self, page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> Room {
@@ -547,38 +584,6 @@ fn turned(shape: &Shape, rect: Rect) -> Rect {
     } else {
         Rect::ZERO
     }
-}
-
-fn columns_with_ink(page: &Page, sheet: &Sheet, row: u32, range: RangeRef) -> Vec<u32> {
-    let (first, last) = (range.start.col, range.end.col);
-    let filled = |from: u32, to: u32| {
-        sheet
-            .cells
-            .row(row, from, to)
-            .filter(|(_, cell)| !cell.value.is_empty())
-            .map(|(column, _)| column)
-    };
-    let axes = &page.axes;
-    let reach = axes.rows.start(row + 1) - axes.rows.start(row);
-    let (from, to) = (
-        axes.columns.start(first) - reach,
-        axes.columns.start(last + 1) + reach,
-    );
-    let mut before: Vec<u32> = filled(first.saturating_sub(SPILL_REACH), first)
-        .filter(|c| *c < first)
-        .collect();
-    let near = before.partition_point(|c| axes.columns.start(c + 1) < from);
-    before.drain(..near.min(before.len().saturating_sub(1)));
-    let after = filled(last, last.saturating_add(SPILL_REACH).min(MAX_COLS - 1))
-        .filter(|c| *c > last)
-        .enumerate()
-        .take_while(|(i, c)| *i == 0 || axes.columns.start(*c) < to)
-        .map(|(_, c)| c);
-    let shown = |column: &u32| page.axes.columns.start(*column) < page.axes.columns.start(column + 1);
-    let mut columns: Vec<u32> = before.into_iter().filter(shown).collect();
-    columns.extend(page.axes.columns.visible(first, last));
-    columns.extend(after.into_iter().filter(shown));
-    columns
 }
 
 #[cfg(test)]

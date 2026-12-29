@@ -124,6 +124,7 @@ fn mark(unit: u16) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn finnish_formats_come_from_qt() {
@@ -144,12 +145,49 @@ mod tests {
         assert!(finnish.one_in_currency.starts_with("1,00") && finnish.one_in_currency.ends_with('€'));
     }
 
+    const ASKED: &str = "OFFICE_TELLS_ITS_LOCALE";
+    const OF_THE_ENVIRONMENT: [&str; 7] = [
+        "LANG",
+        "LANGUAGE",
+        "LC_ALL",
+        "LC_NUMERIC",
+        "LC_TIME",
+        "LC_MONETARY",
+        "LC_MESSAGES",
+    ];
+
+    fn told_by_a_phone_with(environment: &[(&str, &str)]) -> String {
+        let mut phone = Command::new(std::env::current_exe().unwrap());
+        phone.args([
+            "--exact",
+            "--nocapture",
+            "locale::tests::a_phone_tells_its_locale",
+        ]);
+        for name in OF_THE_ENVIRONMENT {
+            phone.env_remove(name);
+        }
+        phone.envs(environment.iter().copied()).env(ASKED, "1");
+        String::from_utf8(phone.output().unwrap().stdout).unwrap()
+    }
+
+    #[test]
+    fn a_phone_tells_its_locale() {
+        let phone = of_the_phone();
+        assert!(!phone.tag.is_empty());
+        if std::env::var_os(ASKED).is_some() {
+            println!("{phone:?}");
+        }
+    }
+
     #[test]
     fn the_phones_own_locale_is_the_one_from_its_environment() {
-        std::env::set_var("LC_ALL", "sv_SE.UTF-8");
-        let phone = of_the_phone();
-        assert_eq!(phone.tag, "sv_SE");
-        assert_eq!(phone.short_date, "yyyy-MM-dd");
-        assert_eq!(phone.days_from_sunday[1], "måndag");
+        let swedish = told_by_a_phone_with(&[("LC_ALL", "sv_SE.UTF-8")]);
+        for part in ["tag: \"sv_SE\"", "short_date: \"yyyy-MM-dd\"", "\"måndag\""] {
+            assert!(swedish.contains(part), "{part} is not in {swedish}");
+        }
+        let mixed = told_by_a_phone_with(&[("LANG", "en_GB.UTF-8"), ("LC_TIME", "fi_FI.UTF-8")]);
+        for part in ["tag: \"en_GB\"", "decimal: '.'", "short_date: \"d.M.yyyy\""] {
+            assert!(mixed.contains(part), "{part} is not in {mixed}");
+        }
     }
 }

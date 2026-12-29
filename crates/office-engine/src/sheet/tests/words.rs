@@ -162,55 +162,79 @@ fn upright_headings_are_whole_and_stand_where_asked() {
             "{rotation}"
         );
     }
-    let up = cell_of(
-        &written(
-            "Heads",
-            Alignment {
-                rotation: 90,
-                ..Alignment::default()
-            },
-        ),
-        1,
-        0,
-    );
-    let down = cell_of(
-        &written(
-            "Heads",
-            Alignment {
-                rotation: -90,
-                ..Alignment::default()
-            },
-        ),
-        1,
-        0,
-    );
-    assert!(up != down);
+}
+
+#[test]
+fn turned_headings_read_upwards_or_downwards_as_asked() {
+    for (rotation, x, y) in [(90, 0, 1), (-90, 0, -1), (45, -1, 1), (-45, -1, -1)] {
+        let align = Alignment {
+            rotation,
+            v: VAlign::Center,
+            h: HAlign::Center,
+            ..Alignment::default()
+        };
+        let raster = cell_of(&written("M.....", align), 1, 0);
+        let (left, top, right, bottom) = bounds(&raster);
+        let weight = |of: fn(&(u32, u32)) -> u32| {
+            let ink = dark(&raster);
+            2.0 * f64::from(ink.iter().map(of).sum::<u32>()) / ink.len() as f64
+        };
+        let to_the_right = weight(|p| p.0) - f64::from(left + right);
+        let down = weight(|p| p.1) - f64::from(top + bottom);
+        assert!(down * f64::from(y) > 5.0, "{rotation}");
+        assert!(x == 0 || to_the_right * f64::from(x) > 5.0, "{rotation}");
+    }
+}
+
+fn slanted(align: Alignment, merged: bool) -> BookView {
+    view(|book| {
+        let sheet = bare(book);
+        sheet.default_col_width = 12.0;
+        sheet.default_row_height = 75.0;
+        for column in ["K", "M", "O", "Q", "S", "U", "W", "Y"] {
+            text(sheet, &format!("{column}1"), "Quarterly result of the north");
+            if merged {
+                let beside = (column.as_bytes()[0] + 1) as char;
+                sheet.merges.push(range(&format!("{column}1:{beside}2")));
+            }
+        }
+        for column in ["K", "M", "O", "Q", "S", "U", "W", "Y"] {
+            styled(book, &format!("{column}1"), aligned(align));
+        }
+    })
 }
 
 #[test]
 fn slanted_headings_reach_over_filled_neighbours_in_every_tile() {
-    let slanted = |words: &str| {
-        view(|book| {
-            let sheet = bare(book);
-            sheet.default_col_width = 25.0;
-            sheet.default_row_height = 150.0;
-            let columns = ["G", "H", "I", "J", "K", "L", "M", "N"];
-            for column in columns {
-                text(sheet, &format!("{column}1"), words);
-            }
-            for column in columns {
-                let align = Alignment {
-                    rotation: 45,
-                    ..Alignment::default()
-                };
-                styled(book, &format!("{column}1"), aligned(align));
-            }
-        })
+    for (rotation, v, merged) in [
+        (45, VAlign::Bottom, false),
+        (45, VAlign::Bottom, true),
+        (30, VAlign::Top, false),
+        (15, VAlign::Center, false),
+        (15, VAlign::Center, true),
+        (-30, VAlign::Bottom, false),
+    ] {
+        for h in [HAlign::Left, HAlign::Right] {
+            let align = Alignment {
+                rotation,
+                v,
+                h,
+                ..Alignment::default()
+            };
+            let book = slanted(align, merged);
+            assert_eq!(
+                whole_equals_tiles(&book, 2.0),
+                0,
+                "{rotation} {v:?} {h:?} {merged}"
+            );
+        }
+    }
+    let align = Alignment {
+        rotation: 45,
+        ..Alignment::default()
     };
-    let book = slanted("A long slanted heading");
-    assert_eq!(whole_equals_tiles(&book, 2.0), 0);
-    let beyond = book.paint(0, 2.0, &Area::new(16.0 * 50.0, 0.0, 200.0, 300.0));
-    assert!(dark(&beyond).len() > 500);
+    let beyond = slanted(align, false).paint(0, 2.0, &Area::new(26.0 * 24.0, 0.0, 100.0, 150.0));
+    assert!(dark(&beyond).len() > 100);
 }
 
 #[test]
@@ -374,7 +398,44 @@ fn formatting_inside_a_cell_shows_where_it_was_typed() {
 }
 
 #[test]
-fn a_text_two_strings_hold_stays_plain() {
-    let book = with_strings(&format!("{MIXED}<si><t>ab cd</t></si><si><t>three</t></si>"));
-    assert_eq!(red_in(&cell_of(&book, 0, 0)), 0);
+fn only_the_cell_whose_string_is_formatted_shows_it() {
+    let mut book = with_strings(&format!("{MIXED}<si><t>ab cd</t></si><si><t>three</t></si>"));
+    text(Arc::make_mut(&mut book.book).sheet_mut(0).unwrap(), "A3", "ab cd");
+    let red = [0, 1, 2].map(|row| red_in(&cell_of(&book, 0, row)));
+    assert!(red[0] > 20);
+    assert_eq!(red[1..], [0, 0]);
+}
+
+#[test]
+fn runs_that_do_not_fit_their_text_are_left_out() {
+    let split = [0xC3_u8, 0xA4].map(|byte| format!("<r><rPr><b/></rPr><t>_x00{byte:02X}_</t></r>"));
+    let odd = "<si><r><rPr><b/></rPr><t>_x0041</t></r><r><t>_x00e4_</t></r><r><t>_x00e4</t></r><r><t>_x0041_</t></r></si>";
+    for strings in [odd.to_owned(), format!("<si>{}</si>", split.concat())] {
+        let book = with_strings(&format!("{strings}<si><t>two</t></si><si><t>three</t></si>"));
+        assert!(!dark(&cell_of(&book, 0, 0)).is_empty());
+    }
+    let short = |bytes: usize| TextRun { bytes, font: None };
+    let font = Letters::default();
+    for runs in [
+        vec![short(1), short(2)],
+        vec![short(1)],
+        vec![],
+        vec![short(0), short(usize::MAX)],
+    ] {
+        let words = row::Words::mixed("ä€", false, &font, &runs, &Default::default());
+        assert!(words.all().width > 5.0);
+    }
+}
+
+#[test]
+fn a_formatted_string_shown_as_another_text_is_plain() {
+    let mut book = with_strings(&format!("{MIXED}<si><t>two</t></si><si><t>three</t></si>"));
+    let shown = Style {
+        num_fmt: NumFmt::new(";;;\"aäbc\""),
+        ..Style::default()
+    };
+    styled(Arc::make_mut(&mut book.book), "A1", shown);
+    let raster = cell_of(&book, 0, 0);
+    assert!(!dark(&raster).is_empty());
+    assert_eq!(red_in(&raster), 0);
 }

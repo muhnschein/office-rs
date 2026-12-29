@@ -170,3 +170,18 @@ fn a_gradient_survives_opening_and_saving() {
         assert_eq!(opened.styles.get(style).fill, kept);
     }
 }
+
+#[test]
+fn a_merged_area_inside_another_is_not_painted() {
+    let nested = |inner: bool| {
+        view(|book| {
+            sheet(book).merges.push(range("A1:C4"));
+            if inner {
+                sheet(book).merges.push(range("B2:C3"));
+                fill(book, "B2", Fill::solid(RED));
+            }
+        })
+    };
+    let area = Area::new(0.0, 0.0, 300.0, 100.0);
+    assert!(nested(true).paint(0, 1.0, &area) == nested(false).paint(0, 1.0, &area));
+}

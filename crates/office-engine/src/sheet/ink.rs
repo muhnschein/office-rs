@@ -12,6 +12,7 @@ use wordcraft_fonts::{shape_run, FaceRef, FontDb, ShapedGlyph};
 
 const SLANT: f64 = -0.21;
 const EMBOLDEN: f64 = 0.03;
+const MOST_LAYERS: u32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Font<'a> {
@@ -160,6 +161,7 @@ pub struct Ink {
     width: u16,
     height: u16,
     pub view: Affine,
+    layers: u32,
 }
 
 impl Ink {
@@ -175,6 +177,7 @@ impl Ink {
             width,
             height,
             view,
+            layers: 0,
         }
     }
 
@@ -183,16 +186,27 @@ impl Ink {
     }
 
     pub fn finish(mut self) -> Raster {
+        Raster {
+            width: self.width.into(),
+            height: self.height.into(),
+            rgba: self.render(),
+        }
+    }
+
+    fn render(&mut self) -> Vec<u8> {
         self.ctx.flush();
         let mut rgba = vec![0u8; usize::from(self.width) * usize::from(self.height) * 4];
         if let Some(pixels) = PixmapMut::new(self.width, self.height, &mut rgba) {
             self.ctx.render(pixels, &mut Resources::new());
         }
-        Raster {
-            width: self.width.into(),
-            height: self.height.into(),
-            rgba,
-        }
+        rgba
+    }
+
+    fn flatten(&mut self) {
+        let pixels = self.render();
+        self.ctx.reset();
+        self.layers = 0;
+        self.lay(self.bounds(), &pixels);
     }
 
     pub fn within(&mut self, inner: Affine, draw: impl FnOnce(&mut Ink)) {
@@ -250,8 +264,19 @@ impl Ink {
         self.ctx.reset_paint_transform();
     }
 
-    pub fn layer(&mut self, draw: impl FnOnce(u32, u32) -> Vec<u8>) {
-        let pixels = draw(self.width.into(), self.height.into());
+    pub fn layer(&mut self, place: Rect, draw: impl FnOnce(Rect) -> Vec<u8>) {
+        let place = place.expand().intersect(self.bounds());
+        if place.is_zero_area() {
+            return;
+        }
+        if self.layers == MOST_LAYERS {
+            self.flatten();
+        }
+        self.layers += 1;
+        self.lay(place, &draw(place));
+    }
+
+    fn lay(&mut self, place: Rect, pixels: &[u8]) {
         let pixels: Vec<PremulRgba8> = pixels
             .chunks_exact(4)
             .map(|c| PremulRgba8 {
@@ -261,12 +286,12 @@ impl Ink {
                 a: c[3],
             })
             .collect();
-        if pixels.len() != usize::from(self.width) * usize::from(self.height) {
+        let (width, height) = (place.width() as u16, place.height() as u16);
+        if pixels.len() != usize::from(width) * usize::from(height) {
             return;
         }
-        let whole = Rect::new(0.0, 0.0, self.width.into(), self.height.into());
-        let layer = Arc::new(Pixmap::from_parts(pixels, self.width, self.height));
-        self.within(self.view.inverse(), |ink| ink.picture(&whole, &layer));
+        let layer = Arc::new(Pixmap::from_parts(pixels, width, height));
+        self.in_pixels(|ink| ink.picture(&place, &layer));
     }
 
     pub fn line(&mut self, line: &Line, at: Affine, colour: peniko::Color) {
@@ -344,5 +369,23 @@ mod tests {
             .map(|pixel| pixel[3])
             .collect();
         assert_eq!(row, [0, 0, 255, 255, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn many_layers_come_out_in_order_on_what_was_there() {
+        let mut ink = Ink::new(40, 4, Affine::IDENTITY);
+        ink.rect(Rect::new(0.0, 0.0, 40.0, 4.0), opaque([255; 3]));
+        for step in 0..30_u8 {
+            let left = f64::from(step);
+            ink.layer(Rect::new(left, 1.0, left + 2.0, 2.0), |place| {
+                [step, 0, 0, 255].repeat((place.width() * place.height()) as usize)
+            });
+            assert!(ink.layers <= MOST_LAYERS);
+        }
+        let raster = ink.finish();
+        let row: Vec<u8> = (0..30).filter_map(|x| raster.pixel(x, 1)).map(|p| p[0]).collect();
+        assert_eq!(row, (0..30).collect::<Vec<u8>>());
+        assert_eq!(raster.pixel(35, 1), Some([255; 4]));
+        assert_eq!(raster.pixel(3, 0), Some([255; 4]));
     }
 }

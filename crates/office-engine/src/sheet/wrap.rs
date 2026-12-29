@@ -2,6 +2,8 @@
 use std::ops::Range;
 use unicode_linebreak::{linebreaks, BreakOpportunity};
 
+const SHORT: usize = 48;
+
 pub fn wrap(text: &str, room: f64, measure: impl Fn(&str) -> f64) -> Vec<String> {
     ranges(text, room, |range| measure(&text[range]))
         .into_iter()
@@ -18,7 +20,7 @@ pub fn ranges(text: &str, room: f64, measure: impl Fn(Range<usize>) -> f64) -> V
             lines.push(trimmed(text, start..good));
             start = good;
         }
-        while !fits(start, end) {
+        while end - start > SHORT || !fits(start, end) {
             let cut = longest(text, start..end, |cut| fits(start, cut));
             if cut >= end {
                 break;
@@ -43,14 +45,21 @@ fn trimmed(text: &str, line: Range<usize>) -> Range<usize> {
 }
 
 fn longest(text: &str, word: Range<usize>, fits: impl Fn(usize) -> bool) -> usize {
-    let cuts: Vec<usize> = text[word.clone()]
-        .char_indices()
-        .skip(1)
-        .map(|(at, _)| word.start + at)
-        .chain([word.end])
-        .collect();
-    let fitting = cuts.partition_point(|cut| fits(*cut));
-    cuts[fitting.saturating_sub(1)]
+    let after = |at: usize| at + text[at..].chars().next().map_or(1, char::len_utf8);
+    let mut good = after(word.start).min(word.end);
+    let mut step = 1;
+    while good < word.end {
+        let mut far = good;
+        for _ in 0..step {
+            far = if far < word.end { after(far) } else { far };
+        }
+        match (fits(far), step) {
+            (true, _) => (good, step) = (far, step * 2),
+            (false, 1) => break,
+            (false, _) => step /= 2,
+        }
+    }
+    good
 }
 
 #[cfg(test)]
@@ -84,5 +93,18 @@ mod tests {
     #[test]
     fn scripts_without_spaces_wrap_between_letters() {
         assert_eq!(wrapped("漢字仮名", 2.0), ["漢字", "仮名"]);
+    }
+
+    #[test]
+    fn long_words_are_not_measured_whole_for_every_line() {
+        for (letters, room) in [(4096, 1.0), (4096, 100.0), (4096, 1e9)] {
+            let measured = std::cell::Cell::new(0);
+            let lines = wrap(&"a".repeat(letters), room, |text| {
+                measured.set(measured.get() + text.len());
+                text.len() as f64
+            });
+            assert_eq!(lines.concat().len(), letters);
+            assert!(measured.get() < letters * 20, "{room} {}", measured.get());
+        }
     }
 }

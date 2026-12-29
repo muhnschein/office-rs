@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::select::whole_merges;
-use crate::region::{typed, typed_into};
+use crate::region::{offered, typed, typed_into};
 use gridcraft_engine::cmd::formulas::function_list;
 use gridcraft_engine::core::{CellRef, RangeRef};
 use gridcraft_engine::model::{Visibility, Workbook};
@@ -33,6 +33,10 @@ pub fn set_cell(session: &mut Session, page: usize, cell: &str, input: &str) -> 
     let book = book(session)?;
     let sheet = sheet_index(book, page).ok_or(NO_SHEET)?;
     let at = CellRef::parse(cell).ok_or(NO_CELL)?;
+    let shown = book.sheet(sheet).map(|sheet| offered(book, sheet, at));
+    if shown.as_deref() == Some(input) {
+        return Ok(());
+    }
     let input = typed_into(input, book, sheet, at);
     let with = json!({"sheet": sheet, "cell": cell, "input": input});
     run(session, "cell.set", with).map(drop)
