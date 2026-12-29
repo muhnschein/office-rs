@@ -1,21 +1,54 @@
-diff --git a/crates/layout/src/para/builder.rs b/crates/layout/src/para/builder.rs
-index 8b2405e..b55cac5 100644
---- a/crates/layout/src/para/builder.rs
-+++ b/crates/layout/src/para/builder.rs
-@@ -144,6 +144,12 @@ fn cluster_face_in(
-     db.fallback_for_run(&chars, primary.id(), bold, italic).map(|f| FaceRef::of(&f))
+diff --git a/crates/fonts/src/lib.rs b/crates/fonts/src/lib.rs
+index 225c27e..6687b34 100644
+--- a/crates/fonts/src/lib.rs
++++ b/crates/fonts/src/lib.rs
+@@ -23,7 +23,7 @@ pub use fontdb::{
+ pub use harfrust::Feature;
+ use harfrust::{Buffer, Direction, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, Tag};
+ pub use kurbo::BezPath;
+-pub use script::{fallback_rank, is_emoji, joins_cursively, needs_layout_tables, script_fallbacks};
++pub use script::{fallback_rank, is_emoji, joins_cursively, ligatures_are_ornament, needs_layout_tables, script_fallbacks};
+ use skrifa::MetadataProvider;
+ use skrifa::instance::Size;
+ pub use ui_fallback::is_cjk;
+diff --git a/crates/fonts/src/script.rs b/crates/fonts/src/script.rs
+index e5bd5e6..8ff218e 100644
+--- a/crates/fonts/src/script.rs
++++ b/crates/fonts/src/script.rs
+@@ -176,6 +176,28 @@ pub fn fallback_rank(c: char, family: &str) -> usize {
+     list.len() + 1
  }
  
-+/// Latin, Greek or Cyrillic only. Other scripts need their fonts' ligatures, and emoji sequences are
-+/// joined by them.
-+fn alphabetic(text: &str) -> bool {
-+    text.chars().all(|c| c != '\u{200d}' && matches!(c, ..'\u{530}' | '\u{1e00}'..='\u{2bff}' | '\u{2c60}'..='\u{2c7f}' | '\u{a720}'..='\u{a7ff}' | '\u{fb00}'..='\u{fb06}'))
++/// Whether a font's ligatures only decorate `text`. Other scripts (Arabic, Khmer, Devanagari…) and
++/// emoji sequences are written with them. A symbol such as ฿ belongs to no script.
++pub fn ligatures_are_ornament(text: &str) -> bool {
++    text.chars().all(|c| {
++        c.is_ascii()
++            || !matches!(c, '\u{200d}' | '\u{20e3}' | '\u{fe0f}' | '\u{1f000}'..)
++                && matches!(
++                    c.script(),
++                    Script::Latin
++                        | Script::Greek
++                        | Script::Cyrillic
++                        | Script::Han
++                        | Script::Hiragana
++                        | Script::Katakana
++                        | Script::Hangul
++                        | Script::Common
++                        | Script::Inherited
++                        | Script::Unknown
++                )
++    })
 +}
 +
- impl<'a> Builder<'a> {
-     /// Displayed form of `c` at run-relative byte `at` (Word › Numeral): one char in, one
-     /// char out. `rtl` is the shaping direction; in Context mode `context` (from
-@@ -606,11 +612,12 @@ impl<'a> Builder<'a> {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/layout/src/para/builder.rs b/crates/layout/src/para/builder.rs
+index 8b2405e..5e95a3d 100644
+--- a/crates/layout/src/para/builder.rs
++++ b/crates/layout/src/para/builder.rs
+@@ -606,11 +606,12 @@ impl<'a> Builder<'a> {
                  }
              };
              // The shaper kerns by default; Word kerns only when Kerning for fonts covers the size.
@@ -25,7 +58,7 @@ index 8b2405e..b55cac5 100644
              // Khmer shaping builds its syllables (pre-base vowels, stacked signs) in `liga` and
              // `clig`, so a run's ligature setting never reaches Khmer text: Word ignores it there.
 -            let ligatures = rc.ligatures.filter(|_| !shape_text.chars().any(is_khmer));
-+            let default = alphabetic(shape_text).then(Default::default);
++            let default = wordcraft_fonts::ligatures_are_ornament(shape_text).then(Default::default);
 +            let ligatures = rc.ligatures.or(default).filter(|_| !shape_text.chars().any(is_khmer));
              let all = match ligatures {
                  Some(l) => {

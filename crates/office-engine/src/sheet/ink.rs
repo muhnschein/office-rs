@@ -4,7 +4,7 @@ use kurbo::{Affine, BezPath, Rect, Shape};
 use std::sync::Arc;
 use vello_cpu::{peniko, Image, ImageSource, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
 use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
-use wordcraft_fonts::{feature, shape, FaceRef, Feature, FontDb};
+use wordcraft_fonts::{feature, ligatures_are_ornament, shape, FaceRef, Feature, FontDb};
 
 const SLANT: f64 = -0.21;
 const EMBOLDEN: f64 = 0.03;
@@ -113,8 +113,7 @@ impl Line {
 }
 
 fn separate_letters(run: &str) -> Vec<Feature> {
-    let alphabetic = |c: char| matches!(c, ..'\u{530}' | '\u{1e00}'..='\u{2bff}') && c != '\u{200d}';
-    if !run.chars().all(alphabetic) {
+    if !ligatures_are_ornament(run) {
         return Vec::new();
     }
     let off = ["-liga", "-clig", "-kern"];
@@ -266,6 +265,17 @@ mod tests {
             let line = Line::set(text, &FONT, 100);
             assert_eq!(line.glyphs.len(), text.chars().count());
             assert!((line.width - text.chars().map(alone).sum::<f64>()).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_symbol_or_another_alphabet_does_not_join_letters_but_scripts_that_need_it_do() {
+        for text in ["Office VAT ($)", "Office VAT (฿)", "office, ᵃ 事務所 офис"] {
+            assert_eq!(separate_letters(text).len(), 3, "{text}");
+        }
+        for text in ["سلام", "नमस्ते", "ខ្មែរ", "👩\u{200d}🚀", "1\u{fe0f}\u{20e3}"]
+        {
+            assert_eq!(separate_letters(text).len(), 0, "{text}");
         }
     }
 

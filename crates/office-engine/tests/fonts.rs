@@ -37,12 +37,16 @@ fn renamed(file: &str, family: &str, style: &str) -> Vec<u8> {
     font
 }
 
-fn line_sizes(fonts: [&str; 2]) -> Vec<(f32, f32)> {
+fn line_sizes(lines: &[(&str, &str)]) -> Vec<(f32, f32)> {
     let file = include_bytes!("../../../tests/documents/fonts.docx");
     let mut document = wordcraft_engine::io::open_bytes("fonts.docx", file).unwrap();
-    for (block, font) in document.body.iter_mut().zip(fonts) {
+    for (block, (font, text)) in document.body.iter_mut().zip(lines.iter().copied()) {
         if let Block::Para(paragraph) = Arc::make_mut(block) {
-            paragraph.runs[0].props.font = Some(font.into());
+            let mut props = paragraph.runs[0].props.clone();
+            props.font = Some(font.into());
+            paragraph.runs.clear();
+            paragraph.text.clear();
+            paragraph.insert_text(0, text, &props).unwrap();
         }
     }
     let mut session = Session::new(document);
@@ -80,9 +84,12 @@ fn the_app_s_own_fonts_are_found_and_as_large_as_office_s() {
         std::fs::write(path, renamed(file, family, style)).unwrap();
     }
     assert!(add_fonts(folder.path()));
-    let lines = line_sizes(["Like Calibri", "Like Cambria"]);
+    let words = "Hamburgefonstiv attention office 0123456789";
+    let lines = line_sizes(&[("Like Calibri", words), ("Like Cambria", words)]);
     same_size(lines[0], CALIBRI);
     same_size(lines[1], CAMBRIA);
+    let parts = line_sizes(&["Office", "ᵃ", "Officeᵃ"].map(|text| ("Like Calibri", text)));
+    same_size((parts[0].0 + parts[1].0, parts[0].1), parts[2]);
     let on_slides = deckcraft_fonts::FontDb::global();
     for name in ["Like Calibri", "Like Cambria"] {
         assert_eq!(on_slides.document_face(name, "Regular").family, name);
