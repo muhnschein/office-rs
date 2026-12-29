@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 
 const OPENING: &str = "opening";
 const READY: &str = "ready";
@@ -89,7 +90,11 @@ impl Document {
             on_start: heap::limit_this_thread,
         };
         self.status = OPENING.into();
-        self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
+        self.engine = Engine::open(
+            request,
+            queued_callback(move |news| let_go(deliver(number, news))),
+        )
+        .ok();
         if self.engine.is_none() {
             self.fail(OUT_OF_MEMORY);
         } else {
@@ -106,9 +111,6 @@ impl Document {
     }
 
     fn show(&mut self, view: Arc<View>) {
-        if self.status.to_string() == FAILED {
-            return;
-        }
         self.status = READY.into();
         self.note = view.note.map_or("", Note::name).into();
         self.revision = whole(view.revision);
@@ -211,10 +213,24 @@ fn found(place: Place) -> QVariantMap {
     ])
 }
 
-fn deliver(number: i32, news: News) {
+fn deliver(number: i32, news: News) -> Option<News> {
     let document = OPEN.with(|open| open.borrow().get(&number).cloned());
-    if let Some(document) = document.as_ref().and_then(QPointer::as_pinned) {
-        document.borrow_mut().hear(news);
+    match document.as_ref().and_then(QPointer::as_pinned) {
+        Some(document) if document.borrow().status.to_string() != FAILED => {
+            document.borrow_mut().hear(news);
+            None
+        }
+        _ => Some(news),
+    }
+}
+
+fn let_go<T: Send + 'static>(unwanted: Option<T>) {
+    if let Some(unwanted) = unwanted {
+        let name = "leftover".to_owned();
+        thread::Builder::new()
+            .name(name)
+            .spawn(move || drop(unwanted))
+            .ok();
     }
 }
 
@@ -222,5 +238,42 @@ pub fn fail_all() {
     let open: Vec<QPointer<Document>> = OPEN.with(|open| open.borrow().values().cloned().collect());
     for document in open.iter().filter_map(QPointer::as_pinned) {
         document.borrow_mut().fail(OUT_OF_MEMORY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use office_engine::Failure;
+    use qmetaobject::QObjectPinned;
+    use std::sync::mpsc::{channel, Sender};
+    use std::thread::ThreadId;
+
+    struct Heavy(Sender<ThreadId>);
+
+    impl Drop for Heavy {
+        fn drop(&mut self) {
+            self.0.send(thread::current().id()).unwrap();
+        }
+    }
+
+    #[test]
+    fn what_nobody_wants_is_freed_on_another_thread() {
+        let (freed, on) = channel();
+        let_go(Some(Heavy(freed)));
+        assert_ne!(on.recv().unwrap(), thread::current().id());
+    }
+
+    #[test]
+    fn news_for_a_document_that_is_gone_or_has_failed_comes_back() {
+        assert!(deliver(-1, News::Failed(Failure::Damaged)).is_some());
+        let document = RefCell::new(Document::default());
+        let pinned = unsafe { QObjectPinned::new(&document) };
+        pinned.get_or_create_cpp_object();
+        OPEN.with(|open| open.borrow_mut().insert(-2, QPointer::from(&*document.borrow())));
+        assert!(deliver(-2, News::Failed(Failure::Damaged)).is_none());
+        assert_eq!(document.borrow().problem.to_string(), "damaged");
+        assert!(deliver(-2, News::Failed(Failure::Empty)).is_some());
+        assert_eq!(document.borrow().problem.to_string(), "damaged");
     }
 }
