@@ -72,6 +72,7 @@ Item {
         Find.same(gap.copied, "", "words to copy after dropping them")
         checkCrossed(body, gap, "startHandle", [40, 40], [60, 200])
         checkCrossed(body, gap, "endHandle", [60, 200], [40, 40])
+        turn(page, body)
     }
 
     function checkCrossed(body, gap, name, held, other) {
@@ -85,7 +86,6 @@ Item {
         handle.movedTo(held[0] * body.zoom, held[1] * body.zoom)
         Find.same(gap.copied, passage, "passage after " + name + " was taken back")
         body.drop()
-        turn(page, body)
     }
 
     function checkBudget(page, body) {
