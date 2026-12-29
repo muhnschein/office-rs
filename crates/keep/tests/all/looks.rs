@@ -116,3 +116,14 @@ fn a_first_text_brings_the_prefix_it_uses() {
     let item = format!("<x:si xmlns:x=\"{S}\"><x:t xml:space=\"preserve\"> a</x:t></x:si>");
     assert!(text_of(&got, STRINGS).contains(&item));
 }
+
+#[test]
+fn a_look_no_cell_uses_any_more_is_found_again() {
+    let bold = "<font><b/></font>";
+    let looks = format!("{}{}", look(0, 0), look(0, 1));
+    let original = stylesheet("", &format!("{FONT}{bold}"), &looks, "");
+    let (saved, styles, cells) = relooked(&original, &original);
+    assert_eq!(saved.how, How::Woven);
+    assert_eq!(styles, original);
+    assert!(cells.contains(&dated("A1", 1)), "{cells}");
+}

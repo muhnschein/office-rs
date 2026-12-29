@@ -336,7 +336,17 @@ impl Book {
     }
 
     fn add(&mut self, section: &'static str, xml: String) -> usize {
-        let base = self.o.section(section).len();
+        let ours = self.o.section(section);
+        let own = |id: &Id| {
+            self.o
+                .styles
+                .as_ref()
+                .is_some_and(|t| t.src()[t.whole(*id)] == xml)
+        };
+        if let Some(known) = ours.iter().position(own) {
+            return known;
+        }
+        let base = ours.len();
         let added = self.added.entry(section).or_default();
         let known = added.iter().position(|x| *x == xml);
         base + known.unwrap_or_else(|| {
