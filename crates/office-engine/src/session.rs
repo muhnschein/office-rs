@@ -28,6 +28,7 @@ const TOO_LARGE: [&str; 8] = [
     "compresses to more than",
     "limit exceeded",
 ];
+const TOO_DEEP: [&str; 1] = ["nested deeper"];
 const FIRST_EXCELS: [&[u8]; 3] = [&[0x09, 0x00, 0x04], &[0x09, 0x02, 0x06], &[0x09, 0x04, 0x06]];
 const COMPOUND_FILE: &[u8] = &[0xD0, 0xCF, 0x11, 0xE0];
 const PACKAGE: &[u8] = b"PK";
@@ -76,7 +77,7 @@ impl Failure {
             Failure::Locked
         } else if says(&TOO_OLD) {
             Failure::TooOld
-        } else if says(&TOO_LARGE) {
+        } else if says(&TOO_LARGE) && !says(&TOO_DEEP) {
             Failure::TooLarge
         } else {
             Failure::Damaged
@@ -359,6 +360,14 @@ mod tests {
             ),
             ("part a decompresses to more than 512 MiB", Failure::TooLarge),
             ("stream \"Pictures\" is larger than the file", Failure::Damaged),
+            (
+                "limit exceeded: the file holds more than 9 parts",
+                Failure::TooLarge,
+            ),
+            (
+                "limit exceeded: XML elements are nested deeper than 257 levels",
+                Failure::Damaged,
+            ),
             ("password.doc: no document", Failure::Damaged),
         ] {
             assert_eq!(Failure::from_engine("password.doc", told), reason, "{told}");

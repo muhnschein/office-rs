@@ -14,6 +14,8 @@ Work has just started. The app opens files from Microsoft Office (.docx,
 .rtf, .txt and .csv files for reading, and you can copy words and cells from
 them. Editing comes next.
 
+It works offline and collects nothing about you: see [PRIVACY.md](PRIVACY.md).
+
 To build it or help, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Kirjo is free software under the
