@@ -12,6 +12,7 @@ FullscreenContentPage {
     property int from
     property var slides: []
     property bool barOpen
+    readonly property real gap: 2 * Math.round(Theme.paddingLarge / 2)
     readonly property int current: slides.length > 0 ? slides[pager.currentIndex] : from
     readonly property bool lost: status === PageStatus.Active && document.status !== "ready"
 
@@ -33,11 +34,15 @@ FullscreenContentPage {
         id: pager
 
         objectName: "pager"
-        anchors.fill: parent
+        anchors {
+            fill: parent
+            leftMargin: -slidePage.gap / 2
+            rightMargin: -slidePage.gap / 2
+        }
         wrapMode: PagedView.NoWrap
         model: slidePage.slides
         delegate: SlideWithNotes {
-            width: PagedView.contentWidth
+            width: slidePage.width
             height: PagedView.contentHeight
             document: slidePage.document
             slide: modelData

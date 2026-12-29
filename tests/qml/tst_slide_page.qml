@@ -83,6 +83,9 @@ Item {
         Find.same(pager.count, 4, "slides without the hidden one")
         Find.same(bar.text, "Slide 2 of 5", "place in the slides")
         var body = pager.currentItem
+        Find.same(body.width, 540, "width of a slide on the full screen")
+        Find.same(body.mapToItem(page, 0, 0).x, 0, "left edge of a resting slide")
+        Find.same(pager.width > body.width, true, "black between two slides")
         Find.same(bar.open, false, "bar before a tap")
         Find.named(body, "touch").tapped(1, 1)
         Find.same(bar.open, true, "bar after a tap")
