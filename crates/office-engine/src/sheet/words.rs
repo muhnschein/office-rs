@@ -89,7 +89,7 @@ impl Cell {
             ReadingOrder::RightToLeft => true,
             ReadingOrder::Context => runs_backwards(text),
         };
-        let whole = |value: &Value| matches!(value, Value::Text(all) if all.len() == shown.text.len());
+        let whole = |value: &Value| matches!(value, Value::Text(all) if **all == *shown.text);
         let words = match content.runs.filter(|_| whole(content.value)) {
             Some(runs) => Words::mixed(text, backwards, &style.font, runs, theme),
             None => Words::plain(text, backwards, &style.font, theme),

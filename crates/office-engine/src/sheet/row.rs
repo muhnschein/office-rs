@@ -66,15 +66,25 @@ impl<'a> Words<'a> {
         runs: &'a [TextRun],
         theme: &Theme,
     ) -> Words<'a> {
+        let mut spans: Vec<Span> = Vec::new();
         let mut end = 0;
-        let spans = runs.iter().map(|run| {
-            end += run.bytes;
-            Span::new(end, run.font.as_ref().unwrap_or(font), theme)
-        });
+        for run in runs.iter().filter(|run| run.bytes > 0) {
+            end = text.len().min(end + run.bytes);
+            if !text.is_char_boundary(end) {
+                return Words::plain(text, backwards, font, theme);
+            }
+            spans.push(Span::new(end, run.font.as_ref().unwrap_or(font), theme));
+            if end == text.len() {
+                break;
+            }
+        }
+        if end < text.len() || spans.is_empty() {
+            return Words::plain(text, backwards, font, theme);
+        }
         Words {
             text,
             backwards,
-            spans: spans.collect(),
+            spans,
         }
     }
 

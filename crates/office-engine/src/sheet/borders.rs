@@ -7,6 +7,7 @@ use super::Axes;
 use gridcraft_engine::core::{CellRef, RangeRef};
 use gridcraft_engine::model::{BorderLine, BorderStyle, Borders, Theme};
 use kurbo::{BezPath, Point, Rect, Vec2};
+use std::collections::HashSet;
 
 const SAME_PLACE: f64 = 1e-3;
 
@@ -66,6 +67,10 @@ impl Slots {
             }
         }
         slots
+    }
+
+    pub fn owners(&self) -> HashSet<RangeRef> {
+        self.merges.iter().flatten().copied().collect()
     }
 
     pub fn state(&mut self, at: CellRef, borders: Borders) {

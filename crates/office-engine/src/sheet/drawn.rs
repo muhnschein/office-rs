@@ -85,6 +85,9 @@ impl Drawing {
     }
 
     pub fn paint(&self, ink: &mut Ink, shown: &[&Object]) {
+        let Some(reach) = shown.iter().map(|object| object.reach).reduce(|a, b| a.union(b)) else {
+            return;
+        };
         let shown: HashSet<ShapeId> = shown.iter().flat_map(|object| &object.shapes).copied().collect();
         let all = self.objects.iter().flat_map(|object| &object.shapes);
         let skip: Vec<ShapeId> = all.filter(|id| !shown.contains(id)).copied().collect();
@@ -93,11 +96,12 @@ impl Drawing {
             ..ShapeState::default()
         };
         let [zoom, _, _, _, x, y] = ink.view.as_coeffs();
-        ink.layer(|width, height| {
+        let place = ink.view.transform_rect_bbox(reach);
+        ink.layer(place, |place| {
             let options = RenderOpts {
                 scale: zoom / POINTS_PER_PIXEL,
-                offset: (x, y),
-                size: Some((width, height)),
+                offset: (x - place.x0, y - place.y0),
+                size: Some((place.width() as u32, place.height() as u32)),
                 skip: &skip,
                 state: Some(&state),
                 ..RenderOpts::default()
