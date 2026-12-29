@@ -40,8 +40,6 @@ Item {
         }
         Find.same(marks.join(), "false,true,true", "slides marked as having notes")
         var touch = Find.named(list, "touch")
-        touch.tapped(10, list.top(0) - 1)
-        Find.same(pageStack.pushed, "", "page behind a tap on the title")
         touch.tapped(10, list.top(1) + 5)
         Find.same(pageStack.pushed, slidePage.toString(), "page behind a tapped slide")
         Find.same(pageStack.from, 1, "tapped slide")

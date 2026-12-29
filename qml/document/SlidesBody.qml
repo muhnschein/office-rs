@@ -18,7 +18,7 @@ Item {
     readonly property real labelHeight: Theme.itemSizeExtraSmall
     readonly property real step: slideHeight + labelHeight
     readonly property real near: Theme.itemSizeHuge
-    readonly property int atOnce: Math.min(count, Math.ceil((height + 2 * near) / (size(fit).y + labelHeight)) + 1)
+    readonly property int atOnce: Math.min(count, Math.ceil((flick.height + 2 * near) / (size(fit).y + labelHeight)) + 1)
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
     function size(zoom) {
@@ -30,11 +30,11 @@ Item {
     }
 
     function at(y) {
-        return Math.max(0, Math.min(count - 1, Math.floor((y - header.height) / step)))
+        return Math.max(0, Math.min(count - 1, Math.floor(y / step)))
     }
 
     function top(slide) {
-        return header.height + slide * step
+        return slide * step
     }
 
     function show(slide) {
@@ -48,11 +48,23 @@ Item {
         flick.contentY = Math.max(0, place)
     }
 
+    PageHeader {
+        id: header
+
+        objectName: "header"
+        title: body.title
+        //% "%n slides"
+        description: qsTrId("office-document-slides", body.document.pageCount)
+    }
     WideFlick {
         id: flick
 
         objectName: "flick"
-        anchors.fill: parent
+        anchors {
+            fill: parent
+            topMargin: header.height
+        }
+        clip: true
         interactive: !pinch.active
         contentWidth: body.enlarged > 1 ? body.slideWidth : width
         contentHeight: body.top(body.count)
@@ -63,17 +75,7 @@ Item {
             height: flick.contentHeight
             onPressed: flick.press(mouse.x)
             onPositionChanged: flick.steer(mouse.x)
-            onTapped: if (py >= body.top(0)) body.show(body.at(py))
-        }
-        PageHeader {
-            id: header
-
-            objectName: "header"
-            x: flick.contentX
-            width: flick.width
-            title: body.title
-            //% "%n slides"
-            description: qsTrId("office-document-slides", body.document.pageCount)
+            onTapped: body.show(body.at(py))
         }
         Repeater {
             model: body.atOnce
