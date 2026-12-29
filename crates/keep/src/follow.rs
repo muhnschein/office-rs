@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::align::align;
 use crate::order::{corner, position};
@@ -120,46 +120,52 @@ impl Steady {
     }
 }
 
-type Filled = (usize, u64, Vec<usize>);
+type Lines = BTreeMap<usize, Vec<(usize, u64)>>;
 
-fn filled(tree: &Tree, means: &dyn Meaning) -> Vec<Filled> {
-    let rows = tree.kid(ROOT, "sheetData").into_iter().flat_map(|k| tree.kids(k));
-    let read = |row: Id| {
-        let own = |cell: Id| {
-            let value = tree.kid(cell, "v")?;
-            Some((position(tree, cell)?, means.text(tree, value)))
-        };
-        let (columns, words): (Vec<_>, Vec<_>) = tree.kids(row).filter_map(own).unzip();
-        Some((position(tree, row)?, hash_of(words), columns))
-    };
-    rows.filter_map(read)
-        .filter(|(_, _, columns)| !columns.is_empty())
-        .collect()
-}
-
-pub fn steady(b: (&Tree, &dyn Meaning), n: (&Tree, &dyn Meaning)) -> Steady {
-    let (old, new) = (filled(b.0, b.1), filled(n.0, n.1));
-    let keys = |rows: &[Filled]| -> Vec<u64> { rows.iter().map(|(_, words, _)| *words).collect() };
-    let mut out = Steady {
-        row: usize::MAX,
-        column: usize::MAX,
-    };
-    let mut last = 0;
-    for (i, j) in align(&keys(&old), &keys(&new), &|_, _| 0) {
-        let ((was, _, before), (now, _, after)) = (&old[i], &new[j]);
-        if was != now {
-            out.row = out.row.min(last);
-        }
-        last = *was;
-        let mut left = 0;
-        for (was, now) in before.iter().zip(after) {
-            if was != now {
-                out.column = out.column.min(left);
+fn filled(tree: &Tree, means: &dyn Meaning) -> [Lines; 2] {
+    let mut out = [Lines::new(), Lines::new()];
+    for row in tree.kid(ROOT, "sheetData").into_iter().flat_map(|k| tree.kids(k)) {
+        for cell in tree.kids(row) {
+            let word = tree.kid(cell, "v").and_then(|value| means.text(tree, value));
+            let place = position(tree, row).zip(position(tree, cell));
+            if let Some(((row, column), word)) = place.zip(word) {
+                out[0].entry(row).or_default().push((column, word));
+                out[1].entry(column).or_default().push((row, word));
             }
-            left = *was;
         }
     }
     out
+}
+
+type Moves = BTreeSet<(usize, usize)>;
+
+fn follow(old: &Lines, new: &Lines, along: &mut Moves, across: &mut Moves) {
+    let key = |line: &Vec<(usize, u64)>| hash_of(line.iter().map(|(_, word)| *word).collect::<Vec<_>>());
+    let keys = |lines: &Lines| -> Vec<u64> { lines.values().map(key).collect() };
+    let (old_lines, new_lines): (Vec<_>, Vec<_>) = (old.iter().collect(), new.iter().collect());
+    for (i, j) in align(&keys(old), &keys(new), &|_, _| 0) {
+        let ((was, before), (now, after)) = (old_lines[i], new_lines[j]);
+        along.insert((*was, *now));
+        across.extend(before.iter().zip(after).map(|((was, _), (now, _))| (*was, *now)));
+    }
+}
+
+fn last_steady(moves: &Moves) -> usize {
+    let first = moves.iter().find(|(was, now)| was != now);
+    first.map_or(usize::MAX, |(first, _)| {
+        moves.range(..(*first, 0)).last().map_or(0, |(was, _)| *was)
+    })
+}
+
+pub fn steady(b: (&Tree, &dyn Meaning), n: (&Tree, &dyn Meaning)) -> Steady {
+    let ([old_rows, old_columns], [new_rows, new_columns]) = (filled(b.0, b.1), filled(n.0, n.1));
+    let (mut rows, mut columns) = (Moves::new(), Moves::new());
+    follow(&old_rows, &new_rows, &mut rows, &mut columns);
+    follow(&old_columns, &new_columns, &mut columns, &mut rows);
+    Steady {
+        row: last_steady(&rows),
+        column: last_steady(&columns),
+    }
 }
 
 fn emptied(tree: &Tree, gone: &[Id], all: &[Placed]) -> HashSet<Id> {
@@ -460,6 +466,14 @@ mod tests {
 
     fn parsed(source: &str) -> Tree {
         Tree::parse(source.into()).unwrap_or_else(|_| unreachable!("{source}"))
+    }
+
+    #[test]
+    fn what_moved_in_one_line_is_steady_in_none() {
+        let last = |moves: &[(usize, usize)]| last_steady(&moves.iter().copied().collect());
+        assert_eq!(last(&[(1, 1), (5, 5), (5, 6), (8, 8)]), 1);
+        assert_eq!(last(&[(2, 3)]), 0);
+        assert_eq!(last(&[(1, 1), (9, 9)]), usize::MAX);
     }
 
     #[test]
