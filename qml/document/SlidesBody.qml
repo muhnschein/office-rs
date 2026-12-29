@@ -3,82 +3,152 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import OfficeRs 1.0
 
-SilicaListView {
+Item {
     id: body
 
     property Document document: Document { }
     property string title
-    property real zoom: width / Math.max(1, document.pageWidth(0))
-    readonly property bool dragging: false
+    property real enlarged: 1
+    readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
+    readonly property real zoom: fit * enlarged
+    readonly property bool dragging: pinch.active
+    readonly property int count: document.pageCount
+    readonly property real slideWidth: size(zoom).x
+    readonly property real slideHeight: size(zoom).y
+    readonly property real labelHeight: Theme.itemSizeExtraSmall
+    readonly property real step: slideHeight + labelHeight
+    readonly property real near: Theme.itemSizeHuge
+    readonly property int atOnce: Math.min(count, Math.ceil((height + 2 * near) / (size(fit).y + labelHeight)) + 1)
+    readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
+
+    function size(zoom) {
+        var open = document.revision > 0
+        return {
+            x: open ? Math.ceil(document.pageWidth(0) * zoom) : 0,
+            y: open ? Math.ceil(document.pageHeight(0) * zoom) : 0
+        }
+    }
+
+    function at(y) {
+        return Math.max(0, Math.min(count - 1, Math.floor((y - header.height) / step)))
+    }
+
+    function top(slide) {
+        return header.height + slide * step
+    }
 
     function show(slide) {
         var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
         page.currentChanged.connect(function() { reveal(page.current) })
     }
+
     function reveal(slide) {
-        positionViewAtIndex(slide, ListView.Contain)
+        var place = Math.max(top(slide) + slideHeight - flick.height, flick.contentY)
+        place = Math.min(place, top(slide), flick.contentHeight - flick.height)
+        flick.contentY = Math.max(0, place)
     }
 
-    objectName: "slides"
-    model: document.pageCount
-    header: PageHeader {
-        title: body.title
-        //% "%n slides"
-        description: qsTrId("office-document-slides", body.document.pageCount)
-    }
-    delegate: Column {
-        id: slide
+    WideFlick {
+        id: flick
 
-        width: body.width
+        objectName: "flick"
+        anchors.fill: parent
+        interactive: !pinch.active
+        contentWidth: body.enlarged > 1 ? body.slideWidth : width
+        contentHeight: body.top(body.count)
 
-        Item {
-            width: parent.width
-            height: paper.fullHeight
-
-            Paper {
-                id: paper
-
-                objectName: "slide"
-                y: Math.max(0, Math.min(fullHeight, Math.floor(body.contentY - slide.y)))
-                width: parent.width
-                height: Math.max(0, Math.min(fullHeight, Math.ceil(body.contentY + body.height - slide.y)) - y)
-                document: body.document
-                page: index
-                zoom: body.zoom
-                viewY: y
-            }
-            Touch {
-                objectName: "slideTouch"
-                anchors.fill: parent
-                onTapped: body.show(index)
-            }
+        Touch {
+            objectName: "touch"
+            width: flick.contentWidth
+            height: flick.contentHeight
+            onPressed: flick.press(mouse.x)
+            onPositionChanged: flick.steer(mouse.x)
+            onTapped: if (py >= body.top(0)) body.show(body.at(py))
         }
-        Item {
-            width: parent.width
-            height: Theme.itemSizeExtraSmall
+        PageHeader {
+            id: header
 
-            Label {
-                x: Theme.horizontalPageMargin
-                anchors.verticalCenter: parent.verticalCenter
-                font.pixelSize: Theme.fontSizeExtraSmall
-                color: Theme.secondaryColor
-                text: index + 1
-            }
-            Label {
-                objectName: "hasNotes"
-                anchors {
-                    right: parent.right
-                    rightMargin: Theme.horizontalPageMargin
-                    verticalCenter: parent.verticalCenter
+            objectName: "header"
+            x: flick.contentX
+            width: flick.width
+            title: body.title
+            //% "%n slides"
+            description: qsTrId("office-document-slides", body.document.pageCount)
+        }
+        Repeater {
+            model: body.atOnce
+
+            Item {
+                id: slide
+
+                readonly property int number: body.first + (index - body.first % body.atOnce + body.atOnce) % body.atOnce
+                readonly property real above: Math.floor(flick.contentY - y)
+
+                x: flick.contentX
+                y: body.top(number)
+                width: flick.width
+                height: body.step
+
+                Paper {
+                    id: paper
+
+                    objectName: "slide"
+                    y: Math.max(0, Math.min(fullHeight, slide.above))
+                    width: parent.width
+                    height: Math.max(0, Math.min(fullHeight, slide.above + Math.ceil(flick.height)) - y)
+                    document: slide.above < body.slideHeight + body.near && slide.above + flick.height > -body.near ? body.document : null
+                    page: slide.number
+                    zoom: body.zoom
+                    zooming: pinch.active
+                    viewX: flick.contentX
+                    viewY: y
                 }
-                visible: body.document.notes(index).length > 0
-                font.pixelSize: Theme.fontSizeExtraSmall
-                color: Theme.secondaryColor
-                //% "Notes"
-                text: qsTrId("office-slide-notes")
+                Label {
+                    x: Theme.horizontalPageMargin
+                    y: body.slideHeight
+                    height: body.labelHeight
+                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Theme.secondaryColor
+                    text: slide.number + 1
+                }
+                Label {
+                    objectName: "hasNotes"
+                    anchors {
+                        right: parent.right
+                        rightMargin: Theme.horizontalPageMargin
+                    }
+                    y: body.slideHeight
+                    height: body.labelHeight
+                    verticalAlignment: Text.AlignVCenter
+                    visible: body.document.revision > 0 && body.document.notes(slide.number).length > 0
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Theme.secondaryColor
+                    //% "Notes"
+                    text: qsTrId("office-slide-notes")
+                }
             }
         }
+
+        VerticalScrollDecorator { }
+        HorizontalScrollDecorator { }
     }
 
-    VerticalScrollDecorator { }
+    PinchZoom {
+        id: pinch
+
+        objectName: "pinch"
+        anchors.fill: flick
+        flick: flick
+        zoom: body.zoom
+        least: body.fit
+        most: body.fit * 5
+        toPaper: function(x, y) {
+            var slide = body.at(y)
+            var inside = Math.min(y - body.top(slide), body.slideHeight)
+            return { x: x / body.zoom, y: inside / body.zoom, slide: slide }
+        }
+        toContent: function(spot) { return { x: spot.x * body.zoom, y: body.top(spot.slide) + spot.y * body.zoom } }
+        onStretched: body.enlarged = to > body.fit * 1.01 ? to / body.fit : 1
+    }
 }

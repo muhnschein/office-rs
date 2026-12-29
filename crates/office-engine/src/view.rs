@@ -2,7 +2,7 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::TextView;
+use crate::text::{Spot, TextView};
 use office_core::tiles::{Area, Tile};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +18,7 @@ pub struct Place {
     pub text: String,
     pub input: String,
     pub areas: Vec<Area>,
+    pub turned: bool,
 }
 
 pub(crate) enum Content {
@@ -99,6 +100,20 @@ impl View {
         match &self.content {
             Content::Slides(slides) => slides.show_from(page),
             Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        match &self.content {
+            Content::Text(text) => text.spot(page, x, y),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
+        match &self.content {
+            Content::Text(text) => text.point(spot),
+            Content::Book(_) | Content::Slides(_) => None,
         }
     }
 

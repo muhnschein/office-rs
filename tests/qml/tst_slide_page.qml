@@ -31,23 +31,35 @@ Item {
     }
 
     function checkList(list) {
-        var slides = list.contentItem.children
+        var slides = list.children[0].contentItem.children
         var marks = []
         for (var i = 0; i < slides.length; ++i) {
             var mark = Find.named(slides[i], "hasNotes")
-            if (mark)
-                marks.push(mark.visible)
+            if (mark && slides[i].number < 3)
+                marks[slides[i].number] = mark.visible
         }
-        Find.same(marks.slice(0, 2).join(), "false,true", "slides marked as having notes")
-        Find.named(slides[1], "slideTouch").tapped(1, 1)
+        Find.same(marks.join(), "false,true,true", "slides marked as having notes")
+        var touch = Find.named(list, "touch")
+        touch.tapped(10, list.top(0) - 1)
+        Find.same(pageStack.pushed, "", "page behind a tap on the title")
+        touch.tapped(10, list.top(1) + 5)
         Find.same(pageStack.pushed, slidePage.toString(), "page behind a tapped slide")
         Find.same(pageStack.from, 1, "tapped slide")
-        list.height = 400
-        list.contentY = 0
+        var flick = Find.named(list, "flick")
+        flick.contentY = 0
         var pager = Find.named(shown.item, "pager")
         pager.moveTo(3, PagedView.Immediate)
         Find.same(shown.item.current, 4, "slide after a move")
-        Find.same(list.indexAt(10, list.contentY + 390), 4, "slide in sight below the full screen")
+        Find.same(flick.contentY, list.top(4) + list.slideHeight - flick.height, "last slide in sight below the full screen")
+        list.reveal(3)
+        Find.same(flick.contentY, list.top(4) + list.slideHeight - flick.height, "place when the slide is in sight already")
+        list.reveal(1)
+        Find.same(flick.contentY, list.top(1), "place of a slide further up")
+        list.reveal(0)
+        list.enlarged = 5
+        list.reveal(1)
+        Find.same(flick.contentY, list.top(1), "place of a slide taller than the screen")
+        list.enlarged = 1
     }
 
     function checkPage(page) {

@@ -40,6 +40,10 @@ impl Area {
         Area::new(self.x + dx, self.y + dy, self.width, self.height)
     }
 
+    pub fn scaled(&self, by: f64) -> Area {
+        Area::new(self.x * by, self.y * by, self.width * by, self.height * by)
+    }
+
     pub fn grown(&self, by: f64) -> Area {
         Area::new(
             self.x - by,
@@ -115,10 +119,38 @@ pub struct Piece {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sight {
+    pub page: (f64, f64),
+    pub zoom: f64,
+    pub window: Area,
+    pub gap: Gap,
+}
+
+impl Sight {
+    pub fn scene(&self, drawn_at: f64) -> Scene {
+        let (width, height) = (self.page.0 * drawn_at, self.page.1 * drawn_at);
+        if drawn_at == self.zoom {
+            return Scene::new(width, height, self.window, self.gap);
+        }
+        let scale = self.zoom / drawn_at;
+        Scene {
+            paper: Area::new(0.0, 0.0, width.ceil(), height.ceil()),
+            window: self.window.scaled(1.0 / scale),
+            gap: Gap {
+                at: self.gap.at / scale,
+                height: self.gap.height / scale,
+            },
+            scale,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scene {
     pub paper: Area,
     pub window: Area,
     pub gap: Gap,
+    pub scale: f64,
 }
 
 impl Scene {
@@ -137,6 +169,7 @@ impl Scene {
             paper: Area::new(0.0, 0.0, width.ceil(), height.ceil()),
             window,
             gap,
+            scale: 1.0,
         }
     }
 
@@ -149,7 +182,9 @@ impl Scene {
                 pieces.push(Piece {
                     tile,
                     source: part.moved(-tile.area().x, -tile.area().y),
-                    target: part.moved(-self.window.x, shift - self.window.y),
+                    target: part
+                        .moved(-self.window.x, shift - self.window.y)
+                        .scaled(self.scale),
                 });
             }
         }
@@ -374,6 +409,57 @@ mod tests {
                 assert_eq!(value.fract(), 0.0, "{piece:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_page_drawn_at_another_zoom_is_stretched_over_the_same_window() {
+        let sight = Sight {
+            page: (540.0, 2500.0),
+            zoom: 3.0,
+            window: Area::new(300.0, 900.0, 1080.0, 1500.0),
+            gap: Gap {
+                at: 1200.0,
+                height: 150.0,
+            },
+        };
+        let scene = sight.scene(2.0);
+        assert_eq!(scene.paper, Area::new(0.0, 0.0, 1080.0, 5000.0));
+        let pieces = scene.pieces();
+        assert_eq!(
+            pieces[0],
+            Piece {
+                tile: tile(0, 1),
+                source: Area::new(200.0, 88.0, 312.0, 200.0),
+                target: Area::new(0.0, 0.0, 468.0, 300.0)
+            }
+        );
+        let below = pieces.iter().find(|piece| piece.target.y > 300.0).unwrap();
+        assert_eq!(
+            *below,
+            Piece {
+                tile: tile(0, 1),
+                source: Area::new(200.0, 288.0, 312.0, 224.0),
+                target: Area::new(0.0, 450.0, 468.0, 336.0)
+            }
+        );
+        assert_eq!(covered(&pieces), 1080.0 * (1500.0 - 150.0));
+    }
+
+    #[test]
+    fn a_page_drawn_at_its_own_zoom_stays_on_whole_pixels() {
+        let sight = Sight {
+            page: (360.3, 1000.0),
+            zoom: 3.0,
+            window: Area::new(0.0, 99.6, 1080.0, 1000.0),
+            gap: NO_GAP,
+        };
+        assert_eq!(
+            sight.scene(3.0),
+            Scene::new(1080.9, 3000.0, Area::new(0.0, 99.6, 1080.0, 1000.0), NO_GAP)
+        );
+        assert_eq!(sight.scene(3.0).window.y, 100.0);
+        assert_eq!(sight.scene(1.5).paper, Area::new(0.0, 0.0, 541.0, 1500.0));
+        assert_eq!(sight.scene(1.5).window.y, 49.8);
     }
 
     #[test]

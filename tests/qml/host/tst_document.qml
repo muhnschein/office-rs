@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import OfficeRs 1.0
+import "../../../qml/document"
 
 QtObject {
     id: root
 
     property bool reachedEnd
-    property int left: 4
+    property int left: 5
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
 
     property Document letter: Document {
@@ -29,6 +30,14 @@ QtObject {
                 root.same(pageHeight(0) > firstHeight, true, "narrow letter is longer")
                 root.done()
             }
+        }
+    }
+    property Paper paper: Paper {
+        document: root.letter
+        zoom: 1
+        onFullHeightChanged: {
+            if (root.letter.revision === 2 && fullHeight === Math.ceil(root.letter.pageHeight(0)))
+                root.done()
         }
     }
     property Document talk: Document {
