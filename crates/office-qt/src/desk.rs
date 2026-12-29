@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::{document, heap, page_view};
+use crate::heap::{self, Exhausted};
+use crate::{document, page_view};
 use office_core::Limits;
 use office_engine::{Drawn, Painter, View};
 use qmetaobject::queued_callback;
@@ -43,7 +44,7 @@ pub fn painter() -> Option<&'static Painter> {
             let pixels = drawn.raster.take_argb();
             deliver((drawn, pixels));
         };
-        Painter::start(DRAWING_THREADS, heap::limit_this_thread, tell).ok()
+        Painter::start(DRAWING_THREADS, heap::limit_drawing_thread, tell).ok()
     };
     PAINTER.get_or_init(start).as_ref()
 }
@@ -53,10 +54,13 @@ pub fn limits() -> Limits {
         let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
         let limits = Limits::for_meminfo(&meminfo);
         heap::set_budget(limits.heap_bytes);
-        let tell = queued_callback(|()| document::fail_all());
+        let tell = queued_callback(document::run_short);
         let watch = move || {
-            heap::wait_until_exhausted();
-            tell(());
+            let mut exhausted = Exhausted::default();
+            while !exhausted.documents {
+                exhausted = heap::wait_until_exhausted(exhausted);
+                tell(exhausted);
+            }
         };
         let watcher = std::thread::Builder::new().name("memory".to_owned()).spawn(watch);
         drop(watcher);

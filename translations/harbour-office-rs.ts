@@ -196,7 +196,6 @@
     </message>
     <message id="office-leave-discard">
         <source>Discard changes</source>
-        <oldsource>Discard</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-text" numerus="yes">
@@ -479,6 +478,34 @@
     </message>
     <message id="office-text-bullets">
         <source>Bullets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-memory">
+        <source>Not saved: this document is too large to be saved on this phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-title">
+        <source>Lose parts of the document?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-text">
+        <source>office-rs can&apos;t keep everything in %1 this time. Parts it doesn&apos;t know, such as some formatting, pictures or notes, would be gone from the file.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-accept">
+        <source>Save anyway</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-undrawn">
+        <source>Too little memory to show everything. Save your changes, then close office-rs.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost">
+        <source>The changes since you last saved are lost</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost-hint">
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close office-rs first.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

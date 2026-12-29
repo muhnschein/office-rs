@@ -2769,6 +2769,7 @@ dependencies = [
  "qttypes",
  "tempfile",
  "test-keyboard",
+ "zip",
 ]
 
 [[package]]

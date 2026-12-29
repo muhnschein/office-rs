@@ -10,4 +10,4 @@ pub mod typing;
 
 pub use kind::DocumentKind;
 pub use limits::Limits;
-pub use room::Room;
+pub use room::{Parts, Room, LEAST_FOR_COMPARING};

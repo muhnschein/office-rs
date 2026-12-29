@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::unwrap_used, clippy::panic)]
+use office_core::Limits;
+use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep};
+use office_qt::heap::{self, Exhausted};
+use std::io::{Cursor, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::thread;
+use std::time::Duration;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+const MIB: usize = 1024 * 1024;
+const HANG: Duration = Duration::from_secs(120);
+
+#[global_allocator]
+static HEAP: heap::CountingHeap = heap::CountingHeap;
+
+type Outcome = Result<Vec<Loss>, SaveProblem>;
+type Made<'a> = &'a dyn Fn() -> Vec<u8>;
+
+fn noise(bytes: usize) -> Vec<u8> {
+    let mut state = 88_172_645_463_325_252_u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()
+    };
+    (0..bytes / 8).flat_map(|_| next()).collect()
+}
+
+fn remade(name: &str, change: impl Fn(&str, &mut Vec<u8>)) -> Vec<u8> {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents");
+    let sample = std::fs::read(sample.join(name)).unwrap();
+    let mut old = ZipArchive::new(Cursor::new(sample)).unwrap();
+    let mut new = ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for index in 0..old.len() {
+        let mut part = old.by_index(index).unwrap();
+        let mut bytes = Vec::new();
+        part.read_to_end(&mut bytes).unwrap();
+        let name = part.name().unwrap().to_string();
+        change(&name, &mut bytes);
+        new.start_file(name, stored).unwrap();
+        new.write_all(&bytes).unwrap();
+    }
+    new.finish().unwrap().into_inner()
+}
+
+fn photos(bytes: usize) -> Vec<u8> {
+    let photo = noise(bytes);
+    remade("pictures.docx", |name, part| {
+        if name == "word/media/image1.png" {
+            part.extend(&photo);
+        }
+    })
+}
+
+fn paragraphs(count: usize) -> Vec<u8> {
+    let text: String = (0..count)
+        .map(|number| format!("<w:p><w:r><w:t>{number} beds of leeks</w:t></w:r></w:p>"))
+        .collect();
+    remade("letter.docx", |name, part| {
+        if name == "word/document.xml" {
+            let whole = String::from_utf8(part.clone()).unwrap();
+            let (head, body) = whole.split_once("<w:body>").unwrap();
+            let end = body.rfind("<w:sectPr").unwrap();
+            *part = format!("{head}<w:body>{text}{}", &body[end..]).into_bytes();
+        }
+    })
+}
+
+enum Heard {
+    News(News),
+    Stopped(Exhausted),
+}
+
+struct Desk {
+    engine: Engine,
+    heard: Receiver<Heard>,
+}
+
+impl Desk {
+    fn open(path: PathBuf, heap_bytes: usize, tell: Sender<Heard>, heard: Receiver<Heard>) -> Desk {
+        heap::set_budget(heap_bytes as u64);
+        let request = Request {
+            path,
+            width: 400.0,
+            limits: Limits {
+                heap_bytes: heap_bytes as u64,
+                file_bytes: heap_bytes as u64,
+                cell_characters: 1024,
+            },
+            on_start: heap::limit_document_thread,
+            heap_used: heap::used_bytes,
+        };
+        let tell = move |news| tell.send(Heard::News(news)).unwrap_or_default();
+        let engine = Engine::open(request, tell).unwrap();
+        Desk { engine, heard }
+    }
+
+    fn hear<T>(&self, wanted: impl Fn(News) -> Option<T>) -> T {
+        loop {
+            match self.heard.recv_timeout(HANG).unwrap() {
+                Heard::News(News::Failed(failure)) => panic!("{failure:?}"),
+                Heard::Stopped(exhausted) => panic!("{exhausted:?}"),
+                Heard::News(news) => {
+                    if let Some(found) = wanted(news) {
+                        return found;
+                    }
+                }
+            }
+        }
+    }
+
+    fn write(&self, text: &str) {
+        let paste = Change::Text(TextStep::Paste(text.to_owned()));
+        assert!(self.engine.send(Job::Step(1, paste)));
+        self.hear(|news| matches!(news, News::Answered(1, Ok(()))).then_some(()));
+    }
+
+    fn save(&self, accepted: Accepted) -> Outcome {
+        assert!(self.engine.send(Job::Save(accepted)));
+        self.hear(|news| match news {
+            News::Saved(outcome) => Some(outcome),
+            _ => None,
+        })
+    }
+}
+
+fn saved_within(path: &Path, heap_bytes: usize, text: &str) -> Vec<Outcome> {
+    let (tell, heard) = channel();
+    let alarm = tell.clone();
+    thread::spawn(move || {
+        let exhausted = heap::wait_until_exhausted(Exhausted::default());
+        alarm.send(Heard::Stopped(exhausted)).unwrap_or_default();
+    });
+    let desk = Desk::open(path.to_owned(), heap_bytes, tell, heard);
+    desk.hear(|news| matches!(news, News::Shown(_)).then_some(()));
+    desk.write(text);
+    let mut outcomes = vec![desk.save(Accepted::default())];
+    if outcomes[0] == Err(SaveProblem::Lossy) {
+        outcomes.push(desk.save(Accepted::default().and(SaveProblem::Lossy)));
+    }
+    desk.write("more ");
+    outcomes
+}
+
+fn word(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Ok(_) => "saved",
+        Err(problem) => problem.name(),
+    }
+}
+
+#[test]
+fn no_save_runs_out_of_memory_however_little_is_left() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("large.docx");
+    let photos = || photos(17 * MIB);
+    let text = || paragraphs(3000);
+    let lines = "Leeks and onions\n".repeat(1500);
+    let (kept, lossy, refused) = (vec!["saved"], vec!["lossy", "saved"], vec!["memory"]);
+    let runs: [(Made, &str, usize, &Vec<&str>); 8] = [
+        (&photos, "leeks ", 300, &kept),
+        (&photos, "leeks ", 220, &lossy),
+        (&photos, "leeks ", 180, &lossy),
+        (&photos, "leeks ", 120, &refused),
+        (&photos, "leeks ", 80, &refused),
+        (&text, &lines, 160, &kept),
+        (&text, &lines, 80, &lossy),
+        (&text, &lines, 60, &refused),
+    ];
+    for (made, typed, heap_mib, wanted) in runs {
+        std::fs::write(&path, made()).unwrap();
+        let outcomes = saved_within(&path, heap_mib * MIB, typed);
+        let words: Vec<&str> = outcomes.iter().map(word).collect();
+        assert_eq!(&words, wanted, "in {heap_mib} MiB");
+    }
+}

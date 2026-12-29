@@ -30,6 +30,7 @@ cpp = "0.5"
 
 [dev-dependencies]
 tempfile = "3"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 test-keyboard = { path = "tests/keyboard" }
 
 [build-dependencies]
