@@ -2722,6 +2722,7 @@ version = "0.1.0"
 name = "office-engine"
 version = "0.1.0"
 dependencies = [
+ "craft-opc",
  "deckcraft-engine",
  "gridcraft-chart",
  "gridcraft-engine",
