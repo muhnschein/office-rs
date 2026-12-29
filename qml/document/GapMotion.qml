@@ -14,6 +14,7 @@ Item {
     property real reserved
     property bool open
     property real next: -1
+    readonly property bool moving: animation.running
 
     function toView(y) {
         return y < at ? y : y + size
@@ -48,6 +49,14 @@ Item {
         next = -1
         if (open)
             shut(false)
+    }
+
+    function reset() {
+        open = false
+        next = -1
+        animation.stop()
+        size = 0
+        reserved = 0
     }
 
     function shut(keepBelow) {

@@ -48,6 +48,15 @@ class LicenseTexts(unittest.TestCase):
         (self.crate / "assets" / "fonts" / "OFL-Inter.txt").write_text("font text", encoding="utf-8")
         self.assertEqual(notices.license_texts(member, "MIT", None, "apache"), ["engine text", "font text"])
 
+    def test_a_crate_an_engine_carries_along_keeps_its_authors_text(self):
+        (self.crate / ".git").mkdir()
+        (self.crate / ".git" / "office-rs").touch()
+        (self.crate / "LICENSE-MIT").write_text("engine text", encoding="utf-8")
+        carried = self.crate / "vendor" / "krilla"
+        carried.mkdir(parents=True)
+        text, = notices.license_texts(carried, "MIT OR Apache-2.0", "https://github.com/LaurenzV/krilla", "apache")
+        self.assertIn("Copyright (c) 2024 Laurenz Stampfl", text)
+
     def test_a_text_fetched_from_the_repository_fills_the_gap(self):
         text, = notices.license_texts(self.crate, "MPL-2.0", "https://github.com/pdeljanov/Symphonia", "apache")
         self.assertTrue(text.startswith("Mozilla Public License Version 2.0"))

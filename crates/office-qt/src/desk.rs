@@ -23,7 +23,8 @@ fn views() -> MutexGuard<'static, BTreeMap<i32, Arc<View>>> {
 }
 
 pub fn publish(document: i32, view: Arc<View>) {
-    views().insert(document, view);
+    let old = views().insert(document, view);
+    drop(old);
 }
 
 pub fn withdraw(document: i32) {

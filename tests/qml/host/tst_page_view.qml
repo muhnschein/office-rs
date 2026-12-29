@@ -16,7 +16,7 @@ Window {
         { x: 300, y: 180, colour: "#ffc7ce", what: "rent below the gap" },
         { gapHeight: 0, viewY: 60, x: 300, y: 20, colour: "#ffc7ce", what: "rent scrolled up" },
         { viewX: 150, viewY: 0, x: 500, y: 80, colour: "#ffffff", what: "total scrolled left" },
-        { page: 1, viewX: 0, x: 300, y: 50, colour: "#ffffff", what: "second sheet" }
+        { page: 1, viewX: 0, x: 300, y: 50, colour: "#ffffff", never: "#1f4e78", what: "second sheet" }
     ]
 
     function same(found, wanted, what) {
@@ -34,7 +34,10 @@ Window {
     }
 
     function judge(colour) {
-        if (Qt.colorEqual(colour, steps[step].colour))
+        var wanted = steps[step]
+        if (wanted.never)
+            same(Qt.colorEqual(colour, wanted.never), false, "sight of the first sheet on the " + wanted.what)
+        if (Qt.colorEqual(colour, wanted.colour))
             ++step
         if (step < steps.length)
             look()

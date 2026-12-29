@@ -14,7 +14,7 @@ Item {
     property var linesBetween
     readonly property real chunk: Math.max(1, (upright ? height : width) / 2)
     readonly property int first: Math.floor(view / chunk)
-    readonly property var lines: linesBetween ? linesBetween(first * chunk / zoom, (first + 3) * chunk / zoom) : []
+    readonly property var lines: linesBetween && zoom > 0 ? linesBetween(first * chunk / zoom, (first + 3) * chunk / zoom) : []
     property int most
 
     clip: true

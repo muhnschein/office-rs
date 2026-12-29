@@ -30,6 +30,7 @@ Item {
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
+        Find.same(body.title, "budget.xlsx", "title of the sheet")
         Find.same(letters.lines[1].name, "B", "second column")
         Find.same(numbers.lines[2].name, "3", "third row")
         Find.same(numbers.width < page.width / 4, true, "row numbers leave room for the sheet")
@@ -44,7 +45,15 @@ Item {
         Find.same(gap.content, "=B3+C3", "formula in the gap")
         body.hold((letters.lines[3].start + 5) * body.zoom, y)
         Find.same(body.held, undefined, "cell held after a second tap")
+        var grid = Find.named(body, "grid")
+        var motion = Find.named(body, "motion")
+        grid.contentY = 200
+        body.hold(x, y)
+        Find.same(motion.moving, true, "gap on its way open")
         body.show(1)
+        Find.same(motion.moving, false, "gap moving after another sheet was chosen")
+        Find.same(motion.reserved, 0, "room for the gap on another sheet")
+        Find.same(grid.contentY, 0, "scroll position on another sheet")
         Find.same(Find.named(body, "sheets").currentIndex, 1, "chosen sheet")
         body.hold(x, 5)
         Find.same(gap.content, "Square", "heading on the second sheet")
@@ -54,6 +63,10 @@ Item {
         Find.same(body.count, 3, "slides in the list")
         Find.same(body.headerItem.description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
+        var slide = Find.named(body, "slide")
+        Find.same(slide.height, slide.fullHeight, "drawn part of a slide in full sight")
+        body.contentY = 50
+        Find.same(slide.y + " " + slide.viewY + " " + (slide.fullHeight - slide.height), "50 50 50", "drawn part of a slide half out of sight")
     }
 
     function checkLocked(page, body) {

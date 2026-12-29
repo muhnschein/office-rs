@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use super::cell::PIXELS_PER_POINT;
+use super::cell::{wrap, PIXELS_PER_POINT};
 use super::ink::{opaque, translucent, Font, Ink, Line};
 use gridcraft_chart::{render_sparkline_vector, HAlign, Measure, Prim, VAlign};
 use gridcraft_engine::calc::evaluate;
@@ -190,7 +190,7 @@ pub fn paint_shape(ink: &mut Ink, book: &Workbook, shape: &Shape, rect: Rect) {
             paint_body(ink, book, shape, &path);
         }
         if !matches!(shape.kind, ShapeKind::Icon | ShapeKind::Ink | ShapeKind::Equation) {
-            paint_shape_text(ink, book, shape, rect);
+            ink.clipped(&rect, |ink| paint_shape_text(ink, book, shape, rect));
         }
     });
 }
@@ -234,9 +234,12 @@ fn paint_body(ink: &mut Ink, book: &Workbook, shape: &Shape, path: &BezPath) {
         .or(auto_line)
         .filter(|_| !shape.format.no_line)
     {
-        let width = shape.format.stroke_width_pt().unwrap_or(0.75) * PIXELS_PER_POINT;
-        ink.stroke(path, width, opaque(line));
+        ink.stroke(path, line_width(shape), opaque(line));
     }
+}
+
+pub fn line_width(shape: &Shape) -> f64 {
+    shape.format.stroke_width_pt().unwrap_or(0.75) * PIXELS_PER_POINT
 }
 
 fn paint_shape_text(ink: &mut Ink, book: &Workbook, shape: &Shape, rect: Rect) {
@@ -258,9 +261,11 @@ fn paint_shape_text(ink: &mut Ink, book: &Workbook, shape: &Shape, rect: Rect) {
         .text_color
         .and_then(|c| c.resolve(&book.theme))
         .unwrap_or(default);
-    let lines: Vec<Line> = text
-        .lines()
-        .map(|line| Line::set(line, &font, MOST_CHARACTERS))
+    let set = |line: &str| Line::set(line, &font, MOST_CHARACTERS);
+    let room = rect.width() - 2.0 * SHAPE_PADDING;
+    let lines: Vec<Line> = wrap(&text, room, |line| set(line).width)
+        .iter()
+        .map(|line| set(line))
         .collect();
     let height: f64 = lines.iter().map(Line::height).sum();
     let mut y = match format.anchor {

@@ -142,7 +142,7 @@ impl Session {
     pub fn open(path: &Path, limits: Limits) -> Result<Session, Failure> {
         let name = path
             .file_name()
-            .map(|name| name.to_string_lossy())
+            .map(std::ffi::OsStr::to_string_lossy)
             .unwrap_or_default();
         DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
         Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)

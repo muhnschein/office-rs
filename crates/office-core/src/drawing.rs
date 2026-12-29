@@ -112,6 +112,8 @@ impl<S: Clone> Wishes<S> {
         self.waiting.retain(|wish| wish.viewer != viewer);
         let started = |tile: &Tile| self.under_way.contains(&(viewer, stamp, *tile));
         let tiles: VecDeque<Tile> = tiles.into_iter().filter(|tile| !started(tile)).collect();
+        let to_start: usize = self.waiting.iter().map(|wish| wish.tiles.len()).sum();
+        self.under_way.reserve(to_start + tiles.len());
         if !tiles.is_empty() {
             self.waiting.push_back(Wish {
                 viewer,
@@ -240,6 +242,22 @@ mod tests {
         wishes.set(1, now, "a", vec![FIRST, SECOND]);
         assert_eq!(wishes.start_next().map(|task| task.tile), Some(FIRST));
         assert_eq!(wishes.start_next(), None);
+    }
+
+    #[test]
+    fn starting_a_tile_needs_no_new_memory() {
+        let mut wishes = Wishes::default();
+        let rows = |count: u32| {
+            (0..count)
+                .map(|row| Tile { column: 0, row })
+                .collect::<Vec<Tile>>()
+        };
+        wishes.set(1, stamp(1, 0, 1.0), "a", rows(100));
+        wishes.set(2, stamp(1, 0, 1.0), "b", rows(70));
+        let room = wishes.under_way.capacity();
+        assert!(room >= 170);
+        while wishes.start_next().is_some() {}
+        assert_eq!(wishes.under_way.capacity(), room);
     }
 
     #[test]

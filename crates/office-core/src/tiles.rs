@@ -296,6 +296,37 @@ mod tests {
     }
 
     #[test]
+    fn a_scrolled_window_shows_the_paper_below_the_gap() {
+        let gap = Gap {
+            at: 600.0,
+            height: 400.0,
+        };
+        let below = scene(Area::new(0.0, 1500.0, 500.0, 300.0), gap);
+        assert_eq!(
+            below.pieces(),
+            [Piece {
+                tile: tile(0, 2),
+                source: Area::new(0.0, 76.0, 500.0, 300.0),
+                target: Area::new(0.0, 0.0, 500.0, 300.0)
+            }]
+        );
+        assert_eq!(below.wanted(0.0), [tile(0, 2)]);
+        assert_eq!(
+            below.wanted(100.0),
+            [tile(0, 2), tile(1, 2), tile(0, 1), tile(1, 1)]
+        );
+    }
+
+    #[test]
+    fn a_tile_is_as_far_as_both_its_ways() {
+        let window = Area::new(600.0, 600.0, 100.0, 100.0);
+        assert_eq!(distance(&tile(0, 0).area(), &window), 88.0 + 88.0);
+        assert_eq!(distance(&tile(3, 0).area(), &window), 836.0 + 88.0);
+        assert_eq!(distance(&tile(2, 4).area(), &window), 324.0 + 1348.0);
+        assert_eq!(distance(&tile(1, 1).area(), &window), -1.0);
+    }
+
+    #[test]
     fn a_window_inside_the_gap_shows_no_paper() {
         let gap = Gap {
             at: 1000.0,

@@ -43,13 +43,21 @@ result "a crate with one keeps just that" "$(grep -c '^publish = false' "$checko
 result "a second run does nothing" "$(fetch)" ""
 
 echo two > "$checkout/text"
+echo new > "$checkout/added"
 result "an engine edited by hand stays as it is" "$(fetch)$(cat "$checkout/text")" two
-git -C "$checkout" diff > "$work/engines/patches/engine/0001-two.patch"
+touch "$work/engines/patches/engine/0000-empty.patch"
 fetch > /dev/null
 result "a new patch does not throw edits away" "$? $(cat "$checkout/text")" "1 two"
+rm "$work/engines/patches/engine/0000-empty.patch"
+git -C "$checkout" add -N .
+git -C "$checkout" diff > "$work/engines/patches/engine/0001-two.patch"
+result "edits can be saved after a refusal" "$(grep -c '^+two$\|^+new$' "$work/engines/patches/engine/0001-two.patch")" 2
+fetch > /dev/null
+result "a saved patch does not throw edits away either" "$? $(cat "$checkout/text")" "1 two"
 echo three > "$checkout/text"
 ENGINES_DISCARD=1 fetch > /dev/null
-result "a patch is applied to a fresh checkout" "$? $(cat "$checkout/text")" "0 two"
+result "a patch is applied to a fresh checkout" "$? $(cat "$checkout/text" "$checkout/added")" "0 two
+new"
 result "a saved patch leaves no edits" "$(git -C "$checkout" diff)" ""
 
 sed 's/^-one$/-gone/' "$work/engines/patches/engine/0001-two.patch" > "$work/engines/patches/engine/0002-stale.patch"

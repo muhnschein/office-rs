@@ -46,6 +46,7 @@ exceptions = [
     { crate = "icu_time", allow = ["Unicode-3.0"] },
     { crate = "jpeg-encoder", allow = ["IJG"] },
     { crate = "lebe", allow = ["BSD-3-Clause"] },
+    { crate = "libfuzzer-sys", allow = ["NCSA"] },
     { crate = "libloading", allow = ["ISC"] },
     { crate = "litemap", allow = ["Unicode-3.0"] },
     { crate = "potential_utf", allow = ["Unicode-3.0"] },

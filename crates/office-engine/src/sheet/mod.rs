@@ -9,17 +9,20 @@ use cell::{Cell, Look, Room};
 use gridcraft_chart::Prim;
 use gridcraft_engine::cf::CfCache;
 use gridcraft_engine::core::{col_to_letters, CellRef, RangeRef, Value, MAX_COLS, MAX_ROWS};
-use gridcraft_engine::model::{Anchor, LineIndex, Sheet, Visibility, Workbook};
+use gridcraft_engine::model::{Anchor, LineIndex, LineInfo, Shape, Sheet, Visibility, Workbook};
 use ink::{opaque, Ink};
 use kurbo::{Affine, Rect};
 use office_core::tiles::Area;
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use vello_cpu::Pixmap;
 
 const GRID_LINE: [u8; 3] = [0xD9; 3];
 const GRID_LINE_WIDTH: f64 = 0.5;
 const SPILL_REACH: u32 = 64;
+const BORDER_REACH: f64 = 2.0;
+const LEAST_SIZE: f32 = 1.0;
 const LEAST_COLUMNS: u32 = 26;
 const LEAST_ROWS: u32 = 60;
 const SPARE_COLUMNS: u32 = 4;
@@ -34,8 +37,8 @@ struct Axes {
 
 impl Axes {
     fn of(sheet: &Sheet) -> Axes {
-        let columns = LineIndex::new(&sheet.cols, sheet.default_col_width, MAX_COLS);
-        let rows = LineIndex::new(&sheet.rows, sheet.default_row_height, MAX_ROWS);
+        let columns = index(&sheet.cols, sheet.default_col_width, MAX_COLS);
+        let rows = index(&sheet.rows, sheet.default_row_height, MAX_ROWS);
         let end = sheet.used_range().map_or(CellRef::new(0, 0), |used| used.end);
         let mut axes = Axes {
             columns,
@@ -77,6 +80,23 @@ impl Axes {
             ),
         )
     }
+}
+
+fn too_thin(size: f32) -> bool {
+    size > 0.0 && size < LEAST_SIZE
+}
+
+fn index(custom: &BTreeMap<u32, LineInfo>, default: f32, most: u32) -> LineIndex {
+    let default = if too_thin(default) { LEAST_SIZE } else { default };
+    let mut custom = Cow::Borrowed(custom);
+    if custom.values().any(|line| line.size.is_some_and(too_thin)) {
+        for line in custom.to_mut().values_mut() {
+            line.size = line
+                .size
+                .map(|size| if too_thin(size) { LEAST_SIZE } else { size });
+        }
+    }
+    LineIndex::new(&custom, default, most)
 }
 
 fn anchors(sheet: &Sheet) -> impl Iterator<Item = &Anchor> {
@@ -247,24 +267,23 @@ impl BookView {
 
     fn paint_cells(&self, ink: &mut Ink, page: &Page, sheet: &Sheet, area: Rect) {
         let mut looks = self.take_looks(page.index);
-        let range = page.axes.seen(area);
-        let merges: Vec<RangeRef> = sheet
-            .merges
-            .iter()
-            .filter(|m| m.intersects(&range))
-            .copied()
-            .collect();
+        let range = page.axes.seen(area.inflate(BORDER_REACH, BORDER_REACH));
+        let near = merges_near(sheet, range);
         let mut cell = |range: RangeRef, merged: bool| Cell {
             at: range.start,
             rect: page.axes.rect(range),
             look: Look::of(&self.book, page.index, sheet, range.start, &mut looks),
             merged,
         };
-        let mut cells: Vec<Cell> = merges.iter().map(|merge| cell(*merge, true)).collect();
+        let mut cells: Vec<Cell> = near
+            .iter()
+            .filter(|merge| merge.intersects(&range))
+            .map(|merge| cell(*merge, true))
+            .collect();
         for row in page.axes.rows.visible(range.start.row, range.end.row) {
             for column in columns_with_ink(page, sheet, row, range) {
                 let at = CellRef::new(row, column);
-                if !merges.iter().any(|merge| merge.contains(at)) {
+                if !near.iter().any(|merge| merge.contains(at)) {
                     cells.push(cell(RangeRef::new(at, at), false));
                 }
             }
@@ -276,7 +295,7 @@ impl BookView {
         for cell in &cells {
             let value = sheet.value(cell.at);
             if !value.is_empty() {
-                let room = || room_beside(page, sheet, cell.at);
+                let room = || room_beside(page, sheet, &near, cell.at);
                 cell.paint_text(ink, &self.book, &value, self.characters, room);
             }
         }
@@ -313,7 +332,8 @@ impl BookView {
             }
         }
         for shape in &sheet.shapes {
-            if let Some(rect) = seen(&shape.anchor) {
+            let rect = axes.anchored(&shape.anchor);
+            if turned(shape, rect).overlaps(area) {
                 objects::paint_shape(ink, &self.book, shape, rect);
             }
         }
@@ -344,6 +364,27 @@ fn lines(index: &LineIndex, last: u32, from: f64, to: f64, name: impl Fn(u32) ->
         .collect()
 }
 
+fn merges_near(sheet: &Sheet, range: RangeRef) -> Vec<RangeRef> {
+    let reach = 2 * SPILL_REACH;
+    let wide = RangeRef::new(
+        CellRef::new(range.start.row, range.start.col.saturating_sub(reach)),
+        CellRef::new(range.end.row, range.end.col.saturating_add(reach)),
+    );
+    let near = sheet.merges.iter().filter(|merge| merge.intersects(&wide));
+    near.copied().collect()
+}
+
+fn turned(shape: &Shape, rect: Rect) -> Rect {
+    let turn = Affine::rotate_about(f64::from(shape.rotation).to_radians(), rect.center());
+    let edge = objects::line_width(shape);
+    let turned = turn.transform_rect_bbox(rect).inflate(edge, edge);
+    if turned.is_finite() {
+        turned
+    } else {
+        Rect::ZERO
+    }
+}
+
 fn columns_with_ink(page: &Page, sheet: &Sheet, row: u32, range: RangeRef) -> Vec<u32> {
     let (first, last) = (range.start.col, range.end.col);
     let filled = |from: u32, to: u32| {
@@ -364,11 +405,11 @@ fn columns_with_ink(page: &Page, sheet: &Sheet, row: u32, range: RangeRef) -> Ve
     columns
 }
 
-fn room_beside(page: &Page, sheet: &Sheet, at: CellRef) -> Room {
+fn room_beside(page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> Room {
     let taken = |column: u32| {
         let next = CellRef::new(at.row, column);
         sheet.value_ref(next).is_some_and(|value| *value != Value::Empty)
-            || sheet.merges.iter().any(|merge| merge.contains(next))
+            || merges.iter().any(|merge| merge.contains(next))
     };
     let end = (at.col + SPILL_REACH).min(page.axes.column_count);
     let right = (at.col + 1..end).find(|column| taken(*column)).unwrap_or(end);
@@ -382,3 +423,6 @@ fn room_beside(page: &Page, sheet: &Sheet, at: CellRef) -> Room {
         right: page.axes.columns.start(right),
     }
 }
+
+#[cfg(test)]
+mod tests;

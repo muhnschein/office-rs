@@ -5,7 +5,7 @@ import OfficeRs 1.0
 import "../document"
 
 Page {
-    id: page
+    id: documentPage
 
     property alias path: file.path
     property string fileName
@@ -56,15 +56,15 @@ Page {
     Document {
         id: file
 
-        layoutWidth: page.width / page.textZoom
+        layoutWidth: documentPage.width / documentPage.textZoom
     }
 
     SilicaFlickable {
         anchors.fill: parent
-        visible: !page.ready
+        visible: !documentPage.ready
 
         PageHeader {
-            title: page.fileName
+            title: documentPage.fileName
         }
         BusyLabel {
             objectName: "opening"
@@ -74,9 +74,9 @@ Page {
         }
         ViewPlaceholder {
             objectName: "problem"
-            enabled: page.failed
-            text: page.failed ? page.problem(file.problem) : ""
-            hintText: page.failed ? page.hint(file.problem) : ""
+            enabled: documentPage.failed
+            text: documentPage.failed ? documentPage.problem(file.problem) : ""
+            hintText: documentPage.failed ? documentPage.hint(file.problem) : ""
         }
     }
 
@@ -85,8 +85,8 @@ Page {
 
         TextBody {
             document: file
-            title: page.fileName
-            zoom: page.textZoom
+            title: documentPage.fileName
+            zoom: documentPage.textZoom
         }
     }
     Component {
@@ -94,8 +94,8 @@ Page {
 
         SheetBody {
             document: file
-            title: page.fileName
-            zoom: page.sheetZoom
+            title: documentPage.fileName
+            zoom: documentPage.sheetZoom
         }
     }
     Component {
@@ -103,7 +103,7 @@ Page {
 
         SlidesBody {
             document: file
-            title: page.fileName
+            title: documentPage.fileName
         }
     }
 
@@ -112,7 +112,7 @@ Page {
 
         objectName: "body"
         anchors.fill: parent
-        active: page.ready
+        active: documentPage.ready
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
     }
 }

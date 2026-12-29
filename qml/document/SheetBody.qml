@@ -34,7 +34,8 @@ Item {
     }
 
     function show(sheet) {
-        drop()
+        motion.reset()
+        held = undefined
         page = sheet
         grid.contentX = 0
         grid.contentY = 0
@@ -170,6 +171,8 @@ Item {
             seenY = contentY
         }
         onDraggingChanged: {
+            if (dragging)
+                locked = Flickable.HorizontalAndVerticalFlick
             startX = contentX
             startY = contentY
         }
@@ -222,6 +225,7 @@ Item {
     GapMotion {
         id: motion
 
+        objectName: "motion"
         flick: grid
         paperHeight: paper.fullHeight
     }

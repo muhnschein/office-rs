@@ -283,7 +283,7 @@ fn strokes(style: BorderStyle) -> &'static [(f64, f64)] {
     }
 }
 
-fn wrap(text: &str, room: f64, measure: impl Fn(&str) -> f64) -> Vec<String> {
+pub fn wrap(text: &str, room: f64, measure: impl Fn(&str) -> f64) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         let mut line = String::new();

@@ -6,9 +6,10 @@ engines=${ENGINES_DIR:-$root/engines}
 origin=${ENGINES_ORIGIN:-https://github.com/storytold}
 
 wanted() {
-    echo "$1 $2"
+    name=$1 commit=$2
+    echo "$name $commit"
     sha256sum < "$0"
-    for patch in "$engines/patches/$1"/*.patch; do
+    for patch in "$engines/patches/$name"/*.patch; do
         [ ! -f "$patch" ] || sha256sum < "$patch"
     done
 }
@@ -18,11 +19,9 @@ check_out() {
     if [ "$(cat "$dir/.git/office-rs" 2> /dev/null)" = "$(wanted "$name" "$commit")" ]; then
         return
     fi
-    if [ -d "$dir" ] && [ "${ENGINES_DISCARD:-}" != 1 ] && [ -f "$dir/.git/office-rs-tree" ]; then
-        if [ "$(tree_of "$dir")" != "$(cat "$dir/.git/office-rs-tree")" ]; then
-            echo "engines: $dir has edits of its own; save them as a patch, then run again with ENGINES_DISCARD=1" >&2
-            exit 1
-        fi
+    if [ "${ENGINES_DISCARD:-}" != 1 ] && edited "$dir"; then
+        echo "engines: $dir has edits of its own; save them as a patch, then run again with ENGINES_DISCARD=1" >&2
+        exit 1
     fi
     echo "engines: $name $commit"
     rm -rf "$dir"
@@ -38,15 +37,26 @@ check_out() {
 }
 
 mark_unpublished() {
-    git -C "$1" grep -l '^\[package\]$' -- '*Cargo.toml' | while IFS= read -r manifest; do
-        grep -q '^publish' "$1/$manifest" || sed -i 's/^\[package\]$/&\npublish = false/' "$1/$manifest"
+    checkout=$1
+    git -C "$checkout" grep -l '^\[package\]$' -- '*Cargo.toml' | while IFS= read -r manifest; do
+        manifest=$checkout/$manifest
+        grep -q '^publish' "$manifest" || sed -i 's/^\[package\]$/&\npublish = false/' "$manifest"
     done
-    git -C "$1" add -A
+    git -C "$checkout" add -A
+}
+
+edited() {
+    checkout=$1
+    [ -f "$checkout/.git/office-rs-tree" ] || return 1
+    [ "$(tree_of "$checkout")" != "$(cat "$checkout/.git/office-rs-tree")" ]
 }
 
 tree_of() {
-    git -C "$1" add -A
-    git -C "$1" write-tree
+    checkout=$1 staged=$1/.git/office-rs-index
+    cp "$checkout/.git/index" "$staged"
+    GIT_INDEX_FILE=$staged git -C "$checkout" add -A
+    GIT_INDEX_FILE=$staged git -C "$checkout" write-tree
+    rm "$staged"
 }
 
 mkdir -p "$engines/src"

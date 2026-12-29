@@ -19,15 +19,26 @@ SilicaListView {
         description: qsTrId("office-document-slides", body.document.pageCount)
     }
     delegate: Column {
+        id: slide
+
         width: body.width
 
-        Paper {
-            objectName: "slide"
+        Item {
             width: parent.width
-            height: fullHeight
-            document: body.document
-            page: index
-            zoom: body.zoom
+            height: paper.fullHeight
+
+            Paper {
+                id: paper
+
+                objectName: "slide"
+                y: Math.max(0, Math.min(fullHeight, Math.floor(body.contentY - slide.y)))
+                width: parent.width
+                height: Math.max(0, Math.min(fullHeight, Math.ceil(body.contentY + body.height - slide.y)) - y)
+                document: body.document
+                page: index
+                zoom: body.zoom
+                viewY: y
+            }
         }
         Label {
             x: Theme.horizontalPageMargin

@@ -51,7 +51,7 @@ def checkout_of(crate):
 
 
 def license_texts(crate, license_name, repository, apache):
-    files = license_files(crate) or license_files(checkout_of(crate)) or fetched_license(repository)
+    files = license_files(crate) or fetched_license(repository) or license_files(checkout_of(crate))
     if files:
         return [f.read_text(encoding="utf-8").strip() for f in files]
     header = copyright_header((crate / "src" / "lib.rs").read_text(encoding="utf-8"))

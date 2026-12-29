@@ -114,7 +114,8 @@ impl PageView {
         let wanted = scene.wanted(f64::from(TILE));
         self.tiles.keep(&wanted);
         painter.wish(self.viewer, stamp, view, self.tiles.missing(&wanted));
-        paper.keep(&wanted);
+        let held = |tile: &Tile| self.tiles.get_mut(*tile).is_some();
+        paper.keep(&wanted.iter().copied().filter(held).collect::<Vec<Tile>>());
         self.load(paper, &wanted);
         let pieces: Vec<(Tile, Area, Area)> = scene
             .pieces()

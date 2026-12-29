@@ -58,18 +58,20 @@ impl Paper {
     }
 
     pub fn put(&mut self, item: *mut c_void, tile: Tile, size: (u32, u32), pixels: &[u32]) {
-        let (node, key, (width, height)) = (self.node, key(tile), size);
-        if width == 0 || pixels.len() != width as usize * height as usize {
-            return;
-        }
+        let fits = pixels.len() == size.0 as usize * size.1 as usize;
+        let (width, height) = if fits { size } else { (0, 0) };
+        let (node, key) = (self.node, key(tile));
         let pixels = pixels.as_ptr();
         unsafe {
             cpp!([node as "OfficePaper *", item as "QQuickItem *", key as "quint64",
                   width as "int", height as "int", pixels as "const uchar *"] {
                 if (!item || !item->window())
                     return;
-                const QImage image = QImage(pixels, width, height, width * 4, QImage::Format_RGB32).copy();
-                QSGTexture *texture = item->window()->createTextureFromImage(image, QQuickWindow::TextureIsOpaque);
+                QSGTexture *texture = nullptr;
+                if (width > 0 && height > 0) {
+                    const QImage image = QImage(pixels, width, height, width * 4, QImage::Format_RGB32).copy();
+                    texture = item->window()->createTextureFromImage(image, QQuickWindow::TextureIsOpaque);
+                }
                 if (QSGTexture *old = node->tiles.value(key))
                     node->replaced << old;
                 if (texture)
@@ -130,8 +132,10 @@ impl Paper {
                 auto piece = static_cast<QSGSimpleTextureNode *>(node->childAtIndex(at));
                 if (!piece)
                     piece = new QSGSimpleTextureNode;
-                if (piece->texture() != texture)
+                if (piece->texture() != texture) {
                     piece->setTexture(texture);
+                    piece->markDirty(QSGNode::DirtyGeometry);
+                }
                 piece->setSourceRect(source);
                 piece->setRect(target);
                 if (!piece->parent())

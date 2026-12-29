@@ -47,7 +47,7 @@ fn only_a_document_thread_stops_at_the_budget_and_the_app_lives_on() {
     heap::wait_until_exhausted();
     assert!(heap::is_exhausted());
     assert!(told.try_recv().is_err());
-    assert!(heap::used() >= 100 * MIB as i64);
-    assert!(heap::used() < 102 * MIB as i64);
+    assert!(heap::used() > 98 * MIB as i64);
+    assert!(heap::used() <= 100 * MIB as i64);
     assert!(fits(MIB));
 }

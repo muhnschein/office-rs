@@ -10,7 +10,13 @@ fuzz_target!(|bytes: &[u8]| {
     let limits = Limits::for_memory(0);
     for name in ["a.docx", "a.xlsx", "a.pptx"] {
         if let Ok(view) = view_of(name, bytes, limits) {
-            view.paint(view.first_page(), 1.0, Tile { column: 0, row: 0 });
+            let page = view.first_page();
+            let (width, height) = view.page_size(page);
+            view.columns(page, width / 2.0, width / 2.0 + 1000.0);
+            view.rows(page, height / 2.0, height / 2.0 + 1000.0);
+            view.place(page, (width / 2.0, height / 2.0), (9.0, 9.0));
+            view.paint(page, 1.0, Tile { column: 0, row: 0 });
+            view.paint(page, 2.0, Tile { column: 1, row: 1 });
         }
     }
 });
