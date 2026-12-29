@@ -58,6 +58,7 @@ impl TextView {
 
     pub fn words(&self, page: usize, from: (f64, f64), to: (f64, f64)) -> Option<Place> {
         let (a, b) = (self.word(page, from)?, self.word(page, to)?);
+        let turned = a.0 > b.0;
         let start = if a.0 <= b.0 { a.0 } else { b.0 };
         let end = if a.1 >= b.1 { a.1 } else { b.1 };
         let rects = self.layout.selection_rects(&self.document, &start, &end, page);
@@ -69,6 +70,7 @@ impl TextView {
         (!areas.is_empty()).then(|| Place {
             text: self.text_between(&start, &end),
             areas,
+            turned,
             ..Place::default()
         })
     }
