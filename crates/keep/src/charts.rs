@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use std::collections::HashSet;
+
 use crate::package::Package;
 use crate::xml::{Edits, Id, Tree, ROOT};
 
@@ -6,18 +8,20 @@ use crate::xml::{Edits, Id, Tree, ROOT};
 struct Chart {
     plots: Vec<(String, usize)>,
     titles: Vec<String>,
+    orders: Vec<u64>,
     places: Vec<(usize, String)>,
     links: Vec<Id>,
 }
 
-fn read(tree: &Tree) -> Chart {
+fn read(tree: &Tree) -> Option<Chart> {
     let (mut out, mut series) = (Chart::default(), 0);
     for id in 0..tree.len() {
         let above = tree.parent(id);
         match tree.local(id) {
             "ser" => series += 1,
-            "title" => out.titles.extend(words(tree, id)),
-            "f" | "sqref" if tree.leaf_text(id).contains('!') => {
+            "title" => out.titles.push(words(tree, id)),
+            "order" => out.orders.push(tree.get(id, "val")?.parse().ok()?),
+            "f" | "sqref" if tree.is_leaf(id) && tree.leaf_text(id).contains('!') => {
                 let role = above.and_then(|up| tree.parent(up)).unwrap_or(ROOT);
                 let inside = std::iter::successors(above, |up| tree.parent(*up));
                 let own = inside.into_iter().any(|up| tree.local(up) == "ser");
@@ -32,22 +36,31 @@ fn read(tree: &Tree) -> Chart {
             _ => {}
         }
     }
-    out
+    Some(out)
 }
 
-fn words(tree: &Tree, title: Id) -> Option<String> {
-    let texts = tree.below(title).filter(|id| tree.local(*id) == "t");
-    let all: String = texts.map(|id| tree.leaf_text(id)).collect();
-    Some(all).filter(|all| !all.trim().is_empty())
+fn words(tree: &Tree, title: Id) -> String {
+    let texts = tree
+        .below(title)
+        .filter(|id| tree.local(*id) == "t" && tree.is_leaf(*id));
+    texts.map(|id| tree.leaf_text(id)).collect()
+}
+
+fn titled(ours: &Chart, theirs: &Chart) -> bool {
+    let both = ours.titles.iter().zip(&theirs.titles);
+    ours.titles.len() == theirs.titles.len()
+        && both
+            .into_iter()
+            .all(|(old, new)| old == new || old.trim().is_empty())
 }
 
 pub fn followed(o: &Tree, n: &Tree) -> Option<Edits> {
     if [o, n].iter().any(|tree| tree.local(ROOT) != "chartSpace") {
         return None;
     }
-    let (ours, theirs) = (read(o), read(n));
-    let named = ours.titles.iter().all(|title| theirs.titles.contains(title));
-    if !named || ours.plots != theirs.plots || ours.places != theirs.places {
+    let (ours, theirs) = (read(o)?, read(n)?);
+    let ordered = ours.orders == theirs.orders || ours.orders.is_sorted();
+    if !ordered || !titled(&ours, &theirs) || ours.plots != theirs.plots || ours.places != theirs.places {
         return None;
     }
     let both = ours.links.into_iter().zip(theirs.links);
@@ -57,6 +70,15 @@ pub fn followed(o: &Tree, n: &Tree) -> Option<Edits> {
             .map(|(i, j)| (o.inside(i), n.src()[n.inside(j)].to_string()))
             .collect(),
     )
+}
+
+pub fn untold(o: &Tree, b: &Tree) -> Vec<String> {
+    let places = |tree: &Tree| -> Vec<String> {
+        let own = (0..tree.len()).filter(|id| matches!(tree.local(*id), "f" | "sqref") && tree.is_leaf(*id));
+        own.map(|id| tree.leaf_text(id)).collect()
+    };
+    let known: HashSet<String> = places(b).into_iter().collect();
+    places(o).into_iter().filter(|at| !known.contains(at)).collect()
 }
 
 pub fn is_chart(package: &Package, part: &str) -> bool {
@@ -113,6 +135,20 @@ mod tests {
         assert!(moved(&titled("a", &round), &titled("a", &flat)).is_some());
         assert!(moved(&titled(" ", &round), &titled("a", &flat)).is_some());
         assert_eq!(moved(&titled("b", &round), &titled("a", &flat)), None);
+        let line = |orders: [u8; 2]| {
+            let own = |at: u8| format!("<ser><order val=\"{at}\"/><f>A!A{at}</f></ser>");
+            plot("pieChart", &orders.map(own).concat())
+        };
+        assert_eq!(
+            moved(&line([2, 5]), &line([0, 1])),
+            Some(
+                line([0, 1])
+                    .replace("val=\"0", "val=\"2")
+                    .replace("val=\"1", "val=\"5")
+            )
+        );
+        assert_eq!(moved(&line([5, 2]), &line([0, 1])), None);
+        assert_eq!(moved(&line([5, 2]), &line([5, 2])), Some(line([5, 2])));
     }
 
     #[test]
@@ -121,7 +157,8 @@ mod tests {
         let newer = "<ser><ext><full><sqref>A!B1</sqref></full></ext></ser>";
         assert_eq!(moved(&outside("A!A1"), ""), None);
         assert_eq!(moved(newer, "<ser/>"), None);
-        assert_eq!(moved(&outside("word"), ""), Some(outside("word")));
+        assert_eq!(moved(&outside("word"), &outside("else")), Some(outside("word")));
+        assert_eq!(moved("", &outside("word")), None);
         assert_eq!(moved(&outside("A!A1"), &outside("B!A1")), Some(outside("B!A1")));
         let first = format!("{}<ser/>", series("val", "A!A1"));
         assert_eq!(moved(&first, &format!("<ser/>{}", series("val", "B!A1"))), None);

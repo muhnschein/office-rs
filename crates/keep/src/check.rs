@@ -114,11 +114,14 @@ fn read(package: &Package, part: &str, looks: Option<&Looks>, pairing: Pairing) 
 fn same_rels(parts: &Parts, x: &str, y: &str) -> bool {
     let (x_rels, y_rels) = (parts.b.rels(x), parts.n.rels(y));
     let count = |rels: &[Rel]| rels.iter().filter(|r| !PROPERTIES.contains(&r.short())).count();
-    let shared: Vec<Rel> = parts
-        .pairs(x, y)
-        .into_iter()
-        .map(|(i, _)| x_rels[i].clone())
-        .collect();
+    let pairs = parts.pairs(x, y);
+    if pairs
+        .iter()
+        .any(|(i, j)| parts.leads_elsewhere(&x_rels[*i], &y_rels[*j]))
+    {
+        return false;
+    }
+    let shared: Vec<Rel> = pairs.into_iter().map(|(i, _)| x_rels[i].clone()).collect();
     count(&shared) == count(&x_rels) && count(&shared) == count(&y_rels)
 }
 

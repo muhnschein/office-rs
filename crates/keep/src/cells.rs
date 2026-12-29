@@ -96,7 +96,7 @@ pub fn settled(tree: &Tree, changed: &Changed) -> Result<Option<Tree>, Error> {
     }
     edits.reverse();
     if changed.rules {
-        split_rules(tree, &mut edits);
+        split_rules(tree, &mut edits)?;
     }
     if changed.choices {
         clear_choices(tree, &mut edits);
@@ -127,7 +127,10 @@ fn clear_choices(tree: &Tree, edits: &mut Edits) {
     );
 }
 
-fn split_rules(tree: &Tree, edits: &mut Edits) {
+const COPIES: usize = 1 << 20;
+
+fn split_rules(tree: &Tree, edits: &mut Edits) -> Result<(), Error> {
+    let mut left = tree.src().len().saturating_mul(8).max(COPIES);
     for group in tree
         .kids(ROOT)
         .filter(|k| tree.local(*k) == "conditionalFormatting")
@@ -135,10 +138,12 @@ fn split_rules(tree: &Tree, edits: &mut Edits) {
         let open = &tree.src()[tree.open(group)];
         let close = format!("</{}>", tree.qname(group));
         for rule in tree.kids(group).filter(|k| tree.local(*k) == "cfRule").skip(1) {
+            left = left.checked_sub(open.len()).ok_or(Error::TooLarge)?;
             let at = tree.whole(rule).start;
             edits.push((at..at, format!("{close}{open}")));
         }
     }
+    Ok(())
 }
 
 const BLOCK_LEVEL: &[&str] = &[

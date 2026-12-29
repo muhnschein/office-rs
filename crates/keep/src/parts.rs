@@ -376,13 +376,19 @@ impl<'p, 'a> Parts<'p, 'a> {
         }
     }
 
+    pub fn leads_elsewhere(&self, old: &Rel, new: &Rel) -> bool {
+        let (Some(old), Some(new)) = (&old.part, &new.part) else {
+            return false;
+        };
+        let home = self.b_of_n.get(new);
+        home.is_some_and(|home| home != old) && self.n.has(new) && self.b.print(old) != self.n.print(new)
+    }
+
     pub fn crossed(&self, b: &str, n: &str) -> bool {
         let (x, y) = (self.b.rels(b), self.n.rels(n));
         let pairs = self.pairs(b, n);
-        let shared = x
-            .iter()
-            .filter(|r| y.iter().any(|other| other.id == r.id))
-            .count();
+        let theirs: HashSet<&String> = y.iter().map(|r| &r.id).collect();
+        let shared = x.iter().filter(|r| theirs.contains(&r.id)).count();
         shared != pairs.len() || pairs.into_iter().any(|(i, j)| x[i].id != y[j].id)
     }
 
@@ -498,8 +504,7 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     fn fill_only(&mut self, o_part: &str, rel: &Rel, n_part: &str) -> Result<(), Error> {
-        let paired = self.b_of_n.get(n_part).cloned().and_then(|b| self.original(&b));
-        if paired.is_some() || self.copied.contains_key(n_part) || !SINGLE.contains(&rel.short()) {
+        if self.settled(n_part).is_some() || !SINGLE.contains(&rel.short()) {
             return Ok(());
         }
         let own = self
@@ -515,14 +520,14 @@ impl<'p, 'a> Parts<'p, 'a> {
             .map(drop)
     }
 
+    fn settled(&mut self, n_part: &str) -> Option<String> {
+        let paired = self.b_of_n.get(n_part).cloned().and_then(|b| self.original(&b));
+        paired.or_else(|| self.copied.get(n_part).cloned())
+    }
+
     fn home(&mut self, n_part: &str) -> Result<String, Error> {
-        if let Some(b) = self.b_of_n.get(n_part).cloned() {
-            if let Some(o) = self.original(&b) {
-                return Ok(o);
-            }
-        }
-        if let Some(known) = self.copied.get(n_part) {
-            return Ok(known.clone());
+        if let Some(known) = self.settled(n_part) {
+            return Ok(known);
         }
         let written = self.free_name(self.n.written_name(n_part));
         self.install(n_part, written)
@@ -624,9 +629,10 @@ impl<'p, 'a> Parts<'p, 'a> {
             .or_else(|_| Tree::parse(RELS_ROOT.into()))?;
         let mut edits = Vec::new();
         let mut known = HashSet::new();
+        let left: HashSet<&String> = rels.iter().map(|r| &r.id).collect();
         for k in tree.kids(ROOT) {
             let id = tree.get(k, "Id").unwrap_or_default().into_owned();
-            if !rels.iter().any(|r| r.id == id) {
+            if !left.contains(&id) {
                 edits.push((tree.whole(k), String::new()));
             }
             known.insert(id);

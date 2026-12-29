@@ -70,6 +70,22 @@ pub fn relocated(tree: &Tree, old: &[Sheet], new: &[Sheet]) -> Result<Option<Tre
     Tree::parse(splice(tree.src(), edits)?.into_bytes()).map(Some)
 }
 
+pub fn unfiltered(book: &Tree, places: &[usize]) -> Edits {
+    let Some(list) = book.kid(ROOT, "definedNames") else {
+        return Edits::new();
+    };
+    let old = |id: &Id| {
+        let at = book.get(*id, "localSheetId").and_then(|at| at.parse().ok());
+        book.get(*id, "name").as_deref() == Some(FILTER) && at.is_some_and(|at| places.contains(&at))
+    };
+    let mut gone: Vec<Id> = book.kids(list).filter(old).collect();
+    if gone.len() == book.kids(list).count() {
+        gone = vec![list];
+    }
+    let all = gone.into_iter().map(|id| (book.whole(id), String::new()));
+    all.collect()
+}
+
 fn main_rules(tree: &Tree) -> HashMap<String, Id> {
     let groups = tree
         .kids(ROOT)
@@ -466,6 +482,26 @@ mod tests {
 
     fn parsed(source: &str) -> Tree {
         Tree::parse(source.into()).unwrap_or_else(|_| unreachable!("{source}"))
+    }
+
+    #[test]
+    fn only_the_filter_names_of_the_given_sheets_go() {
+        let name = |name: &str, at: u8| {
+            format!("<definedName name=\"{name}\" localSheetId=\"{at}\">A!A1</definedName>")
+        };
+        let left = |all: &[String]| {
+            let source = format!(
+                "<workbook><definedNames>{}</definedNames></workbook>",
+                all.concat()
+            );
+            let tree = Tree::parse(source.into()).unwrap_or_else(|_| unreachable!());
+            splice(tree.src(), unfiltered(&tree, &[1])).unwrap_or_default()
+        };
+        let (area, other, own) = (name("Area", 1), name(FILTER, 0), name(FILTER, 1));
+        let wanted = left(&[area.clone(), other.clone()]);
+        assert!(wanted.contains(&area) && wanted.contains(&other));
+        assert_eq!(left(&[area, other, own.clone()]), wanted);
+        assert_eq!(left(&[own]), "<workbook></workbook>");
     }
 
     #[test]

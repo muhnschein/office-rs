@@ -30,13 +30,15 @@ part_of() {
 }
 
 save_seed() {
-    kind=$1 document=$2 main=$3 second=$4 styles=$5 strings=$6
+    kind=$1 document=$2 main=$3 second=$4 styles=$5 strings=$6 chart=$7
     printf '%s' "$kind"
     for change in 's/^//' 's/^//' 's/>\([[:alnum:]]\)/>X\1/'; do
         part_of "$document" "$main" | sed "$change"
         part_of "$document" "$second" | sed "$change"
         part_of "$document" "$styles"
         part_of "$document" "$strings" | sed "$change"
+        printf '%s' "$chart" | sed "$change"
+        printf '\0'
         printf '\0'
     done
 }
@@ -44,10 +46,11 @@ save_seed() {
 seeds() {
     mkdir -p fuzz/seeds/open fuzz/seeds/save
     cp tests/documents/* fuzz/seeds/open/
-    save_seed 0 tests/documents/pictures.docx word/document.xml "" "" "" > fuzz/seeds/save/pictures
+    save_seed 0 tests/documents/pictures.docx word/document.xml "" "" "" "" > fuzz/seeds/save/pictures
     save_seed 1 tests/documents/budget.xlsx xl/workbook.xml xl/worksheets/sheet1.xml xl/styles.xml "" \
+        "<chartSpace><ser><val><ref><f>A!A1</f></ref></val></ser></chartSpace>" \
         > fuzz/seeds/save/budget
-    save_seed 2 tests/documents/talk.pptx ppt/presentation.xml ppt/slides/slide1.xml "" "" > fuzz/seeds/save/talk
+    save_seed 2 tests/documents/talk.pptx ppt/presentation.xml ppt/slides/slide1.xml "" "" "" > fuzz/seeds/save/talk
     for document in tests/documents/*; do
         [ "$(wc -c < "$document")" -gt "$save_most" ] || cp "$document" fuzz/seeds/save/
     done

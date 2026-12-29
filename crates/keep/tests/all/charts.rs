@@ -3,12 +3,12 @@ use crate::common::*;
 use crate::sheets::*;
 use keep::{How, Kind};
 
-const CHART: &str = "xl/charts/chart1.xml";
+pub const CHART: &str = "xl/charts/chart1.xml";
 const CHART_RELS: &str = "xl/charts/_rels/chart1.xml.rels";
 const COLORS: &str = "xl/charts/colors1.xml";
-const C: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+pub const C: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
-fn chart(looks: &str, title: &str, places: (&str, &str)) -> String {
+pub fn chart(looks: &str, title: &str, places: (&str, &str)) -> String {
     let (name, values) = places;
     format!(
         "<c:chartSpace xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:chart>{title}<c:plotArea><c:barChart>\
@@ -17,15 +17,15 @@ fn chart(looks: &str, title: &str, places: (&str, &str)) -> String {
     )
 }
 
-fn title(words: &str) -> String {
+pub fn title(words: &str) -> String {
     format!("<c:title><c:tx><c:rich><a:p><a:r><a:t>{words}</a:t></a:r></a:p></c:rich></c:tx></c:title>")
 }
 
 const LOOKS: &str = "<c:spPr><a:gradFill/></c:spPr>";
-const BEFORE: (&str, &str) = ("One!$A$1", "One!$A$2:$A$3");
+pub const BEFORE: (&str, &str) = ("One!$A$1", "One!$A$2:$A$3");
 const AFTER: (&str, &str) = ("'It''s'!$A$1", "'It''s'!$A$2:$A$3");
 
-fn drawn(chart: &str) -> Parts {
+pub fn drawn(chart: &str) -> Parts {
     let mut parts = book(&row(1, &number("A1", 1)), "<drawing r:id=\"rId1\"/>");
     let mut add = |name: &str, text: &str| put(&mut parts, name, text);
     add(

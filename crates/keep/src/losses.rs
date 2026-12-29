@@ -176,17 +176,21 @@ enum Missing {
     Ignored,
 }
 
+const HOLDERS: &[&str] = &["drawing", "vmlDrawing"];
+
 fn below_kept(package: &Package, other: &Package) -> HashSet<String> {
     let mut homes: Vec<String> = package.reach().into_keys().filter(|p| other.has(p)).collect();
     homes.push(String::new());
-    let linked = |home: &String| {
-        package
-            .rels(home)
-            .iter()
-            .filter_map(|r| r.part.clone())
-            .collect::<Vec<_>>()
-    };
-    homes.iter().flat_map(linked).collect()
+    let mut out = HashSet::new();
+    while let Some(home) = homes.pop() {
+        for rel in package.rels(&home).iter() {
+            let Some(part) = &rel.part else { continue };
+            if out.insert(part.clone()) && !other.has(part) && HOLDERS.contains(&rel.short()) {
+                homes.push(part.clone());
+            }
+        }
+    }
+    out
 }
 
 fn measure(package: &Package, other: &Package, sign: i64, missing: Missing, facts: &mut Facts) {
@@ -207,7 +211,7 @@ fn measure(package: &Package, other: &Package, sign: i64, missing: Missing, fact
         {
             *facts.entry(kind).or_default() += sign;
         }
-        if !gone && read(&part, &short) {
+        if (!gone || HOLDERS.contains(&short.as_str())) && read(&part, &short) {
             count_part(package, &part, short == "worksheet", sign, facts);
         }
     }
@@ -227,7 +231,6 @@ fn gone(from: &Package, to: &Package, missing: Missing) -> Facts {
     measure(to, from, -1, Missing::Counts, &mut facts);
     let turned = facts.get(&Kind::Links).copied().unwrap_or(0).min(0);
     facts.entry(Kind::Fields).and_modify(|fields| *fields += turned);
-    facts.retain(|_, count| *count > 0);
     facts
 }
 
@@ -236,9 +239,12 @@ fn chart_sheets(package: &Package) -> usize {
     all.filter(|kind| kind == "chartsheet").count()
 }
 
-fn wish(baseline: &Package, edited: &Package) -> (Facts, usize) {
+fn wish(baseline: &Package, edited: &Package, missing: Missing) -> (Facts, usize) {
     let mut facts = gone(baseline, edited, Missing::Counts);
     facts.remove(&Kind::Unknown);
+    if missing == Missing::Ignored {
+        facts.retain(|_, count| *count > 0);
+    }
     (facts, chart_sheets(baseline).saturating_sub(chart_sheets(edited)))
 }
 
@@ -261,21 +267,25 @@ pub fn lost(
     let (Ok(o), Ok(m)) = (Package::open(original, most), Package::open(result, most)) else {
         return unknown;
     };
-    let opened = baseline.map(|bytes| Package::open(bytes, most));
-    let (wanted, sheets) = match (opened, Package::open(edited, most)) {
-        (Some(Ok(b)), Ok(n)) => wish(&b, &n),
-        _ => (Facts::new(), 0),
-    };
     let missing = match how {
         How::EngineOnly => Missing::Counts,
         How::PartsReplaced => Missing::CountsBelowKept,
         _ => Missing::Ignored,
     };
-    let left = |(kind, count): (Kind, i64)| {
-        let count = usize::try_from(count - wanted.get(&kind).copied().unwrap_or(0)).ok()?;
-        Some((kind, count))
+    let opened = baseline.map(|bytes| Package::open(bytes, most));
+    let (wanted, sheets) = match (opened, Package::open(edited, most)) {
+        (Some(Ok(b)), Ok(n)) => wish(&b, &n, missing),
+        _ => (Facts::new(), 0),
     };
-    let mut counts: BTreeMap<Kind, usize> = gone(&o, &m, missing).into_iter().filter_map(left).collect();
+    let mut facts = gone(&o, &m, missing);
+    for (kind, count) in wanted {
+        *facts.entry(kind).or_default() -= count;
+    }
+    if o.hides_links() {
+        *facts.entry(Kind::Unknown).or_default() += 1;
+    }
+    let left = |(kind, count): (Kind, i64)| Some((kind, usize::try_from(count).ok()?));
+    let mut counts: BTreeMap<Kind, usize> = facts.into_iter().filter_map(left).collect();
     *counts.entry(Kind::Charts).or_default() += sheets;
     counts.retain(|_, count| *count > 0);
     let mut out: Vec<Loss> = counts
@@ -367,7 +377,7 @@ mod tests {
         let body = |inside: &[&str]| format!("<body>{}</body>", inside.concat());
         let fields = |from: &[&str], to: &[&str]| {
             let facts = missing(&body(from), &body(to));
-            facts.get(&Kind::Fields).copied()
+            facts.get(&Kind::Fields).copied().filter(|left| *left > 0)
         };
         assert_eq!(fields(&[field], &[]), Some(1));
         assert_eq!(fields(&[field], &[link]), None);

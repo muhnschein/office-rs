@@ -62,6 +62,20 @@ fn a_new_number_format_gets_the_next_free_number() {
     wanted(u64::from(u32::MAX), 164);
 }
 
+#[test]
+fn looks_that_differ_only_in_a_number_format_or_a_style_are_two() {
+    let two = |first: &str, second: &str| format!("{first}{second}");
+    let codes = formats(&[(170, "0.0"), (171, "0.00")]);
+    let numbers = stylesheet(&codes, FONT, &two(&look(170, 0), &look(171, 0)), "");
+    let styled = two(&look(0, 0), &look(0, 0).replace("xfId=\"0\"", "xfId=\"1\""));
+    let names = "<cellStyle name=\"Good\" xfId=\"1\"/></cellStyles>";
+    let styles = stylesheet("", FONT, &styled, "").replace("</cellStyles>", names);
+    for styles in [numbers, styles] {
+        let edit = |parts: &mut Parts| put(parts, SHEET1, &sheet(&row(1, &dated("A1", 1)), ""));
+        weaves(&Engine::default(), &with_looks(&styles), edit, edit);
+    }
+}
+
 fn ruled(number: u64) -> String {
     let own = format!("<dxf><numFmt numFmtId=\"{number}\" formatCode=\"0.0\"/></dxf>");
     format!("<dxfs count=\"1\">{own}</dxfs>")

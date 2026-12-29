@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::align::align;
@@ -20,7 +20,10 @@ const HOLDERS: &[&str] = &[
     "fldSimple",
     "customXml",
 ];
+const LONGEST: usize = 1 << 19;
 const PROPERTIES: &[&str] = &["pPr", "endParaRPr", "smartTagPr", "customXmlPr"];
+const FRONT: &[&str] = &["pPr", "smartTagPr", "customXmlPr"];
+const BACK: &[&str] = &["endParaRPr"];
 const MARKS: &[&str] = &[
     "proofErr",
     "bookmarkStart",
@@ -118,6 +121,19 @@ fn sort_of(tree: &Tree, item: Id) -> u64 {
         kind.filter(|k| k != "textWrapping"),
         comment(tree, item),
     ))
+}
+
+pub fn closings(tree: &Tree) -> HashMap<Id, String> {
+    let (mut names, mut out) = (HashMap::new(), HashMap::new());
+    for id in 0..tree.len() {
+        let own = |name| tree.get(id, name).unwrap_or_default().into_owned();
+        match tree.local(id) {
+            "bookmarkStart" => drop(names.insert(own("id"), own("name"))),
+            "bookmarkEnd" => out.extend(names.get(&own("id")).map(|name| (id, name.clone()))),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn line(tree: &Tree, parent: Id, open: bool, meaning: &dyn Fn(Id) -> u64) -> Line {
@@ -358,15 +374,23 @@ impl Weave<'_> {
             return Ok(false);
         }
         let wrapped = self.b.kids(b).any(|k| WRAPPERS.contains(&self.b.local(k)));
+        if self.o.whole(o).len().max(self.n.whole(n).len()) > LONGEST {
+            return Err(Error::Conflict);
+        }
         let ours = line(self.o, o, !wrapped, &|_| 0);
-        let old = line(self.b, b, false, &|id| self.meaning_b(id));
-        let new = line(self.n, n, false, &|id| self.meaning_n(id));
+        let old = line(self.b, b, false, &|id| {
+            hash_of((self.meaning_b(id), self.ends[0].get(&id)))
+        });
+        let new = line(self.n, n, false, &|id| {
+            hash_of((self.meaning_n(id), self.ends[1].get(&id)))
+        });
         let (o_of_b, whole) = follow(&ours.tokens, &old.tokens);
         let hunks = hunks(&old.tokens, &new.tokens);
         let lost = |(b, _): &Hunk| !located(&old.tokens, &o_of_b, b.start, b.end);
         if !whole && hunks.iter().any(lost) {
             return Err(Error::Conflict);
         }
+        self.properties(o, b, n, FRONT)?;
         if !hunks.is_empty() {
             let mut spare = self.spare(&ours, &old, &o_of_b, &hunks);
             let mut patches = Vec::new();
@@ -382,7 +406,7 @@ impl Weave<'_> {
             }
             self.rebuild(o, &ours, &o_of_b, patches);
         }
-        self.properties(o, b, n)?;
+        self.properties(o, b, n, BACK)?;
         Ok(true)
     }
 
@@ -566,8 +590,8 @@ impl Weave<'_> {
         })
     }
 
-    fn properties(&mut self, o: Id, b: Id, n: Id) -> Result<(), Error> {
-        for name in PROPERTIES {
+    fn properties(&mut self, o: Id, b: Id, n: Id, names: &[&str]) -> Result<(), Error> {
+        for name in names {
             let (ours, old, new) = (self.o.kid(o, name), self.b.kid(b, name), self.n.kid(n, name));
             match (ours, old, new) {
                 (Some(ours), Some(_), None) => self.delete(ours),

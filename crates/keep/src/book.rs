@@ -56,6 +56,8 @@ struct Sheetful {
     entries: Vec<Id>,
     formats: HashMap<usize, Id>,
     names: HashMap<usize, Id>,
+    codes: HashMap<usize, u64>,
+    titles: HashMap<usize, u64>,
 }
 
 impl Sheetful {
@@ -72,9 +74,13 @@ impl Sheetful {
             entries,
             formats: HashMap::new(),
             names: HashMap::new(),
+            codes: HashMap::new(),
+            titles: HashMap::new(),
         };
         out.formats = out.numbered("numFmts", "numFmtId");
         out.names = out.numbered("cellStyles", "xfId");
+        out.codes = out.hashed(&out.formats, "formatCode");
+        out.titles = out.hashed(&out.names, "name");
         Ok(out)
     }
 
@@ -107,9 +113,12 @@ impl Sheetful {
         Some(self.styles.as_ref()?.get(own, "formatCode")?.into_owned())
     }
 
-    fn style_name(&self, xf: usize) -> Option<String> {
-        let own = *self.names.get(&xf)?;
-        Some(self.styles.as_ref()?.get(own, "name")?.into_owned())
+    fn hashed(&self, all: &HashMap<usize, Id>, name: &str) -> HashMap<usize, u64> {
+        let hash = |(number, id): (&usize, &Id)| {
+            let value = self.styles.as_ref()?.get(*id, name)?;
+            Some((*number, hash_of(value)))
+        };
+        all.iter().filter_map(hash).collect()
     }
 
     fn looks(&self) -> Looks {
@@ -132,8 +141,8 @@ impl Sheetful {
             hash_of((
                 own,
                 number.min(164),
-                self.format_code(number),
-                self.number(*id, "xfId").and_then(|x| self.style_name(x)),
+                self.codes.get(&number),
+                self.number(*id, "xfId").and_then(|x| self.titles.get(&x)),
                 rest,
             ))
         };

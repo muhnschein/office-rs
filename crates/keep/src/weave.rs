@@ -6,6 +6,7 @@ use std::ops::Range;
 use crate::align::{align, likeness};
 use crate::book::index;
 use crate::ids::{linked, on_sheet, renumbered, space, Space};
+use crate::inline::closings;
 use crate::order::{identity, position, Place, WHOLE, WORD};
 use crate::xml::{hash_of, splice, Attr, Edits, Id, Meaning, Tree, ROOT};
 use crate::Error;
@@ -39,6 +40,7 @@ pub struct Weave<'t> {
     fill: BTreeMap<Id, String>,
     moved: HashMap<u64, Vec<(u32, Id)>>,
     turns: [Vec<u32>; 2],
+    pub ends: [HashMap<Id, String>; 2],
     root: BTreeMap<String, String>,
     pub coarse: bool,
     copies: Option<HashSet<u64>>,
@@ -161,6 +163,8 @@ fn anchored(tree: &Tree, id: Id) -> Option<u64> {
 }
 
 const RULERS: &[(&str, &str)] = &[
+    ("w", "code"),
+    ("h", "code"),
     ("val", "themeColor themeTint themeShade"),
     ("color", "themeColor themeTint themeShade"),
     ("fill", "themeFill themeFillTint themeFillShade"),
@@ -347,6 +351,7 @@ impl<'t> Weave<'t> {
         let (hb, hn) = (b.hashes(b_means), n.hashes(n_means));
         Weave {
             turns: [turns(b, &hb), turns(n, &hn)],
+            ends: [closings(b), closings(n)],
             hb,
             hn,
             text_o: texts(o),
@@ -1442,6 +1447,36 @@ mod tests {
 
     fn para(text: &str) -> String {
         format!("<x:p><x:t>{text}</x:t></x:p>")
+    }
+
+    #[test]
+    fn only_what_is_surely_the_same_comes_back_elsewhere() {
+        let comes_back = |o: &str, b: &str, coarse: bool| {
+            between(WORD, o, b, |weave| {
+                weave.coarse = coarse;
+                weave.remember(1, 1, 0);
+                weave.reused(ROOT, 1) == Some(1)
+            })
+        };
+        let unseen = "<x:p unseen=\"1\" val=\"1\"><x:t>a</x:t></x:p>";
+        let read = "<x:p val=\"1\"><x:t>a</x:t></x:p>";
+        assert!(comes_back(unseen, read, false));
+        assert!(!comes_back(unseen, read, true));
+        assert!(!comes_back(&unseen.replace(">a<", ">b<"), read, false));
+        assert!(!comes_back(
+            &unseen.replace(" val=\"1\"", " val=\"2\""),
+            read,
+            false
+        ));
+        assert!(!comes_back(&unseen.replace("x:p", "x:tbl"), read, false));
+        let whole = |coarse: bool| {
+            between(WORD, "<x:tblGrid/>", "<x:tblGrid/>", |weave| {
+                weave.coarse = coarse;
+                weave.remember(1, 1, 0);
+                weave.reused(1, 1)
+            })
+        };
+        assert_eq!((whole(false), whole(true)), (None, None));
     }
 
     #[test]
