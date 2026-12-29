@@ -36,14 +36,21 @@ pub(crate) enum Content {
 pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
+    pub laid_out_for: Option<f64>,
     content: Content,
 }
 
 impl View {
-    pub(crate) fn new(revision: u64, stamp: Option<Stamp>, content: Content) -> View {
+    pub(crate) fn new(
+        revision: u64,
+        stamp: Option<Stamp>,
+        laid_out_for: Option<f64>,
+        content: Content,
+    ) -> View {
         View {
             revision,
             stamp,
+            laid_out_for,
             content,
         }
     }

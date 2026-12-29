@@ -196,7 +196,9 @@ impl Document {
     }
 
     fn awaits_layout(&self) -> bool {
-        (self.pageWidth(0) - self.layoutWidth).abs() > SAME_WIDTH
+        desk::view(self.number)
+            .and_then(|view| view.laid_out_for)
+            .is_some_and(|width| (width - self.layoutWidth).abs() > SAME_WIDTH)
     }
 
     fn find(&self, spot: &Spot) -> QVariantMap {

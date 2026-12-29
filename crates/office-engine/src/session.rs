@@ -213,7 +213,11 @@ impl Session {
                 Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
             }
         };
-        Ok(View::new(self.revision, self.stamp, content))
+        let laid_out_for = match &self.open {
+            Open::Text(session) => Some(f64::from(session.view.web_width)),
+            Open::Book(_) | Open::Slides(_) => None,
+        };
+        Ok(View::new(self.revision, self.stamp, laid_out_for, content))
     }
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
