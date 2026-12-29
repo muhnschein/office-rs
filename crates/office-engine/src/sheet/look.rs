@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use gridcraft_engine::cf::CfCache;
-use gridcraft_engine::core::CellRef;
-use gridcraft_engine::model::{Color, PatternType, Sheet, Style, Workbook};
+use super::fills::{Bar, Texture};
+use super::icons::Icon;
+use gridcraft_engine::cf::{CfCache, CfLook};
+use gridcraft_engine::core::{CellRef, Value};
+use gridcraft_engine::model::{Color, Font, PatternType, Sheet, Style, Underline, Workbook};
 
 pub struct Look {
     pub style: Style,
     pub fill: Option<[u8; 3]>,
-    pub bar: Option<(f32, [u8; 3])>,
+    pub texture: Option<Texture>,
+    pub bar: Option<Bar>,
+    pub icon: Option<Icon>,
     pub hide_value: bool,
 }
 
@@ -19,44 +23,62 @@ impl Look {
             }
             None => book.styles.get(sheet.style_id(at)).clone(),
         };
-        let conditional = cache.look(book, index, at);
-        if let Some(extra) = conditional.as_ref().and_then(|look| look.style.as_ref()) {
+        let conditional = cache.look(book, index, at).unwrap_or_default();
+        if let Some(extra) = &conditional.style {
             overlay(&mut style, extra);
         }
-        let scale = conditional.as_ref().and_then(|look| look.scale_fill);
+        let texture = Texture::of(&style.fill, &book.theme).filter(|_| conditional.scale_fill.is_none());
         Look {
-            fill: scale.or_else(|| fill_colour(&style, book)),
-            bar: conditional
-                .as_ref()
-                .and_then(|look| look.bar)
-                .map(|(part, colour, _)| (part, colour)),
-            hide_value: conditional.is_some_and(|look| look.hide_value),
+            fill: conditional
+                .scale_fill
+                .or_else(|| super::fills::colour(&style.fill, &book.theme)),
+            texture,
+            bar: Bar::of(&conditional),
+            hide_value: conditional.hide_value || hidden_zero(sheet, at),
+            icon: icon(conditional),
             style,
         }
     }
+}
+
+fn icon(conditional: CfLook) -> Option<Icon> {
+    conditional.icon.map(|(set, index)| Icon { set, index })
+}
+
+fn hidden_zero(sheet: &Sheet, at: CellRef) -> bool {
+    !sheet.show_zeros && matches!(sheet.value_ref(at), Some(Value::Number(number)) if *number == 0.0)
 }
 
 fn overlay(style: &mut Style, extra: &Style) {
     if extra.fill.pattern != PatternType::None {
         style.fill = extra.fill;
     }
-    if extra.font.color != Color::Auto {
-        style.font.color = extra.font.color;
+    if extra.num_fmt.as_str() != "General" {
+        style.num_fmt = extra.num_fmt.clone();
     }
-    style.font.bold |= extra.font.bold;
-    style.font.italic |= extra.font.italic;
+    overlay_font(&mut style.font, extra);
+    let (own, stated) = (&mut style.borders, &extra.borders);
+    for (line, stated) in [
+        (&mut own.left, stated.left),
+        (&mut own.right, stated.right),
+        (&mut own.top, stated.top),
+        (&mut own.bottom, stated.bottom),
+    ] {
+        if !stated.is_none() {
+            *line = stated;
+        }
+    }
 }
 
-fn fill_colour(style: &Style, book: &Workbook) -> Option<[u8; 3]> {
-    let front = style.fill.fg.resolve(&book.theme);
-    match style.fill.pattern {
-        PatternType::None => None,
-        PatternType::Solid => front,
-        _ => {
-            let front = front.unwrap_or([0; 3]);
-            let back = style.fill.bg.resolve(&book.theme).unwrap_or([255; 3]);
-            let mix = |i: usize| ((u16::from(front[i]) + u16::from(back[i]) * 3) / 4) as u8;
-            Some([mix(0), mix(1), mix(2)])
-        }
+fn overlay_font(font: &mut Font, extra: &Style) {
+    let (stated, off) = (&extra.font, &extra.dxf_stated);
+    if stated.color != Color::Auto {
+        font.color = stated.color;
+    }
+    font.bold = (font.bold || stated.bold) && !off.bold;
+    font.italic = (font.italic || stated.italic) && !off.italic;
+    font.strike = (font.strike || stated.strike) && !off.strike;
+    if stated.underline != Underline::None || off.underline {
+        font.underline = stated.underline;
     }
 }

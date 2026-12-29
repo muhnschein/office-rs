@@ -2,7 +2,9 @@
 use crate::raster::Raster;
 use kurbo::{Affine, BezPath, Rect, Shape};
 use std::sync::Arc;
-use vello_cpu::{peniko, Image, ImageSource, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
+use vello_cpu::{
+    peniko, Image, ImageSource, PaintType, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources,
+};
 use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
 use wordcraft_fonts::{shape, FaceRef, FontDb};
 
@@ -143,6 +145,10 @@ impl Ink {
         }
     }
 
+    pub fn bounds(&self) -> Rect {
+        Rect::new(0.0, 0.0, self.width.into(), self.height.into())
+    }
+
     pub fn finish(mut self) -> Raster {
         self.ctx.flush();
         let mut rgba = vec![0u8; usize::from(self.width) * usize::from(self.height) * 4];
@@ -187,6 +193,14 @@ impl Ink {
         self.ctx.set_paint(colour);
         self.ctx.set_stroke(kurbo::Stroke::new(width));
         self.ctx.stroke_path(path);
+    }
+
+    pub fn painted(&mut self, rect: &Rect, paint: impl Into<PaintType>, placed: Affine) {
+        self.ctx.set_transform(self.view);
+        self.ctx.set_paint(paint);
+        self.ctx.set_paint_transform(placed);
+        self.ctx.fill_rect(rect);
+        self.ctx.reset_paint_transform();
     }
 
     pub fn picture(&mut self, rect: &Rect, picture: &Arc<Pixmap>) {

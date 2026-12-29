@@ -53,7 +53,7 @@ impl Cell {
     }
 
     fn inner_width(&self) -> f64 {
-        self.rect.width() - 2.0 * PADDING
+        self.rect.width() - 2.0 * PADDING - self.icon_room()
     }
 
     fn lines(&self, book: &Workbook, value: &Value, most: usize) -> Option<Lines> {
@@ -159,7 +159,7 @@ impl Cell {
             HAlign::Center | HAlign::CenterAcross | HAlign::Distributed => {
                 self.rect.center().x - line.width / 2.0
             }
-            _ => self.rect.x0 + PADDING + indent,
+            _ => self.rect.x0 + PADDING + indent + self.icon_room(),
         }
     }
 }
