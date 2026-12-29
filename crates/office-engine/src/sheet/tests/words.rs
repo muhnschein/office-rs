@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
-use craft_opc::{zip_entries, Limits, Package};
 use gridcraft_engine::core::CellError;
 use gridcraft_engine::model::{Alignment, Cell, Fill, Font as Letters, Formula, NumFmt, VAlign, VertAlign};
 
@@ -373,24 +372,13 @@ fn with_parts(strings: &str, change_sheet: impl Fn(String) -> String) -> BookVie
         ..Cell::formula(Formula::new("A1&\"\""))
     };
     sheet.set_cell(at("A4"), formula);
-    let bytes = gridcraft_engine::io::save_bytes(&book, "book.xlsx").unwrap();
-    let package = Package::open(&bytes, &Limits::new(100, 1 << 20, 1 << 20)).unwrap();
     let table =
         format!("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">{strings}</sst>");
-    let part = |name: &str| match name {
-        "xl/sharedStrings.xml" => table.clone().into_bytes(),
-        "xl/worksheets/sheet1.xml" => {
-            change_sheet(String::from_utf8(package.get(name).unwrap().to_vec()).unwrap()).into_bytes()
-        }
-        _ => package.get(name).unwrap().to_vec(),
-    };
-    let parts: Vec<_> = package
-        .names()
-        .map(|name| (name.to_owned(), part(name)))
-        .collect();
-    let bytes = zip_entries(&parts).unwrap();
-    let book = gridcraft_engine::io::open_bytes("book.xlsx", &bytes).unwrap().0;
-    BookView::new(Arc::new(book), 1024)
+    reopened(&book, |name, part| match name {
+        "xl/sharedStrings.xml" => table.clone(),
+        "xl/worksheets/sheet1.xml" => change_sheet(part),
+        _ => part,
+    })
 }
 
 const MIXED: &str = r#"<si><r><t xml:space="preserve">ab </t></r><r><rPr><color rgb="FFFF0000"/><sz val="20"/><rFont val="Calibri"/></rPr><t>cd</t></r></si>"#;

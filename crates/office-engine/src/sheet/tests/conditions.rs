@@ -48,11 +48,6 @@ fn numbers(book: &mut Workbook, values: &[f64]) {
     }
 }
 
-fn look(book: &BookView, cell: &str) -> Look {
-    let sheet = book.book.sheet(0).unwrap();
-    Look::of(&book.book, 0, sheet, at(cell), &mut CfCache::new())
-}
-
 fn bars(gradient: bool, values: &[f64]) -> Raster {
     let book = view(|book| {
         numbers(book, values);
