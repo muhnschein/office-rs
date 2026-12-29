@@ -142,6 +142,25 @@ fn a_new_paragraph_takes_no_forgotten_look_from_the_one_after_it() {
 }
 
 #[test]
+fn new_text_takes_no_forgotten_look_from_deep_inside_its_paragraph() {
+    let tagged = |look: &str| {
+        format!("<w:smartTag><w:hyperlink><w:r>{look}<w:t>link</w:t></w:r></w:hyperlink></w:smartTag></w:p>")
+    };
+    let odd = tagged("<w:rPr><w:b odd=\"1\"/></w:rPr>");
+    let new = format!("<w:p><w:r>{BOLD}<w:t>new</w:t></w:r>");
+    let engine = Engine::new(&[" odd=\"1\""]);
+    let edit = |parts: &mut Parts| {
+        let plain = tagged(BOLD);
+        swap(parts, MAIN, &format!("<w:p>{plain}"), &format!("{new}{plain}"));
+    };
+    let saved = engine.save(&word(&format!("<w:p>{odd}")), edit);
+    let main = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let new = new.replace("<w:t>", "<w:t xml:space=\"preserve\">");
+    assert_eq!(main, document(&format!("{new}{odd}")));
+    assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
+}
+
+#[test]
 fn a_drawing_that_moves_and_changes_is_reported_when_its_original_goes() {
     let theirs = known("Shape", "a");
     let (saved, main) = moved(&both(&theirs), &theirs, &known("Shape", "b"));

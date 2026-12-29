@@ -1085,8 +1085,13 @@ impl<'t> Weave<'t> {
         }
         for (j, to) in kids.o_of_b.iter().enumerate().filter(|(j, _)| !kids.kept[*j]) {
             if let Some(i) = to {
-                let small = self.b.below(kids.b[j]).len() <= MAX_MOVED;
-                self.remember(kids.o[*i], kids.b[j], if small { 6 } else { 0 });
+                let mut below = self.b.below(kids.b[j]);
+                let depth = match below.len() <= MAX_MOVED {
+                    true if below.any(|id| self.b.local(id) == "drawing") => 6,
+                    true => 3,
+                    false => 0,
+                };
+                self.remember(kids.o[*i], kids.b[j], depth);
             }
         }
     }
