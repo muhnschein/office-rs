@@ -395,3 +395,11 @@ fn only_the_last_copy_is_kept_and_without_exports() {
     assert!(session.clip_history.is_empty());
     assert_eq!(session.clipboard_html.len() + session.clipboard_rtf.len(), 0);
 }
+
+#[test]
+fn photos_in_a_sheet_share_the_limit_of_those_in_slides() {
+    let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
+    let session =
+        Session::from_bytes("budget.xlsx", bytes, Limits::for_memory(0), &Locale::default()).unwrap();
+    assert!(matches!(session.pictures.as_deref(), Some(Pictures::InSlides)));
+}

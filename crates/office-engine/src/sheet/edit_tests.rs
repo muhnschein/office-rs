@@ -482,6 +482,20 @@ fn copied_text_comes_from_the_page_that_shows() {
 }
 
 #[test]
+fn copied_text_leaves_out_hidden_rows_and_the_end_of_a_huge_area() {
+    let mut session = typed(&[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    use_tool(&mut session, 0, "A2", "copy", "").unwrap();
+    session.execute("home.hideRows", json!({"rows": "2:2"})).unwrap();
+    tool(&mut session, "A1:A3", "copy", "");
+    assert_eq!(copied(&session).as_deref(), Some("1\n3\n"));
+    tool(&mut session, "A1:ALM2001", "copy", "");
+    let text = copied(&session).unwrap();
+    let mut rows = text.lines();
+    assert_eq!(rows.next().map(|row| row.split('\t').count()), Some(1000));
+    assert_eq!(rows.count(), 1998);
+}
+
+#[test]
 fn copied_text_is_read_back_as_the_same_values() {
     let shown = [
         ("en_US", "1,234.50", "1.234", "12/5/2026", "12.50%"),

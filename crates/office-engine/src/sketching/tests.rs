@@ -232,6 +232,8 @@ fn a_sketch_that_lost_its_book_for_a_while_gives_no_wrong_answers_and_forgets_no
     desk.take(Hint::Step(1, typed("H3", "41")));
     desk.heap_used = || u64::MAX;
     desk.take(Hint::Step(2, typed("H4", "42")));
+    desk.take(shown(&mut session));
+    assert_eq!(views(&told.borrow()).last().unwrap().last_step, 0);
     desk.take(result(1, "=B3*2"));
     desk.heap_used = || 0;
     desk.take(result(2, "=B3*2"));
