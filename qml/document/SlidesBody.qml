@@ -11,6 +11,29 @@ SilicaListView {
     property real zoom: width / Math.max(1, document.pageWidth(0))
     readonly property bool dragging: false
 
+    function position() {
+        var slide = itemAt(0, contentY)
+        if (!slide)
+            return { page: 0, x: 0, y: 0 }
+        var at = indexAt(0, contentY)
+        var above = contentY - slide.y
+        var next = above > slide.height / 2 && at + 1 < count
+        return { page: next ? at + 1 : at, x: 0, y: (next ? above - slide.height : above) / zoom }
+    }
+
+    function moveTo(slide, x, y) {
+        if (slide === 0 && y <= 0) {
+            positionViewAtBeginning()
+            return
+        }
+        positionViewAtIndex(slide, ListView.Beginning)
+        var top = itemAt(0, contentY)
+        if (!top)
+            return
+        var wanted = top.y + (slide - indexAt(0, contentY)) * top.height + y * zoom
+        contentY = Math.max(originY, Math.min(originY + contentHeight - height, wanted))
+    }
+
     objectName: "slides"
     model: document.pageCount
     header: PageHeader {

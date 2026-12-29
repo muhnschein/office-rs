@@ -22,7 +22,7 @@ What Kirjo is: `PROJECT.md`.
 - No `unwrap()`/`expect()`/`panic!` outside tests (clippy denies). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function.
 - `unsafe` only in `office-qt` and `harbour-kirjo`.
 - Logic in `office-core`, without Qt: CI runs `cargo-mutants` on its changed lines. New code ≥ 90 % line coverage (Sonar gates 80 %).
-- Reader of file bytes → cargo-fuzz target in same PR. `fuzz/fuzz_targets/open.rs` opens and paints all three kinds: `CARGO_PROFILE_RELEASE_LTO=off cargo +nightly fuzz run -s none open` (put `tests/documents` in its corpus first; whole-program linking needs over 15 GB with fuzzing hooks).
+- Reader of file bytes → cargo-fuzz target in same PR. `fuzz/fuzz_targets/open.rs` opens and paints all three kinds: `CARGO_PROFILE_RELEASE_LTO=off cargo +nightly fuzz run -s none open` (put `tests/documents` in its corpus first; whole-program linking needs over 15 GB with fuzzing hooks). `recent.rs`: stored list of recent files.
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
 - CodeQL scans shipped code: no `crates/*/tests`, no `third_party`. `rust/access-invalid-pointer` is our copy (`.github/codeql/rust-queries`): silent on `#[derive(QObject)]` signal offsets; its query test runs in same job.
 - RPM ships notices of every linked crate and Rust's library (`tools/third_party_notices.py`, `licenses/` in package). Crate without licence text → its repository's text goes into `licenses/<repository>.txt`, else build fails.
@@ -33,11 +33,11 @@ What Kirjo is: `PROJECT.md`.
 ## Layout
 
 ```
-crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue
+crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue, recent files
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/harbour-kirjo         binary (exported C main)
-qml/                         pages/, document/ (bodies of a document page, gap), cover/
+qml/                         pages/, home/ (row of a recent file), document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
 fuzz/                        cargo-fuzz target
 tests/documents              made-up files the tests open

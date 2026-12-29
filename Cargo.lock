@@ -2717,6 +2717,11 @@ dependencies = [
 [[package]]
 name = "office-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "office-engine"

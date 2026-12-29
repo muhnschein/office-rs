@@ -21,3 +21,10 @@ path = "fuzz_targets/open.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "recent"
+path = "fuzz_targets/recent.rs"
+test = false
+doc = false
+bench = false

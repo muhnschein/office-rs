@@ -51,7 +51,7 @@ QtObject {
         path: root.folder + "missing.pptx"
         layoutWidth: 400
         onStatusChanged: if (status === "failed") {
-            root.same(problem, "unreadable", "problem of a missing file")
+            root.same(problem, "missing", "problem of a missing file")
             root.same(pageCount, 0, "pages of a missing file")
             root.done()
         }

@@ -12,7 +12,19 @@ Item {
     readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
     property var waiting: ["letter", "budget", "talk", "locked"]
 
+    function comesBack(body, page, x, y, what) {
+        body.moveTo(page, x, y)
+        var at = body.position()
+        Find.same([at.page, Math.round(at.x), Math.round(at.y)].join(" "), [page, x, y].join(" "), what)
+    }
+
     function checkLetter(page, body) {
+        comesBack(body, 0, 0, 100, "place in a letter")
+        var flick = Find.named(body, "flick")
+        body.moveTo(0, 0, 1e6)
+        Find.same(Math.round(flick.contentY), Math.round(flick.contentHeight - flick.height), "scroll position past the end of a letter")
+        comesBack(body, 0, 0, 0, "start of a letter")
+        Find.same(flick.contentY, 0, "scroll position at the start of a letter")
         var gap = Find.named(body, "gap")
         body.hold(40 * body.zoom, 40 * body.zoom)
         Find.same(gap.copied, "The", "word to copy")
@@ -30,6 +42,9 @@ Item {
     }
 
     function checkBudget(page, body) {
+        comesBack(body, 1, 0, 300, "place on the second sheet")
+        body.moveTo(0, 0, 1e6)
+        Find.same(Find.named(body, "grid").contentY, 0, "scroll position past the end of a short sheet")
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
@@ -84,6 +99,15 @@ Item {
         Find.same(slide.height, slide.fullHeight, "drawn part of a slide in full sight")
         body.contentY = 50
         Find.same(slide.y + " " + slide.viewY + " " + (slide.fullHeight - slide.height), "50 50 50", "drawn part of a slide half out of sight")
+        comesBack(body, 1, 0, 20, "place just under the top of a slide")
+        comesBack(body, 1, 0, -30, "place just above a slide")
+        body.moveTo(2, 0, 200)
+        var end = body.contentY
+        Find.same(Math.round(end), Math.round(body.originY + body.contentHeight - body.height), "scroll position past the last slide")
+        var at = body.position()
+        body.moveTo(0, 0, 0)
+        body.moveTo(at.page, at.x, at.y)
+        Find.same(Math.round(body.contentY), Math.round(end), "scroll position back at the last slide")
     }
 
     function checkLocked(page, body) {
@@ -110,7 +134,7 @@ Item {
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {
-                width: 540, height: 960, path: root.folder + modelData, fileName: modelData
+                width: 540, height: modelData === "talk.pptx" ? 480 : 960, path: root.folder + modelData, fileName: modelData
             })
         }
     }

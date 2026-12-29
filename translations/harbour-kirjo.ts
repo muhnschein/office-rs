@@ -28,15 +28,18 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-menu-open">
-        <source>Open document</source>
+        <source>Open file</source>
+        <oldsource>Open document</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-empty">
-        <source>No document open</source>
+        <source>No files opened yet</source>
+        <oldsource>No document open</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-empty-hint">
-        <source>Pull down to open a document</source>
+        <source>Pull down to open one</source>
+        <oldsource>Pull down to open a document</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-copy">
@@ -86,6 +89,74 @@
     </message>
     <message id="office-document-opening">
         <source>Opening document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-slide">
+        <source>Slide %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-sheet">
+        <source>Sheet %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-heading">
+        <source>“%1”</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-text">
+        <source>Text document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-today">
+        <source>today %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-yesterday">
+        <source>yesterday</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-gone">
+        <source>Not found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-card-out">
+        <source>On a memory card that isn&apos;t inserted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-place-and-time">
+        <source>%1, %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-forgotten">
+        <source>Removed from list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-forget">
+        <source>Remove from list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-missing">
+        <source>This file is gone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-card-out">
+        <source>This file is on a memory card that isn&apos;t inserted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-missing-hint">
+        <source>It was moved, renamed or deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-cleared">
+        <source>Cleared the list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-title">
+        <source>Recent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-menu-clear">
+        <source>Clear list</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

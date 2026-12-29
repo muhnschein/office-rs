@@ -21,6 +21,16 @@ Item {
         return { x: px / zoom, y: motion.toPaper(py) / zoom }
     }
 
+    function position() {
+        var y = motion.toPaper(flick.contentY - header.height) / zoom
+        return { page: 0, x: 0, y: Math.max(0, y) }
+    }
+
+    function moveTo(page, x, y) {
+        var last = Math.max(0, flick.contentHeight - flick.height)
+        flick.contentY = y > 0 ? Math.min(last, header.height + y * zoom) : 0
+    }
+
     function tap(py) {
         if (!motion.covers(py))
             drop()

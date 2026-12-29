@@ -23,6 +23,15 @@ Row without saved height grows with its text's size, but not for merged cells (g
 
 Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
 
+## Recent files
+
+- `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
+- Place in text = paragraph and letter at top of the screen, so it holds at another width. Sheets, slides: page number plus distance in page units. File got shorter since → nearest place left.
+- `RecentFiles` (`office-core`) keeps newest 50 in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself.
+- Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once.
+- `Recent` (QML singleton, list model) follows that list one event-loop turn later: Silica can call back into it while a row goes.
+- Files are looked for when start page comes into sight, on a thread of its own: slow card or server can't hold up the interface. Missing under `/run/media/USER/CARD` with no such folder = card is out.
+
 ## Limits
 
 | What | Limit | Then |

@@ -3,6 +3,7 @@ use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
+use office_core::recent::Presence;
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -14,6 +15,8 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unknown,
+    Missing,
+    CardOut,
     Unreadable,
     TooLarge,
     Locked,
@@ -25,6 +28,8 @@ impl Failure {
     pub fn name(self) -> &'static str {
         match self {
             Failure::Unknown => "unknown",
+            Failure::Missing => "missing",
+            Failure::CardOut => "card-out",
             Failure::Unreadable => "unreadable",
             Failure::TooLarge => "too-large",
             Failure::Locked => "locked",
@@ -120,7 +125,11 @@ pub(crate) struct Session {
 }
 
 pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
-    let about = std::fs::metadata(path).map_err(|_| Failure::Unreadable)?;
+    let about = std::fs::metadata(path).map_err(|_| match Presence::of(path) {
+        Presence::Here => Failure::Unreadable,
+        Presence::Gone => Failure::Missing,
+        Presence::CardOut => Failure::CardOut,
+    })?;
     if !about.is_file() {
         return Err(Failure::Unreadable);
     }
@@ -235,6 +244,8 @@ mod tests {
         let page = include_str!("../../../qml/pages/DocumentPage.qml");
         for failure in [
             Failure::Unknown,
+            Failure::Missing,
+            Failure::CardOut,
             Failure::Unreadable,
             Failure::TooLarge,
             Failure::Locked,

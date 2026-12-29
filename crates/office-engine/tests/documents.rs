@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
+use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View};
@@ -329,10 +330,81 @@ fn text_that_spills_is_drawn_whole_across_tiles() {
 }
 
 #[test]
+fn the_place_in_a_letter_is_found_again_at_any_width() {
+    let desk = Desk::open(sample("letter.docx"));
+    let wide = desk.view();
+    let words = |view: &View, y: f64, end: f64| view.place(0, (0.0, y), (end, y)).unwrap().text;
+    let height = wide.page_size(0).1;
+    let spots: Vec<_> = (0..height as u32).step_by(23).map(f64::from).collect();
+    for y in &spots {
+        let (page, x, found) = wide.find(&wide.spot(0, 0.0, *y)).unwrap();
+        assert_eq!((page, x), (0, 0.0));
+        assert!((found - y).abs() < 0.01, "{y} came back as {found}");
+    }
+    assert!(desk.engine.send(Job::Width(200.0)));
+    let narrow = desk.view();
+    let mut moved = 0;
+    for y in &spots {
+        let mut spot = wide.spot(0, 0.0, *y);
+        spot.y = 1.0;
+        let there = narrow.find(&spot).unwrap().2;
+        let here = wide.find(&spot).unwrap().2;
+        let (line, word) = (words(&narrow, there, 200.0), words(&wide, here, 0.0));
+        assert!(line.contains(&word), "{y}: {line} has no {word}");
+        moved += u32::from((there - here).abs() > 100.0);
+    }
+    assert!(moved > 10);
+}
+
+#[test]
+fn a_place_is_named_after_the_heading_above_it() {
+    let view = Desk::open(sample("letter.docx")).view();
+    let height = view.page_size(0).1;
+    let mut names: Vec<String> = (0..height as u32)
+        .map(|y| view.spot(0, 0.0, y.into()).name)
+        .collect();
+    names.dedup();
+    assert_eq!(names, ["", "What to sow"]);
+}
+
+#[test]
+fn a_place_in_a_file_that_shrank_is_still_a_place() {
+    let view = Desk::open(sample("letter.docx")).view();
+    let lost = Spot {
+        paragraph: vec![100_000, 3, 1, 0],
+        letter: usize::MAX,
+        y: 12.0,
+        ..Spot::default()
+    };
+    assert_eq!(view.find(&lost), Some((0, 0.0, 12.0)));
+    let past_the_end = Spot {
+        letter: 1_000_000,
+        ..view.spot(0, 0.0, 100.0)
+    };
+    assert!(view.find(&past_the_end).is_some());
+    assert_eq!(view.find(&Spot { page: 1, ..lost }), None);
+}
+
+#[test]
+fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
+    let sheet = Desk::open(sample("budget.xlsx")).view();
+    let spot = sheet.spot(1, 20.0, 40.0);
+    assert_eq!((spot.name.as_str(), spot.pages), ("Rows", 2));
+    assert_eq!(sheet.find(&spot), Some((1, 20.0, 40.0)));
+    let nowhere = sheet.spot(0, f64::NAN, f64::INFINITY);
+    assert_eq!((nowhere.x, nowhere.y), (0.0, 0.0));
+    let talk = Desk::open(sample("talk.pptx")).view();
+    let spot = talk.spot(2, 0.0, -30.0);
+    assert_eq!((spot.name.as_str(), spot.pages), ("", 3));
+    assert_eq!(talk.find(&spot), Some((2, 0.0, -30.0)));
+    assert_eq!(talk.find(&Spot { page: 3, ..spot }), None);
+}
+
+#[test]
 fn files_that_cannot_be_opened_say_why() {
     let folder = tempfile::tempdir().unwrap();
     assert_eq!(failure(sample("nothing.odt")), Failure::Unknown);
-    assert_eq!(failure(sample("missing.docx")), Failure::Unreadable);
+    assert_eq!(failure(sample("missing.docx")), Failure::Missing);
     let directory = folder.path().join("folder.docx");
     std::fs::create_dir(&directory).unwrap();
     assert_eq!(failure(directory), Failure::Unreadable);

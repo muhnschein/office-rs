@@ -3,6 +3,7 @@ use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
+use office_core::recent::Spot;
 use office_core::tiles::{Area, Tile};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +89,32 @@ impl View {
         }
     }
 
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Spot {
+        let (x, y) = (finite(x), finite(y));
+        let spot = match &self.content {
+            Content::Text(text) => text.spot(page, y),
+            Content::Book(_) | Content::Slides(_) => Spot {
+                page,
+                x,
+                y,
+                name: self.page_name(page).to_owned(),
+                ..Spot::default()
+            },
+        };
+        Spot {
+            pages: self.page_count(),
+            ..spot
+        }
+    }
+
+    pub fn find(&self, spot: &Spot) -> Option<(usize, f64, f64)> {
+        let y = match &self.content {
+            Content::Text(text) => text.find(spot),
+            Content::Book(_) | Content::Slides(_) => spot.y,
+        };
+        (spot.page < self.page_count()).then_some((spot.page, spot.x, y))
+    }
+
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {
         let (width, height) = self.page_size(page);
         let paper = Area::new(0.0, 0.0, (width * zoom).ceil(), (height * zoom).ceil());
@@ -100,5 +127,13 @@ impl View {
             Content::Book(book) => book.paint(page, zoom, &area),
             Content::Slides(slides) => slides.paint(page, zoom, &area),
         }
+    }
+}
+
+fn finite(number: f64) -> f64 {
+    if number.is_finite() {
+        number
+    } else {
+        0.0
     }
 }

@@ -78,10 +78,14 @@ fi
 qml_check() {
     sb2 -t "$TARGET" env HOME="$work/home" QT_QPA_PLATFORM=minimal "/usr/bin/$name" --qml-check "$@"
 }
-mkdir -p "$work/home"
+data=$work/home/.local/share/io.github.muhnschein/kirjo
+mkdir -p "$data"
 shipped=$(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name '*.qml' | sort | sed 's|^|/|')
 qml_check $shipped || fail "shipped QML does not load on the target"
-qml_check "$PWD"/tests/qml/tst_*.qml || fail "QML tests fail on the target"
+for test in "$PWD"/tests/qml/tst_*.qml; do
+    cp tests/qml/recent.json "$data/"
+    qml_check "$test" || fail "$(basename "$test") fails on the target"
+done
 for canary in "$PWD"/tests/qml/canary/tst_*.qml; do
     if qml_check "$canary" > /dev/null 2>&1; then
         fail "the QML check passes $(basename "$canary"), which must fail"

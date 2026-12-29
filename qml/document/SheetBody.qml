@@ -15,6 +15,16 @@ Item {
     readonly property var area: held ? held.areas[0] : null
     readonly property bool dragging: false
 
+    function position() {
+        return { page: page, x: grid.contentX / zoom, y: motion.toPaper(grid.contentY) / zoom }
+    }
+
+    function moveTo(sheet, x, y) {
+        show(sheet)
+        grid.contentX = Math.max(0, Math.min(x * zoom, grid.contentWidth - grid.width))
+        grid.contentY = Math.max(0, Math.min(y * zoom, grid.contentHeight - grid.height))
+    }
+
     function tap(px, py) {
         if (!motion.covers(py))
             hold(px, py)

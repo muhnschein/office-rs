@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::{desk, heap};
+use crate::{desk, heap, recent};
 use office_core::DocumentKind;
 use office_engine::{Engine, Job, Line, News, Place, Request, View};
 use qmetaobject::prelude::*;
@@ -38,6 +38,8 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
+    recall: qt_method!(fn(&self) -> QVariantMap),
     engine: Option<Engine>,
 }
 
@@ -150,6 +152,26 @@ impl Document {
             view.place(page, (fromX, fromY), (toX, toY))
                 .map_or_else(QVariantMap::default, found)
         })
+    }
+
+    fn remember(&self, page: i32, x: f64, y: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::remember(self.path.to_string(), view.spot(page, x, y));
+        }
+    }
+
+    fn recall(&self) -> QVariantMap {
+        let view = desk::view(self.number);
+        let spot = recent::find(&self.path.to_string());
+        view.zip(spot)
+            .and_then(|(view, spot)| view.find(&spot))
+            .map_or_else(QVariantMap::default, |(page, x, y)| {
+                QVariantMap::from([
+                    ("page", QVariant::from(whole(page))),
+                    ("x", x.into()),
+                    ("y", y.into()),
+                ])
+            })
     }
 
     fn on_page<T: Default>(&self, page: i32, ask: impl FnOnce(&View, usize) -> T) -> T {
