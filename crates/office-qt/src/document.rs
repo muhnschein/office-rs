@@ -41,6 +41,7 @@ pub struct Document {
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
+    picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&mut self) -> QVariantMap),
@@ -162,6 +163,12 @@ impl Document {
     fn remember(&self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
             recent::remember(self.path.to_string(), view.spot(page, x, y));
+        }
+    }
+
+    fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::take_picture(self.path.to_string(), move || view.picture(page, x, y, width));
         }
     }
 

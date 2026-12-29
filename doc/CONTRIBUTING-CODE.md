@@ -37,7 +37,7 @@ crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing que
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/harbour-kirjo         binary (exported C main)
-qml/                         pages/, home/ (row of a recent file), document/ (bodies of a document page, gap), cover/
+qml/                         pages/, home/ (start page: large file, grid, selecting), icons/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
 fuzz/                        cargo-fuzz target
 tests/documents              made-up files the tests open

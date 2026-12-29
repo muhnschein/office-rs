@@ -31,4 +31,6 @@ fn host_qml_tests_pass() {
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
     assert_eq!(office_qt::qml_check(&files), 0);
     assert_eq!(std::fs::read_to_string(kirjo.join("recent.json")).unwrap(), "[]");
+    let pictures = std::fs::read_dir(kirjo.join("pictures")).unwrap();
+    assert_eq!(pictures.count(), 0);
 }

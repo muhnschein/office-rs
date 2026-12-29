@@ -29,7 +29,11 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 - Place in text = paragraph and letter in the middle of the top line (a big first letter at the margin spans many lines), so it holds at another width. Sheets, slides: page number plus distance in page units. File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns.
 - `RecentFiles` (`office-core`) keeps newest 50 in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself.
 - Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once.
-- `Recent` (QML singleton, list model) follows that list one event-loop turn later: Silica can call back into it while a row goes.
+- Page picture per file: `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names. Each picture gets a new name, else QML would show the old one from its cache.
+- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; model rows = the others, shown as grid. Also holds the selection.
+- Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, grid row N as place N + 1. Bar shows only what works for all selected files: no "Share" with a missing one.
+- Phone turned: large file and grid are two halves below the title, only the grid scrolls; pull-down menu belongs to a Flickable around both. Grid must stay `StopAtBounds` for that, which Silica sets by itself on a view without a pull-down menu.
+- `qml/icons/*.svg`: need Qt's SVG plugin, so RPM requires `qt5-qtsvg-plugin-imageformat-svg`.
 - Files are looked for when start page comes into sight, on a thread of its own: slow card or server can't hold up the interface. Missing under `/run/media/USER/CARD` with no such folder = card is out.
 
 ## Limits

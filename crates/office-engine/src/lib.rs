@@ -9,7 +9,7 @@ mod text;
 mod view;
 
 pub use engine::{Engine, Job, News, Request};
-pub use painter::{Drawn, Painter};
+pub use painter::{Drawn, Painter, STACK_BYTES};
 pub use raster::Raster;
 pub use session::{resave, view_of, Change, Failure, Saved};
-pub use view::{Line, Place, View};
+pub use view::{Line, Place, View, PICTURE};

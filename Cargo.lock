@@ -2730,6 +2730,7 @@ dependencies = [
  "deckcraft-engine",
  "gridcraft-chart",
  "gridcraft-engine",
+ "image",
  "kurbo",
  "office-core",
  "serde_json",

@@ -29,17 +29,14 @@
     </message>
     <message id="office-home-menu-open">
         <source>Open file</source>
-        <oldsource>Open document</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-empty">
         <source>No files opened yet</source>
-        <oldsource>No document open</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-empty-hint">
         <source>Pull down to open one</source>
-        <oldsource>Pull down to open a document</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-copy">
@@ -79,12 +76,10 @@
     </message>
     <message id="office-document-memory-hint">
         <source>Close Kirjo before you open another document</source>
-        <oldsource>Close office-rs before you open another document</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-damaged-hint">
         <source>The file is damaged, or made in a way Kirjo doesn&apos;t know</source>
-        <oldsource>The file is damaged, or made in a way office-rs doesn&apos;t know</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-opening">
@@ -92,19 +87,19 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-slide">
-        <source>Slide %1 of %2</source>
+        <source>Continue at slide %1, %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-sheet">
-        <source>Sheet %1</source>
+        <source>Continue at sheet “%1”, %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-heading">
-        <source>“%1”</source>
+        <source>Continue at “%1”, %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-text">
-        <source>Text document</source>
+        <source>Continue reading, %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-today">
@@ -117,22 +112,18 @@
     </message>
     <message id="office-recent-gone">
         <source>File not found</source>
-        <oldsource>Not found</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-recent-card-out">
         <source>Memory card not inserted</source>
-        <oldsource>On a memory card that isn&apos;t inserted</oldsource>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-recent-place-and-time">
-        <source>%1, %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-recent-forgotten">
-        <source>Removed from the list</source>
-        <oldsource>Removed from list</oldsource>
-        <translation type="unfinished"></translation>
+    <message id="office-recent-forgotten" numerus="yes">
+        <source>Removed %n files from the list</source>
+        <translation>
+            <numerusform>Removed %n file from the list</numerusform>
+            <numerusform>Removed %n files from the list</numerusform>
+        </translation>
     </message>
     <message id="office-recent-forget">
         <source>Remove from list</source>
@@ -154,12 +145,47 @@
         <source>Cleared the list</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-home-title">
-        <source>Recent</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-home-menu-clear">
         <source>Clear list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-short-yesterday">
+        <source>Yesterday</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-short-card-out">
+        <source>Card not inserted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-menu-select-all">
+        <source>Select all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-menu-unselect">
+        <source>Clear selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-select-share">
+        <source>Share</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-select-more">
+        <source>More actions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-select-stop">
+        <source>Stop selecting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-selected" numerus="yes">
+        <source>%n selected</source>
+        <translation>
+            <numerusform>%n selected</numerusform>
+            <numerusform>%n selected</numerusform>
+        </translation>
+    </message>
+    <message id="office-home-recent">
+        <source>Recent</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

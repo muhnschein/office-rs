@@ -3,7 +3,9 @@
 use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
-use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View};
+use office_engine::{
+    resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View, PICTURE,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -422,6 +424,50 @@ fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
     assert_eq!((spot.name.as_str(), spot.pages), ("", 3));
     assert_eq!(talk.find(&spot), Some((2, 0.0, -30.0)));
     assert_eq!(talk.find(&Spot { page: 3, ..spot }), Some((2, 0.0, 0.0)));
+}
+
+#[test]
+fn a_picture_shows_the_page_from_the_place_it_was_left() {
+    let sheet = Desk::open(sample("budget.xlsx")).view();
+    let area = cell(&sheet, 0, "B3").areas[0];
+    let zoom = f64::from(PICTURE) / 200.0;
+    let at = |x: f64, y: f64| sheet.picture(0, area.x, area.y, 200.0).pixel(x as u32, y as u32);
+    let inside = ((area.width - 1.5) * zoom, 2.0 * zoom);
+    assert_eq!(at(inside.0, inside.1), Some([0xFF, 0xC7, 0xCE, 255]));
+    assert_eq!(at(inside.0, inside.1 + area.height * zoom), Some(WHITE));
+    let end = sheet.page_size(0).1;
+    let past_the_end = sheet.picture(0, 0.0, end + 9.0, 200.0);
+    assert_eq!((past_the_end.width, past_the_end.height), (PICTURE, PICTURE));
+    assert!(past_the_end.rgba.iter().all(|part| *part == 255));
+    for width in [0.0, -1.0, f64::NAN] {
+        assert!(sheet
+            .picture(0, 0.0, 0.0, width)
+            .rgba
+            .iter()
+            .all(|part| *part == 255));
+    }
+}
+
+#[test]
+fn a_picture_of_a_talk_shows_the_slide_and_the_next_one_with_room_between() {
+    let talk = Desk::open(sample("talk.pptx")).view();
+    let (width, height) = talk.page_size(0);
+    let picture = talk.picture(1, 0.0, 70.0, 5.0);
+    let desk = picture.pixel(0, 0);
+    let zoom = f64::from(PICTURE - 80) / width;
+    let next = 80 + (height * zoom).ceil() as u32;
+    assert_ne!(desk, Some(WHITE));
+    assert_eq!(picture.pixel(45, 45), Some(WHITE));
+    assert_eq!(picture.pixel(PICTURE / 2, next - 20), desk);
+    let on_next = |x: f64, y: f64| picture.pixel(40 + (x * zoom) as u32, next + (y * zoom) as u32);
+    assert_eq!(on_next(200.0, 200.0), Some([0xF2, 0xB1, 0x34, 255]));
+    let last = talk.picture(2, 0.0, 0.0, 5.0);
+    assert_eq!(last.pixel(PICTURE / 2, PICTURE - 1), desk);
+    let beyond = talk.picture(9, 0.0, 0.0, 5.0);
+    assert!(beyond
+        .rgba
+        .chunks_exact(4)
+        .all(|pixel| Some(pixel) == desk.as_ref().map(|c| &c[..])));
 }
 
 #[test]

@@ -66,6 +66,14 @@ Page {
         file.remember(at.page, at.x, at.y)
     }
 
+    function leave() {
+        remember()
+        if (!body.item)
+            return
+        var at = body.item.position()
+        file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
+    }
+
     function recall() {
         var at = file.recall()
         if (at.page !== undefined)
@@ -78,14 +86,14 @@ Page {
 
     onStatusChanged: {
         if (status === PageStatus.Deactivating)
-            remember()
+            leave()
     }
 
     Connections {
         target: Qt.application
         onActiveChanged: {
             if (!Qt.application.active)
-                documentPage.remember()
+                documentPage.leave()
         }
     }
 

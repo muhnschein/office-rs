@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+use image::codecs::jpeg::JpegEncoder;
+use image::ExtendedColorType;
+
+const JPEG_QUALITY: u8 = 88;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Raster {
     pub width: u32,
@@ -8,6 +13,39 @@ pub struct Raster {
 }
 
 impl Raster {
+    pub fn filled(width: u32, height: u32, colour: [u8; 4]) -> Raster {
+        Raster {
+            width,
+            height,
+            rgba: colour.repeat(width as usize * height as usize),
+        }
+    }
+
+    pub fn put(&mut self, piece: &Raster, x: u32, y: u32) {
+        let (left, across) = (x as usize * 4, self.width as usize * 4);
+        let seen = piece.width.min(self.width.saturating_sub(x)) as usize * 4;
+        if seen == 0 {
+            return;
+        }
+        let rows = self.rgba.chunks_exact_mut(across).skip(y as usize);
+        for (row, from) in rows.zip(piece.rgba.chunks_exact(piece.width as usize * 4)) {
+            row[left..left + seen].copy_from_slice(&from[..seen]);
+        }
+    }
+
+    pub fn jpeg(&self) -> Option<Vec<u8>> {
+        let rgb: Vec<u8> = self
+            .rgba
+            .chunks_exact(4)
+            .flat_map(|c| [c[0], c[1], c[2]])
+            .collect();
+        let mut bytes = Vec::new();
+        JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY)
+            .encode(&rgb, self.width, self.height, ExtendedColorType::Rgb8)
+            .ok()?;
+        Some(bytes)
+    }
+
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
         let at = (y as usize * self.width as usize + x as usize) * 4;
         let inside = x < self.width && y < self.height;
@@ -40,5 +78,33 @@ mod tests {
             [0xFF01_0203, 0xFF04_0506, 0xFF07_0809, 0xFF00_0000]
         );
         assert_eq!((raster.width, raster.height, raster.rgba.len()), (2, 2, 0));
+    }
+
+    #[test]
+    fn a_piece_is_put_in_its_place_and_cut_at_the_edge() {
+        let mut raster = Raster::filled(3, 2, [9; 4]);
+        raster.put(&Raster::filled(2, 2, [1; 4]), 2, 1);
+        let shown: Vec<u8> = raster.rgba.chunks_exact(4).map(|c| c[0]).collect();
+        assert_eq!(shown, [9, 9, 9, 9, 9, 1]);
+        let before = raster.clone();
+        raster.put(&Raster::filled(2, 2, [1; 4]), 3, 0);
+        raster.put(&Raster::filled(2, 2, [1; 4]), 0, 2);
+        raster.put(&Raster::default(), 0, 0);
+        assert_eq!(raster, before);
+    }
+
+    #[test]
+    fn a_jpeg_shows_the_same_colours() {
+        let mut raster = Raster::filled(32, 16, [255; 4]);
+        raster.put(&Raster::filled(16, 16, [200, 40, 40, 255]), 16, 0);
+        let jpeg = raster.jpeg().unwrap();
+        let shown = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        assert_eq!(shown.dimensions(), (32, 16));
+        for (x, wanted) in [(4, [255, 255, 255]), (28, [200, 40, 40])] {
+            let found = shown.get_pixel(x, 8).0;
+            let close = found.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) < 8);
+            assert!(close, "{found:?} is not {wanted:?}");
+        }
+        assert_eq!(Raster::default().jpeg(), None);
     }
 }
