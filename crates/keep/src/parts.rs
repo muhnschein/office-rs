@@ -834,6 +834,22 @@ mod tests {
     }
 
     #[test]
+    fn a_chart_sheet_is_no_twin_of_a_sheet_of_cells() {
+        let sheet = |name: &str, id: &str| format!("<sheet name=\"{name}\" sheetId=\"{id}\" r:id=\"{id}\"/>");
+        let list = format!("<sheets>{}{}</sheets>", sheet("Plot", "1"), sheet("Data", "2"));
+        let ours = [
+            ("1", "chartsheet", "c.xml", OTHER),
+            ("2", "worksheet", "d.xml", OTHER),
+        ];
+        let theirs = [
+            ("1", "worksheet", "e.xml", THIRD),
+            ("2", "worksheet", "d.xml", OTHER),
+        ];
+        let got = paired((&list, &ours), (&list, &theirs), Between::Session);
+        assert_eq!(got, pairs(&[("2", "2")]));
+    }
+
+    #[test]
     fn what_differs_in_number_is_known_by_its_file() {
         let ours = [("a", "chart", "c1.xml", HELLO)];
         let theirs = [("e", "chart", "c0.xml", OTHER), ("f", "chart", "c1.xml", SALES)];
