@@ -81,6 +81,67 @@ fn a_drawing_in_a_control_in_a_moved_paragraph_stays_the_original() {
 }
 
 #[test]
+fn a_copied_drawing_gets_its_own_number_beside_a_changed_frame() {
+    let framed = |id: u32, date: u32, text: &str| {
+        format!(
+            "<w:p><w:ins w:date=\"{date}\"><w:r><w:drawing><inline><docPr id=\"{id}\"/></inline></w:drawing></w:r></w:ins>\
+             <w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>"
+        )
+    };
+    let before = framed(1, 1, "a long line of text");
+    let original = word(&before);
+    for (one, other) in [(1, 2), (2, 1)] {
+        let both = framed(one, 2, "a long line of text") + &framed(other, 1, "a long line");
+        let saved = Engine::default().save(&original, |parts| swap(parts, MAIN, &before, &both));
+        let got = unzip(&saved.bytes);
+        let ids: Vec<&str> = text_of(&got, MAIN)
+            .split("docPr id=")
+            .skip(1)
+            .map(|s| &s[..3])
+            .collect();
+        assert_eq!((saved.how, ids.len()), (How::Woven, 2));
+        assert_ne!(ids[0], ids[1]);
+    }
+}
+
+#[test]
+fn drawings_the_engine_sees_no_difference_between_keep_their_own_originals() {
+    let plain = known("Shape", "a");
+    let odd = |at: u32| plain.replace("<inline>", &format!("<inline odd=\"{at}\">"));
+    let engine = Engine::new(&[" odd=\"1\"", " odd=\"2\""]);
+    let original = word(&format!("{FIRST}{}", held("", &(odd(1) + &odd(2)))));
+    let before = format!("{FIRST}{}", held("", &format!("{plain}{plain}")));
+    let new = known("New", "b");
+    for after in [
+        format!("{FIRST}{}", held(BOLD, &format!("{new}{plain}{plain}"))),
+        format!("{}{FIRST}", held(BOLD, &format!("{plain}{plain}"))),
+    ] {
+        let saved = engine.save(&original, |parts| swap(parts, MAIN, &before, &after));
+        let got = unzip(&saved.bytes);
+        let main = text_of(&got, MAIN);
+        let odds: Vec<&str> = main.split(" odd=").skip(1).map(|s| &s[1..2]).collect();
+        assert_eq!(odds, ["1", "2"], "{main}");
+        assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
+    }
+}
+
+#[test]
+fn a_new_paragraph_takes_no_forgotten_look_from_the_one_after_it() {
+    let said = |look: &str, text: &str| held(look, &format!("<w:t>{text}</w:t>"));
+    let odd = said("<w:rPr><w:b odd=\"1\"/></w:rPr>", "last");
+    let engine = Engine::new(&[" odd=\"1\""]);
+    let original = word(&format!("{}{odd}", said(BOLD, "first")));
+    let new = said(BOLD, "new");
+    let last = said(BOLD, "last");
+    let saved = engine.save(&original, |parts| {
+        swap(parts, MAIN, &last, &format!("{new}{last}"))
+    });
+    let wanted = document(&format!("{}{new}{odd}", said(BOLD, "first")));
+    assert_eq!(text_of(&unzip(&saved.bytes), MAIN), wanted);
+    assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
+}
+
+#[test]
 fn a_drawing_that_moves_and_changes_is_reported_when_its_original_goes() {
     let theirs = known("Shape", "a");
     let (saved, main) = moved(&both(&theirs), &theirs, &known("Shape", "b"));

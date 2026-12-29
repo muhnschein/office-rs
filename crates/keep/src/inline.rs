@@ -466,7 +466,7 @@ impl Weave<'_> {
         let near = || {
             spare
                 .iter()
-                .position(|(_, b)| crate::weave::kin(self.b, *b, self.n, n))
+                .position(|(_, b)| crate::weave::kin(self.b, *b, self.n, n) && !self.stays(*b))
         };
         match twin.or_else(near) {
             Some(at) => {

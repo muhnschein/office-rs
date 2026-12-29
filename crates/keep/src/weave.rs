@@ -34,7 +34,8 @@ pub struct Weave<'t> {
     pub refs: &'t mut dyn Refs,
     pub edits: Edits,
     fill: BTreeMap<Id, String>,
-    moved: HashMap<u64, Id>,
+    moved: HashMap<u64, Vec<(u32, Id)>>,
+    turns: [Vec<u32>; 2],
     root: BTreeMap<String, String>,
     pub coarse: bool,
     copies: Option<HashSet<u64>>,
@@ -235,6 +236,16 @@ fn on_slide(tree: &Tree, id: Id) -> Option<String> {
     shape_id(tree, id).filter(|_| top)
 }
 
+fn turns(tree: &Tree, meanings: &[u64]) -> Vec<u32> {
+    let mut met: HashMap<u64, u32> = HashMap::new();
+    let mut turn = |(id, meaning): (Id, &u64)| {
+        let count = met.entry(*meaning).or_default();
+        *count += u32::from(!tree.local(id).ends_with("Pr"));
+        *count
+    };
+    meanings.iter().enumerate().map(&mut turn).collect()
+}
+
 fn drawings(tree: &Tree) -> usize {
     (0..tree.len()).filter(|id| tree.local(*id) == "drawing").count()
 }
@@ -330,9 +341,11 @@ impl<'t> Weave<'t> {
         refs: &'t mut dyn Refs,
     ) -> Weave<'t> {
         let [o, b, n] = trees;
+        let (hb, hn) = (b.hashes(b_means), n.hashes(n_means));
         Weave {
-            hb: b.hashes(b_means),
-            hn: n.hashes(n_means),
+            turns: [turns(b, &hb), turns(n, &hn)],
+            hb,
+            hn,
             text_o: texts(o),
             text_b: texts(b),
             b_means,
@@ -713,7 +726,9 @@ impl<'t> Weave<'t> {
 
     fn reused(&self, n: Id, id: Id) -> Option<Id> {
         let free = !self.coarse && !WHOLE.contains(&self.n.local(n));
-        self.moved.get(&self.hn[id]).filter(|_| free).copied()
+        let known = self.moved.get(&self.hn[id]).filter(|_| free)?;
+        let same_turn = known.iter().find(|(turn, _)| *turn == self.turns[1][id]);
+        same_turn.or(known.first()).map(|(_, o)| *o)
     }
 
     fn is_copy(&mut self, meaning: u64) -> bool {
@@ -802,8 +817,8 @@ impl<'t> Weave<'t> {
                 .transpose()?
                 .flatten();
             if let Some(known) = known {
-                if let Some(o) = self.moved.get(&self.hn[id]) {
-                    load(self.o, *o, -1, &mut self.saved);
+                if let Some(o) = self.reused(n, id) {
+                    load(self.o, o, -1, &mut self.saved);
                     load(tree, id, 1, &mut self.saved);
                 }
                 edits.push((tree.whole(id), known));
@@ -858,7 +873,10 @@ impl<'t> Weave<'t> {
     pub fn remember(&mut self, o: Id, b: Id, depth: usize) {
         let same = kin(self.o, o, self.b, b) && self.text_o[o] == self.text_b[b] && self.agree(o, b);
         if same && self.portable(o) {
-            self.moved.entry(self.hb[b]).or_insert(o);
+            let (known, turn) = (self.moved.entry(self.hb[b]).or_default(), self.turns[0][b]);
+            if !known.iter().any(|(other, _)| *other == turn) {
+                known.push((turn, o));
+            }
         }
         if depth > 0 {
             let (o_kids, b_kids): (Vec<_>, Vec<_>) = (self.o.kids(o).collect(), self.b.kids(b).collect());
@@ -1184,6 +1202,10 @@ impl<'t> Weave<'t> {
 
     pub fn meaning_b(&self, id: Id) -> u64 {
         self.hb[id]
+    }
+
+    pub fn stays(&self, b: Id) -> bool {
+        self.hn.contains(&self.hb[b])
     }
 
     pub fn meaning_n(&self, id: Id) -> u64 {
