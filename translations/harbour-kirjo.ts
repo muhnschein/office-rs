@@ -95,7 +95,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-hint">
-        <source>Hold your finger on a word, or tap a cell: the tools open right there.</source>
+        <source>Hold a word in a text, or tap a cell in a sheet, to open the tools for it.</source>
+        <oldsource>Hold your finger on a word, or tap a cell: the tools open right there.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-parts">

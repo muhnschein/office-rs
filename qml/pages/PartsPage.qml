@@ -11,6 +11,8 @@ Page {
     allowedOrientations: Orientation.All
 
     SilicaListView {
+        id: list
+
         objectName: "parts"
         anchors.fill: parent
         model: App.parts(page.notices)
@@ -20,7 +22,7 @@ Page {
         delegate: BackgroundItem {
             id: row
 
-            width: parent.width
+            width: list.width
             height: Theme.itemSizeMedium
             onClicked: pageStack.push(Qt.resolvedUrl("PartPage.qml"), { notices: page.notices, number: index, part: modelData })
 

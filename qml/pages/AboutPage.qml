@@ -82,13 +82,12 @@ Page {
             }
 
             Label {
-                objectName: "hint"
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                //% "Hold your finger on a word, or tap a cell: the tools open right there."
+                //% "Hold a word in a text, or tap a cell in a sheet, to open the tools for it."
                 text: qsTrId("office-about-hint")
             }
 

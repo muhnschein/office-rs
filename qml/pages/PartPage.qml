@@ -13,6 +13,8 @@ Page {
     allowedOrientations: Orientation.All
 
     SilicaListView {
+        id: list
+
         objectName: "text"
         anchors.fill: parent
         model: App.partText(page.notices, page.number)
@@ -20,10 +22,12 @@ Page {
             width: parent.width
 
             PageHeader {
-                title: page.part.name
+                objectName: "partHeader"
+                title: page.part.name + " " + page.part.version
                 description: page.part.licence
             }
             ValueButton {
+                objectName: "partSource"
                 visible: page.part.source.length > 0
                 width: parent.width
                 //% "Source code"
@@ -34,7 +38,7 @@ Page {
         }
         delegate: Label {
             x: Theme.horizontalPageMargin
-            width: parent.width - 2 * Theme.horizontalPageMargin
+            width: list.width - 2 * Theme.horizontalPageMargin
             bottomPadding: Theme.paddingMedium
             wrapMode: Text.Wrap
             textFormat: Text.PlainText

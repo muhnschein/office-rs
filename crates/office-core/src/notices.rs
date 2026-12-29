@@ -55,7 +55,7 @@ fn part(printed: &str) -> Option<Part> {
     for line in lines {
         match line.split_once(": ") {
             Some(("Licence", licence)) => part.licence = licence.to_owned(),
-            Some(("Source", source)) if source.starts_with("https://") => {
+            Some(("Source", source)) if source.starts_with("http") => {
                 part.source = source.to_owned();
             }
             Some(("Texts", numbers)) => {
@@ -72,13 +72,14 @@ fn paragraphs(text: &str) -> Vec<String> {
     let mut paragraph = String::new();
     let mut wrapped = false;
     for line in text.lines() {
-        let words = line.trim();
+        let words = unboxed(line.trim());
         if words.is_empty() {
             found.push(std::mem::take(&mut paragraph));
             continue;
         }
         if !paragraph.is_empty() {
-            paragraph.push(if wrapped { ' ' } else { '\n' });
+            let flows = wrapped && !starts_anew(words);
+            paragraph.push(if flows { ' ' } else { '\n' });
         }
         paragraph.push_str(words);
         wrapped = words.chars().count() >= WRAPPED_FROM;
@@ -86,6 +87,18 @@ fn paragraphs(text: &str) -> Vec<String> {
     found.push(paragraph);
     found.retain(|paragraph| !paragraph.is_empty());
     found
+}
+
+fn unboxed(line: &str) -> &str {
+    if line.starts_with('*') && line.ends_with('*') {
+        line.trim_matches('*').trim()
+    } else {
+        line
+    }
+}
+
+fn starts_anew(line: &str) -> bool {
+    line.starts_with("Copyright") || line.starts_with(['*', '-', '='])
 }
 
 #[cfg(test)]
@@ -132,6 +145,8 @@ Second text.
     #[test]
     fn only_a_web_address_is_a_source() {
         assert_eq!(Notices::read(PRINTED).parts[1].source, "");
+        let printed = PRINTED.replace("https://", "http://");
+        assert_eq!(Notices::read(&printed).parts[0].source, "http://example.org/atom");
     }
 
     #[test]
@@ -181,5 +196,37 @@ Second text.
         let short = "ä".repeat(49);
         assert_eq!(paragraphs(&format!("{long}\nb")), [format!("{long} b")]);
         assert_eq!(paragraphs(&format!("{short}\nb")), [format!("{short}\nb")]);
+    }
+
+    #[test]
+    fn copyright_lines_and_list_items_stay_on_their_own_lines() {
+        let long = "word ".repeat(12);
+        for start in ["Copyright (c) 2018 Someone", "* item", "- item", "====="] {
+            assert_eq!(
+                paragraphs(&format!("{long}\n{start}")),
+                [format!("{}\n{start}", long.trim())]
+            );
+        }
+    }
+
+    #[test]
+    fn a_box_of_stars_is_opened() {
+        let text = "\
+*******************************************************
+*                                                     *
+*  6. Disclaimer                                      *
+*  -------------                                      *
+*                                                     *
+*  Covered Software is provided under this License on *
+*  an \"as is\" basis.                                  *
+*                                                     *
+*******************************************************";
+        assert_eq!(
+            paragraphs(text),
+            [
+                "6. Disclaimer\n-------------",
+                "Covered Software is provided under this License on an \"as is\" basis."
+            ]
+        );
     }
 }

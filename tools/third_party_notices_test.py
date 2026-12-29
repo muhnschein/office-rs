@@ -79,8 +79,11 @@ class Page(unittest.TestCase):
         page = """<html><head><title>Notices</title></head><body><h1>Rust</h1>
             <p><b>License:</b>
                MIT &amp; more</p><div><pre>Line one
-  Line two</pre></div></body></html>"""
-        self.assertEqual(str(notices.PageText(page)), "Rust\n\nLicense: MIT & more\n\nLine one\n  Line two")
+  Line two</pre></div><ul><li>First</li><li>Second</li></ul>
+            <details><summary>Crate</summary>Its text</details><div>One</div><div>Two</div></body></html>"""
+        self.assertEqual(str(notices.PageText(page)).split("\n\n"),
+                         ["Rust", "License: MIT & more", "Line one\n  Line two", "First", "Second",
+                          "Crate", "Its text", "One", "Two"])
 
 
 class Linked(unittest.TestCase):
