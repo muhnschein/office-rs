@@ -77,10 +77,17 @@ Item {
         anchors.fill: parent
         contentHeight: header.height + paper.fullHeight + motion.reserved
 
-        PageHeader {
+        Column {
             id: header
 
-            title: body.title
+            width: parent.width
+
+            PageHeader {
+                title: body.title
+            }
+            FileNote {
+                note: body.document.note
+            }
         }
         Item {
             id: space

@@ -8,8 +8,10 @@ presentations, built on [wordcraft](https://github.com/storytold/wordcraft),
 [gridcraft](https://github.com/storytold/gridcraft) and
 [deckcraft](https://github.com/storytold/deckcraft).
 
-Work has just started. The app opens .docx, .xlsx and .pptx files for reading,
-and you can copy words and cells from them. Editing comes next.
+Work has just started. The app opens files from Microsoft Office (.docx,
+.xlsx, .pptx, .doc, .xls, .ppt), LibreOffice (.odt, and the values of .ods), and
+.rtf, .txt and .csv files for reading, and you can copy words and cells from
+them. Editing comes next.
 
 To build it or help, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

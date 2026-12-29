@@ -3,13 +3,17 @@
 
 use libfuzzer_sys::fuzz_target;
 use office_core::tiles::Tile;
-use office_core::Limits;
-use office_engine::view_of;
+use office_core::{Format, Limits};
+use office_engine::{resave, view_of};
 
 fuzz_target!(|bytes: &[u8]| {
     let limits = Limits::for_memory(0);
-    for name in ["a.docx", "a.xlsx", "a.pptx"] {
-        if let Ok(view) = view_of(name, bytes, limits) {
+    for format in Format::ALL {
+        if format == Format::Odt {
+            resave("a.odt", bytes).ok();
+        }
+        let name = format!("a.{}", format.extension());
+        if let Ok(view) = view_of(&name, bytes, limits) {
             let page = view.first_page();
             let (width, height) = view.page_size(page);
             view.columns(page, width / 2.0, width / 2.0 + 1000.0);

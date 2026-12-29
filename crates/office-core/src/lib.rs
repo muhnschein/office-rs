@@ -4,5 +4,5 @@ pub mod kind;
 pub mod limits;
 pub mod tiles;
 
-pub use kind::DocumentKind;
+pub use kind::{DocumentKind, Format};
 pub use limits::Limits;

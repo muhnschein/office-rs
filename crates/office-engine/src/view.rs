@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::note::Note;
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
@@ -28,12 +29,17 @@ pub(crate) enum Content {
 
 pub struct View {
     pub revision: u64,
+    pub note: Option<Note>,
     content: Content,
 }
 
 impl View {
-    pub(crate) fn new(revision: u64, content: Content) -> View {
-        View { revision, content }
+    pub(crate) fn new(revision: u64, note: Option<Note>, content: Content) -> View {
+        View {
+            revision,
+            note,
+            content,
+        }
     }
 
     pub fn page_count(&self) -> usize {

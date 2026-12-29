@@ -54,6 +54,9 @@ Item {
         PageHeader {
             title: body.title
         }
+        FileNote {
+            note: body.document.note
+        }
         ComboBox {
             objectName: "sheets"
             visible: body.document.pageCount > 1

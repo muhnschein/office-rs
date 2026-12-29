@@ -13,10 +13,17 @@ SilicaListView {
 
     objectName: "slides"
     model: document.pageCount
-    header: PageHeader {
-        title: body.title
-        //% "%n slides"
-        description: qsTrId("office-document-slides", body.document.pageCount)
+    header: Column {
+        width: body.width
+
+        PageHeader {
+            title: body.title
+            //% "%n slides"
+            description: qsTrId("office-document-slides", body.document.pageCount)
+        }
+        FileNote {
+            note: body.document.note
+        }
     }
     delegate: Column {
         id: slide

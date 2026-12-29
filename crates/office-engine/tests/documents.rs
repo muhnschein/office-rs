@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::tiles::{Tile, TILE};
-use office_core::Limits;
+use office_core::{Format, Limits};
 use office_engine::{resave, view_of, Change, Engine, Failure, Job, News, Place, Request, Saved, View};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -227,9 +227,11 @@ fn a_change_that_does_not_fit_is_refused_and_shows_nothing_new() {
     assert_eq!(desk.change(0, "no cell", "1"), Err(Failure::Refused));
     assert_eq!(desk.change(9, "A1", "1"), Err(Failure::Refused));
     assert!(desk.news.recv_timeout(Duration::ZERO).is_err());
-    let letter = Desk::open(sample("letter.docx"));
-    letter.view();
-    assert_eq!(letter.change(0, "A1", "1"), Err(Failure::Refused));
+    for name in ["letter.docx", "budget.ods"] {
+        let desk = Desk::open(sample(name));
+        desk.view();
+        assert_eq!(desk.change(0, "A1", "1"), Err(Failure::Refused), "{name}");
+    }
 }
 
 #[test]
@@ -239,6 +241,7 @@ fn saving_hands_over_the_first_bytes_and_the_changed_document() {
     desk.change(0, "B3", "1000").unwrap();
     desk.view();
     let saved = desk.save();
+    assert_eq!(saved.format, Format::Xlsx);
     assert_eq!(*saved.original, *std::fs::read(sample("budget.xlsx")).unwrap());
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("again.xlsx");
@@ -254,7 +257,7 @@ fn an_unchanged_document_is_written_the_same_each_time() {
         desk.view();
         assert!(resave(name, &bytes).unwrap() == desk.save().written, "{name}");
     }
-    assert_eq!(resave("letter.odt", b""), Err(Failure::Unknown));
+    assert_eq!(resave("letter.pdf", b"PDF"), Err(Failure::Unknown));
 }
 
 #[test]
@@ -331,7 +334,7 @@ fn text_that_spills_is_drawn_whole_across_tiles() {
 #[test]
 fn files_that_cannot_be_opened_say_why() {
     let folder = tempfile::tempdir().unwrap();
-    assert_eq!(failure(sample("nothing.odt")), Failure::Unknown);
+    assert_eq!(failure(sample("nothing.pdf")), Failure::Unknown);
     assert_eq!(failure(sample("missing.docx")), Failure::Unreadable);
     let directory = folder.path().join("folder.docx");
     std::fs::create_dir(&directory).unwrap();
@@ -385,7 +388,17 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
 
 #[test]
 fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
-    for name in ["letter.docx", "budget.xlsx", "talk.pptx"] {
+    for name in [
+        "letter.docx",
+        "notes.odt",
+        "notes.doc",
+        "notes.rtf",
+        "budget.xlsx",
+        "budget.ods",
+        "budget.xls",
+        "talk.pptx",
+        "talk.ppt",
+    ] {
         let whole = std::fs::read(sample(name)).unwrap();
         for part in 0..12 {
             let at = whole.len() * part / 12;

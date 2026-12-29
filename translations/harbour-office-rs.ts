@@ -86,5 +86,57 @@
         <source>Opening document</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-document-note-values-only">
+        <source>Only the values of this file are shown, without formulas and formatting. It can&apos;t be changed here yet.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-note-parts-missing">
+        <source>Some parts of this file can&apos;t be shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-note-parts-hidden">
+        <source>Comments, headers and footers of this file are not shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-not-yet">
+        <source>Presentations from LibreOffice can&apos;t be opened yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-empty">
+        <source>This file is empty</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-old">
+        <source>This file is from an Office version older than 1997</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-unknown-hint">
+        <source>office-rs opens texts, sheets and slides made with Microsoft Office or LibreOffice</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-not-yet-hint">
+        <source>Save it as pptx in LibreOffice to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-unreadable-hint">
+        <source>It may have been moved or deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-empty-hint">
+        <source>If you downloaded it, try the download again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-large-hint">
+        <source>Open it on a computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-locked-hint">
+        <source>Save it without a password to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-old-hint">
+        <source>Save it in a newer format on a computer to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

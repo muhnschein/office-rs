@@ -19,6 +19,15 @@ Page {
         case "unknown":
             //% "This is not a document office-rs knows"
             return qsTrId("office-document-unknown")
+        case "not-yet":
+            //% "Presentations from LibreOffice can't be opened yet"
+            return qsTrId("office-document-not-yet")
+        case "empty":
+            //% "This file is empty"
+            return qsTrId("office-document-empty")
+        case "too-old":
+            //% "This file is from an Office version older than 1997"
+            return qsTrId("office-document-too-old")
         case "unreadable":
             //% "This file can't be read"
             return qsTrId("office-document-unreadable")
@@ -39,6 +48,27 @@ Page {
 
     function hint(name) {
         switch (name) {
+        case "unknown":
+            //% "office-rs opens texts, sheets and slides made with Microsoft Office or LibreOffice"
+            return qsTrId("office-document-unknown-hint")
+        case "not-yet":
+            //% "Save it as pptx in LibreOffice to open it here"
+            return qsTrId("office-document-not-yet-hint")
+        case "unreadable":
+            //% "It may have been moved or deleted"
+            return qsTrId("office-document-unreadable-hint")
+        case "empty":
+            //% "If you downloaded it, try the download again"
+            return qsTrId("office-document-empty-hint")
+        case "too-large":
+            //% "Open it on a computer"
+            return qsTrId("office-document-too-large-hint")
+        case "locked":
+            //% "Save it without a password to open it here"
+            return qsTrId("office-document-locked-hint")
+        case "too-old":
+            //% "Save it in a newer format on a computer to open it here"
+            return qsTrId("office-document-too-old-hint")
         case "memory":
             //% "Close office-rs before you open another document"
             return qsTrId("office-document-memory-hint")

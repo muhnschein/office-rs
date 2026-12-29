@@ -9,8 +9,9 @@ Item {
 
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    property var waiting: ["letter", "budget", "talk", "locked"]
+    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, values: checkValues, old: checkOld })
+    readonly property var names: ["letter", "budget", "talk", "locked", "notes", "values", "old"]
+    property var waiting: names
 
     function checkLetter(page, body) {
         var gap = Find.named(body, "gap")
@@ -101,9 +102,33 @@ Item {
         Find.same(Find.named(page, "opening").running, false, "opening sign after a failure")
     }
 
+    function checkNotes(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text, "Comments, headers and footers of this file are not shown", "note on a text")
+        Find.same(note.height > note.implicitHeight, true, "room for the note")
+        var touch = Find.named(body, "touch")
+        var gap = Find.named(body, "gap")
+        touch.press(20 * body.zoom, 15 * body.zoom)
+        touch.hold(20 * body.zoom, 15 * body.zoom)
+        Find.same(gap.copied, "Beekeeping", "word under the finger below a note")
+    }
+
+    function checkValues(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text.indexOf("Only the values"), 0, "note on an ods")
+        var letters = Find.named(body, "letters")
+        Find.same(letters.y >= note.mapToItem(body, 0, note.height).y, true, "sheet starts below the note")
+    }
+
+    function checkOld(page, body) {
+        Find.same(body.count, 2, "slides of an old presentation")
+        var note = Find.named(body.headerItem, "note")
+        Find.same(note.text + note.height, "0", "note on slides that are shown whole")
+    }
+
     function look() {
         waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(["letter", "budget", "talk", "locked"].indexOf(name)).item
+            var page = pages.itemAt(names.indexOf(name)).item
             if (!page || !page.ready && !page.failed)
                 return true
             checks[name](page, Find.named(page, "body").item)
@@ -115,7 +140,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
+        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt"]
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

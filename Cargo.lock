@@ -2722,14 +2722,17 @@ version = "0.1.0"
 name = "office-engine"
 version = "0.1.0"
 dependencies = [
+ "craft-odf",
  "deckcraft-engine",
  "gridcraft-chart",
  "gridcraft-engine",
  "kurbo",
  "office-core",
+ "rustix",
  "serde_json",
  "tempfile",
  "vello_cpu",
+ "wordcraft-docx",
  "wordcraft-engine",
  "wordcraft-fonts",
  "wordcraft-geom",

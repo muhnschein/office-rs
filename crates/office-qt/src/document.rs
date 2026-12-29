@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::{desk, heap};
 use office_core::DocumentKind;
-use office_engine::{Engine, Job, Line, News, Place, Request, View};
+use office_engine::{Engine, Job, Line, News, Note, Place, Request, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
@@ -28,6 +28,7 @@ pub struct Document {
     kind: qt_property!(QString; NOTIFY changed),
     status: qt_property!(QString; NOTIFY changed),
     problem: qt_property!(QString; NOTIFY changed),
+    note: qt_property!(QString; NOTIFY changed),
     revision: qt_property!(i32; NOTIFY changed),
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
@@ -109,6 +110,7 @@ impl Document {
             return;
         }
         self.status = READY.into();
+        self.note = view.note.map_or("", Note::name).into();
         self.revision = whole(view.revision);
         self.pageCount = whole(view.page_count());
         self.firstPage = whole(view.first_page());

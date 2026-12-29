@@ -8,7 +8,26 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells. No editing in UI yet; engine side already takes cell changes and saves.
+Today: opens files below, shows them, copies words and cells. No editing in UI yet; engine side already takes cell changes and saves.
+
+## File formats
+
+| Opens | Saves as | Limits |
+|---|---|---|
+| .docx, .xlsx, .pptx | itself | what engines don't know is lost |
+| .odt | .odt | see below |
+| .ods | not at all | gridcraft reads values only: no formulas, formatting, hidden state. View only, page says so |
+| .doc, .rtf, .txt | .docx | |
+| .xls, .csv | .xlsx | .xls charts not read |
+| .ppt | .pptx | |
+| .odp | not opened | deckcraft can't read it; page says so |
+
+- `Format::saved_as` decides: file never saved in another format unasked, `Saved.format` names it.
+- No own OpenDocument converter: engines are getting theirs. Check their newest code before adding here.
+- .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again; words lost → wordcraft's plain save; lost there too → save refused.
+- Engines get a neutral file name: their error text repeats it, and we search that text for reason ("password", "too large").
+- .ods, .csv hold no column widths we can read: columns widened to content, up to 240 units.
+- `Note`: one line under page header when file holds something not shown.
 
 ## How a file gets on screen
 
@@ -33,7 +52,7 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 | Text drawn per cell | 1024 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
 
-Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one.
+Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one. Its thread drops to lowest priority instead, so next file opens at full speed.
 
 Text more than about 370,000 points down (thousands of pages): line crossing a tile edge can show a one-pixel step; engine places lines in 32-bit numbers.
 

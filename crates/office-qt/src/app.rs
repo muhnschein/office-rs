@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use office_core::kind::known_extensions;
 use office_core::DocumentKind;
 use qmetaobject::prelude::*;
 use qmetaobject::{QSingletonInit, QStringList};
@@ -22,9 +23,8 @@ impl App {
 impl QSingletonInit for App {
     fn init(&mut self) {
         self.version = env!("CARGO_PKG_VERSION").into();
-        self.fileFilters = DocumentKind::ALL
-            .iter()
-            .map(|kind| QString::from(format!("*.{}", kind.extension())))
+        self.fileFilters = known_extensions()
+            .map(|extension| QString::from(format!("*.{extension}")))
             .collect();
     }
 }

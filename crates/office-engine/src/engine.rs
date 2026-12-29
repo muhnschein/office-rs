@@ -2,12 +2,15 @@
 use crate::session::{Change, Failure, Saved, Session};
 use crate::view::View;
 use office_core::Limits;
+use rustix::process::{setpriority_process, Pid};
+use rustix::thread::gettid;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 
+const LEFT_BEHIND: i32 = 19;
 const STACK_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
@@ -34,12 +37,25 @@ pub enum News {
 
 pub struct Engine {
     jobs: Sender<Job>,
+    thread: Arc<OnceLock<Pid>>,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let still_works = Arc::strong_count(&self.thread) > 1;
+        if let Some(id) = self.thread.get().filter(|_| still_works) {
+            setpriority_process(Some(*id), LEFT_BEHIND).ok();
+        }
+    }
 }
 
 impl Engine {
     pub fn open(request: Request, tell: impl Fn(News) + Send + 'static) -> std::io::Result<Engine> {
         let (jobs, waiting) = channel();
+        let thread = Arc::new(OnceLock::new());
+        let own = Arc::clone(&thread);
         let work = move || {
+            own.get_or_init(gettid);
             (request.on_start)();
             let outcome = catch_unwind(AssertUnwindSafe(|| work(&request, &waiting, &tell)));
             if let Err(failure) = outcome.unwrap_or(Err(Failure::Damaged)) {
@@ -50,7 +66,7 @@ impl Engine {
             .name("document".to_owned())
             .stack_size(STACK_BYTES)
             .spawn(work)?;
-        Ok(Engine { jobs })
+        Ok(Engine { jobs, thread })
     }
 
     pub fn send(&self, job: Job) -> bool {
@@ -108,6 +124,7 @@ fn newest_width_only(mut jobs: Vec<Job>) -> Vec<Job> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustix::process::getpriority_process;
 
     #[test]
     fn two_changes_at_once_are_shown_too() {
@@ -136,5 +153,29 @@ mod tests {
         ];
         assert_eq!(newest_width_only(jobs), [Job::Save, Job::Width(3.0), Job::Save]);
         assert_eq!(newest_width_only(vec![Job::Save]), [Job::Save]);
+    }
+
+    #[test]
+    fn a_document_left_while_it_works_gives_way_to_the_next() {
+        let (tell, news) = channel();
+        let (go_on, left) = channel::<()>();
+        let left = std::sync::Mutex::new(left);
+        let own_priority = || getpriority_process(Some(gettid())).unwrap();
+        let request = Request {
+            path: concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/hives.txt").into(),
+            width: 400.0,
+            limits: Limits::for_memory(0),
+            on_start: || {},
+        };
+        let engine = Engine::open(request, move |_| {
+            tell.send(own_priority()).unwrap();
+            assert!(left.lock().unwrap().recv().is_err());
+            tell.send(own_priority()).unwrap();
+        })
+        .unwrap();
+        assert_eq!(news.recv(), Ok(own_priority()));
+        drop(engine);
+        drop(go_on);
+        assert_eq!(news.recv(), Ok(LEFT_BEHIND));
     }
 }
