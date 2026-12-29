@@ -1,6 +1,6 @@
 # AGENTS.md
 
-How to work on office-rs. What it is: `README.md`, `doc/PROJECT.md`. Read `doc/CONTRIBUTING-CODE.md` before first change. User's words in chat beat this file.
+How to work on Kirjo. What it is: `README.md`, `doc/PROJECT.md`. Read `doc/CONTRIBUTING-CODE.md` before first change. User's words in chat beat this file.
 
 ## Ground rules
 
@@ -20,7 +20,7 @@ In this order; later step only once earlier ones hold:
 3. Tests proven to bite: each fails with change reverted or mutated. Report how; name what headless tests can't prove.
 4. `make check` green locally.
 5. PR CI green: CI (host checks, mutants on changed lines, cargo-deny, RPM), SonarQube (quality gate, new-code coverage, zero open issues or hotspots), CodeQL.
-6. Device: run CI's RPM on test phone (see "Device tests"); give user the `harbour-office-rs-aarch64` artifact link of the green run and the evidence.
+6. Device: run CI's RPM on test phone (see "Device tests"); give user the `harbour-kirjo-aarch64` artifact link of the green run and the evidence.
 7. With RPM: outline briefly what merging this PR risks and how you mitigated it.
 
 PR opens as draft on first push. Mark ready for review only once steps 1–7 hold and their evidence is posted (visual: project thread; text: PR body).
@@ -32,9 +32,9 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Device tests
 
 - Test phone: on user's Sailfish test host via harness's `local/run.sh` (`muhnschein-sfos-harness`). Its AGENTS.md rules every phone run. Never run fork or others' PR code there: any run can root phone.
-- PR build onto phone: `install_artifact muhnschein/office-rs RUN_ID harbour-office-rs`, RUN_ID of this PR's green CI run.
+- PR build onto phone: `install_artifact muhnschein/office-rs RUN_ID harbour-kirjo`, RUN_ID of this PR's green CI run.
 - Every run starts from named state (`clean`, `fixture:NAME`, `upgrade:FROM`). `upgrade` required when change touches stored data or settings.
-- Data dirs: `.local/share`, `.config`, `.cache` of `io.github.muhnschein/office-rs`.
+- Data dirs: `.local/share`, `.config`, `.cache` of `io.github.muhnschein/kirjo`.
 - Motion or timing change: launch with `FRAMELOG`, report `frames`. Never measure frames while recording: recorder slows compositor.
 - Privacy: user stays muhnschein, nothing more. Harness output leaves test host only scrubbed, through its `local/publish.sh`. Test documents: made up, never a person's own.
 
@@ -83,7 +83,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 
 ## Releases
 
-- Only on user's go. Tag `vX.Y.Z` on main's merge commit. Version in `Cargo.toml`, `rpm/harbour-office-rs.spec`, `sonar-project.properties` (`tools/version-check.sh`).
+- Only on user's go. Tag `vX.Y.Z` on main's merge commit. Version in `Cargo.toml`, `rpm/harbour-kirjo.spec`, `sonar-project.properties` (`tools/version-check.sh`).
 - Harbour upload stays with user.
 
 ## Subagents
