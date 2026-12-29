@@ -262,44 +262,79 @@ mod tests {
         assert!(whole.rgba.chunks_exact(4).any(|pixel| pixel[0] == 0));
     }
 
-    #[test]
-    fn pictures_and_tables_fit_the_page_and_hide_nothing() {
-        let bytes = include_bytes!("../../../tests/documents/pictures.docx");
-        let mut session = shown(wordcraft_engine::io::open_bytes("pictures.docx", bytes).unwrap());
+    fn assert_all_in_sight(name: &str, objects: usize) -> Session {
+        let path = format!("{}/../../tests/documents/{name}", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).unwrap();
+        let mut session = shown(wordcraft_engine::io::open_bytes(name, &bytes).unwrap());
         session.view.web_width = 360.0;
         let layout = session.layout();
         let page = &layout.pages[0];
         let inside = |x0: f32, x1: f32| x0 >= 17.0 && x1 <= 343.0;
-        let mut pictures: Vec<Rect> = Vec::new();
+        let mut placed: Vec<Rect> = Vec::new();
         for item in &page.items {
             match item {
-                Placed::Object { rect, .. } => {
-                    assert!(inside(rect.x, rect.x + rect.w), "{rect:?}");
-                    assert!(!pictures.iter().any(|other| other.intersects(rect)), "{rect:?}");
-                    pictures.push(*rect);
+                Placed::Object { rect, spin, .. } => {
+                    let bounds = spin.bounds(*rect);
+                    assert!(inside(bounds.x, bounds.right()), "{bounds:?}");
+                    assert!(bounds.bottom() <= page.h, "{bounds:?}");
+                    let inner = shrunk(bounds, 0.1);
+                    assert!(!placed.iter().any(|other| other.intersects(&inner)), "{bounds:?}");
+                    placed.push(bounds);
                 }
                 Placed::Rule { x0, x1, .. } => assert!(inside(*x0, *x1), "{x0} {x1}"),
                 _ => {}
             }
         }
-        assert_eq!(pictures.len(), 7);
-        for (index, block) in session.doc.body.iter().enumerate() {
-            let Block::Para(paragraph) = &**block else {
+        assert_eq!(placed.len(), objects);
+        for item in &page.items {
+            let Placed::Lines {
+                story: StoryRef::Body,
+                path,
+                ..
+            } = item
+            else {
                 continue;
             };
+            let edge = |off| Pos::new(StoryRef::Body, path.clone(), off);
+            let paragraph = session.doc.para_at(&edge(0)).unwrap();
             let text = paragraph.text.trim_end_matches(wordcraft_engine::doc::para::OBJ);
-            let edge = |off| Pos::new(StoryRef::Body, wordcraft_engine::doc::Path::top(index), off);
             for (_, line) in layout.selection_rects(&session.doc, &edge(0), &edge(text.len()), 0) {
-                let inner = Rect {
-                    x: line.x + 1.0,
-                    y: line.y + 4.0,
-                    w: line.w - 2.0,
-                    h: line.h - 8.0,
-                };
-                let hidden = |picture: &&Rect| picture.intersects(&inner);
-                assert_eq!(pictures.iter().find(hidden), None, "{text} {line:?}");
+                assert!(inside(line.x, line.right()), "{text} {line:?}");
+                let inner = shrunk(line, 4.0);
+                let over = placed.iter().find(|object| object.intersects(&inner));
+                assert_eq!(over, None, "{text} {line:?}");
             }
         }
-        assert!(pictures.iter().all(|picture| picture.y + picture.h <= page.h));
+        session
+    }
+
+    fn shrunk(rect: Rect, by: f32) -> Rect {
+        Rect::new(rect.x + by, rect.y + by, rect.w - 2.0 * by, rect.h - 2.0 * by)
+    }
+
+    #[test]
+    fn wide_and_floating_pictures_fit_the_page_and_hide_nothing() {
+        assert_all_in_sight("pictures.docx", 7);
+    }
+
+    #[test]
+    fn boxes_turned_pictures_and_pictures_in_cells_hide_nothing_either() {
+        let mut session = assert_all_in_sight("objects.docx", 9);
+        let layout = session.layout();
+        let boxes: Vec<_> = layout.pages[0]
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Placed::Lines {
+                    story: StoryRef::Part(_),
+                    para,
+                    l1,
+                    ..
+                } => Some((*l1, para.lines.len())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(boxes.len(), 2);
+        assert!(boxes.iter().all(|(shown, lines)| shown == lines), "{boxes:?}");
     }
 }
