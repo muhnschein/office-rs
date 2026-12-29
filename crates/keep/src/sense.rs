@@ -17,6 +17,15 @@ fn ignored(tree: &Tree, id: Id, a: &Attr) -> bool {
     }
 }
 
+fn says_nothing(tree: &Tree, id: Id) -> bool {
+    let empty = tree.local(id) == "row" && tree.is_leaf(id);
+    empty
+        && tree
+            .attrs(id)
+            .iter()
+            .all(|a| tree.attr_name(a) == "r" || ignored(tree, id, a))
+}
+
 const SKIPPED: &[&str] = &[
     "selection",
     "bookmarkStart",
@@ -198,7 +207,7 @@ impl Meaning for Sense<'_> {
 
     fn skip(&self, tree: &Tree, id: Id) -> bool {
         let sized = matches!(tree.local(id), "to" | "ext") && self.unordered(tree, ROOT);
-        self.loose && (sized || SKIPPED.contains(&tree.local(id)))
+        self.loose && (sized || says_nothing(tree, id) || SKIPPED.contains(&tree.local(id)))
     }
 
     fn unordered(&self, tree: &Tree, id: Id) -> bool {
@@ -269,6 +278,7 @@ mod tests {
 
     const ALIKE_IN_THE_END: &[(&str, &str, &str)] = &[
         (SHEET, "<x:row ht=\"1\"/>", "<x:row ht=\"2\"/>"),
+        (SHEET, "<x:row r=\"1\" ht=\"1\"/><x:b/>", "<x:b/>"),
         (SLIDES, "<x:cm idx=\"1\"/>", "<x:cm idx=\"2\"/>"),
         (
             SLIDES,
@@ -319,6 +329,13 @@ mod tests {
                     SHEET,
                     "<x:row ht=\"1\" customHeight=\"1\"/>",
                     "<x:row ht=\"2\" customHeight=\"1\"/>",
+                ),
+                (SHEET, "<x:row r=\"1\" hidden=\"1\"/><x:b/>", "<x:b/>"),
+                (SHEET, "<x:row r=\"1\"><x:c/></x:row><x:b/>", "<x:b/>"),
+                (
+                    SHEET,
+                    "<x:row r=\"1\" ht=\"1\" customHeight=\"1\"/><x:b/>",
+                    "<x:b/>",
                 ),
                 (SLIDES, "<x:cm idy=\"1\"/>", "<x:cm idy=\"2\"/>"),
                 (SLIDES, "<x:bodyPr anchor=\"b\"/>", "<x:bodyPr/>"),
