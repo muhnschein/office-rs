@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
@@ -105,7 +106,8 @@ fn texts(tree: &Tree) -> Vec<(u64, u64)> {
         {
             let (h, p) = out[id];
             out[id] = (
-                h.wrapping_mul(STEP).wrapping_add(family(tree, id)),
+                h.wrapping_mul(STEP)
+                    .wrapping_add(hash_of((family(tree, id), comment(tree, id)))),
                 p.wrapping_mul(STEP),
             );
         }
@@ -115,6 +117,10 @@ fn texts(tree: &Tree) -> Vec<(u64, u64)> {
         }
     }
     out
+}
+
+pub fn comment(tree: &Tree, id: Id) -> Option<Cow<'_, str>> {
+    tree.get(id, "id").filter(|_| COMMENTED.contains(&tree.local(id)))
 }
 
 pub fn chosen(tree: &Tree, id: Id) -> Id {
@@ -1685,6 +1691,9 @@ mod tests {
         assert_ne!(plain, words("<r><t>ba</t></r>"));
         assert_ne!(plain, words("<r><t>ab</t><tab/></r>"));
         assert_ne!(words("<r><tab/></r>"), words("<r><br/></r>"));
+        let mark = |name: &str, id: u32| words(&format!("<r><{name} id=\"{id}\"/></r>"));
+        assert_ne!(mark("commentReference", 1), mark("commentReference", 2));
+        assert_eq!(mark("footnoteReference", 1), mark("footnoteReference", 2));
     }
 
     #[test]

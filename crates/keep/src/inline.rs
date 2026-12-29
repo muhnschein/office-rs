@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use crate::align::align;
 use crate::order::WORD;
-use crate::weave::{family, Weave};
+use crate::weave::{comment, family, Weave};
 use crate::xml::{escape, hash_of, Id, Tree};
 use crate::Error;
 
@@ -113,7 +113,11 @@ fn sort_of(tree: &Tree, item: Id) -> u64 {
     let kind = tree
         .get(item, "fldCharType")
         .or_else(|| tree.get(item, "type").filter(|_| tree.local(item) == "br"));
-    hash_of((family(tree, item), kind.filter(|k| k != "textWrapping")))
+    hash_of((
+        family(tree, item),
+        kind.filter(|k| k != "textWrapping"),
+        comment(tree, item),
+    ))
 }
 
 fn line(tree: &Tree, parent: Id, open: bool, meaning: &dyn Fn(Id) -> u64) -> Line {
