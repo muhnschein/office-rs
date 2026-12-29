@@ -216,4 +216,6 @@ impl Session {
 }
 
 #[cfg(test)]
+mod saved_tests;
+#[cfg(test)]
 mod tests;
