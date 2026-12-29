@@ -26,8 +26,8 @@ if [ "$(cat "$sdk/lifted-from" 2>/dev/null)" != "$SDK_IMAGE $TARGET" ]; then
 fi
 "$root/tools/ci/cross-build.sh" "$sdk" "$root/prebuilt"
 mkdir -p "$src/prebuilt"
-cp "$root/prebuilt/harbour-office-rs" "$src/prebuilt/"
-python3 "$root/tools/third_party_notices.py" "$src/prebuilt/licenses"
+(cd "$root" && python3 tools/third_party_notices.py)
+cp -r "$root/prebuilt/harbour-office-rs" "$root/prebuilt/licenses" "$src/prebuilt/"
 chmod -R a+rwX "$work"
 docker run --rm ${DOCKER_ARGS:-} \
     ${SOURCE_DATE_EPOCH:+-e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH"} \

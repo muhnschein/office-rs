@@ -29,6 +29,10 @@ class LicenseTexts(unittest.TestCase):
         self.assertEqual(notices.license_texts(self.crate, "MIT", "apache"),
                          ["Copyright (C) 2018 Someone\n\nPermission granted."])
 
+    def test_only_a_leading_comment_with_a_copyright_counts(self):
+        for text in ("fn f() {}\n/* Copyright Someone */\n", "/* About f */\nfn f() {}\n", "/* Copyright Someone"):
+            self.assertIsNone(notices.copyright_header(text))
+
     def test_apache_text_only_where_the_licence_offers_it(self):
         self.assertEqual(notices.license_texts(self.crate, "MIT OR Apache-2.0", "apache"), ["apache"])
         with self.assertRaises(SystemExit):

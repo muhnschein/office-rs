@@ -7,10 +7,11 @@ trap 'rm -rf "$work"' EXIT
 status=0
 
 result() {
-    if [ "$2" = "$3" ]; then
-        echo "ok   $1"
+    why=$1 got=$2 want=$3
+    if [ "$got" = "$want" ]; then
+        echo "ok   $why"
     else
-        echo "FAIL $1: got $2, wanted $3" >&2
+        echo "FAIL $why: got $got, wanted $want" >&2
         status=1
     fi
 }
@@ -35,7 +36,8 @@ chmod +x "$work"/bin/*
 export CHECKED="$work/checked" INSTALLED="$work/installed"
 
 lift() {
-    PATH="$work/bin:$PATH" "$root/tools/ci/lift-sdk.sh" image target "$1" > /dev/null 2>&1
+    dir=$1
+    PATH="$work/bin:$PATH" "$root/tools/ci/lift-sdk.sh" image target "$dir" > /dev/null 2>&1
 }
 
 mkdir "$work/own-sdk"
