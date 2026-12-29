@@ -4,9 +4,9 @@ use crate::view::Place;
 use office_core::tiles::Area;
 use std::sync::Arc;
 use wordcraft_engine::doc::props::TextDirection;
-use wordcraft_engine::doc::{Document, Pos};
+use wordcraft_engine::doc::{Document, Pos, StoryRef};
 use wordcraft_geom::Rect;
-use wordcraft_layout::{DocLayout, Page, Placed};
+use wordcraft_layout::{DocLayout, Page, ParaLayout, Placed};
 use wordcraft_render::{render_area_to, RenderOptions};
 
 const REACH: f32 = 60.0;
@@ -107,10 +107,22 @@ impl TextView {
     }
 }
 
+fn overhang(paragraph: &ParaLayout) -> f32 {
+    let largest = paragraph
+        .styles
+        .iter()
+        .map(|style| style.size)
+        .fold(0.0, f32::max);
+    let first_line = paragraph.lines.first().map_or(0.0, |line| line.height);
+    let dropped_lines = paragraph.drop_cap.as_ref().map_or(0, |(_, lines, _)| *lines);
+    2.0 * largest + f32::from(dropped_lines) * largest.max(first_line)
+}
+
 fn items_near(page: &Page, top: f32, bottom: f32) -> Page {
     let near = |from: f32, to: f32| to >= top && from <= bottom;
     let drawn = |item: &&Placed| match item {
         Placed::Lines {
+            story: StoryRef::Body,
             para,
             l0,
             l1,
@@ -121,7 +133,10 @@ fn items_near(page: &Page, top: f32, bottom: f32) -> Page {
             para.lines.get(*l0),
             para.lines.get(*l0..*l1).and_then(<[_]>::last),
         ) {
-            (Some(first), Some(last)) => near(*y, y + last.top + last.height - first.top),
+            (Some(first), Some(last)) => {
+                let over = overhang(para);
+                near(y - over, y + last.top + last.height - first.top + over)
+            }
             _ => true,
         },
         Placed::Fill { rect, .. } => near(rect.y, rect.y + rect.h),
