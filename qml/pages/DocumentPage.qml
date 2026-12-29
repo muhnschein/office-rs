@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 import "../document"
 
 Page {
@@ -17,7 +17,7 @@ Page {
     function problem(name) {
         switch (name) {
         case "unknown":
-            //% "This is not a document office-rs knows"
+            //% "This is not a document Kirjo knows"
             return qsTrId("office-document-unknown")
         case "not-yet":
             //% "Presentations from LibreOffice can't be opened yet"
@@ -70,10 +70,10 @@ Page {
             //% "Save it in a newer format on a computer to open it here"
             return qsTrId("office-document-too-old-hint")
         case "memory":
-            //% "Close office-rs before you open another document"
+            //% "Close Kirjo before you open another document"
             return qsTrId("office-document-memory-hint")
         case "damaged":
-            //% "The file is damaged, or made in a way office-rs doesn't know"
+            //% "The file is damaged, or made in a way Kirjo doesn't know"
             return qsTrId("office-document-damaged-hint")
         default:
             return ""
