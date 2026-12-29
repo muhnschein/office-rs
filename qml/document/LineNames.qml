@@ -15,6 +15,8 @@ Item {
     property var linesBetween
     readonly property real chunk: 320
     readonly property int usual: upright ? 16 : 5
+    readonly property real longest: Math.max(length, Screen.width, Screen.height)
+    readonly property bool filling: filled < chunks.count
     property int filled
     readonly property real length: upright ? height : width
     readonly property real paperView: view < gapAt ? view : Math.max(gapAt, view - gapSize)
@@ -44,16 +46,16 @@ Item {
         Repeater {
             id: chunks
 
-            model: names.leastZoom > 0 ? Math.ceil(names.length / names.leastZoom / names.chunk) + 2 : 0
+            model: names.leastZoom > 0 ? Math.ceil(names.longest / names.leastZoom / names.chunk) + 2 : 0
             onModelChanged: names.filled = 0
 
             Item {
                 id: slot
 
                 readonly property int number: names.first + ((index - names.first) % chunks.count + chunks.count) % chunks.count
-                readonly property bool near: number <= names.last && names.zoom > 0 && !!names.linesBetween
+                readonly property bool ready: (index < names.filled || number <= names.last) && names.zoom > 0 && !!names.linesBetween
                 readonly property int made: labels.count
-                readonly property var lines: near ? names.linesOf(number) : []
+                readonly property var lines: ready ? names.linesOf(number) : []
 
                 function fill(count) {
                     while (labels.count < count)
@@ -90,7 +92,7 @@ Item {
     Timer {
         interval: 30
         repeat: true
-        running: names.filled < chunks.count
+        running: names.filling
         onTriggered: {
             var slot = chunks.itemAt(names.filled)
             slot.fill(Math.min(names.usual, slot.made + 4))

@@ -166,7 +166,7 @@ impl<T> Layers<T> {
     fn set_aside(&mut self) {
         let next = Layer::numbered(self.front.number.wrapping_add(1));
         let front = std::mem::replace(&mut self.front, next);
-        if !front.tiles.is_empty() {
+        if self.whole().is_some() && !front.tiles.is_empty() {
             self.old.push(front);
         }
         if self.old.len() > MOST_OLD_LAYERS {

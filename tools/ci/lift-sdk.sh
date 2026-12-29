@@ -5,6 +5,7 @@ image=$1
 target=$2
 dir=$3
 triple=aarch64-meego-linux-gnu
+[ "$(cat "$dir/lifted-from" 2> /dev/null)" != "$image $target" ] || exit 0
 if [ -e "$dir" ] && [ ! -f "$dir/lifted-from" ] && [ -n "$(ls -A "$dir")" ]; then
     echo "lift-sdk: $dir holds files this script didn't put there; empty it or name another directory" >&2
     exit 1

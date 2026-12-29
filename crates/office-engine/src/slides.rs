@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::pictures::Pictures;
 use crate::raster::Raster;
 use craft_math::{math, omml};
 use deckcraft_engine::model::text::{Paragraph, Run, RunKind};
 use deckcraft_engine::model::Presentation;
 use deckcraft_engine::render::{render_slide, RenderOpts};
 use office_core::tiles::Area;
+use std::sync::Arc;
 
 const MOST_NOTES: usize = 20_000;
 const RIGHT_TO_LEFT: &str = "\u{200f}";
 
 pub struct SlidesView {
     slides: Presentation,
+    _pictures: Option<Arc<Pictures>>,
 }
 
 impl SlidesView {
-    pub fn new(slides: Presentation) -> SlidesView {
-        SlidesView { slides }
+    pub fn new(slides: Presentation, pictures: Option<Arc<Pictures>>) -> SlidesView {
+        SlidesView {
+            slides,
+            _pictures: pictures,
+        }
     }
 
     pub fn page_count(&self) -> usize {
@@ -119,7 +125,7 @@ mod tests {
             slides: vec![slide.into()],
             ..Presentation::default()
         };
-        SlidesView::new(slides)
+        SlidesView::new(slides, None)
     }
 
     #[test]

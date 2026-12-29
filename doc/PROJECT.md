@@ -37,9 +37,14 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 | Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine or drawing thread stops for good, document says so; app stays, but opens nothing more until restarted |
 | Heap, any other thread | 1.5 × that | app ends; phone doesn't |
 | File | quarter of heap limit; regular files only | refused before reading |
+| Pictures of slides kept unpacked | quarter of heap limit, together | least recently drawn go; all go when document closes |
+| One picture in a slide, unpacked | same | grey box instead; WMF and EMF drawings get fewer pixels |
+| Pictures of text documents kept unpacked | 128 MiB for photos, 128 MiB for WMF and EMF drawings (engine's own) | least recently drawn go; all go when document closes |
 | Text drawn per cell | 1024 characters | rest left out |
 | Notes of a slide | 20,000 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
+
+`TODAY()` and `NOW()` follow phone's time zone; after a change of zone or day, cells catch up at next recalculation.
 
 Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one.
 
