@@ -27,6 +27,16 @@ fn put(book: &mut Workbook, cell: &str, formula: &str, result: Value) {
     book.sheet_mut(0).unwrap().set_cell(at(cell), cell_with_result);
 }
 
+fn named(name: &str, formula: &str) -> DefinedName {
+    DefinedName {
+        name: name.to_owned(),
+        scope: None,
+        formula: formula.to_owned(),
+        comment: String::new(),
+        hidden: false,
+    }
+}
+
 fn book(numbers: &[(&str, f64)], formulas: &[(&str, &str, f64)]) -> Workbook {
     let mut book = Workbook::new();
     for (cell, value) in numbers {
@@ -94,14 +104,40 @@ fn a_formula_nobody_here_can_calculate_keeps_its_saved_result() {
         ("B5", "=UnknownName", 12.0),
         ("C1", "=B1+A1", 43.0),
         ("C3", "=B3+A1", 8.0),
+        ("C4", "=B4+A1", 10.0),
+        ("C5", "=B5+A1", 13.0),
     ];
     let mut session = open(&book(&[("A1", 1.0)], &formulas));
     let saved = formulas.map(|(cell, _, result)| (cell, result));
     assert_shows(&session, &saved);
     enter(&mut session, "D1", "5");
-    assert_shows(&session, &[("B1", 42.0), ("B2", 84.0), ("B3", 7.0), ("C1", 43.0)]);
+    assert_shows(&session, &saved);
     enter(&mut session, "A1", "2");
-    assert_shows(&session, &[("B1", 42.0), ("B3", 7.0), ("C1", 44.0), ("C3", 9.0)]);
+    assert_shows(&session, &saved[..5]);
+    assert_shows(&session, &[("C1", 44.0), ("C3", 9.0), ("C4", 11.0), ("C5", 14.0)]);
+    let mut asks_for_all = book(&[("A1", 1.0)], &formulas);
+    asks_for_all.calc.full_on_load = true;
+    let document = take_over(asks_for_all);
+    let sheet = document.wb.sheet(0).unwrap();
+    for (cell, result) in saved {
+        assert_eq!(sheet.value(at(cell)), number(result), "{cell}");
+    }
+}
+
+#[test]
+fn names_that_mean_something_are_calculated_after_an_edit() {
+    let mut book = book(
+        &[("A1", 1.0)],
+        &[
+            ("B1", "=Rate*A1", 99.0),
+            ("B2", "=LET(x,A1,x+1)", 99.0),
+            ("B3", "=UnknownName+A1", 99.0),
+        ],
+    );
+    book.names_mut().push(named("Rate", "0.5"));
+    let mut session = open(&book);
+    enter(&mut session, "A1", "4");
+    assert_shows(&session, &[("B1", 2.0), ("B2", 5.0), ("B3", 99.0)]);
 }
 
 #[test]
@@ -119,13 +155,7 @@ fn formulas_that_follow_the_clock_are_calculated_on_opening() {
     assert!(is_recent(&value(&session, "B1")));
     assert!(is_recent(&value(&session, "B2")));
     assert_shows(&session, &[("B3", 3.0), ("B4", 99.0)]);
-    book.names_mut().push(DefinedName {
-        name: "Moment".to_owned(),
-        scope: None,
-        formula: "NOW()".to_owned(),
-        comment: String::new(),
-        hidden: false,
-    });
+    book.names_mut().push(named("Moment", "NOW()"));
     put(&mut book, "B1", "=Moment", number(1.0));
     assert!(is_recent(&value(&open(&book), "B1")));
 }
@@ -206,6 +236,49 @@ fn saved_arrays_show_whole_until_an_edit_reaches_them() {
             ("E3", 60.0),
         ],
     );
+}
+
+fn put_array(book: &mut Workbook, area: &str, formula: &str, saved: &[f64]) {
+    let area = RangeRef::parse(area).unwrap();
+    let mut formula = Formula::new(formula);
+    formula.array = Some(area);
+    let sheet = book.sheet_mut(0).unwrap();
+    let anchor = Cell {
+        value: number(saved[0]),
+        ..Cell::formula(formula)
+    };
+    sheet.set_cell(area.start, anchor);
+    for (place, value) in area.iter().zip(saved).skip(1) {
+        sheet.spill_ranges.insert(area.start, area);
+        sheet.spill.insert(place, number(*value));
+    }
+}
+
+#[test]
+fn an_array_saved_without_part_of_it_is_calculated_on_opening() {
+    let mut book = book(&[("A1", 1.0), ("A2", 2.0), ("A3", 3.0)], &[]);
+    put_array(&mut book, "C1:C3", "=A1:A3*2", &[20.0]);
+    put_array(&mut book, "D1:D3", "=A1:A3*2", &[20.0, 40.0]);
+    put_array(&mut book, "E1:E3", "=A1:A3*2", &[20.0, 40.0, 60.0]);
+    put_array(&mut book, "F1:F3", "=MYMACRO(A1:A3)", &[20.0, 40.0]);
+    put_array(&mut book, "G1:XFD1048576", "=MYMACRO(A1)", &[20.0]);
+    put(&mut book, "B1", "=SUM(C1:C3)", number(20.0));
+    let document = take_over(book);
+    let sheet = document.wb.sheet(0).unwrap();
+    for (column, expected) in [
+        ("B", [Some(12.0), None, None]),
+        ("C", [2.0, 4.0, 6.0].map(Some)),
+        ("D", [2.0, 4.0, 6.0].map(Some)),
+        ("E", [20.0, 40.0, 60.0].map(Some)),
+        ("F", [Some(20.0), Some(40.0), None]),
+    ] {
+        let shown = [1, 2, 3].map(|row| sheet.value(at(&format!("{column}{row}"))));
+        assert_eq!(
+            shown,
+            expected.map(|value| value.map_or(Value::Empty, number)),
+            "{column}"
+        );
+    }
 }
 
 #[test]
