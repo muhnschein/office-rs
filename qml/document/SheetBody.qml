@@ -165,7 +165,6 @@ Item {
             bottom: parent.bottom
         }
         clip: true
-        boundsBehavior: Flickable.StopAtBounds
         flickableDirection: atFirstColumn && !moving && !touch.leftwards ? Flickable.VerticalFlick : locked
         pixelAligned: true
         contentWidth: paper.fullWidth
@@ -184,6 +183,7 @@ Item {
             locked = Flickable.HorizontalAndVerticalFlick
         }
 
+        SaveMenu { document: body.document }
         Item {
             width: paper.fullWidth
             height: paper.fullHeight + motion.size

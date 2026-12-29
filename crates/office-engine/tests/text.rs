@@ -27,7 +27,7 @@ struct Desk {
     answered: u64,
     refused: Vec<u64>,
     composed: usize,
-    _folder: Option<tempfile::TempDir>,
+    folder: tempfile::TempDir,
 }
 
 fn sample(name: &str) -> PathBuf {
@@ -94,12 +94,20 @@ fn command(step: TextStep) -> Input<Change> {
 
 impl Desk {
     fn open(path: PathBuf) -> Desk {
+        Desk::with_bytes(&std::fs::read(path).unwrap())
+    }
+
+    fn with_bytes(bytes: &[u8]) -> Desk {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("made.docx");
+        std::fs::write(&path, bytes).unwrap();
         let (tell, news) = channel();
         let request = Request {
             path,
             width: WIDTH,
             limits: Limits::for_memory(0),
             on_start: || {},
+            heap_used: || 0,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
@@ -114,19 +122,14 @@ impl Desk {
             answered: 0,
             refused: Vec::new(),
             composed: 0,
-            _folder: None,
+            folder,
         };
         assert!(desk.typing.adopt(paragraph_of(&desk.view)).is_empty());
         desk
     }
 
     fn with_document(document: &Document) -> Desk {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("made.docx");
-        std::fs::write(&path, save_bytes("made.docx", document).unwrap()).unwrap();
-        let mut desk = Desk::open(path);
-        desk._folder = Some(folder);
-        desk
+        Desk::with_bytes(&save_bytes("made.docx", document).unwrap())
     }
 
     fn with_text(text: &str) -> Desk {
@@ -255,13 +258,22 @@ impl Desk {
         assert!(self.refused.is_empty());
     }
 
+    fn next_until_saved(&self) -> News {
+        match self.news.recv_timeout(HANG).unwrap() {
+            News::Saved(Err(problem)) => panic!("{problem:?}"),
+            news @ (News::Shown(_) | News::Saved(Ok(_))) => news,
+            _ => panic!("expected the end of saving"),
+        }
+    }
+
     fn saved(&mut self) -> Document {
         self.catch_up();
-        assert!(self.engine.send(Job::Save));
-        match self.news.recv_timeout(HANG).unwrap() {
-            News::Saved(saved) => open_bytes("made.docx", &saved.unwrap().written).unwrap(),
-            _ => panic!("expected the saved bytes"),
+        assert!(self.engine.send(Job::Save { over_changes: false }));
+        while let News::Shown(view) = self.next_until_saved() {
+            self.view = view;
         }
+        let bytes = std::fs::read(self.folder.path().join("made.docx")).unwrap();
+        open_bytes("made.docx", &bytes).unwrap()
     }
 
     fn text(&mut self) -> String {

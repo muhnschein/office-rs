@@ -2441,6 +2441,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "keep"
+version = "0.1.0"
+dependencies = [
+ "zip",
+]
+
+[[package]]
 name = "krilla"
 version = "0.8.2"
 dependencies = [
@@ -2725,6 +2732,7 @@ dependencies = [
  "deckcraft-engine",
  "gridcraft-chart",
  "gridcraft-engine",
+ "keep",
  "kurbo",
  "office-core",
  "serde_json",
@@ -2735,15 +2743,18 @@ dependencies = [
  "wordcraft-geom",
  "wordcraft-layout",
  "wordcraft-render",
+ "zip",
 ]
 
 [[package]]
 name = "office-fuzz"
 version = "0.1.0"
 dependencies = [
+ "keep",
  "libfuzzer-sys",
  "office-core",
  "office-engine",
+ "zip",
 ]
 
 [[package]]

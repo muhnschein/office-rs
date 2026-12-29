@@ -54,6 +54,7 @@ Item {
     }
 
     function checkTalk(page, body) {
+        Find.same(!!Find.named(body, "save"), true, "Save in the menu of slides")
         Find.same(body.count, 3, "slides in the list")
         Find.same(body.headerItem.description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")

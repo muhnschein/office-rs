@@ -8,3 +8,6 @@ __pycache__/
 /.claude
 /prebuilt
 /engines/src/
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts

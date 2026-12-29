@@ -185,6 +185,10 @@ Item {
             contentHeight: header.height + paper.fullHeight + motion.reserved
             onHeightChanged: body.reveal()
 
+            SaveMenu {
+                document: body.document
+            }
+
             PageHeader {
                 id: header
 

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod saving;
+
 use crate::{desk, heap, text};
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
@@ -67,6 +69,12 @@ pub struct Document {
     marks: qt_method!(fn(&self, from: f64, to: f64) -> QVariantList),
     selectedText: qt_method!(fn(&self) -> QString),
     styles: qt_method!(fn(&self) -> QVariantList),
+    unsaved: qt_property!(bool; READ isUnsaved NOTIFY savingChanged),
+    saving: qt_property!(bool; NOTIFY savingChanged),
+    savingChanged: qt_signal!(),
+    saved: qt_signal!(problem: QString, lost: QVariantList),
+    save: qt_method!(fn(&mut self)),
+    saveOver: qt_method!(fn(&mut self)),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -78,6 +86,8 @@ pub struct Document {
     done: Cell<u64>,
     worked: Cell<bool>,
     typing: RefCell<Typing<Change>>,
+    edited: bool,
+    told_unsaved: Cell<bool>,
 }
 
 impl Document {
@@ -125,6 +135,7 @@ impl Document {
             width: self.layoutWidth,
             limits,
             on_start: heap::limit_this_thread,
+            heap_used: heap::used_bytes,
         };
         self.status = OPENING.into();
         self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
@@ -140,7 +151,7 @@ impl Document {
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
-            News::Saved(_) => {}
+            News::Saved(outcome) => self.end_saving(outcome),
         }
     }
 
@@ -272,6 +283,7 @@ impl Document {
         if self.worked.replace(working) != working {
             self.workingChanged();
         }
+        self.tell_unsaved();
     }
 
     fn tell_lost_word(&self) {
@@ -305,6 +317,7 @@ impl Document {
         self.lastStep = whole(view.last_step);
         self.canUndo = view.can_undo;
         self.canRedo = view.can_redo;
+        self.edited = view.unsaved;
         let steps = match view.writing() {
             Some(writing) => self.follow(writing, view.last_step),
             None => Vec::new(),
@@ -315,6 +328,7 @@ impl Document {
             self.changed();
         }
         self.stepped();
+        self.tell_unsaved();
         self.tell_lost_word();
     }
 
@@ -346,6 +360,7 @@ impl Document {
         self.changed();
         self.stepped();
         self.tell_working();
+        self.give_up_saving();
     }
 
     fn pageWidth(&self, page: i32) -> f64 {
