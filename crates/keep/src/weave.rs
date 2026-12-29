@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use crate::align::{align, likeness};
 use crate::book::index;
-use crate::ids::{on_sheet, renumbered, space, Space};
+use crate::ids::{linked, on_sheet, renumbered, space, Space};
 use crate::order::{identity, position, Place, WHOLE, WORD};
 use crate::xml::{hash_of, splice, Attr, Edits, Id, Meaning, Tree, ROOT};
 use crate::Error;
@@ -956,7 +956,9 @@ impl<'t> Weave<'t> {
         let b_keys: Vec<u64> = b.iter().map(|id| self.hb[*id]).collect();
         let n_keys: Vec<u64> = n.iter().map(|id| self.hn[*id]).collect();
         let score = |i: usize, j: usize| {
+            let row = linked(self.b, b[i]) || linked(self.n, n[j]);
             let same = kin(self.b, b[i], self.n, n[j])
+                && (!row || self.hb[b[i]] == self.hn[n[j]])
                 && steady(self.b, b[i]) == steady(self.n, n[j])
                 && shape_id(self.b, b[i]) == shape_id(self.n, n[j]);
             if same {

@@ -88,6 +88,9 @@ fn keep(
             }
             _ => continue,
         };
+        if check::doubles_slides(original, &bytes, most) {
+            continue;
+        }
         let Some(seen) = reopen(&bytes) else { continue };
         if check::same(&seen, edited, most) {
             return Ok(Some((bytes, how, rough)));

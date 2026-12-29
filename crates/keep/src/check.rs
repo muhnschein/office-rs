@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use std::collections::{HashMap, HashSet};
 
-use crate::book::{book_part, Looks};
+use crate::book::{book_part, main_part, Looks};
 use crate::ids::{entries, Space, LISTED};
 use crate::package::{is_xml, Package, Rel};
 use crate::parts::Parts;
-use crate::sense::{Pairing, Sense, Twins};
+use crate::sense::{slides, Pairing, Sense, Twins};
 use crate::xml::{Id, Tree, ROOT};
 use crate::Error;
 
@@ -77,6 +77,20 @@ fn names(package: &Package) -> Result<Twins, Error> {
         }
     }
     Ok(out)
+}
+
+fn doubled_slides(bytes: &[u8], most: usize) -> Result<bool, Error> {
+    let package = Package::open(bytes, most)?;
+    let Some(main) = main_part(&package) else {
+        return Ok(false);
+    };
+    let mut met = HashSet::new();
+    Ok(slides(&package, &main).into_iter().any(|(id, _)| !met.insert(id)))
+}
+
+pub fn doubles_slides(original: &[u8], result: &[u8], most: usize) -> bool {
+    let doubled = |bytes: &[u8]| doubled_slides(bytes, most).unwrap_or(true);
+    doubled(result) && !doubled(original)
 }
 
 pub fn same(a: &[u8], b: &[u8], most: usize) -> bool {
@@ -177,5 +191,33 @@ mod tests {
         assert!(!alike(&[one], &[one, used]));
         assert!(!alike(&[one, used], &[other, used]));
         assert!(!alike(&[one, used, spare], &[other, used]));
+    }
+
+    fn listed(ids: &[&str]) -> Vec<u8> {
+        let kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let link = |id: &str, short: &str, target: &str| {
+            format!("<Relationships><Relationship Id=\"{id}\" Type=\"{kind}/{short}\" Target=\"{target}\"/></Relationships>")
+        };
+        let rows: String = ids
+            .iter()
+            .map(|id| format!("<sldId id=\"{id}\" r:id=\"s\"/>"))
+            .collect();
+        zipped(&[
+            ("[Content_Types].xml", "<Types/>"),
+            ("_rels/.rels", &link("r", "officeDocument", "main.xml")),
+            ("_rels/main.xml.rels", &link("s", "slide", "slide.xml")),
+            ("main.xml", &format!("<deck xmlns:r=\"{kind}\">{rows}</deck>")),
+            ("slide.xml", "<sld/>"),
+        ])
+    }
+
+    #[test]
+    fn a_result_may_not_give_two_slides_one_number() {
+        let (single, double) = (listed(&["256", "257"]), listed(&["256", "256"]));
+        let doubles = |a: &[u8], b: &[u8]| doubles_slides(a, b, usize::MAX);
+        assert!(doubles(&single, &double));
+        assert!(!doubles(&double, &double));
+        assert!(!doubles(&single, &single));
+        assert!(doubles(&single, b"broken"));
     }
 }

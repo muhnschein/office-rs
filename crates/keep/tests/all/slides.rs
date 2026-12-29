@@ -149,14 +149,55 @@ fn a_new_slide_gets_a_free_number_and_part() {
     assert_eq!(text_of(&got, "ppt/slides/slide3.xml"), all[2]);
     assert_eq!(text_of(&got, "ppt/slides/slide4.xml"), new);
     let main = text_of(&got, MAIN);
-    let ids: Vec<&str> = main
-        .split("sldId id=\"")
-        .skip(1)
-        .map(|s| s.split('"').next().unwrap())
-        .collect();
+    let ids = numbers(main);
     assert_eq!((ids[0], ids[1], ids[3]), ("300", "310", "320"));
-    assert!(!["300", "310", "320"].contains(&ids[2]), "{main}");
+    assert!(!TAKEN.contains(&ids[2]), "{main}");
 }
+
+fn numbers(main: &str) -> Vec<&str> {
+    let rows = main.split("sldId id=\"").skip(1);
+    rows.map(|row| row.split('"').next().unwrap()).collect()
+}
+
+fn listing(parts: &mut Parts, all: &[&str]) {
+    let names: Vec<[String; 3]> = (0..all.len())
+        .map(|i| {
+            let part = format!("slides/slide{}.xml", i + 1);
+            [(256 + i).to_string(), format!("rId{}", i + 5), part]
+        })
+        .collect();
+    let list: Vec<_> = names.iter().map(|[id, rel, _]| (&**id, &**rel)).collect();
+    let links: Vec<_> = names
+        .iter()
+        .map(|[_, rel, part]| (&**rel, "slide", &**part))
+        .collect();
+    put(parts, MAIN, &deck(&list));
+    put(parts, LINKS, &rels(&links));
+    reorder(parts, all);
+}
+
+#[test]
+fn a_slide_added_after_a_move_shares_its_number_with_no_other() {
+    let all = slides(TEXTS);
+    let new = slide(&shape(2, "Box 9", "something else entirely"));
+    for (order, wanted) in [
+        ([&new, &all[1], &all[0], &all[2]], ["", "310", "300", "320"]),
+        ([&all[1], &new, &all[0], &all[2]], ["310", "", "300", "320"]),
+        ([&all[2], &all[0], &all[1], &new], ["320", "300", "310", ""]),
+    ] {
+        let edit = |parts: &mut Parts| listing(parts, &order.map(|text| &**text));
+        let saved = engine().save(&three(), edit);
+        let got = unzip(&saved.bytes);
+        let ids = numbers(text_of(&got, MAIN));
+        let known: Vec<&str> = ids
+            .iter()
+            .map(|id| if TAKEN.contains(id) { *id } else { "" })
+            .collect();
+        assert_eq!((saved.how, known), (How::Woven, wanted.to_vec()), "{ids:?}");
+    }
+}
+
+const TAKEN: &[&str] = &["300", "310", "320"];
 
 #[test]
 fn renumbered_shapes_keep_their_own_numbers_and_the_new_one_gets_a_free_one() {
