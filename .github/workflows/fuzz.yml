@@ -1,0 +1,51 @@
+name: Fuzz
+on:
+  schedule:
+    - cron: "41 3 * * 2,5"
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - fuzz/**
+      - tools/ci/fuzz.sh
+      - .github/workflows/fuzz.yml
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  fuzz:
+    name: Fuzz the readers of documents
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Engines
+        run: ./tools/engines.sh
+      - name: Restore the corpus of earlier runs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-
+      - name: Fuzz (5 min per target on PRs, 30 min twice a week)
+        env:
+          SECONDS_EACH: ${{ github.event_name == 'pull_request' && 300 || 1800 }}
+        run: ./tools/ci/memory-cap.sh 12G ./tools/ci/fuzz.sh "$SECONDS_EACH"
+      - name: Save the corpus for the next run
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: fuzz-reproducers
+          path: fuzz/artifacts
+          if-no-files-found: ignore
