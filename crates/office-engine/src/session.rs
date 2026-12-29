@@ -2,7 +2,7 @@
 use crate::disk::SaveProblem;
 use crate::region::Locale;
 use crate::saving::{quietly, Loss, Saver};
-use crate::sheet::{edit, BookView};
+use crate::sheet::{edit, BookView, Decoded};
 use crate::slides::SlidesView;
 use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
@@ -138,15 +138,16 @@ impl Open {
         })
     }
 
-    fn content(&mut self, limits: Limits) -> Result<Content, Failure> {
+    fn content(&mut self, limits: Limits, pictures: Decoded) -> Result<Content, Failure> {
         Ok(match self {
             Open::Text(session) => {
                 let layout = session.layout();
                 Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
             }
-            Open::Book(session) => Content::Book(Box::new(BookView::new(
+            Open::Book(session) => Content::Book(Box::new(BookView::with_pictures(
                 workbook(session)?,
                 limits.cell_characters,
+                pictures,
             ))),
             Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
         })
@@ -286,12 +287,12 @@ impl Session {
 
     pub fn view(&mut self) -> Result<View, Failure> {
         let mark = self.open.mark()?;
-        let known = self.shown.take().filter(|(shown, _)| shown.same(&mark));
-        let content = match known {
-            Some((_, content)) => content,
-            None => {
+        let content = match self.shown.take() {
+            Some((shown, content)) if shown.same(&mark) => content,
+            older => {
                 self.revision += 1;
-                Arc::new(self.open.content(self.limits)?)
+                let pictures = older.and_then(|(_, content)| content.decoded());
+                Arc::new(self.open.content(self.limits, pictures.unwrap_or_default())?)
             }
         };
         self.shown = Some((mark, Arc::clone(&content)));

@@ -17,15 +17,17 @@ pub(crate) enum Hint {
 struct Desk<'a, T> {
     sketch: Sketch,
     limits: Limits,
+    heap_used: fn() -> u64,
     shown: Option<Arc<Content>>,
     revision: u64,
     tell: &'a T,
 }
 
-pub(crate) fn draw(limits: Limits, heard: &Receiver<Hint>, tell: &impl Fn(News)) {
+pub(crate) fn draw(limits: Limits, heap_used: fn() -> u64, heard: &Receiver<Hint>, tell: &impl Fn(News)) {
     let mut desk = Desk {
         sketch: Sketch::new(limits.cell_characters),
         limits,
+        heap_used,
         shown: None,
         revision: 0,
         tell,
@@ -66,7 +68,7 @@ impl<T: Fn(News)> Desk<'_, T> {
                 (self.tell)(News::Told(number, answer));
             }
             Hint::News(News::Shown(view)) => {
-                let book = view.workbook();
+                let book = view.book();
                 match self.guarded(|sketch| sketch.settle(view.last_step, book?)) {
                     Some(drawn) => self.show_drawn(drawn),
                     None => self.show(&view),
@@ -77,8 +79,9 @@ impl<T: Fn(News)> Desk<'_, T> {
     }
 
     fn guarded<A>(&mut self, work: impl FnOnce(&mut Sketch) -> Option<A>) -> Option<A> {
-        let done = catch_unwind(AssertUnwindSafe(|| work(&mut self.sketch)));
-        done.unwrap_or_else(|_| {
+        let has_room = (self.heap_used)() < self.limits.heap_bytes / 2;
+        let done = has_room.then(|| catch_unwind(AssertUnwindSafe(|| work(&mut self.sketch))).ok());
+        done.flatten().unwrap_or_else(|| {
             self.sketch = Sketch::new(self.limits.cell_characters);
             None
         })

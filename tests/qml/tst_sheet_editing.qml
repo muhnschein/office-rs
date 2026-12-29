@@ -29,7 +29,7 @@ Item {
         typing, pointing, asking, answered, mistakes, nextCell, lastCell, columnInSight, selecting, tallSelection,
         dragging, pulling, colouring, making, widening, narrowed, refused, inserting, busy, undoing, leaving,
         copying, cutting, pasting, sorting, deletingRows, working, workDone, summing, summed, stretching, scrolling,
-        letGo, widenPointed, otherSheet, rowsSheet, locked
+        letGo, widenPointed, sortedColumn, listed, narrower, besideThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept, otherSheet, rowsSheet, locked
     ]
     readonly property var page: loader.item
     readonly property var body: page && page.ready ? Find.named(page, "body").item : null
@@ -70,6 +70,14 @@ Item {
         for (var i = 0; i < beside.length; ++i)
             found += beside[i].objectName === "reference" && beside[i].area ? 1 : 0
         return found
+    }
+
+    function clear(item) {
+        for (var above = item.parent; above !== body; above = above.parent) {
+            if (above.opacity === 0)
+                return false
+        }
+        return true
     }
 
     function use(name) {
@@ -323,7 +331,11 @@ Item {
         handle.movedTo(to.x, 200 + grid.height - 5)
         Find.same(body.pull, 1, "way the sheet goes at its lower edge")
         handle.movedTo(to.x, 200 + grid.height / 2)
-        Find.same(body.pull, 0, "way the sheet goes in its middle")
+        Find.same(body.pull + " " + body.pullAside, "0 0", "way the sheet goes in its middle")
+        handle.movedTo(grid.contentX + 5, 200 + grid.height / 2)
+        Find.same(body.pullAside, -1, "way the sheet goes at its left edge")
+        handle.movedTo(grid.contentX + grid.width - 5, 200 + grid.height / 2)
+        Find.same(body.pullAside, 1, "way the sheet goes at its right edge")
         grid.contentY = 0
         handle.movedTo(-9, -9)
         Find.same(body.to, "A1", "cell for a finger left of and above the sheet")
@@ -344,7 +356,7 @@ Item {
 
     function choose(name) {
         Find.named(body, "open-more").clicked(null)
-        Find.same(more.rows + " " + more.column, "2 C", "what the page More is told")
+        Find.same(more.rows + " " + more.column, "2 B", "what the page More is told")
         Find.named(more, name).clicked(null)
         Find.same(more, null, "page More after a choice")
     }
@@ -406,9 +418,12 @@ Item {
 
     function busy() {
         var sign = Find.named(body, "busy")
+        if (bar.opacity > 0)
+            return false
         Find.same(sign.running, false, "busy sign without work")
         body.late = true
         Find.same(sign.running, true, "busy sign after long work")
+        Find.same(body.mode + clear(sign), "true", "busy sign in sight while taps are held back")
         body.late = false
     }
 
@@ -433,6 +448,12 @@ Item {
             return false
         Find.same(shows("B9").input, "=C3+B3", "formula after undo")
         Find.same(file.canRedo, true, "redo after undo")
+        var redo = Find.named(strip, "redo")
+        tap("B3")
+        Find.same(redo.enabled, true, "redo while nothing is typed")
+        pad.key("1")
+        Find.same(redo.enabled, false, "redo while a typed number would end it")
+        field.cancelled()
     }
 
     function copying() {
@@ -525,6 +546,7 @@ Item {
     function stretching() {
         var grid = Find.named(body, "grid")
         page.visible = true
+        grid.contentX = 0
         hold("B3")
         motion.arrive()
         var handle = Find.named(body, "endHandle")
@@ -535,16 +557,16 @@ Item {
         var to = middle("C4")
         moveTo(handle, to.x, to.y)
         Find.same(body.block.name, "B3:C4", "cells under the held handle")
-        moveTo(handle, to.x, grid.contentY + grid.height - 5)
+        moveTo(handle, grid.contentX + grid.width - 5, grid.contentY + grid.height - 5)
         Find.same(body.pull, 1, "way the sheet goes under the finger")
     }
 
     function scrolling() {
         var grid = Find.named(body, "grid")
-        if (grid.contentY === 0)
+        if (grid.contentY === 0 || grid.contentX === 0)
             return false
         lift(Find.named(body, "endHandle"))
-        Find.same(body.pull, 0, "way the sheet goes after the finger left")
+        Find.same(body.pull + " " + body.pullAside, "0 0", "way the sheet goes after the finger left")
         Find.same(page.backNavigation, true, "way back after the finger left")
         Find.same(Find.named(body, "summary").sum, file.sum(0, body.block.name), "sum of the cells chosen with the handle")
     }
@@ -555,6 +577,7 @@ Item {
         motion.arrive()
         body.drop()
         motion.reset()
+        Find.named(body, "grid").contentX = 0
         Find.named(body, "grid").contentY = 0
     }
 
@@ -574,6 +597,109 @@ Item {
         Find.same(field.text, "=B3:C4", "fewer cells under the handle in a formula")
         lift(handle)
         body.drop()
+    }
+
+    function sortedColumn() {
+        body.select("B3")
+        body.grab(true)
+        body.to = "C5"
+        body.grab(false)
+        Find.named(body, "open-more").clicked(null)
+        Find.same(more.column, "B", "column to sort by after dragging both ends")
+        more.destroy()
+        body.to = "C4"
+        Find.named(body, "open-more").clicked(null)
+        Find.same(more.column, "C", "column to sort by without the cell held first")
+        more.destroy()
+        body.drop()
+    }
+
+    function listed() {
+        var line = Find.named(body, "line")
+        tap("B3")
+        pad.more()
+        line.deselect()
+        more.picked("ABS")
+        Find.same(field.text, "=ABS(", "function from the list in place of the old number")
+        field.cancelled()
+        tap("B3")
+        pad.more()
+        line.deselect()
+        body.wake()
+        pad.key("2")
+        Find.same(field.text, "2", "digit in place of the old number after a look at the list")
+        field.cancelled()
+        more.destroy()
+    }
+
+    function narrower() {
+        Find.named(body, "grid").contentX = 0
+        body.wide = true
+        body.type("C3")
+    }
+
+    function besideThePad() {
+        var grid = Find.named(body, "grid")
+        if (pad.width < pad.fullSize)
+            return false
+        Find.same(grid.width < 0.5 * body.width, true, "sheet beside the pad")
+        var right = (body.cellArea.x + body.cellArea.width) * body.zoom
+        Find.same(right <= grid.contentX + grid.width + 1, true, "typed cell in sight beside the pad")
+        body.wide = false
+        field.cancelled()
+    }
+
+    function copyingTwo() {
+        file.changeCell(0, "J1", "5")
+        file.changeCell(0, "K1", "=J1*2")
+        file.changeArea(0, "L1", "number", "@")
+        body.select("J1")
+        body.to = "K1"
+        use("copy")
+    }
+
+    function pastingOwn() {
+        if (body.copying > 0 || file.working)
+            return false
+        Find.same(body.copied === Clipboard.text && body.copied !== "", true, "text of the copy is known")
+        Clipboard.text = "other"
+        body.copied = "other"
+        body.select("J3")
+        use("paste")
+    }
+
+    function pastingUnanswered() {
+        if (body.blocked)
+            return false
+        Find.same(shows("K3").input, "=J3*2", "own copy although its text differs")
+        body.copied = ""
+        body.copying = 99
+        body.select("J4")
+        use("paste")
+    }
+
+    function pastedOwn() {
+        if (body.blocked)
+            return false
+        Find.same(shows("K4").input, "=J4*2", "own copy before its text is known")
+        file.told(99, "")
+        Find.same(body.copying + " " + Clipboard.text, "0 other", "clipboard after a copy that gave nothing")
+    }
+
+    function plainText() {
+        body.type("L1")
+        field.put("=> B3", 5)
+        Find.same(body.references.length + " " + body.question, "0 0", "formula in a cell for text")
+        field.put("=", 1)
+        tap("B3")
+        Find.same(field.place, "B3", "cell after leaving one for text")
+        field.cancelled()
+    }
+
+    function plainTextKept() {
+        if (file.working)
+            return false
+        Find.same(shows("L1").input, "=", "text that starts as a formula does")
     }
 
     function otherSheet() {

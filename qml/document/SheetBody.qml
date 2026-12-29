@@ -19,11 +19,15 @@ Item {
     property int blockedBy
     property int question
     property int copying
+    property string copied
+    property string held
+    property bool plain
     property int pointed: -1
     property string pointedCell
     property var typed: ({})
     property var references: []
     property real pull
+    property real pullAside
     property bool late
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
@@ -83,12 +87,13 @@ Item {
 
     function type(name) {
         if (document.isLocked(page, name)) {
-            //% "This cell is protected"
+            //% "This cell can't be changed"
             Notices.show(qsTrId("office-sheet-protected"))
             drop()
             return
         }
         mode = "typing"
+        plain = document.keepsText(page, name)
         tools.wanted = false
         cell = name
         original = inputOf(name)
@@ -102,15 +107,15 @@ Item {
     }
 
     function read() {
-        var formula = field.text.charAt(0) === "="
-        references = Formula.references(field.text)
+        var formula = !plain && field.text.charAt(0) === "="
+        references = plain ? [] : Formula.references(field.text)
         question = formula ? document.askResult(page, cell, field.text) : 0
         if (!formula)
             field.result = ""
     }
 
     function pointAt(name) {
-        var made = Formula.point(field.text, field.caret, pointed, name)
+        var made = plain ? {} : Formula.point(field.text, field.caret, pointed, name)
         if (made.text === undefined)
             return false
         pointed = made.start
@@ -126,7 +131,7 @@ Item {
         Qt.inputMethod.commit()
         if (field.text === original)
             return true
-        var problem = Formula.problem(field.text)
+        var problem = plain ? "" : Formula.problem(field.text)
         if (problem !== "") {
             field.problem = explain(problem)
             return false
@@ -157,6 +162,7 @@ Item {
     function select(name) {
         field.finish()
         mode = "selecting"
+        held = name
         from = name
         to = name
         tools.reset()
@@ -190,7 +196,7 @@ Item {
 
     function wake() {
         if (typing)
-            field.forceActiveFocus()
+            field.resume()
     }
 
     function show(sheet) {
@@ -214,14 +220,17 @@ Item {
             return
         if (name === "copy" || name === "cut")
             copying = document.askCopy(page, block.name)
-        var step = document.changeArea(page, block.name, name, name === "paste" ? Clipboard.text : value)
+        var own = copying > 0 || copied !== "" && copied === Clipboard.text
+        var step = name === "paste" ? document.changeArea(page, block.name, own ? "pasteOwn" : name, Clipboard.text)
+                                    : document.changeArea(page, block.name, name, value)
         if (/^(paste|insert|delete|sort)/.test(name))
             wait(step)
     }
 
     function openMore() {
+        var start = document.block(page, block.name, held).name === block.name ? held : block.first
         var more = pageStack.push(Qt.resolvedUrl("SheetMorePage.qml"), {
-            bold: block.bold, rows: block.rows, column: from.replace(/[0-9]/g, "")
+            bold: block.bold, rows: block.rows, column: start.replace(/[0-9]/g, "")
         })
         more.picked.connect(tools.pick)
     }
@@ -251,10 +260,14 @@ Item {
         to = end ? last : first
     }
 
+    function pullAt(place, size) {
+        return place < Theme.itemSizeSmall ? -1 : place > size - Theme.itemSizeSmall ? 1 : 0
+    }
+
     function stretchTo(px, py) {
         var name = nameAt(Math.max(0, px), Math.max(0, py))
-        var y = py - grid.contentY
-        pull = y < Theme.itemSizeSmall ? -1 : y > grid.height - Theme.itemSizeSmall ? 1 : 0
+        pull = pullAt(py - grid.contentY, grid.height)
+        pullAside = pullAt(px - grid.contentX, grid.width)
         if (name === "")
             return
         if (pointHandle.pressed)
@@ -269,6 +282,7 @@ Item {
     onRevisionChanged: if (selecting && !handled) add()
     onHandledChanged: {
         pull = 0
+        pullAside = 0
         if (!selecting)
             return
         if (handled) {
@@ -292,16 +306,20 @@ Item {
         onTriggered: if (body.selecting) body.openTools()
     }
     Timer {
+        function moved(place, way, last) {
+            return Math.max(0, Math.min(last, place + way * Theme.paddingMedium))
+        }
+
         interval: 16
         repeat: true
-        running: body.pull !== 0 && body.handled
+        running: (body.pull !== 0 || body.pullAside !== 0) && body.handled
         onTriggered: {
-            var last = Math.max(0, grid.contentHeight - grid.height)
-            var place = Math.max(0, Math.min(last, grid.contentY + body.pull * Theme.paddingMedium))
-            var moved = place - grid.contentY
-            grid.contentY = place
-            if (moved !== 0)
-                grid.stretch(grid.touchX, grid.touchY + moved)
+            var x = grid.contentX
+            var y = grid.contentY
+            grid.contentX = moved(x, body.pullAside, grid.contentWidth - grid.width)
+            grid.contentY = moved(y, body.pull, grid.contentHeight - grid.height)
+            if (grid.contentX !== x || grid.contentY !== y)
+                grid.stretch(grid.touchX + grid.contentX - x, grid.touchY + grid.contentY - y)
         }
     }
 
@@ -310,14 +328,20 @@ Item {
         onTold: {
             if (question === body.question)
                 field.result = answer
-            else if (question === body.copying)
+            if (question !== body.copying)
+                return
+            body.copying = 0
+            if (answer !== "") {
+                body.copied = answer
                 Clipboard.text = answer
+            }
         }
         onAnswered: {
             if (step >= body.blockedBy)
                 body.blockedBy = 0
             if (problem !== "") {
                 tools.reset()
+                body.copied = ""
                 //% "This change is not possible here"
                 Notices.show(qsTrId("office-sheet-refused"))
             }
@@ -371,13 +395,6 @@ Item {
 
         Behavior on opacity { FadeAnimation {} }
 
-        BusyIndicator {
-            objectName: "busy"
-            x: Theme.paddingMedium
-            anchors.verticalCenter: parent.verticalCenter
-            size: BusyIndicatorSize.ExtraSmall
-            running: body.late
-        }
         Label {
             anchors {
                 left: parent.left
@@ -392,6 +409,13 @@ Item {
             text: body.title
         }
     }
+    BusyIndicator {
+        objectName: "busy"
+        x: (strip.x - width) / 2
+        y: strip.y + (strip.height - height) / 2
+        size: BusyIndicatorSize.ExtraSmall
+        running: body.late
+    }
     EditStrip {
         id: strip
 
@@ -402,6 +426,7 @@ Item {
         document: body.document
         writing: body.mode !== ""
         blocked: body.blocked
+        pending: body.pending
         ready: body.commit
         onUsed: body.wait(step)
     }
@@ -469,6 +494,8 @@ Item {
 
         property real touchX
         property real touchY
+        readonly property real seenWidth: width
+        readonly property real seenHeight: height
 
         function stretch(px, py) {
             touchX = px
@@ -486,7 +513,8 @@ Item {
         interactive: !pinch.active
         contentWidth: paper.fullWidth
         contentHeight: paper.fullHeight + motion.reserved
-        onHeightChanged: motion.keepInSight()
+        onSeenHeightChanged: motion.keepInSight()
+        onSeenWidthChanged: if (body.typing && body.cellArea) body.showColumn(body.cellArea)
 
         SaveMenu {
             document: body.document
@@ -657,6 +685,7 @@ Item {
         onWord: field.word(name)
         onLetters: field.letters = true
         onMore: {
+            field.keep()
             var list = pageStack.push(Qt.resolvedUrl("FunctionPage.qml"), { functions: Formula.functions() })
             list.picked.connect(field.word)
         }

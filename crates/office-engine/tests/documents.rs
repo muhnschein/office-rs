@@ -256,8 +256,8 @@ fn a_changed_cell_can_be_undone_and_done_again() {
 }
 
 #[test]
-fn steps_that_wait_together_are_all_answered_after_one_view() {
-    let desk = Desk::open(sample("budget.xlsx"));
+fn every_waiting_step_is_answered_in_order_after_a_view_that_has_it() {
+    let desk = Desk::open(sample("letter.docx"));
     desk.view();
     let set = |input: &str| Change::Cell {
         page: 0,
@@ -272,7 +272,7 @@ fn steps_that_wait_together_are_all_answered_after_one_view() {
         match desk.next() {
             News::Shown(view) => shown = view.last_step,
             News::Answered(number, answer) => {
-                assert_eq!((number, answer), (answered + 1, Ok(())));
+                assert_eq!((number, answer), (answered + 1, Err(Refusal::default())));
                 assert!(number <= shown, "answer {number} before the view with it");
                 answered = number;
             }

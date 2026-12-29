@@ -433,7 +433,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-protected">
-        <source>This cell is protected</source>
+        <source>This cell can&apos;t be changed</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-formula-values">

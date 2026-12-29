@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::edit;
-use super::BookView;
+use super::{BookView, Decoded};
 use crate::session::Change;
 use gridcraft_engine::core::CellRef;
 use gridcraft_engine::model::{CalcMode, Workbook};
@@ -70,6 +70,7 @@ impl Scratch {
 pub(crate) struct Sketch {
     scratch: Scratch,
     characters: usize,
+    pictures: Decoded,
     waiting: Vec<(u64, Change)>,
     lost: bool,
 }
@@ -84,6 +85,7 @@ impl Sketch {
         Sketch {
             scratch: Scratch::new(),
             characters,
+            pictures: Decoded::default(),
             waiting: Vec::new(),
             lost: true,
         }
@@ -95,9 +97,10 @@ impl Sketch {
         changed.then(|| self.drawn(number)).flatten()
     }
 
-    pub fn settle(&mut self, last: u64, book: &Workbook) -> Option<Drawn> {
+    pub fn settle(&mut self, last: u64, shown: &BookView) -> Option<Drawn> {
+        self.pictures = shown.decoded();
         self.waiting.retain(|(number, _)| *number > last);
-        self.scratch.load(book);
+        self.scratch.load(shown.workbook());
         self.lost = false;
         let waiting = std::mem::take(&mut self.waiting);
         let mut newest = None;
@@ -141,7 +144,7 @@ impl Sketch {
         let book = Arc::clone(self.scratch.book()?);
         Some(Drawn {
             last,
-            book: BookView::new(book, self.characters),
+            book: BookView::with_pictures(book, self.characters, Arc::clone(&self.pictures)),
         })
     }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::{BookView, Page, LEAST_SIZE};
+use crate::region::keeps_text;
 use crate::view::Block;
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::display;
@@ -67,14 +68,33 @@ impl BookView {
         let open = |range: &EditRange| {
             range.password.is_none() && range.security_descriptor.is_none() && range.contains(at)
         };
-        sheet.is_protected()
+        let protected = sheet.is_protected()
             && self.book.styles.get(sheet.style_id(at)).protection.locked
-            && !sheet.edit_ranges.iter().any(open)
+            && !sheet.edit_ranges.iter().any(open);
+        protected || inside_array(sheet, at)
+    }
+
+    pub fn keeps_text(&self, page: usize, cell: &str) -> bool {
+        let found = self.page(page).zip(CellRef::parse(cell));
+        found.is_some_and(|((_, sheet), at)| keeps_text(&self.book, sheet, at))
     }
 
     pub fn decimal(&self) -> char {
         self.book.region.decimal
     }
+}
+
+fn inside_array(sheet: &Sheet, at: CellRef) -> bool {
+    let fixed = |anchor: &CellRef| {
+        let formula = sheet.cell(*anchor).and_then(|cell| cell.formula.as_ref());
+        formula.and_then(|formula| formula.array)
+    };
+    sheet
+        .spill_ranges
+        .keys()
+        .filter(|anchor| **anchor != at)
+        .filter_map(fixed)
+        .any(|array| array.contains(at))
 }
 
 fn numbers(sheet: &Sheet, range: RangeRef) -> impl Iterator<Item = (CellRef, f64)> + '_ {

@@ -20,6 +20,7 @@ FocusScope {
     readonly property bool hasKeyboard: letters && line.activeFocus
     property bool editing
     property bool quiet
+    property var kept
 
     signal edited()
     signal accepted()
@@ -28,6 +29,7 @@ FocusScope {
 
     function begin(text, replace) {
         quiet = true
+        kept = undefined
         Qt.inputMethod.commit()
         line.text = text
         line.forceActiveFocus()
@@ -86,8 +88,24 @@ FocusScope {
             insert(key)
     }
 
+    function keep() {
+        kept = { from: line.selectionStart, to: line.selectionEnd }
+    }
+
+    function restore() {
+        if (kept)
+            line.select(kept.from, kept.to)
+        kept = undefined
+    }
+
+    function resume() {
+        line.forceActiveFocus()
+        restore()
+    }
+
     function word(name) {
         Qt.inputMethod.commit()
+        restore()
         var everything = line.selectionStart === 0 && line.selectionEnd === text.length
         insert((everything ? "=" : "") + name + "(")
     }

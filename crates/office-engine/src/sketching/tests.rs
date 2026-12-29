@@ -34,13 +34,17 @@ fn result(number: u64, input: &str) -> Hint {
 }
 
 fn told(hints: Vec<Hint>) -> Vec<News> {
+    told_with(|| 0, hints)
+}
+
+fn told_with(heap_used: fn() -> u64, hints: Vec<Hint>) -> Vec<News> {
     let (send, heard) = channel();
     let told = RefCell::new(Vec::new());
     for hint in hints {
         send.send(hint).unwrap();
     }
     drop(send);
-    draw(Limits::for_memory(0), &heard, &|news| {
+    draw(Limits::for_memory(0), heap_used, &heard, &|news| {
         told.borrow_mut().push(news)
     });
     told.into_inner()
@@ -183,6 +187,7 @@ fn a_failure_in_the_sketch_leaves_the_document_shown() {
     let mut desk = Desk {
         sketch: Sketch::new(limits.cell_characters),
         limits,
+        heap_used: || 0,
         shown: None,
         revision: 0,
         tell: &tell,
@@ -196,4 +201,19 @@ fn a_failure_in_the_sketch_leaves_the_document_shown() {
     let last = *views(&news).last().unwrap();
     assert_eq!((views(&news).len(), last.last_step), (2, 1));
     assert_eq!(text(last, "H3"), "41");
+}
+
+#[test]
+fn without_memory_to_spare_only_the_document_is_shown() {
+    let mut session = session();
+    let news = told_with(
+        || Limits::for_memory(0).heap_bytes / 2,
+        vec![
+            shown(&mut session),
+            Hint::Step(1, typed("H3", "41")),
+            result(1, "=1+1"),
+        ],
+    );
+    assert_eq!(views(&news).len(), 1);
+    assert!(matches!(news.last().unwrap(), News::Told(1, None)));
 }

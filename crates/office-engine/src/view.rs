@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::raster::Raster;
-use crate::sheet::BookView;
+use crate::sheet::{BookView, Decoded};
 use crate::slides::SlidesView;
 use crate::text::{Mark, Passage, Spot, TextView, Writing};
-use gridcraft_engine::model::Workbook;
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
 
@@ -50,6 +49,15 @@ pub struct View {
     pub unsaved: bool,
     pub(crate) content: Arc<Content>,
     pub(crate) passage: Option<Passage>,
+}
+
+impl Content {
+    pub fn decoded(&self) -> Option<Decoded> {
+        match self {
+            Content::Book(book) => Some(book.decoded()),
+            Content::Text(_) | Content::Slides(_) => None,
+        }
+    }
 }
 
 impl View {
@@ -165,15 +173,15 @@ impl View {
         self.book().is_some_and(|book| book.locked(page, cell))
     }
 
+    pub fn keeps_text(&self, page: usize, cell: &str) -> bool {
+        self.book().is_some_and(|book| book.keeps_text(page, cell))
+    }
+
     pub fn decimal(&self) -> char {
         self.book().map_or('.', BookView::decimal)
     }
 
-    pub(crate) fn workbook(&self) -> Option<&Arc<Workbook>> {
-        self.book().map(BookView::workbook)
-    }
-
-    fn book(&self) -> Option<&BookView> {
+    pub(crate) fn book(&self) -> Option<&BookView> {
         match &*self.content {
             Content::Book(book) => Some(book),
             Content::Text(_) | Content::Slides(_) => None,

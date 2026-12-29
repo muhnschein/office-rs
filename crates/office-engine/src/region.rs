@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use gridcraft_engine::core::parse::{canonical_typed_input, parse_input_in};
 use gridcraft_engine::core::region::{default_region, find, DateOrder, Grouping};
-use gridcraft_engine::core::{CellRef, Region, Value};
+use gridcraft_engine::core::{number_to_text, CellRef, Region, Value};
 use gridcraft_engine::display::edit_text;
 use gridcraft_engine::model::{Sheet, Workbook};
 use std::sync::{Mutex, PoisonError};
@@ -129,6 +129,9 @@ pub fn typed_into(text: &str, book: &Workbook, sheet: usize, cell: CellRef) -> S
 }
 
 pub fn offered(book: &Workbook, sheet: &Sheet, at: CellRef) -> String {
+    if let Some(percent) = percent(book, sheet, at) {
+        return percent;
+    }
     let text = edit_text(book, sheet, at);
     let is_text = sheet.cell(at).is_some_and(|cell| {
         cell.formula.is_none() && matches!(&cell.value, Value::Text(value) if value.as_ref() == text)
@@ -144,7 +147,19 @@ pub fn offered(book: &Workbook, sheet: &Sheet, at: CellRef) -> String {
     }
 }
 
-fn keeps_text(book: &Workbook, sheet: &Sheet, cell: CellRef) -> bool {
+fn percent(book: &Workbook, sheet: &Sheet, at: CellRef) -> Option<String> {
+    let cell = sheet.cell(at).filter(|cell| cell.formula.is_none())?;
+    let format = book.styles.get(cell.style).num_fmt.as_str();
+    match &cell.value {
+        Value::Number(number) if format.ends_with('%') => {
+            let shown = number_to_text(number * 100.0).replace('.', &book.region.decimal.to_string());
+            Some(shown + "%")
+        }
+        _ => None,
+    }
+}
+
+pub fn keeps_text(book: &Workbook, sheet: &Sheet, cell: CellRef) -> bool {
     book.styles.get(sheet.style_id(cell)).num_fmt.as_str() == "@"
 }
 

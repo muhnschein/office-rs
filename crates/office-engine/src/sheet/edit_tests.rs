@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::edit::{formula_problem, functions, set_cell, use_tool};
 use super::sketch::Scratch;
+use super::BookView;
 use crate::region::tests::{finnish, known};
-use crate::region::Locale;
+use crate::region::{offered, Locale};
 use crate::session::{view_of, Change, Refusal};
-use gridcraft_engine::core::{CellRef, RangeRef};
+use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::model::{
-    BorderStyle, CalcMode, Color, EditRange, PasswordHash, Sheet, SheetProtection, Style, Visibility,
-    Workbook,
+    BorderStyle, CalcMode, Cell, Color, EditRange, Formula, PasswordHash, Sheet, SheetProtection, Style,
+    Visibility, Workbook,
 };
 use gridcraft_engine::{display, io, DocState, Session, Trust};
 use office_core::Limits;
@@ -378,8 +379,13 @@ fn a_formula_is_refused_for_the_reason_shown_before() {
         ("=SUM(1,2", None),
         ("=1+2", None),
         ("=NOSUCH(1)", None),
+        ("=1+PY(1)", None),
         ("plain text", None),
         ("+5+", None),
+        ("+1*2", None),
+        ("-1,5", None),
+        ("+358 40/2", None),
+        ("- (maybe)", None),
         ("", None),
     ] {
         assert_eq!(formula_problem(input).as_deref(), problem, "{input}");
@@ -389,12 +395,19 @@ fn a_formula_is_refused_for_the_reason_shown_before() {
             "{input}"
         );
     }
-    for broken in ["=1+", "=", "=)", "=\"open"] {
+    for broken in ["=1+", "=", "=)", "=\"open", "=PY(1)"] {
         assert!(
             formula_problem(broken).is_some_and(|why| !why.is_empty()),
             "{broken}"
         );
         assert!(set_cell(&mut session, 0, "A1", broken).is_err(), "{broken}");
+    }
+}
+
+#[test]
+fn a_formula_with_a_decimal_comma_is_a_mistake_with_every_sign_in_front() {
+    for input in ["=1,5*2", "+B1*1,5", "-1,5*2", "-1,5/2", "+1,5^2"] {
+        assert!(formula_problem(input).is_some(), "{input}");
     }
 }
 
@@ -500,4 +513,116 @@ fn an_open_document_takes_both_kinds_of_change() {
         open.step(1, &area("explode")),
         Err(Refusal("no such tool".to_owned()))
     );
+}
+
+#[test]
+fn a_percentage_is_offered_as_one_and_read_back() {
+    let numbers = ["1.5", "0.07", "0.5", "-2", "0.125", "0", "12345.678"];
+    for (locale, wanted) in [
+        (known("en_US"), "12.5%"),
+        (finnish(), "12,5%"),
+        (known("de_DE"), "12,5%"),
+    ] {
+        let mut session = session(|_| {});
+        for (row, number) in numbers.iter().enumerate() {
+            set_cell(&mut session, 0, &format!("A{}", row + 1), number).unwrap();
+        }
+        tool(&mut session, "A1:B7", "number", "0.0%");
+        session.set_system_region(locale.region());
+        for row in 1..=7 {
+            let input = offer(&session, &format!("A{row}"));
+            set_cell(&mut session, 0, &format!("B{row}"), &input).unwrap();
+            assert_eq!(
+                value(&session, &format!("B{row}")),
+                value(&session, &format!("A{row}")),
+                "{input}"
+            );
+        }
+        assert_eq!(offer(&session, "A5"), wanted);
+        set_cell(&mut session, 0, "A1", "160%").unwrap();
+        assert_eq!(value(&session, "A1"), Value::Number(1.6));
+    }
+}
+
+fn offer(session: &Session, cell: &str) -> String {
+    let book = book(session);
+    offered(book, book.sheet(0).unwrap(), CellRef::parse(cell).unwrap())
+}
+
+fn value(session: &Session, cell: &str) -> Value {
+    let sheet = book(session).sheet(0).unwrap();
+    sheet.value(CellRef::parse(cell).unwrap())
+}
+
+#[test]
+fn pasted_text_goes_into_text_cells_and_quoted_cells_as_it_is() {
+    let mut session = session(|_| {});
+    session.set_system_region(finnish().region());
+    tool(&mut session, "B1:B2", "number", "@");
+    tool(&mut session, "A1", "paste", "1,5\t1,5\r\n2,5\t5.12.2026");
+    assert_eq!(value(&session, "A1"), Value::Number(1.5));
+    assert_eq!(value(&session, "A2"), Value::Number(2.5));
+    assert_eq!(value(&session, "B1"), Value::text("1,5"));
+    assert_eq!(value(&session, "B2"), Value::text("5.12.2026"));
+    tool(
+        &mut session,
+        "D1",
+        "paste",
+        "\"a \"\"b\"\"\n1,5\nc\"\t1,5\n\"open 1,5\t2,5",
+    );
+    assert_eq!(value(&session, "D1"), Value::text("a \"b\"\n1,5\nc"));
+    assert_eq!(value(&session, "E1"), Value::Number(1.5));
+    assert_eq!(value(&session, "D2"), Value::text("\"open 1,5"));
+    assert_eq!(value(&session, "E2"), Value::Number(2.5));
+}
+
+#[test]
+fn own_cells_are_pasted_whatever_text_the_phone_holds_for_them() {
+    let mut session = typed(&[("A1", "5"), ("B1", "=A1*10")]);
+    tool(&mut session, "A1:B1", "cut", "");
+    tool(&mut session, "A3", "pasteOwn", "5\t10\n");
+    assert_eq!(texts(&session, "A1 B1 A3 B3"), ["", "", "5", "50"]);
+    assert_eq!(offer(&session, "B3"), "=A3*10");
+    tool(&mut session, "A5", "pasteOwn", "5\t10\n");
+    assert_eq!(texts(&session, "A5 B5"), ["5", "10"]);
+    assert_eq!(offer(&session, "B5"), "10");
+}
+
+#[test]
+fn a_cell_inside_an_array_is_known_before_typing() {
+    let mut session = session(|book| {
+        let mut formula = Formula::new("ROW(1:3)");
+        formula.array = RangeRef::parse("A1:A3");
+        let sheet = book.sheet_mut(0).unwrap();
+        sheet.set_cell(CellRef::parse("A1").unwrap(), Cell::formula(formula));
+    });
+    set_cell(&mut session, 0, "C1", "=SEQUENCE(3)").unwrap();
+    for (cell, locked) in [
+        ("A1", false),
+        ("A2", true),
+        ("A3", true),
+        ("A4", false),
+        ("B2", false),
+        ("C2", false),
+    ] {
+        let view = BookView::new(Arc::clone(book(&session)), 1024);
+        assert_eq!(view.locked(0, cell), locked, "{cell}");
+        let mut other = typed(&[]);
+        other.doc_mut().unwrap().wb = Arc::clone(book(&session));
+        assert_eq!(set_cell(&mut other, 0, cell, "9").is_err(), locked, "{cell}");
+    }
+}
+
+#[test]
+fn a_cell_for_text_is_known_and_takes_what_looks_like_a_formula() {
+    let mut session = session(|_| {});
+    tool(&mut session, "A1", "number", "@");
+    let view = BookView::new(Arc::clone(book(&session)), 1024);
+    assert_eq!(
+        [view.keeps_text(0, "A1"), view.keeps_text(0, "A2")],
+        [true, false]
+    );
+    assert!(!view.keeps_text(1, "A1") && !view.keeps_text(0, "nowhere"));
+    set_cell(&mut session, 0, "A1", "=> see below").unwrap();
+    assert_eq!(value(&session, "A1"), Value::text("=> see below"));
 }

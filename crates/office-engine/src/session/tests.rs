@@ -355,3 +355,12 @@ fn every_failure_has_the_name_the_page_asks_for() {
         ("damaged", "refused")
     );
 }
+
+#[test]
+fn pictures_stay_decoded_after_a_change() {
+    let mut session = open(&file(&[]), &Locale::default());
+    let before = session.view().unwrap().content.decoded().unwrap();
+    enter(&mut session, 0, "1");
+    let after = session.view().unwrap().content.decoded().unwrap();
+    assert!(Arc::ptr_eq(&before, &after));
+}

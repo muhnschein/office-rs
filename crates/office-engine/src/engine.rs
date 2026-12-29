@@ -66,8 +66,10 @@ impl Engine {
         let sketch = if is_sheet {
             let (hints, heard) = channel();
             let news = hints.clone();
-            let limits = request.limits;
-            start("sketch", request.on_start, move || draw(limits, &heard, &tell))?;
+            let (limits, heap_used) = (request.limits, request.heap_used);
+            start("sketch", request.on_start, move || {
+                draw(limits, heap_used, &heard, &tell)
+            })?;
             start("document", request.on_start, move || {
                 read(&request, &waiting, &|told| drop(news.send(Hint::News(told))));
             })?;

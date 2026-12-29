@@ -84,6 +84,7 @@ pub struct Document {
     block: qt_method!(fn(&self, page: i32, from: QString, to: QString) -> QVariantMap),
     sum: qt_method!(fn(&self, page: i32, area: QString) -> QString),
     beside: qt_method!(fn(&self, page: i32, cell: QString, down: i32, right: i32) -> QString),
+    keepsText: qt_method!(fn(&self, page: i32, cell: QString) -> bool),
     isLocked: qt_method!(fn(&self, page: i32, cell: QString) -> bool),
     decimalMark: qt_method!(fn(&self) -> QString),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
@@ -465,6 +466,10 @@ impl Document {
 
     fn isLocked(&self, page: i32, cell: QString) -> bool {
         self.on_page(page, |view, page| view.locked(page, &cell.to_string()))
+    }
+
+    fn keepsText(&self, page: i32, cell: QString) -> bool {
+        self.on_page(page, |view, page| view.keeps_text(page, &cell.to_string()))
     }
 
     fn decimalMark(&self) -> QString {

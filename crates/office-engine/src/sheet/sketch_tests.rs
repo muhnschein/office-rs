@@ -2,6 +2,7 @@
 use super::edit::{set_cell, use_tool};
 use super::edit_tests::{book, text, typed};
 use super::sketch::{Drawn, Sketch};
+use super::BookView;
 use crate::session::Change;
 use gridcraft_engine::model::CalcMode;
 use gridcraft_engine::{io, Session};
@@ -25,13 +26,17 @@ fn area(area: &str, tool: &str) -> Change {
     }
 }
 
+fn view(session: &Session) -> BookView {
+    BookView::new(Arc::clone(book(session)), 1024)
+}
+
 fn real() -> Session {
     typed(&[("A1", "1"), ("B1", "=A1*10")])
 }
 
 fn sketch(real: &Session) -> Sketch {
     let mut sketch = Sketch::new(1024);
-    assert!(sketch.settle(0, book(real)).is_none());
+    assert!(sketch.settle(0, &view(real)).is_none());
     sketch
 }
 
@@ -63,7 +68,7 @@ fn a_number_typed_over_a_spilled_one_is_added_once() {
 fn nothing_is_drawn_before_there_is_a_book() {
     let mut sketch = Sketch::new(1024);
     assert!(sketch.step(1, cell("A1", "5")).is_none());
-    let drawn = sketch.settle(0, book(&real())).unwrap();
+    let drawn = sketch.settle(0, &view(&real())).unwrap();
     assert_eq!((drawn.last, shown(&drawn, "A1")), (1, vec!["5".into()]));
 }
 
@@ -76,10 +81,10 @@ fn only_steps_the_real_book_lacks_are_applied_again() {
     }
     sketch.step(3, cell("C1", "7")).unwrap();
     set_cell(&mut real, 0, "A1", "50").unwrap();
-    let drawn = sketch.settle(2, book(&real)).unwrap();
+    let drawn = sketch.settle(2, &view(&real)).unwrap();
     assert_eq!(drawn.last, 3);
     assert_eq!(shown(&drawn, "A1 B1 C1"), ["50", "500", "7"]);
-    assert!(sketch.settle(3, book(&real)).is_none());
+    assert!(sketch.settle(3, &view(&real)).is_none());
     assert_eq!(text(sketch.scratch().book().unwrap(), 0, "C1"), "");
 }
 
@@ -113,10 +118,10 @@ fn a_step_that_moves_cells_stops_the_drawing_until_the_real_one_has_it() {
         let mut sketch = sketch(&real);
         assert!(sketch.step(1, area("A1", moving)).is_none(), "{moving}");
         assert!(sketch.step(2, cell("C1", "7")).is_none(), "{moving}");
-        assert!(sketch.settle(0, book(&real)).is_none(), "{moving}");
+        assert!(sketch.settle(0, &view(&real)).is_none(), "{moving}");
         assert!(sketch.step(3, cell("C2", "8")).is_none(), "{moving}");
         use_tool(&mut real, 0, "A1", "insertRows", "").unwrap();
-        let drawn = sketch.settle(1, book(&real)).unwrap();
+        let drawn = sketch.settle(1, &view(&real)).unwrap();
         assert_eq!(
             (drawn.last, shown(&drawn, "A2 C1 C2")),
             (3, vec!["1".into(), "7".into(), "8".into()])
@@ -132,7 +137,7 @@ fn steps_before_a_move_are_still_shown() {
     sketch.step(1, cell("A1", "5"));
     sketch.step(2, area("A1", "insertRows"));
     sketch.step(3, cell("A1", "6"));
-    let drawn = sketch.settle(0, book(&real)).unwrap();
+    let drawn = sketch.settle(0, &view(&real)).unwrap();
     assert_eq!((drawn.last, shown(&drawn, "A1")), (1, vec!["5".into()]));
 }
 
@@ -172,7 +177,7 @@ fn a_copy_nobody_shows_is_let_go() {
     assert!(typed_over.upgrade().is_none());
     sketch.step(3, area("A1", "copy"));
     let copied = held(&mut sketch);
-    sketch.settle(3, book(&real));
+    sketch.settle(3, &view(&real));
     assert!(copied.upgrade().is_none());
 }
 
@@ -182,10 +187,10 @@ fn the_real_book_keeps_its_calculation_and_its_undo() {
     let mut sketch = sketch(&real);
     let undo = real.doc().unwrap().undo.len();
     sketch.step(1, cell("A1", "5")).unwrap();
-    sketch.settle(0, book(&real)).unwrap();
+    sketch.settle(0, &view(&real)).unwrap();
     assert_eq!(real.doc().unwrap().undo.len(), undo);
     set_cell(&mut real, 0, "A1", "5").unwrap();
-    assert!(sketch.settle(1, book(&real)).is_none());
+    assert!(sketch.settle(1, &view(&real)).is_none());
     let bytes = io::save_bytes(book(&real), "a.xlsx").unwrap();
     let (saved, _) = io::open_bytes("a.xlsx", &bytes).unwrap();
     assert_eq!(saved.calc.mode, CalcMode::Automatic);
@@ -197,4 +202,14 @@ fn the_real_book_keeps_its_calculation_and_its_undo() {
         ("1".into(), "10".into())
     );
     assert_eq!(real.doc().unwrap().undo.len(), undo);
+}
+
+#[test]
+fn pictures_decoded_for_the_document_serve_its_sketch() {
+    let real = real();
+    let shown = view(&real);
+    let mut sketch = Sketch::new(1024);
+    assert!(sketch.settle(0, &shown).is_none());
+    let drawn = sketch.step(1, cell("A1", "2")).unwrap();
+    assert!(Arc::ptr_eq(&drawn.book.decoded(), &shown.decoded()));
 }
