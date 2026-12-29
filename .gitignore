@@ -10,4 +10,5 @@ __pycache__/
 /engines/src/
 /fuzz/target
 /fuzz/corpus
+/fuzz/seeds
 /fuzz/artifacts

@@ -15,7 +15,7 @@ libfuzzer-sys = "0.4"
 keep = { path = "../crates/keep" }
 office-core = { path = "../crates/office-core" }
 office-engine = { path = "../crates/office-engine" }
-zip = { version = "9", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[bin]]
 name = "open"

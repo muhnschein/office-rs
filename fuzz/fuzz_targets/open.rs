@@ -1,24 +1,34 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![no_main]
+mod parts;
 
-use libfuzzer_sys::fuzz_target;
+use libfuzzer_sys::{fuzz_mutator, fuzz_target};
 use office_core::tiles::Tile;
 use office_core::Limits;
-use office_engine::view_of;
+use office_engine::{view_of, View};
+
+fn look_at(view: &View, page: usize) {
+    let (width, height) = view.page_size(page);
+    view.columns(page, width / 2.0, width / 2.0 + 1000.0);
+    view.rows(page, height / 2.0, height / 2.0 + 1000.0);
+    view.place(page, (width / 2.0, height / 2.0), (9.0, 9.0));
+    view.spot(page, width / 2.0, height / 2.0);
+    view.styles();
+    view.paint(page, 1.0, Tile { column: 0, row: 0 });
+    view.paint(page, 2.0, Tile { column: 1, row: 1 });
+}
+
+fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
+    parts::change(data, size, max_size, seed)
+});
 
 fuzz_target!(|bytes: &[u8]| {
     let limits = Limits::for_memory(0);
     for name in ["a.docx", "a.xlsx", "a.pptx"] {
         if let Ok(view) = view_of(name, bytes, limits) {
-            let page = view.first_page();
-            let (width, height) = view.page_size(page);
-            view.columns(page, width / 2.0, width / 2.0 + 1000.0);
-            view.rows(page, height / 2.0, height / 2.0 + 1000.0);
-            view.place(page, (width / 2.0, height / 2.0), (9.0, 9.0));
-            view.spot(page, width / 2.0, height / 2.0);
-            view.styles();
-            view.paint(page, 1.0, Tile { column: 0, row: 0 });
-            view.paint(page, 2.0, Tile { column: 1, row: 1 });
+            for page in [view.first_page(), view.page_count().saturating_sub(1)] {
+                look_at(&view, page);
+            }
         }
     }
 });
