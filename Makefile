@@ -11,12 +11,12 @@ export LUPDATE LRELEASE
 
 export QT_QPA_PLATFORM ?= offscreen
 
-.PHONY: engines check fmt-check comments-check notices-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths rpm check-rpm clean
+.PHONY: engines check fmt-check comments-check notices-check version-check changelog-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths fuzz realfiles realfiles-phone rpm check-rpm clean
 
 engines:
 	./tools/engines.sh
 
-check: fmt-check comments-check notices-check version-check translations-check clippy test
+check: fmt-check comments-check notices-check version-check changelog-check translations-check clippy test
 
 fmt-check:
 	$(CARGO) fmt -- --check
@@ -30,6 +30,10 @@ notices-check: engines
 
 version-check:
 	./tools/version-check.sh
+
+changelog-check:
+	python3 tools/changelog_test.py
+	python3 tools/changelog.py --check
 
 translations:
 	$(LUPDATE) qml -ts translations/*.ts
@@ -50,9 +54,12 @@ test: engines
 
 ci-scripts-check:
 	./tools/engines_test.sh
+	./tools/realfiles_test.sh
 	./tools/ci/changes-test.sh
 	./tools/ci/passed-test.sh
 	./tools/ci/local-build-test.sh
+	./tools/ci/verify-rpm-test.sh
+	./tools/ci/fuzz-test.sh
 	./tools/ci/codeql-query-tests-test.sh
 	./tools/ci/apt-install-selftest.sh
 	./tools/ci/memory-cap-selftest.sh
@@ -62,6 +69,7 @@ coverage: engines
 	$(CARGO) llvm-cov --locked --workspace --lcov --output-path coverage/lcov.info
 	python3 -m coverage run --data-file=coverage/python.data --include='tools/*' tools/no_comments_test.py
 	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/third_party_notices_test.py
+	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/changelog_test.py
 	python3 -m coverage xml --data-file=coverage/python.data -o coverage/python.xml
 
 MUTANTS_DIFF ?= mutants.diff
@@ -74,6 +82,24 @@ mutants-diff: engines
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)
+
+FUZZ_SECONDS ?= 60
+
+fuzz: engines
+	./tools/ci/fuzz.sh $(FUZZ_SECONDS)
+
+REALFILES = target/realfiles
+SDK_CROSS_DIR ?= build-sdk-cross
+
+realfiles: engines
+	./tools/realfiles.sh $(REALFILES)/files
+	mkdir -p $(REALFILES)/pictures
+	CARGO_PROFILE_RELEASE_LTO=off $(CARGO) run --release --locked -p realfiles -- \
+		all tests/realfiles/manifest.tsv $(REALFILES)/files $(REALFILES)/pictures
+
+realfiles-phone: engines
+	./tools/ci/lift-sdk.sh "$(SDK_IMAGE)" "$(TARGET)" $(SDK_CROSS_DIR)
+	./tools/ci/cross-build.sh $(SDK_CROSS_DIR) prebuilt realfiles
 
 rpm: engines
 	./tools/ci/build-rpm.sh

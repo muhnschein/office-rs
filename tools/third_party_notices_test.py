@@ -58,8 +58,8 @@ class LicenseTexts(unittest.TestCase):
         self.assertIn("Copyright (c) 2024 Laurenz Stampfl", text)
 
     def test_a_text_fetched_from_the_repository_fills_the_gap(self):
-        text, = notices.license_texts(self.crate, "MPL-2.0", "https://github.com/pdeljanov/Symphonia", "apache")
-        self.assertTrue(text.startswith("Mozilla Public License Version 2.0"))
+        text, = notices.license_texts(self.crate, "MIT", "https://github.com/iShape-Rust/iKeySort", "apache")
+        self.assertTrue(text.startswith("MIT License\n\nCopyright (c) 2024 iShape-Rust"))
 
 
 class Printed(unittest.TestCase):

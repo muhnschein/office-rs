@@ -1,4 +1,4 @@
-# office-rs
+# Kirjo
 
 *Office suite for Sailfish OS, aimed at Jolla's Harbour store.*
 
@@ -32,8 +32,13 @@ Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Ara
 | Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine or drawing thread stops for good, document says so; app stays, but opens nothing more until restarted |
 | Heap, any other thread | 1.5 × that | app ends; phone doesn't |
 | File | quarter of heap limit; regular files only | refused before reading |
+| Pictures of slides kept unpacked | quarter of heap limit, together | least recently drawn go; all go when document closes |
+| One picture in a slide, unpacked | same | grey box instead; WMF and EMF drawings get fewer pixels |
+| Pictures of text documents kept unpacked | 128 MiB for photos, 128 MiB for WMF and EMF drawings (engine's own) | least recently drawn go; all go when document closes |
 | Text drawn per cell | 1024 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
+
+`TODAY()` and `NOW()` follow phone's time zone; after a change of zone or day, cells catch up at next recalculation.
 
 Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one.
 
@@ -43,10 +48,10 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 
 - Sailfish OS 5.2+, aarch64, Qt 5.6, Silica.
 - Harbour validator is authority; CI runs it on every RPM. Rules design leans on:
-  - Files only under `/usr/bin/harbour-office-rs`, `/usr/share/harbour-office-rs/`, desktop file, icons.
+  - Files only under `/usr/bin/harbour-kirjo`, `/usr/share/harbour-kirjo/`, desktop file, icons.
   - Links only libraries on Harbour's list; `tools/ci/check-rpm.sh` names those in use. No RPATH. Rest static Rust.
-  - QML imports only from Harbour's allowed list; own module `OfficeRs`.
-  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-office-rs/build.rs` exports it.
+  - QML imports only from Harbour's allowed list; own module `Kirjo`.
+  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-kirjo/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
 
 ## Sandbox
