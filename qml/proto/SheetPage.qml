@@ -37,7 +37,7 @@ Page {
 
         width: parent.width
         height: header.height
-        onPressedChanged: console.log("PROTO head pressed " + pressed + " at " + sideways.contentX)
+        onPressedChanged: console.log("PROTO head pressed " + pressed + " at " + grid.contentX)
 
         PageHeader {
             id: header
@@ -51,12 +51,12 @@ Page {
 
         x: numbers.width
         anchors.top: head.bottom
-        width: sideways.width
+        width: grid.width
         height: 32 * page.unit
         clip: true
 
         Row {
-            x: -sideways.contentX
+            x: -grid.contentX
 
             Repeater {
                 model: page.columns
@@ -100,8 +100,31 @@ Page {
             }
         }
     }
-    Flickable {
-        id: sideways
+    SilicaFlickable {
+        id: grid
+
+        readonly property bool atFirstColumn: contentX <= 0
+        readonly property real lockDistance: Theme.startDragDistance
+        readonly property real lockSlope: 0.45
+        property real startX
+        property real startY
+        property real seenY
+        property int locked: Flickable.HorizontalAndVerticalFlick
+
+        function lock(x, y) {
+            if (!dragging || locked !== Flickable.HorizontalAndVerticalFlick)
+                return
+            var across = Math.abs(x - startX)
+            var down = Math.abs(y - startY)
+            if (Math.max(across, down) < lockDistance)
+                return
+            if (across < down * lockSlope) {
+                locked = Flickable.VerticalFlick
+                contentX = startX
+            } else if (down < across * lockSlope) {
+                locked = Flickable.HorizontalFlick
+            }
+        }
 
         anchors {
             left: numbers.right
@@ -111,69 +134,80 @@ Page {
         }
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        flickableDirection: Flickable.HorizontalFlick
-        flickDeceleration: Theme.flickDeceleration
-        maximumFlickVelocity: Theme.maximumFlickVelocity
+        flickableDirection: atFirstColumn && !moving && !touch.leftwards ? Flickable.VerticalFlick : locked
         pixelAligned: true
         contentWidth: page.columns * page.cellWidth
-        contentHeight: height
-        onMovementStarted: console.log("PROTO sheet sideways from " + contentX)
-        onMovementEnded: console.log("PROTO sheet rests at " + contentX + " " + grid.contentY)
+        contentHeight: split.fullHeight + motion.reserved
+        onContentXChanged: lock(contentX, contentY)
+        onContentYChanged: {
+            lock(contentX, seenY)
+            seenY = contentY
+        }
+        onDraggingChanged: {
+            console.log("PROTO sheet drag " + dragging + " at " + contentX + " " + contentY)
+            startX = contentX
+            startY = contentY
+        }
+        onMovementEnded: {
+            touch.leftwards = false
+            console.log("PROTO sheet rests at " + contentX + " " + contentY)
+        }
 
-        SilicaFlickable {
-            id: grid
+        SplitTiles {
+            id: split
 
-            width: sideways.contentWidth
-            height: sideways.height
-            flickableDirection: Flickable.VerticalFlick
-            contentHeight: split.fullHeight + motion.reserved
-            onMovementEnded: console.log("PROTO sheet rests at " + sideways.contentX + " " + contentY)
+            width: grid.contentWidth
+            height: fullHeight + split.gap
+            prefix: "sheet"
+            grid: true
+            columns: 7
+            rows: 6
+            tileSize: 400 * page.unit
+            lastWidth: 200 * page.unit
+            viewX: grid.contentX
+            viewY: grid.contentY
+            viewWidth: grid.width
+            viewHeight: grid.height
 
-            SplitTiles {
-                id: split
+            MouseArea {
+                id: touch
 
-                width: grid.width
-                height: fullHeight + split.gap
-                prefix: "sheet"
-                grid: true
-                columns: 7
-                rows: 6
-                tileSize: 400 * page.unit
-                lastWidth: 200 * page.unit
-                viewX: sideways.contentX
-                viewY: grid.contentY
-                viewWidth: sideways.width
-                viewHeight: grid.height
+                property real pressX
+                property bool leftwards
 
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        var row = Math.floor(split.toDocument(mouse.y) / page.cellHeight)
-                        var column = Math.floor(mouse.x / page.cellWidth)
-                        if (row === page.row && column === page.column) {
-                            page.drop()
-                            return
-                        }
-                        page.pick(row, column)
+                anchors.fill: parent
+                onPressed: {
+                    grid.locked = Flickable.HorizontalAndVerticalFlick
+                    leftwards = false
+                    pressX = mouse.x
+                }
+                onPositionChanged: leftwards = mouse.x < pressX
+                onClicked: {
+                    var row = Math.floor(split.toDocument(mouse.y) / page.cellHeight)
+                    var column = Math.floor(mouse.x / page.cellWidth)
+                    if (row === page.row && column === page.column) {
+                        page.drop()
+                        return
                     }
+                    page.pick(row, column)
                 }
-                Rectangle {
-                    visible: page.row >= 0
-                    x: page.column * page.cellWidth
-                    y: split.toPage(page.row * page.cellHeight)
-                    width: page.cellWidth
-                    height: page.cellHeight
-                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
-                }
-                Gap {
-                    id: gap
+            }
+            Rectangle {
+                visible: page.row >= 0
+                x: page.column * page.cellWidth
+                y: split.toPage(page.row * page.cellHeight)
+                width: page.cellWidth
+                height: page.cellHeight
+                color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+            }
+            Gap {
+                id: gap
 
-                    x: sideways.contentX
-                    y: split.cut
-                    width: sideways.width
-                    height: split.gap
-                    visible: split.gap > 0
-                }
+                x: grid.contentX
+                y: split.cut
+                width: grid.width
+                height: split.gap
+                visible: split.gap > 0
             }
         }
     }
@@ -199,16 +233,16 @@ Page {
                 round += 1
                 if (round === 18) {
                     stop()
-                    sideways.contentX = 0
+                    grid.contentX = 0
                     console.log("PROTO run done")
                     return
                 }
                 motion.label = "sheet round " + round
-                sideways.contentX = (round % 6) * 370 * page.unit
+                grid.contentX = (round % 6) * 370 * page.unit
                 grid.contentY = (round % 5) * 260 * page.unit
             } else if (step === 1) {
                 page.pick(Math.floor((grid.contentY + grid.height * [0.3, 0.55, 0.85][round % 3]) / page.cellHeight),
-                          Math.floor(sideways.contentX / page.cellWidth) + 1)
+                          Math.floor(grid.contentX / page.cellWidth) + 1)
             } else {
                 page.drop()
             }
