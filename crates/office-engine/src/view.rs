@@ -89,6 +89,13 @@ impl View {
         }
     }
 
+    pub fn has_notes(&self, page: usize) -> bool {
+        match &self.content {
+            Content::Slides(slides) => slides.has_notes(page),
+            Content::Text(_) | Content::Book(_) => false,
+        }
+    }
+
     pub fn notes(&self, page: usize) -> Vec<String> {
         match &self.content {
             Content::Slides(slides) => slides.notes(page),

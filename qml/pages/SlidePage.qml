@@ -17,6 +17,7 @@ FullscreenContentPage {
 
     allowedOrientations: Orientation.All
     showNavigationIndicator: false
+    backNavigation: !(pager.currentItem && pager.currentItem.readingNotes)
     onLostChanged: if (lost) pageStack.pop()
 
     Component.onCompleted: {
@@ -25,7 +26,6 @@ FullscreenContentPage {
     }
 
     DisplayBlanking {
-        objectName: "display"
         preventBlanking: slidePage.status === PageStatus.Active && Qt.application.active
     }
 
@@ -44,6 +44,11 @@ FullscreenContentPage {
             upright: slidePage.isPortrait
             onTapped: slidePage.barOpen = !slidePage.barOpen
         }
+    }
+
+    Fingers {
+        anchors.fill: parent
+        slack: Theme.startDragDistance
     }
 
     SlideBar {

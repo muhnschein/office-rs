@@ -21,8 +21,11 @@ Item {
     readonly property int atOnce: Math.min(count, Math.ceil((flick.height + 2 * near) / (size(fit).y + labelHeight)) + 1)
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
+    property int shownLast: -1
     property real placedAt
     property var place: ({ x: 0, y: 0, slide: 0 })
+
+    onEnlargedChanged: shownLast = -1
 
     function size(zoom) {
         var open = document.revision > 0
@@ -49,6 +52,8 @@ Item {
         flick.contentY = Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
         placedAt = fit
         remember()
+        if (shownLast >= 0)
+            reveal(shownLast)
     }
 
     function top(slide) {
@@ -57,7 +62,10 @@ Item {
 
     function show(slide) {
         var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
-        page.currentChanged.connect(function() { reveal(page.current) })
+        page.currentChanged.connect(function() {
+            shownLast = page.current
+            reveal(shownLast)
+        })
     }
 
     function reveal(slide) {
@@ -89,6 +97,8 @@ Item {
         onContentXChanged: body.remember()
         onContentYChanged: body.remember()
         onContentHeightChanged: body.putBack()
+        onMovementStarted: body.shownLast = -1
+        onHeightChanged: if (body.shownLast >= 0) body.reveal(body.shownLast)
 
         Touch {
             objectName: "touch"
@@ -147,7 +157,7 @@ Item {
                     font.pixelSize: Theme.fontSizeExtraSmall
                     color: Theme.secondaryColor
                     //% "Notes"
-                    text: body.document.revision > 0 && body.document.notes(slide.number).length > 0 ? qsTrId("office-slide-notes") : ""
+                    text: body.document.revision > 0 && body.document.hasNotes(slide.number) ? qsTrId("office-slide-notes") : ""
                 }
             }
         }

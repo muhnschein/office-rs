@@ -14,6 +14,8 @@ Item {
     readonly property real above: Math.max(Theme.itemSizeExtraSmall, Screen.topCutout.height)
     readonly property real room: withNotes ? height / 2 : height
 
+    readonly property bool readingNotes: reading.pressed || list.dragging
+
     signal tapped()
 
     Touch {
@@ -54,10 +56,9 @@ Item {
             width: 1
             height: Theme.itemSizeLarge
         }
-        delegate: Touch {
+        delegate: Item {
             width: list.width
             height: paragraph.height + Theme.paddingMedium
-            onTapped: body.tapped()
 
             Label {
                 id: paragraph
@@ -73,6 +74,17 @@ Item {
             }
         }
 
+        Touch {
+            id: reading
+
+            objectName: "reading"
+            parent: list.contentItem
+            y: list.contentY
+            z: -1
+            width: list.width
+            height: list.height
+            onTapped: body.tapped()
+        }
         VerticalScrollDecorator { flickable: list }
     }
 

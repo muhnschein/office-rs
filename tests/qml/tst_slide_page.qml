@@ -53,7 +53,15 @@ Item {
         Find.same(flick.contentY, list.top(4) + list.slideHeight - flick.height, "place when the slide is in sight already")
         list.reveal(1)
         Find.same(flick.contentY, list.top(1), "place of a slide further up")
+        Find.same(Find.named(list, "header").y, 0, "place of the title while slides scroll")
+        list.width = 960
+        Find.same(flick.contentY, list.top(4) + list.slideHeight - flick.height, "last slide in sight after the page was turned")
+        list.width = 540
+        flick.movementStarted()
         list.reveal(0)
+        list.width = 960
+        list.width = 540
+        Find.same(flick.contentY, 0, "place after turning once the list was scrolled")
         list.enlarged = 5
         list.reveal(1)
         Find.same(flick.contentY, list.top(1), "place of a slide taller than the screen")
@@ -70,11 +78,11 @@ Item {
         Find.same(bar.open, false, "bar before a tap")
         Find.named(body, "touch").tapped(1, 1)
         Find.same(bar.open, true, "bar after a tap")
-        Find.named(body, "notes").currentItem.tapped(1, 1)
+        Find.named(body, "reading").tapped(1, 1)
         Find.same(bar.open, false, "bar after a tap on the notes")
         Find.named(bar, "close").clicked(null)
         Find.same(pageStack.left, 1, "times the page was closed")
-        Find.same(Find.named(page, "display") === null, true, "display is no visible item")
+        Find.same(body.withNotes, true, "notes on an upright page")
         pager.moveTo(2, PagedView.Immediate)
         Find.same(bar.text, "Slide 4 of 5", "place after the hidden slide")
         shown.setSource(slidePage, { width: 540, height: 960, document: file, from: 2 })

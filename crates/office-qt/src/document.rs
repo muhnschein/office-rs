@@ -38,6 +38,7 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    hasNotes: qt_method!(fn(&self, page: i32) -> bool),
     notes: qt_method!(fn(&self, page: i32) -> QVariantList),
     showFrom: qt_method!(fn(&self, page: i32) -> QVariantList),
     mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
@@ -155,6 +156,10 @@ impl Document {
             view.place(page, (fromX, fromY), (toX, toY))
                 .map_or_else(QVariantMap::default, found)
         })
+    }
+
+    fn hasNotes(&self, page: i32) -> bool {
+        self.on_page(page, |view, page| view.has_notes(page))
     }
 
     fn notes(&self, page: i32) -> QVariantList {

@@ -279,7 +279,9 @@ fn a_slide_hands_over_its_notes_by_paragraph() {
     assert!(notes[1].starts_with("We lift the old deck in April,\nonce the ice is gone."));
     assert!(notes[4].contains("<b>one</b> open point & a reserve"));
     assert_eq!(view.notes(3), ["The larch is the largest item."]);
+    assert!(view.has_notes(1) && view.has_notes(3));
     for without in [0, 4, 99] {
+        assert!(!view.has_notes(without), "{without}");
         assert!(view.notes(without).is_empty(), "{without}");
     }
     assert!(Desk::open(sample("letter.docx")).view().notes(0).is_empty());
