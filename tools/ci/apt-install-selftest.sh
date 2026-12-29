@@ -112,6 +112,28 @@ if APT_SOURCES_DIR="$work/sources" "$script" >/dev/null 2>&1; then
 else
     echo "selftest: ok   naming no packages is refused"
 fi
+survives microsoft-prod.list yes "naming no packages drops nothing"
+
+refused() {
+    local why=$1
+    shift
+    cases=$((cases + 1))
+    env "$@" >/dev/null 2>&1
+    local rc=$?
+    if [[ "$rc" -eq 2 ]]; then
+        echo "selftest: ok   $why"
+    else
+        echo "selftest: FAIL $why -- exit $rc, wanted 2" >&2
+        status=1
+    fi
+    return 0
+}
+
+refused "the machine's own lists stay off GitHub's runners" \
+    RUNNER_ENVIRONMENT= APT_SOURCES_DIR=/etc/no-such-directory "$script" --prune-only
+refused "the machine's own mirror list stays off GitHub's runners" \
+    RUNNER_ENVIRONMENT= APT_SOURCES_DIR="$work/nowhere" APT_SOURCES_LIST="$work/none" \
+    APT_GET=false "$script" qtbase5-dev
 
 cat >"$work/apt-get" <<'EOF'
 #!/usr/bin/env bash

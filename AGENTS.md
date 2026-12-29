@@ -41,7 +41,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Local checks
 
 - Host deps (Ubuntu 24.04): `./tools/ci/install-host-deps.sh [nextest] [coverage] [mutants] [cross]`.
-- `make check` = rustfmt, comment lint, version check, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real app types, offscreen, no Silica).
+- `make check` = rustfmt, comment lint, notices test, version check, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real app types, offscreen, no Silica).
 - Page tests (`tests/qml/tst_*.qml`, real Silica, Qt 5.6) run only on SDK target: `make rpm && make check-rpm` (docker, `libc6-i386`; also Harbour validator, linked libs, installability). QML change → run it, or say only CI did.
 - Missing tool (docker, cargo-mutants) → step skipped locally. Say which; CI runs all.
 - Local failure → rerun on untouched `main` before calling it environment.

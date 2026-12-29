@@ -9,8 +9,9 @@ start on anything large.
   conventions and the layout.
 
 On Ubuntu 24.04, `./tools/ci/install-host-deps.sh nextest cross` installs what
-the checks and the package build need, except Docker. `make check` runs the
-checks. `make rpm` and `make check-rpm` build and test the Sailfish OS package;
+the checks and the package build need. Install
+[rustup](https://rustup.rs) with its stable toolchain first, and Docker if you
+want to build the package. `make check` runs the checks. `make rpm` and `make check-rpm` build and test the Sailfish OS package;
 they need Docker and about 15 GB of disk for the Sailfish SDK.
 
 Contributions are accepted under the project's licence, LGPL-2.1-or-later.

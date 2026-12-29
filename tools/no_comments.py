@@ -268,20 +268,31 @@ def docstring(node):
     return first if is_text else None
 
 
+def ast_offsets(text):
+    lines = list(line_offsets(text))
+
+    def offset_of(lineno, column):
+        start, line = lines[lineno - 1]
+        return start + len(line.encode()[:column].decode())
+
+    return offset_of
+
+
 def python_comments(text):
     starts = [offset for offset, _ in line_offsets(text)]
+    offset_of = ast_offsets(text)
     out = [(starts[t.start[0] - 1] + t.start[1], starts[t.end[0] - 1] + t.end[1])
            for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type == tokenize.COMMENT]
     for node in ast.walk(ast.parse(text)):
         d = docstring(node)
         if d is not None:
-            out.append((starts[d.lineno - 1] + d.col_offset, starts[d.end_lineno - 1] + d.end_col_offset))
+            out.append((offset_of(d.lineno, d.col_offset), offset_of(d.end_lineno, d.end_col_offset)))
     return sorted(out)
 
 
 def sole_docstrings(text):
-    starts = [offset for offset, _ in line_offsets(text)]
-    return {starts[node.body[0].lineno - 1] + node.body[0].col_offset for node in ast.walk(ast.parse(text))
+    offset_of = ast_offsets(text)
+    return {offset_of(node.body[0].lineno, node.body[0].col_offset) for node in ast.walk(ast.parse(text))
             if not isinstance(node, ast.Module) and docstring(node) is not None and len(node.body) == 1}
 
 

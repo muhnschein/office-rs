@@ -11,7 +11,11 @@ for tool in "$@"; do
         *) echo "unknown tool $tool" >&2; exit 2 ;;
     esac
 done
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
+if ! command -v rustup > /dev/null; then
+    echo "install-host-deps: rustup is missing; install it from https://rustup.rs, then run this again" >&2
+    exit 1
+fi
+if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
     DEBIAN_FRONTEND=noninteractive "$here/apt-install.sh" --no-install-recommends $packages
 else
     sudo apt-get update -q

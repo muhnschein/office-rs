@@ -101,6 +101,12 @@ class Hash(unittest.TestCase):
         text = '"""Module."""\ndef f():\n    """Doc."""\n    return "# no"  # yes\n'
         self.assertEqual(found("a.py", text), ['"""Module."""', '"""Doc."""', "# yes"])
 
+    def test_code_after_a_docstring_beyond_ascii_stays(self):
+        text = 'def f():\n    """日本語入力"""\n    return 123\n'
+        self.assertEqual(nc.strip("a.py", text), "def f():\n    return 123\n")
+        alone = 'def f(): """日本語"""\n\n\nx = "ü"; y = 1  # é\n'
+        self.assertEqual(found("a.py", alone), ['"""日本語"""', "# é"])
+
 
 class Strip(unittest.TestCase):
     def test_comment_lines_go_without_leaving_gaps(self):

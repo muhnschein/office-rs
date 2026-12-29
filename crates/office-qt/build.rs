@@ -49,6 +49,7 @@ fn main() -> Result<(), String> {
     if sailfish {
         println!("cargo:rustc-link-lib=sailfishapp");
     }
+    println!("cargo:rerun-if-env-changed=QMAKE");
     println!("cargo:rerun-if-env-changed=QT_INCLUDE_PATH");
     println!("cargo:rerun-if-env-changed=QT_LIBRARY_PATH");
     println!("cargo:rerun-if-env-changed=SAILFISHAPP_INCLUDE_PATH");

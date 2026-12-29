@@ -23,16 +23,19 @@ mkdir -p "$src"
 sdk=${SDK_CROSS_DIR:-$root/build-sdk-cross}
 if [ "$(cat "$sdk/lifted-from" 2>/dev/null)" != "$SDK_IMAGE $TARGET" ]; then
     "$root/tools/ci/lift-sdk.sh" "$SDK_IMAGE" "$TARGET" "$sdk"
-    echo "$SDK_IMAGE $TARGET" > "$sdk/lifted-from"
 fi
 "$root/tools/ci/cross-build.sh" "$sdk" "$root/prebuilt"
 mkdir -p "$src/prebuilt"
 cp "$root/prebuilt/harbour-office-rs" "$src/prebuilt/"
+python3 "$root/tools/third_party_notices.py" "$src/prebuilt/licenses"
 chmod -R a+rwX "$work"
 docker run --rm ${DOCKER_ARGS:-} \
     ${SOURCE_DATE_EPOCH:+-e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH"} \
     -v "$src:/home/mersdk/src" -w /home/mersdk/src "$SDK_IMAGE" \
     bash -euc "${SDK_PREPARE:-true}; ./tools/ci/sdk-build.sh '$TARGET'"
+set -- "$src"/RPMS/*.rpm
+[ $# -eq 1 ] || { echo "build-rpm: want one RPM, got: $*" >&2; exit 1; }
 mkdir -p "$root/RPMS"
-cp "$src"/RPMS/*.rpm "$root/RPMS/"
+cp "$1" "$root/RPMS/"
+basename "$1" > "$root/RPMS/newest"
 ls -l "$root"/RPMS

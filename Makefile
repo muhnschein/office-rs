@@ -11,9 +11,9 @@ export LUPDATE LRELEASE
 
 export QT_QPA_PLATFORM ?= offscreen
 
-.PHONY: check fmt-check comments-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths rpm check-rpm clean
+.PHONY: check fmt-check comments-check notices-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths rpm check-rpm clean
 
-check: fmt-check comments-check version-check translations-check clippy test
+check: fmt-check comments-check notices-check version-check translations-check clippy test
 
 fmt-check:
 	$(CARGO) fmt --all -- --check
@@ -21,6 +21,9 @@ fmt-check:
 comments-check:
 	python3 tools/no_comments_test.py
 	python3 tools/no_comments.py
+
+notices-check:
+	python3 tools/third_party_notices_test.py
 
 version-check:
 	./tools/version-check.sh
@@ -45,6 +48,7 @@ test:
 ci-scripts-check:
 	./tools/ci/changes-test.sh
 	./tools/ci/passed-test.sh
+	./tools/ci/local-build-test.sh
 	./tools/ci/codeql-query-tests-test.sh
 	./tools/ci/apt-install-selftest.sh
 	./tools/ci/memory-cap-selftest.sh
@@ -53,6 +57,7 @@ coverage:
 	mkdir -p coverage
 	$(CARGO) llvm-cov --locked --workspace --lcov --output-path coverage/lcov.info
 	python3 -m coverage run --data-file=coverage/python.data --include='tools/*' tools/no_comments_test.py
+	python3 -m coverage run --append --data-file=coverage/python.data --include='tools/*' tools/third_party_notices_test.py
 	python3 -m coverage xml --data-file=coverage/python.data -o coverage/python.xml
 
 MUTANTS_DIFF ?= mutants.diff

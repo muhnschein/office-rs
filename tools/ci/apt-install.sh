@@ -30,6 +30,23 @@ prune_only=0
 if [[ "$#" -ge 1 ]] && [[ "$1" = "--prune-only" ]]; then
     prune_only=1
     shift
+elif [[ "$#" -eq 0 ]]; then
+    echo "apt-install: no packages named" >&2
+    exit 1
+fi
+
+touched=("$sources_dir")
+if [[ "$prune_only" -eq 0 ]]; then
+    touched+=("$sources_list" "$mirror_list")
+fi
+if [[ "$(printenv RUNNER_ENVIRONMENT || true)" != github-hosted ]]; then
+    for path in "${touched[@]}"; do
+        if [[ "$path" = /etc/* ]]; then
+            echo "apt-install: rewrites $path, so only for GitHub's throwaway runners;" \
+                "elsewhere use install-host-deps.sh" >&2
+            exit 2
+        fi
+    done
 fi
 
 drop() {
@@ -59,11 +76,6 @@ fi
 
 if [[ "$prune_only" -eq 1 ]]; then
     exit 0
-fi
-
-if [[ "$#" -eq 0 ]]; then
-    echo "apt-install: no packages named" >&2
-    exit 1
 fi
 
 apt_get() {
