@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::sheet::BookView;
-use crate::slides::SlidesView;
+use crate::slides::{Pictures, SlidesView};
 use crate::text::TextView;
 use crate::view::{Content, View};
 use office_core::{DocumentKind, Limits};
@@ -116,6 +116,7 @@ pub(crate) struct Session {
     open: Open,
     original: Arc<[u8]>,
     limits: Limits,
+    pictures: Option<Arc<Pictures>>,
     revision: u64,
 }
 
@@ -149,8 +150,10 @@ impl Session {
     }
 
     pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
+        let open = Open::from_bytes(name, &bytes)?;
         Ok(Session {
-            open: Open::from_bytes(name, &bytes)?,
+            pictures: matches!(open, Open::Slides(_)).then(|| Pictures::new(&limits)),
+            open,
             original: bytes.into(),
             limits,
             revision: 0,
@@ -180,7 +183,10 @@ impl Session {
                 let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);
                 Content::Book(BookView::new(book, self.limits.cell_characters))
             }
-            Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
+            Open::Slides(slides) => {
+                let pictures = self.pictures.clone();
+                Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
+            }
         };
         Ok(View::new(self.revision, content))
     }
