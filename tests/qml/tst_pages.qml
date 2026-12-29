@@ -15,17 +15,18 @@ Item {
 
     Component.onCompleted: {
         Find.same(Find.named(about, "appVersion").text, "Kirjo " + App.version, "version line")
-        var notYet = Find.named(document, "notYet")
         var expected = {
-            "a.docx": "Text documents can't be shown yet",
-            "a.xlsx": "Spreadsheets can't be shown yet",
-            "a.pptx": "Presentations can't be shown yet",
-            "a.jpg": "This is not a document Kirjo knows"
+            "unknown": "This is not a document Kirjo knows",
+            "unreadable": "This file can't be read",
+            "too-large": "This file is too large for this phone",
+            "locked": "Documents with a password can't be opened yet",
+            "memory": "This document needs more memory than this phone has",
+            "damaged": "This document can't be opened"
         }
-        for (var name in expected) {
-            document.fileName = name
-            Find.same(notYet.text, expected[name], "text for " + name)
-        }
+        for (var name in expected)
+            Find.same(document.problem(name), expected[name], "text for " + name)
+        Find.same(document.hint("locked"), "", "hint for a locked document")
+        Find.same(document.hint("memory"), "Close Kirjo before you open another document", "hint for memory")
         reachedEnd = true
     }
 }

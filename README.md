@@ -9,8 +9,8 @@ presentations, built on [wordcraft](https://github.com/storytold/wordcraft),
 [deckcraft](https://github.com/storytold/deckcraft). *Kirjo* is Finnish for a
 spectrum, a whole range of colours or things.
 
-Work has just started. The app installs and lets you pick a file, but it can't
-show one yet.
+Work has just started. The app opens .docx, .xlsx and .pptx files for reading,
+and you can copy words and cells from them. Editing comes next.
 
 To build it or help, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

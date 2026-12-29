@@ -3,6 +3,9 @@
 
 use std::os::raw::{c_char, c_int};
 
+#[global_allocator]
+static HEAP: office_qt::heap::CountingHeap = office_qt::heap::CountingHeap;
+
 #[repr(align(128))]
 struct HybrisTlsGap(#[allow(dead_code)] u8);
 

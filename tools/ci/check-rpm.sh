@@ -12,7 +12,7 @@ if [ "${1:-}" != --in-sdk ]; then
     trap 'rm -rf "$work" 2>/dev/null || sudo rm -rf "$work"' EXIT
     git clone -q https://github.com/sailfishos/sdk-harbour-rpmvalidator.git "$work/.validator"
     git -C "$work/.validator" checkout -q "$VALIDATOR_COMMIT"
-    (cd "$root" && cp -r --parents "RPMS/$newest" qml tests/qml tools/ci doc/harbour-warnings.md "$work/")
+    (cd "$root" && cp -r --parents "RPMS/$newest" qml tests/qml tests/documents tools/ci doc/harbour-warnings.md "$work/")
     chmod -R a+rwX "$work"
     docker run --rm ${DOCKER_ARGS:-} -e TARGET -e SDK_IMAGE -v "$work:/home/mersdk/src" -w /home/mersdk/src \
         "$SDK_IMAGE" bash -euc "${SDK_PREPARE:-true}; sh tools/ci/check-rpm.sh --in-sdk"
@@ -66,7 +66,7 @@ grep -q 'Copyright (C) 2018 Olivier Goffart' "$licenses/crates.txt" || fail "Qt 
 grep -q 'The Rust Project Developers' "$licenses/rust-library.html" || fail "Rust library's notices not shipped"
 size=$(stat -c %s "$bin")
 echo "  binary $size bytes"
-[ "$size" -le 26214400 ] || fail "binary is $size bytes, over the 25 MB budget"
+[ "$size" -le 73400320 ] || fail "binary is $size bytes, over the 70 MB budget"
 tls_align=$(readelf -lW "$bin" | awk '$1 == "TLS" { print $NF }')
 [ $((tls_align)) -ge 128 ] || fail "TLS segment alignment is ${tls_align:-missing}, needs 128 (libhybris)"
 

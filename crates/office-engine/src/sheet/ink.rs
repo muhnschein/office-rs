@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::raster::Raster;
+use kurbo::{Affine, BezPath, Rect, Shape};
+use std::sync::Arc;
+use vello_cpu::{peniko, Image, ImageSource, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
+use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
+use wordcraft_fonts::{shape, FaceRef, FontDb};
+
+const SLANT: f64 = -0.21;
+const EMBOLDEN: f64 = 0.03;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Font<'a> {
+    pub family: &'a str,
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+struct Glyph {
+    face: usize,
+    id: u32,
+    x: f64,
+    y: f64,
+}
+
+pub struct Line {
+    glyphs: Vec<Glyph>,
+    faces: Vec<Resolved>,
+    size: f64,
+    pub width: f64,
+    pub up: f64,
+    pub down: f64,
+}
+
+impl Line {
+    pub fn set(text: &str, font: &Font, most: usize) -> Line {
+        let text = text
+            .char_indices()
+            .nth(most)
+            .map_or(text, |(end, _)| &text[..end]);
+        let main = resolve(font.family, font.bold, font.italic);
+        let (up, down) = line_metrics(main.face.get());
+        let k = font.size / main.face.get().upem.max(1.0);
+        let mut line = Line {
+            glyphs: Vec::new(),
+            faces: vec![main],
+            size: font.size,
+            width: 0.0,
+            up: up * k,
+            down: down * k,
+        };
+        let mut run = String::new();
+        let mut face = 0;
+        for c in text.chars() {
+            let wanted = line.face_for(c, font);
+            if wanted != face {
+                line.push_run(&run, face);
+                run.clear();
+                face = wanted;
+            }
+            run.push(c);
+        }
+        line.push_run(&run, face);
+        line
+    }
+
+    pub fn height(&self) -> f64 {
+        self.up + self.down
+    }
+
+    fn face_for(&mut self, c: char, font: &Font) -> usize {
+        let main = self.faces[0].face.get();
+        if c.is_whitespace() || main.covers(c) {
+            return 0;
+        }
+        let Some(found) = FontDb::global().fallback_styled(c, main.id(), font.bold, font.italic) else {
+            return 0;
+        };
+        let face = FaceRef::of(&found);
+        let known = self
+            .faces
+            .iter()
+            .position(|r| r.face.get().id() == face.get().id());
+        known.unwrap_or_else(|| {
+            self.faces.push(Resolved {
+                face,
+                synth_bold: false,
+                synth_italic: false,
+                substituted: true,
+                substituted_core: None,
+            });
+            self.faces.len() - 1
+        })
+    }
+
+    fn push_run(&mut self, run: &str, face: usize) {
+        if run.is_empty() {
+            return;
+        }
+        let shaped = self.faces[face].face.get();
+        let k = self.size / shaped.upem.max(1.0);
+        for glyph in shape(shaped, run, &[], |c| c) {
+            self.glyphs.push(Glyph {
+                face,
+                id: glyph.gid,
+                x: self.width + f64::from(glyph.x_offset) * k,
+                y: -f64::from(glyph.y_offset) * k,
+            });
+            self.width += f64::from(glyph.x_advance) * k;
+        }
+    }
+}
+
+pub fn opaque(c: [u8; 3]) -> peniko::Color {
+    peniko::Color::from_rgba8(c[0], c[1], c[2], 255)
+}
+
+pub fn translucent(c: [u8; 4]) -> peniko::Color {
+    peniko::Color::from_rgba8(c[0], c[1], c[2], c[3])
+}
+
+pub struct Ink {
+    ctx: RenderContext,
+    width: u16,
+    height: u16,
+    pub view: Affine,
+}
+
+impl Ink {
+    pub fn new(width: u32, height: u32, view: Affine) -> Ink {
+        let side = |v: u32| u16::try_from(v).unwrap_or(u16::MAX).max(1);
+        let (width, height) = (side(width), side(height));
+        let settings = RenderSettings {
+            num_threads: 0,
+            ..Default::default()
+        };
+        Ink {
+            ctx: RenderContext::new_with(width, height, settings),
+            width,
+            height,
+            view,
+        }
+    }
+
+    pub fn finish(mut self) -> Raster {
+        self.ctx.flush();
+        let mut rgba = vec![0u8; usize::from(self.width) * usize::from(self.height) * 4];
+        if let Some(pixels) = PixmapMut::new(self.width, self.height, &mut rgba) {
+            self.ctx.render(pixels, &mut Resources::new());
+        }
+        Raster {
+            width: self.width.into(),
+            height: self.height.into(),
+            rgba,
+        }
+    }
+
+    pub fn within(&mut self, inner: Affine, draw: impl FnOnce(&mut Ink)) {
+        let outer = self.view;
+        self.view = outer * inner;
+        draw(self);
+        self.view = outer;
+    }
+
+    pub fn clipped(&mut self, clip: &Rect, draw: impl FnOnce(&mut Ink)) {
+        self.ctx.set_transform(self.view);
+        self.ctx.push_clip_path(&clip.to_path(0.1));
+        draw(self);
+        self.ctx.pop_clip_path();
+    }
+
+    pub fn rect(&mut self, rect: Rect, colour: peniko::Color) {
+        self.ctx.set_transform(self.view);
+        self.ctx.set_paint(colour);
+        self.ctx.fill_rect(&rect);
+    }
+
+    pub fn fill(&mut self, path: &BezPath, colour: peniko::Color) {
+        self.ctx.set_transform(self.view);
+        self.ctx.set_paint(colour);
+        self.ctx.fill_path(path);
+    }
+
+    pub fn stroke(&mut self, path: &BezPath, width: f64, colour: peniko::Color) {
+        self.ctx.set_transform(self.view);
+        self.ctx.set_paint(colour);
+        self.ctx.set_stroke(kurbo::Stroke::new(width));
+        self.ctx.stroke_path(path);
+    }
+
+    pub fn picture(&mut self, rect: &Rect, picture: &Arc<Pixmap>) {
+        let (width, height) = (f64::from(picture.width()), f64::from(picture.height()));
+        self.ctx.set_transform(self.view);
+        self.ctx.set_paint(Image {
+            image: ImageSource::Pixmap(Arc::clone(picture)),
+            sampler: peniko::ImageSampler::default().with_quality(peniko::ImageQuality::Medium),
+        });
+        let fit = Affine::scale_non_uniform(rect.width() / width, rect.height() / height);
+        self.ctx
+            .set_paint_transform(Affine::translate((rect.x0, rect.y0)) * fit);
+        self.ctx.fill_rect(rect);
+        self.ctx.reset_paint_transform();
+    }
+
+    pub fn line(&mut self, line: &Line, at: Affine, colour: peniko::Color) {
+        self.ctx.set_paint(colour);
+        for glyph in &line.glyphs {
+            let resolved = &line.faces[glyph.face];
+            let face = resolved.face.get();
+            let slant = if resolved.synth_italic { SLANT } else { 0.0 };
+            let letter =
+                Affine::scale(line.size / face.upem.max(1.0)) * Affine::new([1.0, 0.0, slant, 1.0, 0.0, 0.0]);
+            let outline = FontDb::global().outline(face, glyph.id);
+            let strokes = if resolved.synth_bold { 2 } else { 1 };
+            for stroke in 0..strokes {
+                let x = glyph.x + f64::from(stroke) * EMBOLDEN * line.size;
+                self.ctx
+                    .set_transform(self.view * at * Affine::translate((x, glyph.y)) * letter);
+                self.ctx.fill_path(&outline);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FONT: Font = Font {
+        family: "Calibri",
+        size: 15.0,
+        bold: false,
+        italic: false,
+    };
+
+    #[test]
+    fn a_line_stops_at_its_character_limit() {
+        let endless = "ä".repeat(1_000_000);
+        let line = Line::set(&endless, &FONT, 1024);
+        assert_eq!(line.glyphs.len(), 1024);
+        assert_eq!(line.width, Line::set(&"ä".repeat(1024), &FONT, usize::MAX).width);
+    }
+
+    #[test]
+    fn letters_the_font_lacks_come_from_another_one() {
+        let line = Line::set("a字a", &FONT, 10);
+        let faces: Vec<usize> = line.glyphs.iter().map(|glyph| glyph.face).collect();
+        assert_eq!(faces, [0, line.faces.len() - 1, 0]);
+        assert!(line.glyphs.windows(2).all(|pair| pair[0].x < pair[1].x));
+    }
+
+    #[test]
+    fn nothing_outside_the_clip_is_painted() {
+        let mut ink = Ink::new(8, 4, Affine::scale(2.0));
+        ink.clipped(&Rect::new(1.0, 0.0, 2.0, 2.0), |ink| {
+            ink.rect(Rect::new(0.0, 0.0, 4.0, 2.0), opaque([1, 2, 3]));
+        });
+        let raster = ink.finish();
+        let row: Vec<u8> = (0..8)
+            .filter_map(|x| raster.pixel(x, 1))
+            .map(|pixel| pixel[3])
+            .collect();
+        assert_eq!(row, [0, 0, 255, 255, 0, 0, 0, 0]);
+    }
+}

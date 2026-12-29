@@ -22,11 +22,11 @@ class LicenseTexts(unittest.TestCase):
         (self.crate / "LICENSE-MIT").write_text("mit text\n", encoding="utf-8")
         (self.crate / "COPYRIGHT").write_text("who\n", encoding="utf-8")
         (self.crate / "README.md").write_text("not this\n", encoding="utf-8")
-        self.assertEqual(notices.license_texts(self.crate, "MIT", "apache"), ["who", "mit text"])
+        self.assertEqual(notices.license_texts(self.crate, "MIT", None, "apache"), ["who", "mit text"])
 
     def test_copyright_header_stands_in_for_a_missing_file(self):
         self.library("/* Copyright (C) 2018 Someone\n\nPermission granted. */\nfn f() {}\n")
-        self.assertEqual(notices.license_texts(self.crate, "MIT", "apache"),
+        self.assertEqual(notices.license_texts(self.crate, "MIT", None, "apache"),
                          ["Copyright (C) 2018 Someone\n\nPermission granted."])
 
     def test_only_a_leading_comment_with_a_copyright_counts(self):
@@ -34,9 +34,39 @@ class LicenseTexts(unittest.TestCase):
             self.assertIsNone(notices.copyright_header(text))
 
     def test_apache_text_only_where_the_licence_offers_it(self):
-        self.assertEqual(notices.license_texts(self.crate, "MIT OR Apache-2.0", "apache"), ["apache"])
+        self.assertEqual(notices.license_texts(self.crate, "MIT OR Apache-2.0", None, "apache"), ["apache"])
         with self.assertRaises(SystemExit):
-            notices.license_texts(self.crate, "MIT", "apache")
+            notices.license_texts(self.crate, "MIT", None, "apache")
+
+    def test_an_engine_crate_uses_its_checkouts_texts_and_font_licences(self):
+        member = self.crate / "crates" / "layout"
+        for folder in (member / "src", self.crate / ".git", self.crate / "assets" / "fonts"):
+            folder.mkdir(parents=True)
+        (member / "src" / "lib.rs").write_text("", encoding="utf-8")
+        (self.crate / ".git" / "office-rs").touch()
+        (self.crate / "LICENSE-MIT").write_text("engine text", encoding="utf-8")
+        (self.crate / "assets" / "fonts" / "OFL-Inter.txt").write_text("font text", encoding="utf-8")
+        self.assertEqual(notices.license_texts(member, "MIT", None, "apache"), ["engine text", "font text"])
+
+    def test_a_crate_an_engine_carries_along_keeps_its_authors_text(self):
+        (self.crate / ".git").mkdir()
+        (self.crate / ".git" / "office-rs").touch()
+        (self.crate / "LICENSE-MIT").write_text("engine text", encoding="utf-8")
+        carried = self.crate / "vendor" / "krilla"
+        carried.mkdir(parents=True)
+        text, = notices.license_texts(carried, "MIT OR Apache-2.0", "https://github.com/LaurenzV/krilla", "apache")
+        self.assertIn("Copyright (c) 2024 Laurenz Stampfl", text)
+
+    def test_a_text_fetched_from_the_repository_fills_the_gap(self):
+        text, = notices.license_texts(self.crate, "MPL-2.0", "https://github.com/pdeljanov/Symphonia", "apache")
+        self.assertTrue(text.startswith("Mozilla Public License Version 2.0"))
+
+
+class Printed(unittest.TestCase):
+    def test_a_text_two_crates_share_is_printed_once(self):
+        texts = notices.Texts()
+        self.assertEqual([texts.numbered(["a", "b"]), texts.numbered(["b"])], ["1, 2", "2"])
+        self.assertEqual(texts.printed(), ["== Text 1\n\na\n", "== Text 2\n\nb\n"])
 
 
 class Linked(unittest.TestCase):

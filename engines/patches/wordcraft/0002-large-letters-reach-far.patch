@@ -1,0 +1,18 @@
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index 4eb9ea2..b769ac2 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -890,10 +890,12 @@ fn draw_glyphs(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
+     // The outline strokes in device pixels, for the hinted outlines.
+     let stroke_px = outline_stroke * k * px_per_pt;
+     let mut hinted_stroke = false;
++    // How far a glyph can reach from its pen position: letters of hundreds of points reach far.
++    let em = (f64::from(*size) * sx.max(1.0) * 1.5).max(0.0);
+     for (gid, x, y) in glyphs {
+         let (gx, gy) = (*x as f64, *y as f64);
+         // Written so a NaN position is skipped too.
+-        let near = gx >= visible.x0 - 100.0 && gx <= visible.x1 && gy >= visible.y0 && gy <= visible.y1 + 200.0;
++        let near = gx >= visible.x0 - em.max(100.0) && gx <= visible.x1 + em && gy >= visible.y0 - em && gy <= visible.y1 + em.max(200.0);
+         if !near {
+             continue;
+         }

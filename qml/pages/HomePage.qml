@@ -7,14 +7,14 @@ import Kirjo 1.0
 Page {
     id: page
 
-    property string picked
+    property var picked
 
     function openPicked() {
-        if (status !== PageStatus.Active || picked.length === 0)
+        if (status !== PageStatus.Active || !picked)
             return
         var file = picked
-        picked = ""
-        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { fileName: file })
+        picked = undefined
+        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { path: file.filePath, fileName: file.fileName })
     }
 
     allowedOrientations: Orientation.All
@@ -32,7 +32,7 @@ Page {
 
         FilePickerPage {
             nameFilters: App.fileFilters
-            onSelectedContentPropertiesChanged: page.picked = selectedContentProperties.fileName
+            onSelectedContentPropertiesChanged: page.picked = selectedContentProperties
         }
     }
 
