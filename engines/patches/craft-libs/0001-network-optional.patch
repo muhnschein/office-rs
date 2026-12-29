@@ -1,0 +1,87 @@
+diff --git a/crates/font-store/Cargo.toml b/crates/font-store/Cargo.toml
+index b6259df..a33f771 100644
+--- a/crates/font-store/Cargo.toml
++++ b/crates/font-store/Cargo.toml
+@@ -12,6 +12,8 @@ default = []
+ # The pinned built-in indexes compiled in (`Index::bundled`), about 620 KB gzipped, so an app can
+ # look fonts up with no request at all.
+ bundled-index = []
++# Downloads over HTTPS. Without it every request fails and no HTTP or TLS code is linked.
++network = ["dep:ureq"]
+ 
+ [dependencies]
+ brotli-decompressor = "5"
+@@ -39,7 +41,7 @@ ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+ toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+ tar = { version = "0.4", default-features = false }
+ # Blocking HTTPS with rustls and webpki roots: no async runtime, no OpenSSL.
+-ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
++ureq = { version = "3", default-features = false, features = ["rustls", "gzip"], optional = true }
+ 
+ [dev-dependencies]
+ write-fonts = "0.54"
+diff --git a/crates/font-store/src/http.rs b/crates/font-store/src/http.rs
+index f264dac..2f06df3 100644
+--- a/crates/font-store/src/http.rs
++++ b/crates/font-store/src/http.rs
+@@ -3,6 +3,7 @@
+ //! in for a preview service run locally.
+ 
+ use std::collections::HashMap;
++#[cfg(feature = "network")]
+ use std::io::Read;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::mpsc::{self, RecvTimeoutError};
+@@ -95,9 +96,9 @@ pub const USER_AGENT: &str = concat!("craft-font-store/", env!("CARGO_PKG_VERSIO
+ /// http to `127.0.0.1` or `::1`; no cookies, no credentials.
+ #[derive(Clone)]
+ pub struct Client {
+-    agent: ureq::Agent,
++    agent: Agent,
+     /// For `http://` to a loopback host. It follows no redirects, so it never leaves the machine.
+-    loopback: ureq::Agent,
++    loopback: Agent,
+     /// The origins of preview services that failed on the network, each with when it may be
+     /// tried again. Clones share it.
+     service_down: Arc<Mutex<HashMap<String, u64>>>,
+@@ -126,6 +127,9 @@ impl Client {
+     }
+ 
+     fn build(t: Timeouts, https_only: bool) -> Self {
++        #[cfg(not(feature = "network"))]
++        let agent = |_: bool, _: u32| Agent(t);
++        #[cfg(feature = "network")]
+         let agent = |https_only: bool, redirects: u32| {
+             let builder = ureq::Agent::config_builder();
+             // A loopback request never goes through an environment proxy.
+@@ -279,6 +283,20 @@ enum Msg {
+     Done(Result<Vec<u8>, FetchError>),
+ }
+ 
++#[cfg(feature = "network")]
++use ureq::Agent;
++
++/// Stands in for the HTTP agent in a build without the `network` feature: it reaches nothing.
++#[cfg(not(feature = "network"))]
++#[derive(Clone)]
++struct Agent(#[allow(dead_code)] Timeouts);
++
++#[cfg(not(feature = "network"))]
++fn download(_: &Agent, _: &str, _: u64, _: &AtomicBool, _: &mut dyn FnMut(u64)) -> Result<Vec<u8>, FetchError> {
++    Err(FetchError::Failed("built without network access".into()))
++}
++
++#[cfg(feature = "network")]
+ fn describe(e: &ureq::Error) -> String {
+     match e {
+         ureq::Error::StatusCode(code) => format!("HTTP {code}"),
+@@ -287,7 +305,8 @@ fn describe(e: &ureq::Error) -> String {
+     }
+ }
+ 
+-fn download(agent: &ureq::Agent, url: &str, max: u64, stop: &AtomicBool, on_bytes: &mut dyn FnMut(u64)) -> Result<Vec<u8>, FetchError> {
++#[cfg(feature = "network")]
++fn download(agent: &Agent, url: &str, max: u64, stop: &AtomicBool, on_bytes: &mut dyn FnMut(u64)) -> Result<Vec<u8>, FetchError> {
+     let mut resp = agent.get(url).call().map_err(|e| FetchError::Failed(describe(&e)))?;
+     if resp.body().content_length().is_some_and(|n| n > max) {
+         return Err(FetchError::TooLarge { max });

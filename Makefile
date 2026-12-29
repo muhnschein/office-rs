@@ -11,18 +11,21 @@ export LUPDATE LRELEASE
 
 export QT_QPA_PLATFORM ?= offscreen
 
-.PHONY: check fmt-check comments-check notices-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths rpm check-rpm clean
+.PHONY: engines check fmt-check comments-check notices-check version-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths rpm check-rpm clean
+
+engines:
+	./tools/engines.sh
 
 check: fmt-check comments-check notices-check version-check translations-check clippy test
 
 fmt-check:
-	$(CARGO) fmt --all -- --check
+	$(CARGO) fmt -- --check
 
 comments-check:
 	python3 tools/no_comments_test.py
 	python3 tools/no_comments.py
 
-notices-check:
+notices-check: engines
 	python3 tools/third_party_notices_test.py
 
 version-check:
@@ -34,10 +37,10 @@ translations:
 translations-check:
 	./tools/translations-check.sh
 
-clippy:
+clippy: engines
 	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
 
-test:
+test: engines
 	@if command -v cargo-nextest > /dev/null 2>&1; then \
 		$(CARGO) nextest run --locked --workspace; \
 	else \
@@ -46,6 +49,7 @@ test:
 	fi
 
 ci-scripts-check:
+	./tools/engines_test.sh
 	./tools/ci/changes-test.sh
 	./tools/ci/passed-test.sh
 	./tools/ci/local-build-test.sh
@@ -53,7 +57,7 @@ ci-scripts-check:
 	./tools/ci/apt-install-selftest.sh
 	./tools/ci/memory-cap-selftest.sh
 
-coverage:
+coverage: engines
 	mkdir -p coverage
 	$(CARGO) llvm-cov --locked --workspace --lcov --output-path coverage/lcov.info
 	python3 -m coverage run --data-file=coverage/python.data --include='tools/*' tools/no_comments_test.py
@@ -62,16 +66,16 @@ coverage:
 
 MUTANTS_DIFF ?= mutants.diff
 MUTANTS_PATHS = crates/office-core/src
-MUTANTS_ARGS = --no-shuffle -j 2 --timeout 300 --test-tool nextest -p office-core --in-diff $(MUTANTS_DIFF)
+MUTANTS_ARGS = --gitignore false --no-shuffle -j 2 --timeout 300 --test-tool nextest -p office-core --in-diff $(MUTANTS_DIFF)
 
-mutants-diff:
+mutants-diff: engines
 	@test -s $(MUTANTS_DIFF) || { echo "mutants-diff: nothing to mutate in $(MUTANTS_DIFF)"; exit 0; }; \
 	CARGO_PROFILE_DEV_DEBUG=none $(CARGO) mutants $(MUTANTS_ARGS)
 
 mutants-paths:
 	@echo $(MUTANTS_PATHS)
 
-rpm:
+rpm: engines
 	./tools/ci/build-rpm.sh
 
 check-rpm:

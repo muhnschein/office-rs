@@ -53,7 +53,7 @@ result "an SDK lifted earlier is replaced" "$(ls "$work/lifted/stale" 2> /dev/nu
 result "a lift that broke off can be started again" "$(cat "$work/lifted/lifted-from")" unfinished
 
 tree=$work/tree
-mkdir -p "$tree/tools/ci" "$tree/tests/qml" "$tree/qml" "$tree/doc" "$tree/RPMS"
+mkdir -p "$tree/tools/ci" "$tree/tests/qml" "$tree/tests/documents" "$tree/qml" "$tree/doc" "$tree/RPMS"
 cp "$root/tools/ci/check-rpm.sh" "$tree/tools/ci/"
 touch "$tree/doc/harbour-warnings.md" "$tree/RPMS/harbour-office-rs-0.1.0-1.aarch64.rpm" \
     "$tree/RPMS/harbour-office-rs-0.2.0-1.aarch64.rpm"

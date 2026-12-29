@@ -1,0 +1,28 @@
+[package]
+name = "office-engine"
+description = "Opens, lays out and draws documents with the storytold engines, without Qt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+office-core = { path = "../office-core" }
+wordcraft-engine = { path = "../../engines/src/wordcraft/crates/engine" }
+wordcraft-layout = { path = "../../engines/src/wordcraft/crates/layout" }
+wordcraft-render = { path = "../../engines/src/wordcraft/crates/render" }
+wordcraft-fonts = { path = "../../engines/src/wordcraft/crates/fonts" }
+wordcraft-geom = { path = "../../engines/src/wordcraft/crates/geom" }
+gridcraft-engine = { path = "../../engines/src/gridcraft/crates/engine" }
+gridcraft-chart = { path = "../../engines/src/gridcraft/crates/chart" }
+deckcraft-engine = { path = "../../engines/src/deckcraft/crates/engine" }
+vello_cpu = "0.2"
+kurbo = "0.13"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

@@ -2,9 +2,12 @@
 resolver = "2"
 members = [
     "crates/office-core",
+    "crates/office-engine",
     "crates/office-qt",
     "crates/harbour-office-rs",
+    "fuzz",
 ]
+exclude = ["engines/src"]
 default-members = ["crates/office-core"]
 
 [workspace.package]
@@ -31,10 +34,117 @@ incremental = false
 panic = "unwind"
 lto = "fat"
 codegen-units = 1
-opt-level = 3
+opt-level = "s"
 strip = "symbols"
 debug = false
+
+[profile.release.package.vello_cpu]
+opt-level = 3
+
+[profile.release.package.vello_common]
+opt-level = 3
+
+[profile.release.package.fearless_simd]
+opt-level = 3
+
+[profile.release.package.kurbo]
+opt-level = 3
+
+[profile.release.package.skrifa]
+opt-level = 3
+
+[profile.release.package.read-fonts]
+opt-level = 3
+
+[profile.release.package.harfrust]
+opt-level = 3
+
+[profile.release.package.wordcraft-render]
+opt-level = 3
+
+[profile.release.package.wordcraft-layout]
+opt-level = 3
+
+[profile.release.package.deckcraft-render]
+opt-level = 3
+
+[profile.release.package.deckcraft-text]
+opt-level = 3
+
+[profile.release.package.office-engine]
+opt-level = 3
+
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.png]
+opt-level = 3
+
+[profile.release.package.zune-jpeg]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.flate2]
+opt-level = 3
+
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[profile.release.package.quick-xml]
+opt-level = 3
 
 [patch.crates-io]
 cpp_common = { path = "third_party/cpp_common" }
 qttypes = { path = "third_party/qttypes" }
+krilla = { path = "engines/src/craft-libs/vendor/krilla" }
+hayro-jbig2 = { path = "engines/src/craft-libs/vendor/hayro-jbig2" }
+
+[patch."https://github.com/storytold/craft-libs"]
+craft = { path = "engines/src/craft-libs/crates/craft" }
+craft-audio = { path = "engines/src/craft-libs/crates/audio" }
+craft-behavior = { path = "engines/src/craft-libs/crates/behavior" }
+craft-cfb = { path = "engines/src/craft-libs/crates/cfb" }
+craft-codepage = { path = "engines/src/craft-libs/crates/codepage" }
+craft-csv = { path = "engines/src/craft-libs/crates/csv" }
+craft-deckcraft-format = { path = "engines/src/craft-libs/crates/deckcraft-format" }
+craft-doc-binary = { path = "engines/src/craft-libs/crates/doc-binary" }
+craft-docx = { path = "engines/src/craft-libs/crates/docx" }
+craft-drawingml = { path = "engines/src/craft-libs/crates/drawingml" }
+craft-flow = { path = "engines/src/craft-libs/crates/flow" }
+craft-font-catalog = { path = "engines/src/craft-libs/crates/font-catalog" }
+craft-font-store = { path = "engines/src/craft-libs/crates/font-store" }
+craft-gridcraft-format = { path = "engines/src/craft-libs/crates/gridcraft-format" }
+craft-host = { path = "engines/src/craft-libs/crates/host" }
+craft-html = { path = "engines/src/craft-libs/crates/html" }
+craft-i18n = { path = "engines/src/craft-libs/crates/i18n" }
+craft-image-codecs = { path = "engines/src/craft-libs/crates/image-codecs" }
+craft-keymap = { path = "engines/src/craft-libs/crates/keymap" }
+craft-latex = { path = "engines/src/craft-libs/crates/latex" }
+craft-markdown = { path = "engines/src/craft-libs/crates/markdown" }
+craft-math = { path = "engines/src/craft-libs/crates/math" }
+craft-media = { path = "engines/src/craft-libs/crates/media" }
+craft-metafile = { path = "engines/src/craft-libs/crates/metafile" }
+craft-mime = { path = "engines/src/craft-libs/crates/mime" }
+craft-odf = { path = "engines/src/craft-libs/crates/odf" }
+craft-ods = { path = "engines/src/craft-libs/crates/ods" }
+craft-offcrypto = { path = "engines/src/craft-libs/crates/offcrypto" }
+craft-opc = { path = "engines/src/craft-libs/crates/opc" }
+craft-pages = { path = "engines/src/craft-libs/crates/pages" }
+craft-pdf = { path = "engines/src/craft-libs/crates/pdf" }
+craft-pptx = { path = "engines/src/craft-libs/crates/pptx" }
+craft-proof = { path = "engines/src/craft-libs/crates/proof" }
+craft-rtf = { path = "engines/src/craft-libs/crates/rtf" }
+craft-sheet = { path = "engines/src/craft-libs/crates/sheet" }
+craft-ssip = { path = "engines/src/craft-libs/crates/ssip" }
+craft-stream-codecs = { path = "engines/src/craft-libs/crates/stream-codecs" }
+craft-theme = { path = "engines/src/craft-libs/crates/theme" }
+craft-tiff = { path = "engines/src/craft-libs/crates/tiff" }
+craft-wordmodel = { path = "engines/src/craft-libs/crates/wordmodel" }
+craft-xls = { path = "engines/src/craft-libs/crates/xls" }
+craft-xlsx = { path = "engines/src/craft-libs/crates/xlsx" }
+craft-xml = { path = "engines/src/craft-libs/crates/xml" }
+craft-zip = { path = "engines/src/craft-libs/crates/zip" }
+krilla = { path = "engines/src/craft-libs/vendor/krilla" }
+hayro-jbig2 = { path = "engines/src/craft-libs/vendor/hayro-jbig2" }

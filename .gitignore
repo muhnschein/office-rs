@@ -7,3 +7,4 @@ mutants.out*
 __pycache__/
 /.claude
 /prebuilt
+/engines/src/

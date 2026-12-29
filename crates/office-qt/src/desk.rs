@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::{document, heap, page_view};
+use office_core::Limits;
+use office_engine::{Drawn, Painter, View};
+use qmetaobject::queued_callback;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+const DRAWING_THREADS: usize = 2;
+
+static VIEWS: Mutex<BTreeMap<i32, Arc<View>>> = Mutex::new(BTreeMap::new());
+static PAINTER: OnceLock<Option<Painter>> = OnceLock::new();
+static LIMITS: OnceLock<Limits> = OnceLock::new();
+static LAST_NUMBER: AtomicI32 = AtomicI32::new(0);
+
+pub fn next_number() -> i32 {
+    LAST_NUMBER.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+fn views() -> MutexGuard<'static, BTreeMap<i32, Arc<View>>> {
+    VIEWS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn publish(document: i32, view: Arc<View>) {
+    let old = views().insert(document, view);
+    drop(old);
+}
+
+pub fn withdraw(document: i32) {
+    let old = views().remove(&document);
+    drop(old);
+}
+
+pub fn view(document: i32) -> Option<Arc<View>> {
+    views().get(&document).cloned()
+}
+
+pub fn painter() -> Option<&'static Painter> {
+    let start = || {
+        let deliver = queued_callback(|(drawn, pixels): (Drawn, Vec<u32>)| page_view::deliver(drawn, pixels));
+        let tell = move |mut drawn: Drawn| {
+            let pixels = drawn.raster.take_argb();
+            deliver((drawn, pixels));
+        };
+        Painter::start(DRAWING_THREADS, heap::limit_this_thread, tell).ok()
+    };
+    PAINTER.get_or_init(start).as_ref()
+}
+
+pub fn limits() -> Limits {
+    *LIMITS.get_or_init(|| {
+        let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let limits = Limits::for_meminfo(&meminfo);
+        heap::set_budget(limits.heap_bytes);
+        let tell = queued_callback(|()| document::fail_all());
+        let watch = move || {
+            heap::wait_until_exhausted();
+            tell(());
+        };
+        let watcher = std::thread::Builder::new().name("memory".to_owned()).spawn(watch);
+        drop(watcher);
+        limits
+    })
+}

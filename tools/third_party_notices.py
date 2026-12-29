@@ -6,7 +6,10 @@ import re
 import shutil
 import subprocess
 
-OUT = pathlib.Path(__file__).resolve().parent.parent / "prebuilt" / "licenses"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "prebuilt" / "licenses"
+FETCHED = ROOT / "licenses"
+FONT_FOLDERS = ("fonts", "assets/fonts")
 TARGET = "aarch64-unknown-linux-gnu"
 LICENSE_FILE = re.compile(r"(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE)", re.IGNORECASE)
 
@@ -33,8 +36,22 @@ def copyright_header(source):
     return header.strip() if not opening.strip() and closing and "Copyright" in header else None
 
 
-def license_texts(crate, license_name, apache):
-    files = sorted(f for f in crate.iterdir() if f.is_file() and LICENSE_FILE.match(f.name))
+def license_files(folder):
+    named = sorted(f for f in folder.iterdir() if f.is_file() and LICENSE_FILE.match(f.name))
+    return named + sorted(f for fonts in FONT_FOLDERS for f in (folder / fonts).glob("*.txt"))
+
+
+def fetched_license(repository):
+    text = FETCHED / f"{(repository or '').rstrip('/').rpartition('/')[2]}.txt"
+    return [text] if text.is_file() else []
+
+
+def checkout_of(crate):
+    return next((folder for folder in crate.parents if (folder / ".git" / "office-rs").is_file()), crate)
+
+
+def license_texts(crate, license_name, repository, apache):
+    files = license_files(crate) or fetched_license(repository) or license_files(checkout_of(crate))
     if files:
         return [f.read_text(encoding="utf-8").strip() for f in files]
     header = copyright_header((crate / "src" / "lib.rs").read_text(encoding="utf-8"))
@@ -45,11 +62,23 @@ def license_texts(crate, license_name, apache):
     raise SystemExit(f"third_party_notices: no licence text in {crate.name}")
 
 
-def notice(package, apache):
+class Texts:
+    def __init__(self):
+        self.numbers = {}
+
+    def numbered(self, texts):
+        return ", ".join(str(self.numbers.setdefault(text, len(self.numbers) + 1)) for text in texts)
+
+    def printed(self):
+        return [f"== Text {number}\n\n{text}\n" for text, number in self.numbers.items()]
+
+
+def notice(package, apache, texts):
     crate = pathlib.Path(package["manifest_path"]).parent
     head = [f"== {package['name']} {package['version']}", f"Licence: {package['license']}",
             f"Source: {package['repository']}", f"Authors: {', '.join(package['authors'])}"]
-    return "\n".join(head) + "\n\n" + "\n\n".join(license_texts(crate, package["license"], apache)) + "\n"
+    numbers = texts.numbered(license_texts(crate, package["license"], package["repository"], apache))
+    return "\n".join(head) + f"\nTexts: {numbers}\n"
 
 
 def main():
@@ -57,8 +86,9 @@ def main():
     rust = pathlib.Path(run("rustc", "--print", "sysroot").strip()) / "share" / "doc" / "rust"
     apache = (rust / "licenses" / "Apache-2.0.txt").read_text(encoding="utf-8").strip()
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGET))
-    notices = [notice(p, apache) for p in third_party(metadata, linked_crates())]
-    (OUT / "crates.txt").write_text("\n".join(notices), encoding="utf-8")
+    texts = Texts()
+    notices = [notice(p, apache, texts) for p in third_party(metadata, linked_crates())]
+    (OUT / "crates.txt").write_text("\n".join(notices + texts.printed()), encoding="utf-8")
     shutil.copyfile(rust / "COPYRIGHT-library.html", OUT / "rust-library.html")
 
 

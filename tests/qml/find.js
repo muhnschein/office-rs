@@ -2,8 +2,9 @@
 .pragma library
 
 function named(item, name) {
-    for (var i = 0; i < item.children.length; ++i) {
-        var child = item.children[i]
+    var children = item.children || []
+    for (var i = 0; i < children.length; ++i) {
+        var child = children[i]
         var found = child.objectName === name ? child : named(child, name)
         if (found)
             return found
