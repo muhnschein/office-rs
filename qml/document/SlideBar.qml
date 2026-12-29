@@ -40,7 +40,7 @@ SilicaItem {
         objectName: "close"
         x: Theme.horizontalPageMargin - Theme.paddingMedium
         anchors.verticalCenter: parent.verticalCenter
-        icon.source: "image://theme/icon-m-close"
+        icon.source: "image://theme/icon-m-cancel"
         onClicked: bar.closed()
     }
     Label {

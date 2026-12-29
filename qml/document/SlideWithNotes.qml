@@ -11,7 +11,7 @@ Item {
     property bool upright
     readonly property var notes: document.notes(slide)
     readonly property bool withNotes: upright && notes.length > 0
-    readonly property real top: withNotes ? Math.max(Theme.itemSizeExtraSmall, Screen.topCutout.height) : 0
+    readonly property real above: Math.max(Theme.itemSizeExtraSmall, Screen.topCutout.height)
 
     signal tapped()
 
@@ -26,7 +26,7 @@ Item {
 
         objectName: "paper"
         x: Math.round((parent.width - width) / 2)
-        y: body.withNotes ? body.top : Math.round((parent.height - height) / 2)
+        y: body.withNotes ? body.above : Math.round((parent.height - height) / 2)
         width: Math.min(parent.width, fullWidth)
         height: Math.min(parent.height, fullHeight)
         document: body.document
@@ -68,11 +68,12 @@ Item {
                 width: parent.width - 2 * x
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
+                font.pixelSize: Theme.fontSizeLarge
                 text: modelData
             }
         }
 
-        VerticalScrollDecorator { }
+        VerticalScrollDecorator { flickable: list }
     }
 
     OpacityRampEffect {
