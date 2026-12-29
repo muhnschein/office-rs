@@ -17,7 +17,9 @@ SilicaListView {
             return { page: 0, x: 0, y: 0 }
         var at = indexAt(0, contentY)
         var above = contentY - slide.y
-        var next = above > slide.height / 2 && at + 1 < count
+        var shown = slide.height - above
+        var shownBelow = Math.min(slide.height, height - shown)
+        var next = above > slide.height / 2 && at + 1 < count && shownBelow >= shown
         return { page: next ? at + 1 : at, x: 0, y: (next ? above - slide.height : above) / zoom }
     }
 

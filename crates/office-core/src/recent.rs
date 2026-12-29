@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, Metadata, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 pub const MOST_FILES: usize = 50;
+const CUTS: usize = 4 * MOST_FILES;
 const FOLDER: &str = "io.github.muhnschein/kirjo";
 const FILE: &str = "recent.json";
 const PICTURES: &str = "pictures";
@@ -24,6 +26,23 @@ pub struct Spot {
     pub pages: usize,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stamp {
+    bytes: u64,
+    changed: u64,
+}
+
+impl Stamp {
+    pub fn of(about: &Metadata) -> Stamp {
+        let since = |time: SystemTime| time.duration_since(SystemTime::UNIX_EPOCH).ok();
+        let changed = about.modified().ok().and_then(since).unwrap_or_default();
+        Stamp {
+            bytes: about.len(),
+            changed: u64::try_from(changed.as_nanos()).unwrap_or(u64::MAX),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RecentFile {
     pub path: String,
@@ -33,24 +52,51 @@ pub struct RecentFile {
     pub spot: Spot,
     #[serde(default)]
     pub picture: u64,
+    #[serde(default)]
+    pub stamp: Option<Stamp>,
+}
+
+impl RecentFile {
+    pub fn presence(&self, found: &Found) -> Presence {
+        match (self.stamp, found.stamp) {
+            (Some(then), Some(now)) if then != now => Presence::Changed,
+            _ => found.presence,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Presence {
     #[default]
     Here,
+    Changed,
     Gone,
     CardOut,
 }
 
-impl Presence {
-    pub fn of(path: &Path) -> Presence {
-        match fs::metadata(path) {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    presence: Presence,
+    stamp: Option<Stamp>,
+}
+
+impl Found {
+    pub fn at(path: &Path) -> Found {
+        let about = fs::metadata(path);
+        let presence = match &about {
             Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
                 Presence::of_missing(path, Path::new(CARDS))
             }
             _ => Presence::Here,
-        }
+        };
+        let stamp = about.ok().as_ref().map(Stamp::of);
+        Found { presence, stamp }
+    }
+}
+
+impl Presence {
+    pub fn of(path: &Path) -> Presence {
+        Found::at(path).presence
     }
 
     fn of_missing(path: &Path, cards: &Path) -> Presence {
@@ -68,6 +114,7 @@ impl Presence {
     pub fn name(self) -> &'static str {
         match self {
             Presence::Here => "here",
+            Presence::Changed => "changed",
             Presence::Gone => "gone",
             Presence::CardOut => "card-out",
         }
@@ -85,26 +132,22 @@ pub fn data_folder(data_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<
 pub struct RecentFiles {
     folder: Option<PathBuf>,
     files: Vec<RecentFile>,
+    unreadable: bool,
 }
 
 impl RecentFiles {
     pub fn load(folder: Option<PathBuf>) -> RecentFiles {
         let bytes = folder.as_ref().map(|folder| fs::read(folder.join(FILE)));
-        match bytes {
-            Some(Ok(bytes)) => {
-                let files = parse(&bytes);
-                let recent = RecentFiles { folder, files };
-                recent.sweep();
-                recent
-            }
-            Some(Err(error)) if error.kind() != ErrorKind::NotFound => RecentFiles::default(),
-            _ => {
-                let files = Vec::new();
-                let recent = RecentFiles { folder, files };
-                recent.sweep();
-                recent
-            }
-        }
+        let unreadable = matches!(&bytes, Some(Err(error)) if error.kind() != ErrorKind::NotFound);
+        let recent = RecentFiles {
+            folder,
+            files: bytes
+                .and_then(Result::ok)
+                .map_or_else(Vec::new, |bytes| parse(&bytes)),
+            unreadable,
+        };
+        recent.sweep();
+        recent
     }
 
     pub fn files(&self) -> &[RecentFile] {
@@ -116,7 +159,8 @@ impl RecentFiles {
     }
 
     pub fn remember(&mut self, mut file: RecentFile) {
-        file.picture = self.find(&file.path).map_or(0, |old| old.picture);
+        let old = self.find(&file.path).filter(|old| old.stamp == file.stamp);
+        file.picture = old.map_or(0, |old| old.picture);
         self.files.retain(|other| other.path != file.path);
         self.files.insert(0, file);
         self.files.truncate(MOST_FILES);
@@ -143,22 +187,34 @@ impl RecentFiles {
     }
 
     fn pictures(&self) -> Option<PathBuf> {
-        self.folder.as_ref().map(|folder| folder.join(PICTURES))
+        let folder = self.folder.as_ref().filter(|_| !self.unreadable)?;
+        Some(folder.join(PICTURES))
     }
 
-    pub fn forget(&mut self, paths: &[String]) {
-        self.files.retain(|file| !paths.contains(&file.path));
-        self.save();
+    pub fn forget(&mut self, paths: &[String]) -> bool {
+        self.keep_only(|file| !paths.contains(&file.path))
     }
 
-    pub fn clear(&mut self) {
-        self.files.clear();
-        self.save();
+    pub fn clear(&mut self) -> bool {
+        let unreadable = std::mem::take(&mut self.unreadable);
+        let done = self.keep_only(|_| false);
+        self.unreadable = unreadable && !done;
+        done
     }
 
-    fn save(&self) {
-        let Some(folder) = &self.folder else {
-            return;
+    fn keep_only(&mut self, keep: impl FnMut(&RecentFile) -> bool) -> bool {
+        let all = self.files.clone();
+        self.files.retain(keep);
+        let saved = self.save();
+        if !saved {
+            self.files = all;
+        }
+        saved
+    }
+
+    fn save(&self) -> bool {
+        let Some(folder) = self.folder.as_ref().filter(|_| !self.unreadable) else {
+            return true;
         };
         let mut done = write(folder, FILE, to_json(&self.files).as_bytes());
         if done.is_err() && self.files.is_empty() {
@@ -169,6 +225,7 @@ impl RecentFiles {
         } else {
             eprintln!("recent files could not be saved");
         }
+        done.is_ok()
     }
 
     fn sweep(&self) {
@@ -227,9 +284,8 @@ fn write(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 pub fn parse(bytes: &[u8]) -> Vec<RecentFile> {
-    let list: Vec<Value> = serde_json::from_slice(bytes).unwrap_or_default();
     let mut files: Vec<RecentFile> = Vec::new();
-    for file in list
+    for file in entries(bytes)
         .into_iter()
         .filter_map(|file| serde_json::from_value::<RecentFile>(file).ok())
     {
@@ -238,6 +294,15 @@ pub fn parse(bytes: &[u8]) -> Vec<RecentFile> {
         }
     }
     files
+}
+
+fn entries(bytes: &[u8]) -> Vec<Value> {
+    let ends = (0..bytes.len()).rev().filter(|at| bytes[*at] == b'}');
+    let cut = |end: usize| serde_json::from_slice(&[&bytes[..=end], b"]"].concat()).ok();
+    serde_json::from_slice(bytes)
+        .ok()
+        .or_else(|| ends.take(CUTS).find_map(cut))
+        .unwrap_or_default()
 }
 
 pub fn to_json(files: &[RecentFile]) -> String {
@@ -351,6 +416,105 @@ mod tests {
         assert_eq!(paths(recent.files()), ["/a"]);
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
+        assert!(!recent.clear());
+        assert_eq!(paths(recent.files()), ["/a"]);
+        assert_eq!(on_disk(folder.path()), ["5.jpg"]);
+        std::fs::remove_dir(&list).unwrap();
+        assert!(recent.clear());
+        assert_eq!(on_disk(folder.path()), [""; 0]);
+        recent.remember(file("/b", 1));
+        assert!(std::fs::read_to_string(&list).unwrap().contains("/b"));
+    }
+
+    #[test]
+    fn a_list_cut_short_keeps_its_whole_entries() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        for number in 1..=3 {
+            let name = format!("/{number} }}.docx");
+            recent.remember(RecentFile {
+                stamp: Some(Stamp::default()),
+                ..file(&name, 1)
+            });
+            assert!(recent.put_picture(&name, number, b"picture"));
+        }
+        let text = to_json(recent.files());
+        let list = folder.path().join(FILE);
+        for (kept, last) in [
+            (3, text.len() - 1),
+            (2, text.len() - 2),
+            (2, text.rfind("}.docx").unwrap() + 3),
+        ] {
+            std::fs::write(&list, &text[..last]).unwrap();
+            let again = RecentFiles::load(Some(folder.path().to_owned()));
+            assert_eq!(again.files(), &recent.files()[..kept], "{last}");
+            assert_eq!(on_disk(folder.path()).len(), kept, "{last}");
+        }
+    }
+
+    #[test]
+    fn a_removal_that_can_not_be_saved_is_taken_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        recent.remember(file("/a", 1));
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        recent.remember(file("/b", 2));
+        let blocker = folder.path().join("recent.json.new");
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(!recent.forget(&["/a".to_owned()]));
+        assert_eq!(paths(recent.files()), ["/b", "/a"]);
+        let again = RecentFiles::load(Some(folder.path().to_owned()));
+        assert_eq!(again.files(), recent.files());
+        assert_eq!(on_disk(folder.path()), ["5.jpg"]);
+        std::fs::remove_dir(&blocker).unwrap();
+        assert!(recent.forget(&["/a".to_owned()]));
+        let again = RecentFiles::load(Some(folder.path().to_owned()));
+        assert_eq!(paths(again.files()), ["/b"]);
+        assert_eq!(on_disk(folder.path()), [""; 0]);
+    }
+
+    #[test]
+    fn a_file_replaced_since_it_was_opened_is_told_from_the_same_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.docx");
+        std::fs::write(&path, "public").unwrap();
+        let day = |days: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86400 * days);
+        let touch = |days| {
+            let file = OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_modified(day(days)).unwrap();
+        };
+        touch(9);
+        let stamp = Some(Stamp::of(&std::fs::metadata(&path).unwrap()));
+        let opened = RecentFile {
+            stamp,
+            ..file("/a.docx", 1)
+        };
+        assert_eq!(opened.presence(&Found::at(&path)), Presence::Here);
+        touch(10);
+        assert_eq!(opened.presence(&Found::at(&path)), Presence::Changed);
+        assert_eq!(file("/a.docx", 1).presence(&Found::at(&path)), Presence::Here);
+        std::fs::write(&path, "private").unwrap();
+        touch(9);
+        assert_eq!(opened.presence(&Found::at(&path)), Presence::Changed);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(opened.presence(&Found::at(&path)), Presence::Gone);
+    }
+
+    #[test]
+    fn a_picture_of_an_older_version_is_dropped_when_the_file_is_opened() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        let version = |bytes| RecentFile {
+            stamp: Some(Stamp { bytes, changed: 1 }),
+            ..file("/a", 1)
+        };
+        recent.remember(version(1));
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        recent.remember(version(1));
+        assert_eq!(recent.files()[0].picture, 5);
+        recent.remember(version(2));
+        assert_eq!(recent.files()[0].picture, 0);
+        assert_eq!(on_disk(folder.path()), [""; 0]);
     }
 
     #[test]
@@ -544,7 +708,13 @@ mod tests {
 
     #[test]
     fn names_shown_to_qml_stay_the_same() {
-        let names = [Presence::Here, Presence::Gone, Presence::CardOut].map(Presence::name);
-        assert_eq!(names, ["here", "gone", "card-out"]);
+        let names = [
+            Presence::Here,
+            Presence::Changed,
+            Presence::Gone,
+            Presence::CardOut,
+        ]
+        .map(Presence::name);
+        assert_eq!(names, ["here", "changed", "gone", "card-out"]);
     }
 }

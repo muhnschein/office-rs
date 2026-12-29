@@ -188,5 +188,17 @@
         <source>Recent</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-recent-short-changed">
+        <source>Changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-changed">
+        <source>Changed since you opened it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-not-saved">
+        <source>Couldn&apos;t change the list. Is the phone&apos;s storage full?</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

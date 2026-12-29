@@ -49,6 +49,10 @@ function fill(text, first, second) {
     return text.replace(/%[12]/g, function(part) { return parts[part] })
 }
 
+function isMissing(file) {
+    return file.presence === "gone" || file.presence === "card-out"
+}
+
 function shortLine(file, now) {
     switch (file.presence) {
     case "gone":
@@ -57,6 +61,9 @@ function shortLine(file, now) {
     case "card-out":
         //% "Card not inserted"
         return qsTrId("office-recent-short-card-out")
+    case "changed":
+        //% "Changed"
+        return qsTrId("office-recent-short-changed")
     default:
         return shortTime(file.seen, now)
     }
@@ -68,6 +75,9 @@ function longLine(file, now) {
     if (file.presence === "card-out")
         //% "Memory card not inserted"
         return qsTrId("office-recent-card-out")
+    if (file.presence === "changed")
+        //% "Changed since you opened it"
+        return qsTrId("office-recent-changed")
     var time = longTime(file.seen, now)
     if (file.kind === "slides")
         //% "Continue at slide %1, %2"

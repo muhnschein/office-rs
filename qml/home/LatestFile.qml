@@ -29,7 +29,7 @@ BackgroundItem {
         height: parent.height - band.height
         source: latest.file.picture || ""
         kind: latest.file.kind || ""
-        dimmed: latest.file.presence !== "here"
+        dimmed: FileText.isMissing(latest.file)
         highlighted: latest.highlighted || latest.selected
     }
     BarBackground {

@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
+import "../../qml/document"
 import "../../qml/home"
 import "find.js" as Find
 
@@ -26,12 +27,18 @@ ApplicationWindow {
         function() {
             if (Recent.count !== 3 + files.count || grid().count !== Recent.count - 1)
                 return false
+            slides.document = files.itemAt(0).document
             Find.same(edges(), "0 " + current.width, "edges of a row of three")
             scrollTo(9)
             return true
         },
         function() {
             Find.same(shows(9), true, "row on top after scrolling")
+            var tall = slides.itemAt(0, slides.contentY + slides.headerItem.height + 1).height
+            Find.same(slideAt(tall, 0.7, 0.2), 0, "slide when only that one is in sight")
+            Find.same(slideAt(tall, 0.7, 0.5), 0, "slide when less of the next is in sight")
+            Find.same(slideAt(tall, 0.7, 0.9), 1, "slide when more of the next is in sight")
+            Find.same(slideAt(tall, 0.3, 1.5), 0, "slide when most of it is in sight")
             current.allowedOrientations = Orientation.Landscape
             return true
         },
@@ -90,6 +97,12 @@ ApplicationWindow {
         grid().movementEnded()
     }
 
+    function slideAt(tall, above, height) {
+        slides.height = tall * height
+        slides.contentY = slides.originY + slides.headerItem.height + tall * above
+        return slides.position().page
+    }
+
     function edges() {
         grid().currentIndex = 0
         var first = Find.named(grid().currentItem, "picture").mapToItem(current, 0, 0).x
@@ -105,6 +118,12 @@ ApplicationWindow {
 
         width: 40
         height: 40
+    }
+    SlidesBody {
+        id: slides
+
+        width: 400
+        height: 400
     }
     Repeater {
         id: files

@@ -103,6 +103,13 @@ ApplicationWindow {
             Find.same(Recent.selectedPaths().map(nameOf).join(" "), "budget.xlsx Old letter.docx", "files after dragging on")
             Find.same(shares(), false, "share button with a file that is gone")
             drag().letGo(tile(0))
+            current.share()
+            return true
+        },
+        function() {
+            if (current.sharing)
+                return false
+            Find.same(Recent.selectedCount, 2, "files still selected when one can't be shared")
             tile(1).clicked(null)
             tile(0).clicked(null)
             Find.same(title(), "Kirjo", "title with nothing selected")
@@ -212,6 +219,9 @@ ApplicationWindow {
         var today = line(2027, 2, 1, 0).split(" / ")
         Find.same(today[1], "Continue at “100 %2”, today " + today[0], "line of a file seen today")
         Find.same(line(2027, 1, 28, 23), "Yesterday / Continue at “100 %2”, yesterday", "line of a file seen an hour ago, before midnight")
+        var changed = { presence: "changed", kind: "text", place: "", seen: 0 }
+        Find.same(FileText.shortLine(changed, now) + " / " + FileText.longLine(changed, now), "Changed / Changed since you opened it", "line of a replaced file")
+        Find.same(FileText.isMissing(changed), false, "replaced file counts as missing")
         var older = line(2027, 1, 27, 12)
         Find.same(older.indexOf("esterday") < 0 && older.indexOf("2027") < 0, true, "line of a file seen this year, " + older)
         Find.same(line(2026, 11, 31, 12).split("2026").length, 3, "years in the line of a file seen last year")

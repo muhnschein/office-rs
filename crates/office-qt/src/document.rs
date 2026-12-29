@@ -162,7 +162,7 @@ impl Document {
 
     fn remember(&self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
-            recent::remember(self.path.to_string(), view.spot(page, x, y));
+            recent::remember(self.path.to_string(), view.spot(page, x, y), view.stamp);
         }
     }
 

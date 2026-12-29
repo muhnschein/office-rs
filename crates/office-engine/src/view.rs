@@ -3,7 +3,7 @@ use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
-use office_core::recent::Spot;
+use office_core::recent::{Spot, Stamp};
 use office_core::tiles::{Area, Tile};
 
 pub const PICTURE: u32 = 1080;
@@ -35,12 +35,17 @@ pub(crate) enum Content {
 
 pub struct View {
     pub revision: u64,
+    pub stamp: Option<Stamp>,
     content: Content,
 }
 
 impl View {
-    pub(crate) fn new(revision: u64, content: Content) -> View {
-        View { revision, content }
+    pub(crate) fn new(revision: u64, stamp: Option<Stamp>, content: Content) -> View {
+        View {
+            revision,
+            stamp,
+            content,
+        }
     }
 
     pub fn page_count(&self) -> usize {
@@ -115,6 +120,12 @@ impl View {
 
     pub fn find(&self, spot: &Spot) -> Option<(usize, f64, f64)> {
         let last = self.page_count().checked_sub(1)?;
+        if let Content::Book(_) = &self.content {
+            let named = |page: &usize| !spot.name.is_empty() && self.page_name(*page) == spot.name;
+            if let Some(page) = (0..=last).find(named) {
+                return Some((page, spot.x, spot.y));
+            }
+        }
         if spot.page > last {
             return Some((last, 0.0, 0.0));
         }

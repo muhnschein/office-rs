@@ -3,7 +3,7 @@ use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
-use office_core::recent::Presence;
+use office_core::recent::{Presence, Stamp};
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -122,11 +122,12 @@ pub(crate) struct Session {
     original: Arc<[u8]>,
     limits: Limits,
     revision: u64,
+    stamp: Option<Stamp>,
 }
 
-pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
+pub(crate) fn read(path: &Path, most: u64) -> Result<(Vec<u8>, Stamp), Failure> {
     let about = std::fs::metadata(path).map_err(|_| match Presence::of(path) {
-        Presence::Here => Failure::Unreadable,
+        Presence::Here | Presence::Changed => Failure::Unreadable,
         Presence::Gone => Failure::Missing,
         Presence::CardOut => Failure::CardOut,
     })?;
@@ -144,7 +145,7 @@ pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
     if bytes.len() as u64 > most {
         return Err(Failure::TooLarge);
     }
-    Ok(bytes)
+    Ok((bytes, Stamp::of(&about)))
 }
 
 impl Session {
@@ -154,7 +155,11 @@ impl Session {
             .map(std::ffi::OsStr::to_string_lossy)
             .unwrap_or_default();
         DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
-        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)
+        let (bytes, stamp) = read(path, limits.file_bytes)?;
+        Ok(Session {
+            stamp: Some(stamp),
+            ..Session::from_bytes(&name, bytes, limits)?
+        })
     }
 
     pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
@@ -163,6 +168,7 @@ impl Session {
             original: bytes.into(),
             limits,
             revision: 0,
+            stamp: None,
         })
     }
 
@@ -191,7 +197,7 @@ impl Session {
             }
             Open::Slides(slides) => Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone()))),
         };
-        Ok(View::new(self.revision, content))
+        Ok(View::new(self.revision, self.stamp, content))
     }
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
@@ -227,7 +233,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("five");
         std::fs::write(&path, b"12345").unwrap();
-        assert_eq!(read(&path, 5).as_deref(), Ok(&b"12345"[..]));
+        let stamp = Stamp::of(&std::fs::metadata(&path).unwrap());
+        assert_eq!(read(&path, 5), Ok((b"12345".to_vec(), stamp)));
         assert_eq!(read(&path, 4), Err(Failure::TooLarge));
     }
 
@@ -236,7 +243,7 @@ mod tests {
         let path = Path::new("/proc/self/status");
         assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
         assert_eq!(read(path, 10), Err(Failure::TooLarge));
-        assert!(read(path, 1 << 20).unwrap().len() > 10);
+        assert!(read(path, 1 << 20).unwrap().0.len() > 10);
     }
 
     #[test]

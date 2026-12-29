@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::heap;
-use office_core::recent::{data_folder, Difference, Presence, RecentFile, RecentFiles, Spot};
+use office_core::recent::{data_folder, Difference, Found, Presence, RecentFile, RecentFiles, Spot, Stamp};
 use office_core::requests::Requests;
 use office_core::DocumentKind;
 use office_engine::{Raster, STACK_BYTES};
@@ -52,7 +52,7 @@ pub fn find(path: &str) -> Option<Spot> {
     with_files(|files| files.find(path).map(|file| file.spot.clone()))
 }
 
-pub fn remember(path: String, spot: Spot) {
+pub fn remember(path: String, spot: Spot, stamp: Option<Stamp>) {
     let seen = now().as_secs();
     with_files(|files| {
         files.remember(RecentFile {
@@ -60,6 +60,7 @@ pub fn remember(path: String, spot: Spot) {
             seen,
             spot,
             picture: 0,
+            stamp,
         });
     });
     show_soon();
@@ -122,17 +123,18 @@ pub struct Recent {
     selectedCount: qt_property!(i32; NOTIFY changed),
     shareable: qt_property!(bool; NOTIFY changed),
     changed: qt_signal!(),
+    checked: qt_signal!(),
     pathAt: qt_method!(fn(&self, place: i32) -> QString),
     selectedPaths: qt_method!(fn(&self) -> QVariantList),
     toggle: qt_method!(fn(&mut self, path: QString)),
     selectAll: qt_method!(fn(&mut self)),
     unselect: qt_method!(fn(&mut self)),
-    forget: qt_method!(fn(&self, paths: QVariantList)),
-    clear: qt_method!(fn(&self)),
+    forget: qt_method!(fn(&self, paths: QVariantList) -> bool),
+    clear: qt_method!(fn(&self) -> bool),
     check: qt_method!(fn(&mut self)),
     files: Vec<RecentFile>,
     selected: Vec<String>,
-    presences: HashMap<String, Presence>,
+    found: HashMap<String, Found>,
     checking: bool,
 }
 
@@ -169,8 +171,9 @@ impl Recent {
             ROLES.map(|role| (role, self.value(file, role))).into()
         });
         self.selectedCount = whole(self.selected.len());
-        let here = |path: &String| self.presence(path) == Presence::Here;
-        self.shareable = !self.selected.is_empty() && self.selected.iter().all(here);
+        let mut selected = self.files.iter().filter(|file| self.is_selected(file));
+        self.shareable =
+            !self.selected.is_empty() && selected.all(|file| self.presence(file) == Presence::Here);
         if let Some(last) = below_latest(&self.files).len().checked_sub(1) {
             let ends = (self.model().row_index(0), self.model().row_index(whole(last)));
             self.model().data_changed(ends.0, ends.1);
@@ -178,8 +181,12 @@ impl Recent {
         self.changed();
     }
 
-    fn presence(&self, path: &str) -> Presence {
-        self.presences.get(path).copied().unwrap_or_default()
+    fn presence(&self, file: &RecentFile) -> Presence {
+        file.presence(&self.found.get(&file.path).copied().unwrap_or_default())
+    }
+
+    fn is_selected(&self, file: &RecentFile) -> bool {
+        self.selected.contains(&file.path)
     }
 
     fn value(&self, file: &RecentFile, role: &str) -> QVariant {
@@ -192,12 +199,13 @@ impl Recent {
             "place" => text(&file.spot.name),
             "page" => whole(file.spot.page).into(),
             "pages" => whole(file.spot.pages).into(),
-            "presence" => text(self.presence(&file.path).name()),
+            "presence" => text(self.presence(file).name()),
             "picture" => {
-                let picture = with_files(|files| files.picture(file));
+                let same = self.presence(file) != Presence::Changed;
+                let picture = with_files(|files| files.picture(file)).filter(|_| same);
                 text(&picture.map_or_else(String::new, |path| format!("file://{}", path.display())))
             }
-            _ => self.selected.contains(&file.path).into(),
+            _ => self.is_selected(file).into(),
         }
     }
 
@@ -207,8 +215,7 @@ impl Recent {
     }
 
     fn selectedPaths(&self) -> QVariantList {
-        let chosen = |file: &&RecentFile| self.selected.contains(&file.path);
-        let paths = self.files.iter().filter(chosen);
+        let paths = self.files.iter().filter(|file| self.is_selected(file));
         paths
             .map(|file| QVariant::from(QString::from(file.path.as_str())))
             .collect()
@@ -234,7 +241,7 @@ impl Recent {
         self.tell_changed();
     }
 
-    fn forget(&self, paths: QVariantList) {
+    fn forget(&self, paths: QVariantList) -> bool {
         let paths: Vec<String> = paths
             .into_iter()
             .map(|path| path.to_qstring().to_string())
@@ -244,14 +251,16 @@ impl Recent {
                 .borrow_mut()
                 .cancel(|path| paths.iter().any(|gone| gone == path))
         });
-        with_files(|files| files.forget(&paths));
+        let done = with_files(|files| files.forget(&paths));
         show_soon();
+        done
     }
 
-    fn clear(&self) {
+    fn clear(&self) -> bool {
         PICTURES.with(|pictures| pictures.borrow_mut().cancel(|_| true));
-        with_files(RecentFiles::clear);
+        let done = with_files(RecentFiles::clear);
         show_soon();
+        done
     }
 
     fn check(&mut self) {
@@ -261,23 +270,21 @@ impl Recent {
         let paths: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         let tell = queued_callback(|found| shown(|model| model.mark(found)));
         let look = move || {
-            let look = |path: String| (Presence::of(Path::new(&path)), path);
+            let look = |path: String| (Found::at(Path::new(&path)), path);
             tell(paths.into_iter().map(look).collect());
         };
         let started = std::thread::Builder::new().name("recent".to_owned()).spawn(look);
         self.checking = started.is_ok();
     }
 
-    fn mark(&mut self, found: Vec<(Presence, String)>) {
+    fn mark(&mut self, found: Vec<(Found, String)>) {
         self.checking = false;
-        let presences = found
-            .into_iter()
-            .map(|(presence, path)| (path, presence))
-            .collect();
-        if presences != self.presences {
-            self.presences = presences;
+        let found = found.into_iter().map(|(found, path)| (path, found)).collect();
+        if found != self.found {
+            self.found = found;
             self.tell_changed();
         }
+        self.checked();
     }
 }
 

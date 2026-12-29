@@ -417,6 +417,16 @@ fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
     let spot = sheet.spot(1, 20.0, 40.0);
     assert_eq!((spot.name.as_str(), spot.pages), ("Rows", 2));
     assert_eq!(sheet.find(&spot), Some((1, 20.0, 40.0)));
+    for page in [0, 9] {
+        let moved = Spot { page, ..spot.clone() };
+        assert_eq!(sheet.find(&moved), Some((1, 20.0, 40.0)));
+    }
+    let renamed = Spot {
+        page: 0,
+        name: "Costs".to_owned(),
+        ..spot.clone()
+    };
+    assert_eq!(sheet.find(&renamed), Some((0, 20.0, 40.0)));
     let nowhere = sheet.spot(0, f64::NAN, f64::INFINITY);
     assert_eq!((nowhere.x, nowhere.y), (0.0, 0.0));
     let talk = Desk::open(sample("talk.pptx")).view();

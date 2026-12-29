@@ -38,7 +38,7 @@ BackgroundItem {
         shaded: true
         source: tile.file.picture
         kind: tile.file.kind
-        dimmed: tile.file.presence !== "here"
+        dimmed: FileText.isMissing(tile.file)
         highlighted: tile.lit
     }
     SelectionFrame {

@@ -11,6 +11,7 @@ Page {
 
     property var waiting
     property var remorse
+    property bool sharing
     property date now: new Date()
     readonly property bool selecting: Recent.selectedCount > 0
     //% "%n selected"
@@ -69,14 +70,28 @@ Page {
 
     function clear() {
         //% "Cleared the list"
-        afterRemorse(qsTrId("office-home-cleared"), function() { Recent.clear() })
+        afterRemorse(qsTrId("office-home-cleared"), function() { homePage.report(Recent.clear()) })
     }
 
     function urlOf(path) {
         return "file://" + path.split("/").map(encodeURIComponent).join("/")
     }
 
+    function report(done) {
+        if (!done)
+            notSaved.show()
+    }
+
     function share() {
+        sharing = true
+        Recent.check()
+    }
+
+    function shareChecked() {
+        var wanted = sharing && Recent.shareable && status === PageStatus.Active
+        sharing = false
+        if (!wanted)
+            return
         shareAction.resources = Recent.selectedPaths().map(urlOf)
         Recent.unselect()
         shareAction.trigger()
@@ -93,7 +108,7 @@ Page {
         onceActive(function() {
             //% "Removed %n files from the list"
             var text = qsTrId("office-recent-forgotten", paths.length)
-            afterRemorse(text, function() { Recent.forget(paths) })
+            afterRemorse(text, function() { homePage.report(Recent.forget(paths)) })
         })
     }
 
@@ -111,6 +126,19 @@ Page {
             if (Qt.application.active)
                 homePage.look()
         }
+    }
+
+    Connections {
+        target: Recent
+        onChecked: homePage.shareChecked()
+    }
+
+    Notice {
+        id: notSaved
+
+        //% "Couldn't change the list. Is the phone's storage full?"
+        text: qsTrId("office-home-not-saved")
+        duration: Notice.Long
     }
 
     Timer {
