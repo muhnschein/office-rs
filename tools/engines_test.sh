@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-License-Identifier: LGPL-2.1-or-later
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+status=0
+
+result() {
+    why=$1 got=$2 want=$3
+    if [ "$got" = "$want" ]; then
+        echo "ok   $why"
+    else
+        echo "FAIL $why: got $got, wanted $want" >&2
+        status=1
+    fi
+}
+
+as_someone() {
+    git -C "$work/origin/engine" -c user.name=someone -c user.email=someone@example.org "$@"
+}
+
+fetch() {
+    ENGINES_DIR=$work/engines ENGINES_ORIGIN=$work/origin "$root/tools/engines.sh" 2>&1
+}
+
+git init -q "$work/origin/engine"
+git -C "$work/origin/engine" config uploadpack.allowAnySHA1InWant true
+printf '[package]\nname = "engine"\n' > "$work/origin/engine/Cargo.toml"
+printf '[package]\nname = "tool"\npublish = false\n' > "$work/origin/engine/tool-Cargo.toml"
+echo one > "$work/origin/engine/text"
+as_someone add -A
+as_someone commit -q -m first
+commit=$(as_someone rev-parse HEAD)
+mkdir -p "$work/engines/patches/engine"
+echo "engine $commit" > "$work/engines/pins"
+checkout=$work/engines/src/engine
+
+result "the pinned commit is checked out" "$(fetch)" "engines: engine $commit"
+result "its files are there" "$(cat "$checkout/text")" one
+result "a crate without a publish key gets one" "$(grep -c '^publish = false' "$checkout/Cargo.toml")" 1
+result "a crate with one keeps just that" "$(grep -c '^publish = false' "$checkout/tool-Cargo.toml")" 1
+result "a second run does nothing" "$(fetch)" ""
+
+echo two > "$checkout/text"
+result "an engine edited by hand stays as it is" "$(fetch)$(cat "$checkout/text")" two
+git -C "$checkout" diff > "$work/engines/patches/engine/0001-two.patch"
+fetch > /dev/null
+result "a new patch does not throw edits away" "$? $(cat "$checkout/text")" "1 two"
+echo three > "$checkout/text"
+ENGINES_DISCARD=1 fetch > /dev/null
+result "a patch is applied to a fresh checkout" "$? $(cat "$checkout/text")" "0 two"
+result "a saved patch leaves no edits" "$(git -C "$checkout" diff)" ""
+
+sed 's/^-one$/-gone/' "$work/engines/patches/engine/0001-two.patch" > "$work/engines/patches/engine/0002-stale.patch"
+fetch > /dev/null
+result "a patch that does not fit stops the run" "$([ $? -ne 0 ] && echo stopped)" stopped
+rm "$work/engines/patches/engine/0002-stale.patch"
+fetch > /dev/null
+result "the run after that starts over" "$? $(cat "$checkout/text")" "0 two"
+
+exit $status

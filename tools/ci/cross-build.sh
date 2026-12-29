@@ -15,6 +15,17 @@ export TARGET_AR="$sdk/bin/aarch64-meego-linux-gnu-ar"
 export QT_INCLUDE_PATH="$sdk/sysroot/usr/include/qt5"
 export QT_LIBRARY_PATH="$sdk/sysroot/usr/lib64"
 export SAILFISHAPP_INCLUDE_PATH="$sdk/sysroot/usr/include/sailfishapp"
+mkdir -p "$out/link"
+ln -sf "$sdk/sysroot/usr/lib64/libfontconfig.so.1" "$out/link/libfontconfig.so"
+cat > "$out/link/fontconfig.pc" <<PC
+Name: fontconfig
+Description: Sailfish OS target's own library
+Version: 2.14
+Libs: -L$out/link -lfontconfig
+Cflags:
+PC
+export PKG_CONFIG_ALLOW_CROSS=1
+export TARGET_PKG_CONFIG_LIBDIR="$out/link"
 rust_maps=""
 c_maps=""
 map() {

@@ -1,0 +1,23 @@
+[package]
+name = "office-fuzz"
+description = "Feeds damaged files to office-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+office-core = { path = "../crates/office-core" }
+office-engine = { path = "../crates/office-engine" }
+
+[[bin]]
+name = "open"
+path = "fuzz_targets/open.rs"
+test = false
+doc = false
+bench = false
