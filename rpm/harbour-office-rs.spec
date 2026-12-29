@@ -25,8 +25,8 @@ Requires:   sailfishsilica-qt5 >= 0.10.9
 %define __provides_exclude_from ^%{_datadir}/.*$
 
 %description
-office-rs is going to open and edit text documents, spreadsheets and
-presentations. This early version shows no documents yet.
+office-rs opens text documents, spreadsheets and presentations. This early
+version shows them and copies from them; it can't change them yet.
 
 %prep
 %setup -q -n %{name}-%{version}
