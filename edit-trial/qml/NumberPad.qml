@@ -12,12 +12,20 @@ Rectangle {
         ["0", "0"], [".", "."], ["=", "="], ["+", "+"], ["✓", "enter"]
     ]
     property bool open
+    readonly property real fullHeight: 5 * step + Theme.paddingSmall
     readonly property real step: Theme.itemSizeSmall
     signal key(string text)
+    signal word(string name)
     signal letters()
 
+    function pointOf(key) {
+        var word = ["abc", "SUM", "AVERAGE", "IF"].indexOf(key)
+        return word >= 0 ? mapToItem(null, (word + 0.5) * width / 4, step / 2)
+                         : mapToItem(null, (key % 6 + 0.5) * width / 6, step * (Math.floor(key / 6) + 1.5))
+    }
+
     width: parent.width
-    height: open ? 5 * step + Theme.paddingSmall : 0
+    height: open ? fullHeight : 0
     clip: true
     color: Theme.overlayBackgroundColor
 
@@ -33,7 +41,7 @@ Rectangle {
             BackgroundItem {
                 width: pad.width / 4
                 height: pad.step
-                onClicked: index === 0 ? pad.letters() : pad.key(modelData + "(")
+                onClicked: index === 0 ? pad.letters() : pad.word(modelData)
 
                 Label {
                     anchors.centerIn: parent

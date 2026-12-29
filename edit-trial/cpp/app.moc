@@ -254,8 +254,8 @@ static const uint qt_meta_data_Paper[] = {
 
  // methods: parameters
     QMetaType::Bool, QMetaType::QString, QMetaType::Double,   17,   18,
-    QMetaType::Void, QMetaType::Int, QMetaType::Double, QMetaType::Double,   20,   21,   22,
-    QMetaType::Void, QMetaType::QString, QMetaType::QString,   24,   25,
+    QMetaType::Double, QMetaType::Int, QMetaType::Double, QMetaType::Double,   20,   21,   22,
+    QMetaType::Double, QMetaType::QString, QMetaType::QString,   24,   25,
     QMetaType::QString,
     QMetaType::QVariantMap, QMetaType::QString, QMetaType::Int, QMetaType::Int, QMetaType::QString,   28,   29,   30,   31,
     QMetaType::Double, QMetaType::Double,   22,
@@ -299,8 +299,10 @@ void Paper::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, void 
         case 8: _t->shown(); break;
         case 9: { bool _r = _t->open((*reinterpret_cast< const QString(*)>(_a[1])),(*reinterpret_cast< double(*)>(_a[2])));
             if (_a[0]) *reinterpret_cast< bool*>(_a[0]) = _r; }  break;
-        case 10: _t->touch((*reinterpret_cast< int(*)>(_a[1])),(*reinterpret_cast< double(*)>(_a[2])),(*reinterpret_cast< double(*)>(_a[3]))); break;
-        case 11: _t->run((*reinterpret_cast< const QString(*)>(_a[1])),(*reinterpret_cast< const QString(*)>(_a[2]))); break;
+        case 10: { double _r = _t->touch((*reinterpret_cast< int(*)>(_a[1])),(*reinterpret_cast< double(*)>(_a[2])),(*reinterpret_cast< double(*)>(_a[3])));
+            if (_a[0]) *reinterpret_cast< double*>(_a[0]) = _r; }  break;
+        case 11: { double _r = _t->run((*reinterpret_cast< const QString(*)>(_a[1])),(*reinterpret_cast< const QString(*)>(_a[2])));
+            if (_a[0]) *reinterpret_cast< double*>(_a[0]) = _r; }  break;
         case 12: { QString _r = _t->selected();
             if (_a[0]) *reinterpret_cast< QString*>(_a[0]) = _r; }  break;
         case 13: { QVariantMap _r = _t->point((*reinterpret_cast< const QString(*)>(_a[1])),(*reinterpret_cast< int(*)>(_a[2])),(*reinterpret_cast< int(*)>(_a[3])),(*reinterpret_cast< const QString(*)>(_a[4])));

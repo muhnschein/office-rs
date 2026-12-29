@@ -6,15 +6,18 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 use wordcraft_engine::doc::props::TextDirection;
 use wordcraft_engine::doc::{Document, Pos, StoryRef};
+use wordcraft_engine::layout::para::ParaLayout;
 use wordcraft_engine::layout::{DocLayout, Page, Placed, ViewMode};
 use wordcraft_engine::{Selection, Session};
 use wordcraft_render::{RenderOptions, render_region};
 
+#[derive(Clone, Copy)]
 pub enum Touch {
     Caret { x: f32, y: f32 },
     Word { x: f32, y: f32 },
     Grab { end: bool },
     Drag { x: f32, y: f32 },
+    Stretch { x: f32, y: f32 },
     Drop,
 }
 
@@ -47,6 +50,7 @@ pub struct Word {
     seq: u64,
     preedit: usize,
     fixed: Option<Pos>,
+    held: Option<(Pos, Pos)>,
     note: String,
 }
 
@@ -72,6 +76,7 @@ impl Word {
             seq: 0,
             preedit: 0,
             fixed: None,
+            held: None,
             note: String::new(),
         })
     }
@@ -176,11 +181,29 @@ impl Word {
                 if let Some(p) = self.hit(x, y) {
                     self.session.set_selection(Selection::caret(p));
                     self.run("select.word", &json!({}));
+                    let (a, mut b) = self.session.sel.ordered();
+                    let spaces = self.session.doc.para_at(&b).map_or(0, |p| {
+                        let word = &p.text[a.off.min(b.off)..b.off];
+                        word.chars().rev().take_while(|c| c.is_whitespace()).count()
+                    });
+                    if spaces > 0 {
+                        b = self.step(&b, -(spaces as isize));
+                        self.session.set_selection(Selection {
+                            anchor: a.clone(),
+                            focus: b.clone(),
+                        });
+                    }
+                    self.held = Some((a, b));
                 }
             }
             Touch::Grab { end } => {
                 let (a, b) = self.session.sel.ordered();
-                self.fixed = Some(if end { a } else { b });
+                let (fixed, held) = if end { (a, b) } else { (b, a) };
+                self.fixed = Some(fixed.clone());
+                self.session.set_selection(Selection {
+                    anchor: fixed,
+                    focus: held,
+                });
             }
             Touch::Drag { x, y } => {
                 if let (Some(p), Some(fixed)) = (self.hit(x, y), self.fixed.clone())
@@ -193,16 +216,38 @@ impl Word {
                     });
                 }
             }
+            Touch::Stretch { x, y } => {
+                let (Some(p), Some((a, b))) = (self.hit(x, y), self.held.clone()) else {
+                    return;
+                };
+                let ordered = |x: &Pos, y: &Pos| {
+                    Selection {
+                        anchor: x.clone(),
+                        focus: y.clone(),
+                    }
+                    .ordered()
+                    .0 == *x
+                };
+                let (anchor, focus) = match (ordered(&p, &a), ordered(&b, &p)) {
+                    _ if p.story != a.story => return,
+                    (true, _) => (b, p),
+                    (_, true) => (a, p),
+                    _ => (a, b),
+                };
+                self.session.set_selection(Selection { anchor, focus });
+            }
             Touch::Drop => self.fixed = None,
         }
     }
 
+    pub fn skip(&mut self) {
+        self.seq += 1;
+    }
+
     pub fn apply(&mut self, op: Op) {
+        self.seq += 1;
         match op {
-            Op::Edit(e) => {
-                self.seq += 1;
-                self.edit(e);
-            }
+            Op::Edit(e) => self.edit(e),
             Op::Touch(t) => self.touch(t),
             Op::Run(id, v) => {
                 self.preedit = 0;
@@ -275,7 +320,7 @@ impl Word {
         let selected: String = if a == b {
             String::new()
         } else {
-            self.session.selected_text().chars().take(4000).collect()
+            self.session.selected_text()
         };
         let json = json!({
             "seq": self.seq, "pages": layout.pages.len(), "w": w, "h": h, "layoutMs": layout_ms,
@@ -317,6 +362,7 @@ impl Word {
             seq: 0,
             preedit: 0,
             fixed: None,
+            held: None,
             note: String::new(),
         }
     }
@@ -340,10 +386,19 @@ impl View {
 
 const BAND_MARGIN: f32 = 60.0;
 
+fn reach(para: &ParaLayout) -> f32 {
+    let size = para.styles.iter().map(|s| s.size).fold(0.0, f32::max);
+    let drop = para.drop_cap.as_ref().map_or(0.0, |(_, lines, _)| {
+        f32::from(*lines) * size.max(para.lines.first().map_or(0.0, |l| l.height))
+    });
+    2.0 * size + drop
+}
+
 pub fn band(page: &Page, top: f32, bottom: f32) -> Page {
     let near = |a: f32, b: f32| b >= top - BAND_MARGIN && a <= bottom + BAND_MARGIN;
     let shown = |p: &&Placed| match p {
         Placed::Lines {
+            story: StoryRef::Body,
             para,
             l0,
             l1,
@@ -352,7 +407,11 @@ pub fn band(page: &Page, top: f32, bottom: f32) -> Page {
             ..
         } if l1 > l0 => {
             let last = &para.lines[l1 - 1];
-            near(*y, y + last.top + last.height - para.lines[*l0].top)
+            let reach = reach(para);
+            near(
+                *y - reach,
+                y + last.top + last.height - para.lines[*l0].top + reach,
+            )
         }
         Placed::Fill { rect, .. } => near(rect.y, rect.y + rect.h),
         Placed::Rule { y0, y1, .. } => near(y0.min(*y1), y0.max(*y1)),
@@ -372,24 +431,27 @@ pub fn band(page: &Page, top: f32, bottom: f32) -> Page {
     }
 }
 
+fn moves(op: &Op) -> bool {
+    matches!(op, Op::Touch(Touch::Drag { .. } | Touch::Stretch { .. }))
+}
+
 pub fn start(mut word: Word, publish: impl Fn(View) + Send + 'static) -> Sender<Op> {
     let (send, receive): (Sender<Op>, Receiver<Op>) = channel();
     std::thread::spawn(move || {
         publish(word.view());
         while let Ok(first) = receive.recv() {
             let begin = Instant::now();
-            let mut waiting: Vec<Op> = std::iter::once(first).chain(receive.try_iter()).collect();
-            let last_drag = waiting
-                .iter()
-                .rposition(|o| matches!(o, Op::Touch(Touch::Drag { .. })));
-            let mut i = 0;
-            waiting.retain(|o| {
-                i += 1;
-                !matches!(o, Op::Touch(Touch::Drag { .. })) || Some(i - 1) == last_drag
-            });
-            let ops = waiting.len();
-            for op in waiting {
-                word.apply(op);
+            let mut waiting = std::iter::once(first)
+                .chain(receive.try_iter().collect::<Vec<_>>())
+                .peekable();
+            let mut ops = 0;
+            while let Some(op) = waiting.next() {
+                ops += 1;
+                if moves(&op) && waiting.peek().is_some_and(moves) {
+                    word.skip();
+                } else {
+                    word.apply(op);
+                }
             }
             let edit_ms = begin.elapsed().as_secs_f64() * 1e3;
             let mut view = word.view();

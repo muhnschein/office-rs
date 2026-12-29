@@ -1,44 +1,99 @@
-use crate::shadow::{Edit, ImeEvent, Shadow};
+use crate::desk::{Desk, Input};
+use crate::shadow::Edit;
 use crate::word::{Op, Touch, Word};
+use serde_json::json;
+use std::collections::VecDeque;
 
 struct Rig {
     word: Word,
-    shadow: Shadow,
+    desk: Desk,
+    late: VecDeque<Op>,
 }
 
 impl Rig {
     fn new(text: &str, caret: usize) -> Self {
+        let mut word = Word::with_text(text);
+        word.apply(Op::Edit(Edit::Place(caret)));
+        let mut desk = Desk::default();
+        desk.sent = 1;
         let mut rig = Rig {
-            word: Word::with_text(text),
-            shadow: Shadow::default(),
+            word,
+            desk,
+            late: VecDeque::new(),
         };
-        rig.word.apply(Op::Edit(Edit::Place(caret)));
-        rig.shadow.sent = 1;
         rig.settle();
         rig
     }
 
-    fn settle(&mut self) -> bool {
-        let v = self.word.view();
-        self.shadow.adopt(&v.para, v.seq)
+    fn give(&mut self, input: Input) {
+        let late = &mut self.late;
+        self.desk.give(input, &mut |op| late.push_back(op));
     }
 
-    fn send(&mut self, preedit: &str, commit: &str, from: i32, len: i32) {
-        for e in self.shadow.ime(&ImeEvent {
-            preedit,
-            commit,
+    fn ime(&mut self, preedit: &str, commit: &str, from: i32, len: i32) {
+        self.give(Input::Ime {
+            preedit: preedit.into(),
+            commit: commit.into(),
             from,
             len,
             place: -1,
-        }) {
-            self.word.apply(Op::Edit(e));
-        }
-        assert!(!self.settle(), "the engine and the copy agree");
+        });
     }
 
-    fn backspace(&mut self) {
-        let e = self.shadow.backspace();
-        self.word.apply(Op::Edit(e));
+    fn work(&mut self) {
+        for op in std::mem::take(&mut self.late) {
+            self.word.apply(op);
+        }
+        let v = self.word.view();
+        let late = &mut self.late;
+        self.desk.adopt(&v, &mut |op| late.push_back(op));
+    }
+
+    fn settle(&mut self) {
+        self.work();
+        while !self.late.is_empty() {
+            self.work();
+        }
+        assert_eq!(self.word.view().para, self.desk.shadow.para());
+    }
+
+    fn agreed(&mut self) {
+        for op in std::mem::take(&mut self.late) {
+            self.word.apply(op);
+        }
+        assert_eq!(self.word.view().para, self.desk.shadow.para());
+        self.settle();
+        assert!(!self.desk.reset, "the keyboard keeps its word");
+    }
+
+    fn send(&mut self, preedit: &str, commit: &str, from: i32, len: i32) {
+        self.ime(preedit, commit, from, len);
+        self.agreed();
+    }
+
+    fn key(&mut self, input: Input) {
+        self.give(input);
+        self.agreed();
+    }
+
+    fn select(&mut self, text: &str) {
+        self.give(Input::Run("select.text".into(), json!({"text": text})));
+        self.settle();
+    }
+
+    fn at(&mut self, what: &str) -> (f32, f32) {
+        let v = self.word.view().json[what].clone();
+        let g = |k: &str| v[k].as_f64().unwrap_or(0.0) as f32;
+        (g("x"), g("y") + g("h") / 2.0)
+    }
+
+    fn place_of(&mut self, text: &str) -> (f32, f32) {
+        self.select(text);
+        self.at("end")
+    }
+
+    fn doc(&self) -> String {
+        self.word.text()
     }
 
     fn compose(&mut self, word: &str) {
@@ -52,12 +107,12 @@ impl Rig {
 fn a_composed_word_is_in_the_page_while_it_is_typed() {
     let mut r = Rig::new("one two", 4);
     r.compose("new");
-    assert_eq!(r.word.text(), "one newtwo");
-    assert_eq!(r.shadow.surrounding(), "one two");
-    assert_eq!(r.shadow.cursor(), 4);
+    assert_eq!(r.doc(), "one newtwo");
+    assert_eq!(r.desk.shadow.surrounding(), "one two");
+    assert_eq!(r.desk.shadow.cursor(), 4);
     r.send("", "new ", 0, 0);
-    assert_eq!(r.word.text(), "one new two");
-    assert_eq!(r.shadow.cursor(), 8);
+    assert_eq!(r.doc(), "one new two");
+    assert_eq!(r.desk.shadow.cursor(), 8);
 }
 
 #[test]
@@ -65,114 +120,187 @@ fn a_suggestion_replaces_the_composed_word() {
     let mut r = Rig::new("a  b", 2);
     r.compose("helo");
     r.send("", "hello ", 0, 0);
-    assert_eq!(r.word.text(), "a hello  b");
+    assert_eq!(r.doc(), "a hello  b");
 }
 
 #[test]
 fn punctuation_takes_back_the_space_after_a_suggestion() {
     let mut r = Rig::new("hello ", 6);
     r.send("", ", ", -1, 1);
-    assert_eq!(r.word.text(), "hello, ");
+    assert_eq!(r.doc(), "hello, ");
 }
 
 #[test]
 fn backspacing_into_a_word_composes_it_again() {
     let mut r = Rig::new("say hello now", 9);
-    r.backspace();
+    r.key(Input::Backspace);
     r.send("hell", "", -4, 4);
-    assert_eq!(r.word.text(), "say hell now");
-    assert_eq!(r.shadow.surrounding(), "say  now");
+    assert_eq!(r.doc(), "say hell now");
+    assert_eq!(r.desk.shadow.surrounding(), "say  now");
     r.send("hel", "", 0, 0);
     r.send("", "helm ", 0, 0);
-    assert_eq!(r.word.text(), "say helm  now");
+    assert_eq!(r.doc(), "say helm  now");
+}
+
+#[test]
+fn a_replacement_that_does_not_fit_the_text_is_refused_and_the_keyboard_told() {
+    let mut r = Rig::new("one two", 7);
+    r.ime("hell", "", -4, 4);
+    r.settle();
+    assert_eq!(r.doc(), "one two");
+    assert!(r.desk.reset);
 }
 
 #[test]
 fn typing_replaces_a_selection() {
     let mut r = Rig::new("one two three", 0);
-    r.word.apply(Op::Touch(Touch::Word { x: 0.0, y: 0.0 }));
-    r.settle();
-    assert_ne!(r.shadow.cursor(), r.shadow.anchor());
+    r.select("two");
+    assert_eq!((r.desk.shadow.anchor(), r.desk.shadow.cursor()), (4, 7));
     r.compose("six");
-    assert!(r.word.text().starts_with("six"), "{}", r.word.text());
+    assert_eq!(r.doc(), "one six three");
 }
 
 #[test]
-fn typing_replaces_a_selection_over_two_paragraphs() {
+fn typing_over_a_selection_into_the_next_paragraph_keeps_the_word_going() {
     let mut r = Rig::new("one two\nthree four", 0);
-    r.word
-        .apply(Op::Run("select.text".into(), serde_json::json!({"text": "two"})));
-    let v = r.word.view();
-    let e = &v.json["end"];
-    r.word.apply(Op::Touch(Touch::Grab { end: true }));
-    r.word.apply(Op::Touch(Touch::Drag {
-        x: 90.0,
-        y: e["y"].as_f64().unwrap_or(0.0) as f32 + 25.0,
-    }));
+    let (x, y) = r.place_of("three");
+    r.select("two");
+    r.give(Input::Touch(Touch::Grab { end: true }));
+    r.give(Input::Touch(Touch::Drag { x, y }));
     r.settle();
-    let whole = r.word.view().selected;
-    assert!(whole.contains('\n') && whole.starts_with("two"), "{whole:?}");
-    r.send("x", "", 0, 0);
-    assert_eq!(r.word.text().lines().count(), 1, "{:?}", r.word.text());
-    assert!(r.word.text().starts_with("one x"));
+    assert_eq!(r.word.view().selected, "two\nthree");
+    r.ime("x", "", 0, 0);
+    r.settle();
+    r.ime("xy", "", 0, 0);
+    r.settle();
+    assert_eq!(r.doc(), "one xy four");
+    assert!(!r.desk.reset);
+    assert!(r.desk.shadow.composing());
 }
 
 #[test]
 fn enter_and_backspace_split_and_join() {
     let mut r = Rig::new("onetwo", 3);
-    let e = r.shadow.enter();
-    r.word.apply(Op::Edit(e));
-    assert!(!r.settle());
-    assert_eq!(r.word.text(), "one\ntwo");
-    assert_eq!(r.shadow.surrounding(), "two");
-    r.backspace();
+    r.key(Input::Enter);
+    assert_eq!(r.doc(), "one\ntwo");
+    assert_eq!(r.desk.shadow.surrounding(), "two");
+    r.give(Input::Backspace);
+    r.ime("x", "", 0, 0);
     r.settle();
-    assert_eq!(r.word.text(), "onetwo");
-    assert_eq!((r.shadow.surrounding(), r.shadow.cursor()), ("onetwo".into(), 3));
+    assert_eq!(r.doc(), "onextwo");
+    assert!(!r.desk.reset);
 }
 
 #[test]
-fn emoji_and_accents_count_as_the_keyboard_counts() {
-    let mut r = Rig::new("a👍🏽e\u{301} b", 6);
-    assert_eq!(r.shadow.cursor(), 8);
-    r.backspace();
-    r.settle();
-    assert_eq!(r.word.text(), "a👍🏽e\u{301}b");
-    r.backspace();
-    assert!(!r.settle());
-    r.backspace();
-    r.settle();
-    assert_eq!(r.word.text(), "ab", "{:?}", r.shadow.surrounding());
+fn backspace_takes_what_the_keyboard_counts() {
+    let mut r = Rig::new("a cafe\u{301}", 7);
+    r.key(Input::Backspace);
+    assert_eq!(r.doc(), "a cafe");
+    r.send("cafe", "", -4, 4);
+    assert_eq!(r.doc(), "a cafe");
+    let mut r = Rig::new("a👍b", 2);
+    assert_eq!(r.desk.shadow.cursor(), 3);
+    r.key(Input::Backspace);
+    assert_eq!(r.doc(), "ab");
 }
 
 #[test]
-fn edits_sent_before_an_answer_arrive_in_order() {
+fn keys_sent_before_an_answer_arrive_in_order() {
     let mut r = Rig::new("", 0);
-    let mut late = Vec::new();
-    for (p, c) in [
-        ("h", ""),
-        ("hi", ""),
-        ("", "hi "),
-        ("y", ""),
-        ("yo", ""),
-        ("", "yo."),
-    ] {
-        late.extend(r.shadow.ime(&ImeEvent {
-            preedit: p,
-            commit: c,
-            from: 0,
-            len: 0,
-            place: -1,
-        }));
+    for (p, c) in [("h", ""), ("hi", ""), ("", "hi "), ("y", ""), ("", "yo.")] {
+        r.ime(p, c, 0, 0);
     }
-    let v = r.word.view();
-    assert!(!r.shadow.adopt(&v.para, v.seq));
-    assert_eq!(r.shadow.surrounding(), "hi yo.");
-    for e in late {
-        r.word.apply(Op::Edit(e));
-    }
-    assert!(!r.settle());
-    assert_eq!(r.word.text(), "hi yo.");
+    assert_eq!(r.desk.shadow.surrounding(), "hi yo.");
+    r.agreed();
+    assert_eq!(r.doc(), "hi yo.");
+}
+
+#[test]
+fn keys_after_a_tap_wait_until_the_caret_is_there() {
+    let mut r = Rig::new("hello \nabcdef", 6);
+    let (x, y) = r.place_of("abcdef");
+    let (left, top) = r.place_of("hello");
+    r.give(Input::Touch(Touch::Caret { x: left, y: top }));
+    r.settle();
+    r.give(Input::Touch(Touch::Caret { x, y }));
+    r.ime("", ", ", -1, 1);
+    r.settle();
+    assert_eq!(r.doc(), "hello \nabcdef, ");
+}
+
+#[test]
+fn a_word_taken_back_after_a_tap_does_not_land_in_the_new_place() {
+    let mut r = Rig::new("say hello\none two", 9);
+    let (x, y) = r.place_of("one two");
+    r.give(Input::Touch(Touch::Caret { x, y }));
+    r.give(Input::Backspace);
+    r.ime("hell", "", -4, 4);
+    r.settle();
+    assert_eq!(r.doc(), "say hello\none tw");
+    assert!(r.desk.reset);
+}
+
+#[test]
+fn keys_after_undo_wait_for_it() {
+    let mut r = Rig::new("alpha beta", 10);
+    r.send("", " gamma ", 0, 0);
+    r.give(Input::Run("edit.undo".into(), json!({})));
+    r.ime("", ", ", -1, 1);
+    r.settle();
+    assert_eq!(r.doc(), "alpha beta, ");
+}
+
+#[test]
+fn a_hardware_key_keeps_the_composed_word() {
+    let mut r = Rig::new("", 0);
+    r.compose("hel");
+    r.key(Input::Typed("x".into()));
+    assert_eq!(r.doc(), "helx");
+}
+
+#[test]
+fn cut_can_take_all_of_a_long_selection() {
+    let long = "word ".repeat(2000);
+    let mut r = Rig::new(&long, 0);
+    r.give(Input::Run("select.all".into(), json!({})));
+    r.settle();
+    assert_eq!(r.word.view().selected.trim_end(), long.trim_end());
+}
+
+#[test]
+fn a_held_word_stays_marked_in_both_directions() {
+    let mut r = Rig::new("one two three", 0);
+    let two = r.place_of("two");
+    let (one, three) = (r.place_of("one"), r.place_of("three"));
+    let start = |p: (f32, f32)| Touch::Stretch {
+        x: p.0 - 100.0,
+        y: p.1,
+    };
+    r.give(Input::Touch(Touch::Word {
+        x: two.0 - 3.0,
+        y: two.1,
+    }));
+    r.give(Input::Touch(start(one)));
+    r.settle();
+    assert_eq!(r.word.view().selected, "one two");
+    r.give(Input::Touch(Touch::Stretch {
+        x: three.0,
+        y: three.1,
+    }));
+    r.settle();
+    assert_eq!(r.word.view().selected, "two three");
+}
+
+#[test]
+fn a_dragged_handle_stays_with_the_finger_when_it_passes_the_other() {
+    let mut r = Rig::new("one two three", 0);
+    let (x, y) = r.place_of("one");
+    r.select("two");
+    r.give(Input::Touch(Touch::Grab { end: true }));
+    r.give(Input::Touch(Touch::Drag { x, y }));
+    r.settle();
+    assert_eq!(r.word.view().selected, " ");
+    assert_eq!(r.at("caret").0, x);
 }
 
 #[test]
@@ -183,15 +311,15 @@ fn typing_is_one_undo_step_and_each_backspace_another() {
         r.compose(w);
         r.send("", &format!("{w} "), 0, 0);
     }
-    r.backspace();
-    r.backspace();
+    r.key(Input::Backspace);
+    r.key(Input::Backspace);
     r.send("hold", "", -4, 4);
     r.send("", "hold ", 0, 0);
-    assert_eq!(r.word.text(), "the new deck hold ");
+    assert_eq!(r.doc(), "the new deck hold ");
     let mut seen = vec![];
     while r.word.undo_depth() > before {
-        r.word.apply(Op::Run("edit.undo".into(), serde_json::json!({})));
-        seen.push(r.word.text());
+        r.word.apply(Op::Run("edit.undo".into(), json!({})));
+        seen.push(r.doc());
     }
     assert_eq!(
         seen,
@@ -202,6 +330,42 @@ fn typing_is_one_undo_step_and_each_backspace_another() {
             ""
         ]
     );
+}
+
+fn same_as_whole(w: &mut Word, name: &str) {
+    use kurbo::Affine;
+    use wordcraft_render::{RenderOptions, render_region};
+    let v = w.view();
+    let page = &v.layout.pages[0];
+    for row in 0..=(f64::from(page.h) * 4.32 / 512.0) as i32 {
+        let y = f64::from(row) * 512.0;
+        let view = Affine::translate((0.0, -y)) * Affine::scale(4.32);
+        let whole = render_region(&v.doc, page, 1080, 512, view, &RenderOptions::default()).pixels;
+        assert!(v.tile(0.0, y, 1080, 512, 4.32) == whole, "{name} row {row}");
+    }
+}
+
+#[test]
+fn a_tile_from_the_near_part_of_the_page_looks_the_same() {
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/samples/jetty.docx");
+    let mut w = Word::open(sample, 250.0, true).expect("run make-samples.py first");
+    same_as_whole(&mut w, "jetty");
+    let filler = "words that wrap over the page\n".repeat(12);
+    for commands in [
+        vec![("insert.dropCap", json!({"lines": 10}))],
+        vec![
+            ("format.size", json!({"size": 200.0})),
+            ("para.lineSpacing", json!({"exactly": 12.0})),
+        ],
+    ] {
+        let mut w = Word::with_text(&format!("{filler}Big\n{filler}"));
+        w.apply(Op::Run("select.text".into(), json!({"text": "Big"})));
+        for (id, v) in commands {
+            w.apply(Op::Run(id.into(), v));
+            assert_eq!(w.view().json["note"], "", "{id}");
+        }
+        same_as_whole(&mut w, "tall");
+    }
 }
 
 mod sheets {
@@ -230,6 +394,13 @@ mod sheets {
         (dir, sheet)
     }
 
+    fn set(cell: &str, input: &str) -> Op {
+        Op::Set {
+            cell: cell.into(),
+            input: input.into(),
+        }
+    }
+
     fn centre(s: &mut Sheet, col: usize, row: usize) -> (f32, f32) {
         let r = s.view().json["rect"].clone();
         let g = |k: &str| r[k].as_f64().unwrap_or(0.0) as f32;
@@ -255,9 +426,9 @@ mod sheets {
         s.apply(Op::Run("selection.set".into(), json!({"cell": "D1"})));
         s.apply(Op::Try("=A1+C1".into()));
         let v = s.view().json;
-        assert_eq!(v["tried"]["value"], json!(8.0), "{}", v["tried"]);
+        assert_eq!(v["tried"]["value"], json!("8"), "{}", v["tried"]);
         assert_eq!(v["input"], "");
-        s.apply(Op::Set("=A1+C1".into()));
+        s.apply(set("D1", "=A1+C1"));
         let v = s.view().json;
         assert_eq!(
             (v["input"].as_str(), v["shown"].as_str()),
@@ -274,10 +445,38 @@ mod sheets {
     }
 
     #[test]
+    fn a_refused_formula_is_reported_and_the_cell_stays() {
+        let (_dir, mut s) = budget();
+        s.apply(set("C1", "=SUM("));
+        let v = s.view().json;
+        assert_eq!(v["set"]["cell"], "C1");
+        assert!(v["set"]["error"].is_string(), "{}", v["set"]);
+        s.apply(Op::Run("selection.set".into(), json!({"cell": "C1"})));
+        assert_eq!(s.view().json["input"], "=A1*B1");
+    }
+
+    #[test]
+    fn a_formula_that_gives_an_error_says_which() {
+        let (_dir, mut s) = budget();
+        s.apply(Op::Try("=1/0".into()));
+        assert_eq!(s.view().json["tried"]["error"], "#DIV/0!");
+    }
+
+    #[test]
+    fn an_answer_is_not_lost_when_the_next_view_comes_first() {
+        let (_dir, mut s) = budget();
+        s.apply(Op::Try("=A1".into()));
+        let earlier = s.view();
+        let mut newer = s.view();
+        assert!(newer.json["tried"].is_null());
+        newer.keep_news_of(&earlier);
+        assert_eq!(newer.json["tried"]["value"], "2");
+    }
+
+    #[test]
     fn a_changed_cell_recalculates_what_depends_on_it() {
         let (_dir, mut s) = budget();
-        s.apply(Op::Run("selection.set".into(), json!({"cell": "A1"})));
-        s.apply(Op::Set("10".into()));
+        s.apply(set("A1", "10"));
         s.apply(Op::Run("selection.set".into(), json!({"cell": "C1"})));
         assert_eq!(s.view().json["shown"], "30");
     }
@@ -318,23 +517,13 @@ mod sheets {
     }
 
     #[test]
+    fn a_tap_after_an_operator_adds_and_keeps_what_was_typed() {
+        assert_eq!(point("=B2+", 4, Some(1), "C3"), pointed("=B2+C3", 6, 4));
+        assert_eq!(point("=B2*7+1", 7, Some(1), "C3"), None);
+    }
+
+    #[test]
     fn places_count_in_the_units_the_text_field_uses() {
         assert_eq!(point("=\"🛶\"&", 6, None, "B5"), pointed("=\"🛶\"&B5", 8, 6));
-    }
-}
-
-#[test]
-fn a_tile_from_the_near_part_of_the_page_looks_the_same() {
-    use kurbo::Affine;
-    use wordcraft_render::{RenderOptions, render_region};
-    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/samples/jetty.docx");
-    let mut w = Word::open(sample, 250.0, true).expect("run make-samples.py first");
-    let v = w.view();
-    let page = &v.layout.pages[0];
-    for row in 0..(f64::from(page.h) * 4.32 / 512.0) as i32 {
-        let y = f64::from(row) * 512.0;
-        let view = Affine::translate((0.0, -y)) * Affine::scale(4.32);
-        let whole = render_region(&v.doc, page, 1080, 512, view, &RenderOptions::default()).pixels;
-        assert!(v.tile(0.0, y, 1080, 512, 4.32) == whole, "row {row}");
     }
 }

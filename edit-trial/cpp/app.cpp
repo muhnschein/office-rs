@@ -26,15 +26,15 @@ void *trial_open(const char *path, float width, void (*notify)(void *), void *ct
 char *trial_adopt(void *t);
 quint64 trial_ime(void *t, const char *preedit, const char *commit, int from, int len, int place);
 quint64 trial_key(void *t, bool enter);
-void trial_touch(void *t, int kind, float x, float y);
-void trial_run(void *t, const char *id, const char *params);
+quint64 trial_typed(void *t, const char *text);
+void trial_close(void *t);
+quint64 trial_touch(void *t, int kind, float x, float y);
+quint64 trial_run(void *t, const char *id, const char *params);
 char *trial_surrounding(void *t, int *cursor, int *anchor);
 char *trial_selected(void *t);
-bool trial_composing(void *t);
 char *trial_point(const char *input, int caret, int last, const char *name);
 void trial_give_back(char *s);
 const void *trial_view(void *t);
-quint64 trial_view_seq(const void *v);
 void trial_view_drop(const void *v);
 void trial_tile(const void *v, double x, double y, unsigned w, unsigned h, double scale, unsigned char *out);
 }
@@ -113,6 +113,12 @@ public:
         });
         m_pool.setMaxThreadCount(3);
     }
+    ~Paper()
+    {
+        if (m_trial)
+            trial_close(m_trial);
+        m_pool.waitForDone();
+    }
 
     QVariantMap state() const { return m_state; }
     QRectF seen() const { return m_seen; }
@@ -141,9 +147,9 @@ public:
         say(QString("open %1 %2 ms").arg(path).arg(t.elapsed()));
         return m_trial;
     }
-    Q_INVOKABLE void touch(int kind, double x, double y) { trial_touch(m_trial, kind, float(x), float(y)); }
-    Q_INVOKABLE void run(const QString &id, const QString &params) { trial_run(m_trial, id.toUtf8().constData(), params.toUtf8().constData()); }
-    Q_INVOKABLE QString selected() const { return take(trial_selected(m_trial)); }
+    Q_INVOKABLE double touch(int kind, double x, double y) { return m_trial ? trial_touch(m_trial, kind, float(x), float(y)) : 0; }
+    Q_INVOKABLE double run(const QString &id, const QString &params) { return !m_trial ? 0 : trial_run(m_trial, id.toUtf8().constData(), params.toUtf8().constData()); }
+    Q_INVOKABLE QString selected() const { return m_trial ? take(trial_selected(m_trial)) : QString(); }
     Q_INVOKABLE QVariantMap point(const QString &input, int caret, int last, const QString &name) const
     {
         return parse(take(trial_point(input.toUtf8().constData(), caret, last, name.toUtf8().constData())));
@@ -190,15 +196,18 @@ protected:
         for (const QInputMethodEvent::Attribute &a : e->attributes())
             if (a.type == QInputMethodEvent::Selection)
                 place = a.start;
-        input(e->preeditString(), e->commitString(), e->replacementStart(), e->replacementLength(), place);
+        if (m_trial)
+            input(e->preeditString(), e->commitString(), e->replacementStart(), e->replacementLength(), place);
         e->accept();
     }
     void keyPressEvent(QKeyEvent *e) override
     {
+        if (!m_trial)
+            return e->ignore();
         if (e->key() == Qt::Key_Backspace || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter)
             after(trial_key(m_trial, e->key() != Qt::Key_Backspace), e->key() == Qt::Key_Backspace ? "backspace" : "enter");
         else if (!e->text().isEmpty() && e->text().at(0).isPrint())
-            input(QString(), e->text(), 0, 0, -1);
+            after(trial_typed(m_trial, e->text().toUtf8().constData()), "typed " + e->text());
         else
             return e->ignore();
         e->accept();
@@ -225,7 +234,7 @@ protected:
                 t.texture = window()->createTextureFromImage(t.image, QQuickWindow::TextureIsOpaque);
                 t.fresh = false;
                 t.image = QImage();
-                if (t.revision >= m_waitFor && m_waitFor > 0 && it.key().y() == m_waitRow)
+                if (m_answered && t.revision >= m_answeredBy && it.key().y() == m_waitRow)
                     m_uploaded = true;
             }
             if (!t.texture)
@@ -253,11 +262,12 @@ private slots:
         m_state = s;
         m_revision += 1;
         if (s.value("interrupted").toBool()) {
-            ::say("interrupted: the engine changed the composed word");
+            ::say("interrupted: the keyboard's word does not fit the text any more");
             QGuiApplication::inputMethod()->reset();
         }
         if (m_waitFor > 0 && s.value("seq").toULongLong() >= m_waitFor && !m_answered) {
             m_answered = true;
+            m_answeredBy = m_revision;
             m_answer = m_since.elapsed();
             m_waitRow = int(s.value("caret").toMap().value("y").toDouble() * m_scale / tileHeight);
         }
@@ -293,6 +303,7 @@ private slots:
               .arg(m_what).arg(m_waitFor).arg(m_answer).arg(m_drawMs).arg(m_since.elapsed())
               .arg(m_state.value("editMs").toDouble(), 0, 'f', 1).arg(m_state.value("layoutMs").toDouble(), 0, 'f', 1).arg(m_state.value("ops").toInt()));
         m_waitFor = 0;
+        m_answered = false;
     }
 
 private:
@@ -316,7 +327,7 @@ private:
     {
         if (seq != m_sent) {
             m_sent = seq;
-            if (m_waitFor == 0) {
+            if (m_waitFor == 0 || m_since.elapsed() > 5000) {
                 m_waitFor = seq;
                 m_what = what;
                 m_answered = false;
@@ -343,7 +354,7 @@ private:
                 wanted << QPoint(c, r);
         bool lost = false;
         for (auto it = m_tiles.begin(); it != m_tiles.end();) {
-            const bool far = it.key().y() < r0 - 2 || it.key().y() > r1 + 2 || it.key().x() < c0 - 1 || it.key().x() > c1 + 1;
+            const bool far = it.key().y() < r0 - 2 || it.key().y() > r1 + 2 || it.key().y() * tileHeight >= h || it.key().x() < c0 - 1 || it.key().x() > c1 + 1;
             if (far && !it.value().drawing) {
                 if (it.value().texture)
                     m_dead << it.value().texture;
@@ -380,7 +391,7 @@ private:
     QRectF m_seen;
     double m_scale = 1, m_cut = 0, m_gap = 0;
     bool m_typing = false;
-    quint64 m_revision = 0, m_sent = 0, m_waitFor = 0;
+    quint64 m_revision = 0, m_sent = 0, m_waitFor = 0, m_answeredBy = 0;
     int m_waitRow = -1, m_drawMs = 0;
     qint64 m_answer = 0;
     bool m_answered = false, m_uploaded = false;

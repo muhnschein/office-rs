@@ -8,7 +8,7 @@ use std::time::Instant;
 
 pub enum Op {
     Tap { x: f32, y: f32, select: bool },
-    Set(String),
+    Set { cell: String, input: String },
     Try(String),
     Run(String, Value),
     Save(String),
@@ -26,6 +26,7 @@ pub struct Sheet {
     seq: u64,
     tapped: Value,
     tried: Value,
+    set: Value,
     note: String,
 }
 
@@ -40,6 +41,7 @@ impl Sheet {
             seq: 0,
             tapped: Value::Null,
             tried: Value::Null,
+            set: Value::Null,
             note: String::new(),
         })
     }
@@ -102,15 +104,18 @@ impl Sheet {
                     self.tapped = json!({"name": c.a1(), "rect": self.rect(c)});
                 }
             }
-            Op::Set(input) => {
-                self.run("cell.set", json!({"input": input}));
+            Op::Set { cell, input } => {
+                let done = self
+                    .session
+                    .execute("cell.set", json!({"cell": cell, "input": input}));
+                self.set = json!({"cell": cell, "error": done.err().map(|e| e.to_string())});
             }
             Op::Try(input) => {
                 let at = self.active().a1();
                 let v = self
                     .session
                     .execute("formulas.evaluate", json!({"formula": input, "cell": at}));
-                self.tried = v.map_or_else(|e| json!({"error": e.to_string()}), |v| json!({"value": v}));
+                self.tried = shown(v.map_err(|e| e.to_string()));
             }
             Op::Run(id, v) => {
                 self.run(&id, v);
@@ -146,7 +151,7 @@ impl Sheet {
         let d = &self.session.documents()[self.session.active_index()];
         let json = json!({
             "seq": self.seq, "w": w, "h": h, "cell": at.a1(), "rect": self.rect(at), "input": input, "shown": shown,
-            "tapped": self.tapped.take(), "tried": self.tried.take(), "undo": !d.undo.is_empty(),
+            "tapped": self.tapped.take(), "tried": self.tried.take(), "set": self.set.take(), "undo": !d.undo.is_empty(),
             "note": std::mem::take(&mut self.note),
         });
         View {
@@ -158,7 +163,28 @@ impl Sheet {
     }
 }
 
+fn shown(result: Result<Value, String>) -> Value {
+    match result {
+        Err(e) => json!({"error": e}),
+        Ok(Value::Object(o)) if o.contains_key("error") => json!({"error": o["error"]}),
+        Ok(Value::Null) => json!({"value": "0"}),
+        Ok(Value::String(s)) => json!({"value": s}),
+        Ok(v) => {
+            let text = v.as_f64().map_or_else(|| v.to_string(), |n| n.to_string());
+            json!({"value": text})
+        }
+    }
+}
+
 impl View {
+    pub fn keep_news_of(&mut self, earlier: &Self) {
+        for key in ["tapped", "tried", "set"] {
+            if self.json[key].is_null() {
+                self.json[key] = earlier.json[key].clone();
+            }
+        }
+    }
+
     pub fn tile(&self, x: f64, y: f64, w: u32, h: u32, scale: f64) -> Vec<u8> {
         Paint { wb: &self.wb }.viewport(self.sheet, x / scale, y / scale, w, h, scale)
     }

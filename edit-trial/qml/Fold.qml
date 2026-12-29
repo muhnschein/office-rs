@@ -18,6 +18,10 @@ Item {
         height: fold.fullHeight
         color: "white"
     }
+    MouseArea {
+        width: parent.width
+        height: fold.fullHeight
+    }
     Item {
         id: holder
 
@@ -33,7 +37,6 @@ Item {
             anchors.fill: parent
             color: Theme.rgba(Theme.highlightBackgroundColor, 0.3)
         }
-        MouseArea { anchors.fill: parent }
     }
     Repeater {
         model: 2

@@ -1,5 +1,6 @@
 #![cfg_attr(feature = "sailfish", no_main)]
 
+mod desk;
 #[cfg(feature = "sailfish")]
 mod ffi;
 mod formula;

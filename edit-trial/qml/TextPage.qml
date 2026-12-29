@@ -53,8 +53,9 @@ Page {
             flick.contentY = Math.max(0, top)
     }
 
-    function follow(px, py) {
-        paper.touch(4, px / unit, paper.toDocument(py) / unit)
+    function follow(kind, px, py) {
+        scroller.kind = kind
+        paper.touch(kind, px / unit, paper.toDocument(py) / unit)
         scroller.speed = 0
         var y = header.height + py - flick.contentY
         if (y < Theme.itemSizeLarge)
@@ -145,19 +146,14 @@ Page {
                 }
                 onPositionChanged: {
                     if (stretching && (Math.abs(mouse.x - pressX) > Theme.startDragDistance || Math.abs(mouse.y - pressY) > Theme.startDragDistance)) {
-                        if (!moved)
-                            paper.touch(3, 0, 0)
-                        moved = true
-                        page.follow(mouse.x, mouse.y)
+                        page.follow(6, mouse.x, mouse.y)
                     }
                 }
                 property real pressX
                 property real pressY
-                property bool moved
                 onPressed: {
                     pressX = mouse.x
                     pressY = mouse.y
-                    moved = false
                 }
                 onReleased: finish()
                 onCanceled: finish()
@@ -235,28 +231,32 @@ Page {
                     page.placing = true
                     Qt.inputMethod.commit()
                 }
-                onMovedTo: paper.touch(0, px / page.unit, paper.toDocument(py) / page.unit)
+                onMovedTo: page.follow(0, px, py)
             }
             Handle {
                 id: startHandle
 
+                readonly property var spot: page.at ? (held ? page.at.caret : page.at.start) : null
+
                 space: paper
                 above: true
                 visible: held || page.selecting
-                x: page.at ? page.at.start.x * page.unit - width / 2 : 0
-                y: page.at ? page.toPage(page.at.start.y * page.unit) - height : 0
+                x: spot ? spot.x * page.unit - width / 2 : 0
+                y: spot ? page.toPage(spot.y * page.unit) - height : 0
                 onPressed: paper.touch(2, 0, 0)
-                onMovedTo: page.follow(px, py)
+                onMovedTo: page.follow(4, px, py)
             }
             Handle {
                 id: endHandle
 
+                readonly property var spot: page.at ? (held ? page.at.caret : page.at.end) : null
+
                 space: paper
                 visible: held || page.selecting
-                x: page.at ? page.at.end.x * page.unit - width / 2 : 0
-                y: page.at ? page.toPage(page.at.end.y * page.unit) + page.at.end.h * page.unit : 0
+                x: spot ? spot.x * page.unit - width / 2 : 0
+                y: spot ? page.toPage(spot.y * page.unit) + spot.h * page.unit : 0
                 onPressed: paper.touch(3, 0, 0)
-                onMovedTo: page.follow(px, py)
+                onMovedTo: page.follow(4, px, py)
             }
             Connections {
                 target: paper
@@ -272,11 +272,13 @@ Page {
         paper: paper
         fold: fold
         offset: header.height
+        room: Screen.height - strip.height
     }
     Timer {
         id: scroller
 
         property int speed
+        property int kind
         property real px
         property real py
 
@@ -290,7 +292,7 @@ Page {
                 return
             flick.contentY = y
             py += moved
-            paper.touch(4, px / page.unit, paper.toDocument(py) / page.unit)
+            paper.touch(kind, px / page.unit, paper.toDocument(py) / page.unit)
         }
     }
     Item {
@@ -298,7 +300,7 @@ Page {
 
         anchors.bottom: parent.bottom
         width: parent.width
-        height: page.writing ? Theme.itemSizeExtraSmall : 0
+        height: page.writing || (!!page.at && (page.at.undo || page.at.redo)) ? Theme.itemSizeExtraSmall : 0
         clip: true
 
         Row {

@@ -16,6 +16,7 @@ Page {
     property string put
     property string result
     property bool wrong
+    property string goal
 
     function toPage(y) {
         return y < paper.cut ? y : y + paper.gap
@@ -30,10 +31,30 @@ Page {
         return p.x + " " + p.y
     }
 
+    function padPoint(key) {
+        var p = pad.pointOf(key)
+        return p.x + " " + p.y
+    }
+
+    function stripPoint() {
+        var p = paper.mapToItem(null, flick.contentX + 200, paper.cut + 15)
+        return p.x + " " + p.y
+    }
+
+    function lowEdge() {
+        return "gap ends at " + Math.round(paper.cut + paper.gap - flick.contentY) + " of " + flick.height
+    }
+
+    function swipedAway() {
+        field._editor.focus = false
+    }
+
     function edit() {
         cell = paper.state.cell
         field.text = paper.state.input
         field.cursorPosition = field.text.length
+        if (field.text.charAt(0) !== "=")
+            field._editor.selectAll()
         last = -1
         result = paper.state.shown
         wrong = false
@@ -42,11 +63,24 @@ Page {
         field.forceActiveFocus()
     }
 
-    function done(keep) {
+    function done(then) {
         Qt.inputMethod.commit()
-        if (keep && field.text !== paper.state.input)
-            paper.run("set", field.text)
+        goal = then
+        if (field.text !== paper.state.input)
+            paper.run("set", JSON.stringify({ cell: cell, input: field.text }))
+        else
+            move()
+    }
+
+    function move() {
         leave()
+        if (goal.length === 0)
+            return
+        paper.wantedBy = paper.run("selection.set", JSON.stringify({ cell: goal }))
+    }
+
+    function word(name) {
+        key((field.text.length === 0 || field.selectedText === field.text ? "=" : "") + name + "(")
     }
 
     function leave() {
@@ -59,7 +93,7 @@ Page {
     function key(text) {
         Qt.inputMethod.commit()
         if (text === "enter") {
-            done(true)
+            done("")
             return
         }
         var line = field._editor
@@ -114,7 +148,7 @@ Page {
         Paper {
             id: paper
 
-            property string wanted
+            property double wantedBy
 
             width: Math.max(page.width, (state.w || 0) * scaling)
             height: Math.max(1, (state.h || 0) * scaling) + gap
@@ -128,18 +162,25 @@ Page {
                         field.cursorPosition = p.caret
                         page.last = p.start
                     } else {
-                        page.done(true)
-                        paper.wanted = state.tapped.name
-                        paper.touch(0, state.tapped.rect.x + 1, state.tapped.rect.y + 1)
+                        page.done(state.tapped.name)
                     }
+                    return
+                }
+                if (state.set && page.editing) {
+                    if (!state.set.error) {
+                        page.move()
+                        return
+                    }
+                    page.wrong = true
+                    page.result = state.set.error
                     return
                 }
                 if (state.tried && page.editing) {
                     page.wrong = !!state.tried.error
-                    page.result = page.wrong ? "…" : String(state.tried.value)
+                    page.result = page.wrong ? "…" : state.tried.value
                 }
-                if (wanted === "any" || wanted === state.cell) {
-                    wanted = ""
+                if (wantedBy > 0 && state.seq >= wantedBy) {
+                    wantedBy = 0
                     page.edit()
                 }
             }
@@ -158,8 +199,9 @@ Page {
                 onPositionChanged: leftwards = mouse.x < pressX
                 onClicked: {
                     Qt.inputMethod.commit()
-                    paper.wanted = page.editing ? "" : "any"
-                    paper.touch(page.editing ? 1 : 0, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
+                    var seq = paper.touch(page.editing ? 1 : 0, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
+                    if (!page.editing)
+                        paper.wantedBy = seq
                 }
             }
             Rectangle {
@@ -192,7 +234,13 @@ Page {
                     text: page.cell
                 }
                 Label {
-                    anchors.right: close.left
+                    anchors {
+                        right: close.left
+                        left: parent.left
+                        leftMargin: 2 * Theme.itemSizeSmall
+                    }
+                    horizontalAlignment: Text.AlignRight
+                    truncationMode: TruncationMode.Fade
                     height: Theme.itemSizeExtraSmall
                     verticalAlignment: Text.AlignVCenter
                     color: page.wrong ? Theme.secondaryColor : Theme.highlightColor
@@ -215,6 +263,12 @@ Page {
                     labelVisible: false
                     focusOutBehavior: FocusBehavior.KeepFocus
                     softwareInputPanelEnabled: page.lettersWanted
+                    onActiveFocusChanged: {
+                        if (!activeFocus && page.lettersWanted) {
+                            page.lettersWanted = false
+                            backToPad.start()
+                        }
+                    }
                     inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                     onTextChanged: {
                         if (!page.editing)
@@ -224,7 +278,7 @@ Page {
                         else
                             page.result = text
                     }
-                    EnterKey.onClicked: page.done(true)
+                    EnterKey.onClicked: page.done("")
                 }
             }
         }
@@ -236,6 +290,13 @@ Page {
         flick: flick
         paper: paper
         fold: fold
+        room: page.height - header.height - pad.fullHeight
+    }
+    Timer {
+        id: backToPad
+
+        interval: 1
+        onTriggered: if (page.editing) field.forceActiveFocus()
     }
     NumberPad {
         id: pad
@@ -243,6 +304,7 @@ Page {
         anchors.bottom: parent.bottom
         open: page.editing && !page.lettersWanted
         onKey: page.key(text)
+        onWord: page.word(name)
         onLetters: {
             page.lettersWanted = true
             field.forceActiveFocus()

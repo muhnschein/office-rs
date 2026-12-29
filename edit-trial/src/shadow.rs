@@ -1,5 +1,3 @@
-use unicode_segmentation::UnicodeSegmentation;
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
     Replace {
@@ -11,6 +9,12 @@ pub enum Edit {
     Backspace,
     Enter,
     Place(usize),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Adopted {
+    Quietly,
+    Interrupting,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,7 +30,6 @@ pub struct Shadow {
     caret: usize,
     anchor: usize,
     preedit: usize,
-    pub sent: u64,
 }
 
 pub struct ImeEvent<'a> {
@@ -111,7 +114,6 @@ impl Shadow {
             self.difference(&new, at, composed)
         };
         (self.text, self.caret, self.anchor, self.preedit) = (new, at, at, composed);
-        self.sent += edits.len() as u64;
         edits
     }
 
@@ -143,50 +145,71 @@ impl Shadow {
         out
     }
 
-    pub fn backspace(&mut self) -> Edit {
-        self.sent += 1;
+    pub fn replaces(&self, e: &ImeEvent) -> String {
+        let text: Vec<char> = self.surrounding().chars().collect();
+        let base = self.cursor() + e.from;
+        let start = at_units(&text, base);
+        let end = at_units(&text, base + e.len.max(0)).max(start);
+        text[start..end].iter().collect()
+    }
+
+    pub fn finish(&mut self) {
         self.preedit = 0;
-        if self.anchor != self.caret {
+    }
+
+    pub fn backspace(&mut self) -> Edit {
+        self.preedit = 0;
+        let edit = if self.anchor != self.caret {
             let (a, b) = (self.anchor.min(self.caret), self.anchor.max(self.caret));
             self.text.drain(a..b);
             self.caret = a;
+            Edit::Backspace
+        } else if self.caret > 0 {
+            self.caret -= 1;
+            self.text.remove(self.caret);
+            Edit::Replace {
+                back: 1,
+                fwd: 0,
+                text: String::new(),
+                preedit: 0,
+            }
         } else {
-            let before: String = self.text[..self.caret].iter().collect();
-            let last = before
-                .graphemes(true)
-                .next_back()
-                .map_or(0, |g| g.chars().count());
-            self.text.drain(self.caret - last..self.caret);
-            self.caret -= last;
-        }
+            Edit::Backspace
+        };
         self.anchor = self.caret;
-        Edit::Backspace
+        edit
     }
 
     pub fn enter(&mut self) -> Edit {
-        self.sent += 1;
         self.text.drain(..self.anchor.max(self.caret));
         (self.caret, self.anchor, self.preedit) = (0, 0, 0);
         Edit::Enter
     }
 
-    pub fn settled(&self) -> u64 {
-        self.sent
+    #[cfg(test)]
+    pub fn para(&self) -> Para {
+        Para {
+            text: self.text.iter().collect(),
+            caret: self.caret,
+            anchor: self.anchor,
+        }
     }
 
-    pub fn adopt(&mut self, para: &Para, seq: u64) -> bool {
-        if seq != self.sent {
-            return false;
-        }
+    pub fn adopt(&mut self, para: &Para) -> Adopted {
         let text: Vec<char> = para.text.chars().collect();
-        let same = text == self.text && para.caret == self.caret && para.anchor == self.anchor;
-        if same {
-            return false;
+        let caret = para.caret.min(text.len());
+        let anchor = para.anchor.min(text.len());
+        let composed = &self.text[self.caret - self.preedit..self.caret];
+        let kept = anchor == caret && text[..caret].ends_with(composed);
+        let had = self.preedit;
+        if !kept {
+            self.preedit = 0;
         }
-        let interrupted = self.preedit > 0;
-        (self.text, self.caret, self.anchor, self.preedit) = (text, para.caret, para.anchor, 0);
-        self.caret = self.caret.min(self.text.len());
-        self.anchor = self.anchor.min(self.text.len());
-        interrupted
+        (self.text, self.caret, self.anchor) = (text, caret, anchor);
+        if had > 0 && !kept {
+            Adopted::Interrupting
+        } else {
+            Adopted::Quietly
+        }
     }
 }

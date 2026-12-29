@@ -9,6 +9,7 @@ Item {
     property Item paper
     property Item fold
     property real offset
+    property real room: flick.height
     property bool open
     property real reserved
     property real next: -1
@@ -33,7 +34,7 @@ Item {
         reserved = fold.fullHeight
         open = true
         var bottom = offset + cut + fold.fullHeight + Theme.paddingLarge
-        run(fold.fullHeight, Math.max(flick.contentY, bottom - flick.height))
+        run(fold.fullHeight, Math.max(flick.contentY, bottom - room))
     }
 
     function close() {

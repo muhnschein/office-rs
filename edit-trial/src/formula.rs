@@ -16,6 +16,11 @@ fn byte(text: &str, units: usize) -> usize {
     text.len()
 }
 
+fn is_reference(text: &str) -> bool {
+    let digits = text.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    digits.len() < text.len() && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub fn point(text: &str, caret: usize, last: Option<usize>, name: &str) -> Option<Pointed> {
     if !text.starts_with('=') {
         return None;
@@ -23,7 +28,7 @@ pub fn point(text: &str, caret: usize, last: Option<usize>, name: &str) -> Optio
     let at = byte(text, caret);
     let before = &text[..at];
     let start = match last {
-        Some(start) if start < caret => byte(text, start),
+        Some(start) if start < caret && is_reference(&text[byte(text, start)..at]) => byte(text, start),
         _ => {
             let quotes = before.matches('"').count();
             let open = before

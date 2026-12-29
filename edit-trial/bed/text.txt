@@ -10,7 +10,7 @@ wait 100
 eval "composed " + JSON.stringify(pageStack.currentPage.at.composed)
 ime |world |0|0
 ime |, |-1|1
-wait 100
+until pageStack.currentPage.at.seq >= 14
 eval pageStack.currentPage.at.seq + " caret " + JSON.stringify(pageStack.currentPage.at.caret) + " note " + pageStack.currentPage.at.note
 # 2 hold a word, gap opens, handles there, keyboard gone
 tap 400 1200 1000

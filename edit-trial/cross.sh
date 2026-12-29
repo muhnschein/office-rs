@@ -3,6 +3,7 @@ set -eu
 sdk=$(cd "$1" && pwd)
 shift
 triple=aarch64-unknown-linux-gnu
+mkdir -p "$sdk/linklib/pkgconfig"
 gcc="$sdk/bin/aarch64-meego-linux-gnu-gcc"
 ln -sf "$sdk/sysroot/usr/lib64/libfontconfig.so.1" "$sdk/linklib/libfontconfig.so"
 cat > "$sdk/linklib/pkgconfig/fontconfig.pc" <<PC
