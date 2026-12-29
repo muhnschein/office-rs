@@ -12,7 +12,6 @@ Item {
     readonly property var notes: document.revision > 0 ? document.notes(slide) : []
     readonly property bool withNotes: upright && notes.length > 0
     readonly property real above: Math.max(Theme.itemSizeExtraSmall, Screen.topCutout.height)
-
     readonly property real room: withNotes ? height / 2 : height
 
     signal tapped()
