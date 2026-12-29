@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import "../../qml/document"
+import "find.js" as Find
+
+Item {
+    id: root
+
+    property bool reachedEnd
+    property string heard
+    readonly property var colours: ["#FFF0A6", "#FFD9B0", "#FFC9CE", "#E3D0F7", "#C7E0FA", "#BDEBE6", "#CDEBB8", "#D9D9D9"]
+    readonly property var formats: ({
+        "General": "General", "0": "Whole number", "0.00": "2 decimals", "#,##0.00": "Thousands",
+        "0%": "Percent", "m/d/yyyy": "Date", "@": "Text"
+    })
+
+    width: 540
+    height: 960
+
+    function press(area, name) {
+        var button = Find.named(area, name)
+        if (!button || !button.visible) {
+            console.error("FAILED: no button " + name + " in sight")
+            return
+        }
+        heard = ""
+        button.clicked(null)
+    }
+
+    function choose(set, button, wanted) {
+        press(tools, "open-" + set)
+        Find.same(heard, "", "tool used by opening " + set)
+        Find.same(Find.named(tools, "copy").visible, false, "first set in sight behind " + set)
+        press(tools, button)
+        Find.same(heard, wanted, "tool of " + button)
+        Find.same(Find.named(tools, "copy").visible, true, "first set back after " + button)
+    }
+
+    function checkTools() {
+        ["copy", "cut", "paste", "fillDown", "clear"].forEach(function(name) {
+            press(tools, name)
+            Find.same(heard, name + "=", "tool of " + name)
+        })
+        for (var code in formats)
+            choose("number", "number" + code, "number=" + code)
+        colours.concat("none").forEach(function(colour) {
+            choose("colour", colour === "none" ? "colournone" : colour, "colour=" + colour)
+        });
+        ["none", "all", "outside"].forEach(function(lines) {
+            choose("border", "border" + lines, "border=" + lines)
+        });
+        ["bold", "insertRows", "insertColumns", "deleteRows", "deleteColumns"].forEach(function(name) {
+            choose("more", name, name + "=")
+        })
+        choose("more", "sortUpAB", "sortUp=AB")
+        choose("more", "sortDownAB", "sortDown=AB")
+    }
+
+    function checkWaysBack() {
+        ["number", "colour", "border", "more"].forEach(function(set) {
+            Find.same(Find.named(tools, "back").visible, false, "way back on the first set")
+            press(tools, "open-" + set)
+            press(tools, "back")
+            Find.same(heard, "", "tool used by going back from " + set)
+            Find.same(Find.named(tools, "copy").visible, true, "first set after going back from " + set)
+            press(tools, "open-" + set)
+            tools.reset()
+            Find.same(Find.named(tools, "copy").visible, true, "first set after a reset from " + set)
+        })
+    }
+
+    function checkTexts() {
+        var title = Find.named(tools, "title")
+        Find.same(title.text, "B4 to D8", "name of several cells")
+        tools.last = "B4"
+        Find.same(title.text, "B4", "name of one cell")
+        tools.last = ""
+        Find.same(title.text, "B4", "name of a cell without a last one")
+        press(tools, "open-border")
+        Find.same(title.text, "Border", "title of the borders")
+        tools.reset()
+        var look = Find.named(tools, "look")
+        for (var code in formats) {
+            tools.number = code
+            Find.same(look.text, formats[code], "name of the format " + code)
+        }
+        tools.number = "0.000"
+        Find.same(look.text, "Custom", "name of an unknown format")
+    }
+
+    function checkOffers() {
+        tools.filled = false
+        Find.same(Find.named(tools, "copy").enabled, false, "copy from empty cells")
+        Find.same(Find.named(tools, "cut").enabled, false, "cut from empty cells")
+        Find.same(Find.named(tools, "paste").enabled, true, "paste into empty cells")
+        tools.filled = true
+        tools.pasting = false
+        Find.same(Find.named(tools, "copy").enabled, true, "copy with nothing to paste")
+        Find.same(Find.named(tools, "cut").enabled, true, "cut with nothing to paste")
+        Find.same(Find.named(tools, "paste").enabled, false, "paste with nothing to paste");
+        ["paste", "clear"].forEach(function(name) {
+            Find.same(Find.named(Find.named(tools, name), "icon").status, Image.Ready, "theme icon of " + name)
+        })
+    }
+
+    function checkHeights() {
+        ["", "number", "colour", "border", "more"].forEach(function(set) {
+            tools.open = set
+            var share = tools.fullHeight * 110 / Theme.itemSizeMedium / 960
+            Find.same(share > 0.1 && share <= 0.45, true, "share " + share + " of the screen for the set '" + set + "'")
+        })
+        tools.reset()
+    }
+
+    function light(part) {
+        return part <= 0.03928 ? part / 12.92 : Math.pow((part + 0.055) / 1.055, 2.4)
+    }
+
+    function checkColours() {
+        colours.forEach(function(colour) {
+            var shown = Find.named(Find.named(tools, colour), "swatch").color
+            Find.same(shown.toString().toUpperCase(), colour, "colour drawn for " + colour)
+            var shine = 0.2126 * light(shown.r) + 0.7152 * light(shown.g) + 0.0722 * light(shown.b)
+            Find.same((shine + 0.05) / 0.05 >= 7, true, "black text readable on " + shown)
+        })
+    }
+
+    function checkStrip() {
+        var undo = Find.named(strip, "undo")
+        var redo = Find.named(strip, "redo")
+        Find.same(undo.enabled + " " + redo.enabled, "false false", "undo and redo without a change")
+        strip.canUndo = true
+        Find.same(undo.enabled + " " + redo.enabled, "true false", "undo and redo after a change")
+        strip.canRedo = true
+        strip.canUndo = false
+        Find.same(undo.enabled + " " + redo.enabled, "false true", "undo and redo after undoing")
+        press(strip, "undo")
+        Find.same(heard, "undo", "signal of undo")
+        press(strip, "redo")
+        Find.same(heard, "redo", "signal of redo")
+        Find.same(strip.height, Theme.itemSizeSmall, "height of the strip")
+    }
+
+    function checkSummary() {
+        Find.same(Find.named(summary, "cells").text, "15 cells", "count of cells")
+        summary.cells = 1
+        Find.same(Find.named(summary, "cells").text, "1 cell", "count of one cell")
+        Find.same(Find.named(summary, "sum").visible, false, "sum without numbers")
+        summary.sum = "2 510.00"
+        Find.same(Find.named(summary, "sum").visible, true, "sum of numbers")
+        Find.same(Find.named(summary, "sumValue").text, "2 510.00", "value of the sum")
+        Find.same(summary.height, Theme.itemSizeExtraSmall, "height of the summary")
+    }
+
+    SheetTools {
+        id: tools
+
+        first: "B4"
+        last: "D8"
+        filled: true
+        pasting: true
+        held: "AB"
+        onTool: root.heard += name + "=" + value
+    }
+    UndoStrip {
+        id: strip
+
+        onUndo: root.heard += "undo"
+        onRedo: root.heard += "redo"
+    }
+    SheetSummary {
+        id: summary
+
+        cells: 15
+    }
+    Connections {
+        target: Find.named(strip, "busy")
+        onRunningChanged: {
+            if (target.running)
+                finish.start()
+            else
+                root.reachedEnd = true
+        }
+    }
+    Timer {
+        id: finish
+
+        interval: 0
+        onTriggered: strip.working = false
+    }
+
+    Component.onCompleted: {
+        checkTools()
+        checkWaysBack()
+        checkTexts()
+        checkOffers()
+        checkHeights()
+        checkColours()
+        checkStrip()
+        checkSummary()
+        strip.working = true
+        Find.same(Find.named(strip, "busy").running, false, "busy sign at the start of the work")
+    }
+}
