@@ -62,7 +62,25 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Encrypted or damaged original, or part too large for `room`: `EngineOnly`, loss kind `Unknown`. Memory taken: about 14 times XML of largest part.
 - Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
 - Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
-- Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`.
+- Only docx, xlsx, pptx (and their macro and template forms). Other kinds go around `keep`.
+- `lost` counts what is gone, minus what person's edit removed. Chart sheet dropped by gridcraft (sheet renamed, cells moved) counts as lost chart.
+
+Known gaps, sheets:
+
+- Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`, sort order inside tables.
+- Sort order and link without target whose cells moved go; only link is reported.
+- Moved cell whose look or text gridcraft cannot tell from another's keeps what gridcraft knows: named style, quote prefix, text runs may go. `vm` and stored results of functions gridcraft lacks always go.
+- Chart with title from a cell or `c15` ranges is gridcraft's once its sheet is renamed or its cells move (`Formatting`).
+- Rows and columns removed with their values in one session: move can go unnoticed, what gridcraft does not know keeps old places.
+
+Known gaps, text and slides:
+
+- Duplicated slide: copy lacks what deckcraft does not know; original keeps it.
+- New slide in exact place of a deleted one takes over its transition and animations.
+- Slide with ActiveX controls: changing a shape replaces slide, controls go (reported). SmartArt slide: deleting or duplicating shapes can end in `PartsReplaced` or `EngineOnly`.
+- Drawing changed while its paragraph moves, old VML WordArt: written anew (`Formatting`).
+- Paragraph moved and changed in one session can lose text looks wordcraft does not know; not reported.
+- Many floating shapes: wordcraft renumbers `relativeHeight` of all; some edits end in `EngineOnly`.
 
 ## Sandbox
 

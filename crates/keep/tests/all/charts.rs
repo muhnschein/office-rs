@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::common::*;
 use crate::sheets::*;
-use keep::How;
+use keep::{How, Kind};
 
 const CHART: &str = "xl/charts/chart1.xml";
 const CHART_RELS: &str = "xl/charts/_rels/chart1.xml.rels";
@@ -83,6 +83,48 @@ fn a_chart_with_another_title_is_taken_as_the_engine_wrote_it() {
     assert!(text_of(&got, CHART).contains("New"));
     assert!(text_of(&got, CHART).contains("It''s"));
     assert!(!got.contains_key(COLORS));
+    assert_eq!(lost(&saved), vec![(Kind::Formatting, 1)]);
+}
+
+#[test]
+fn a_chart_sheet_the_engine_drops_is_reported() {
+    let places = [
+        ("Numbers", "worksheet", "worksheets/sheet1.xml"),
+        ("Plot", "chartsheet", "chartsheets/sheet1.xml"),
+    ];
+    let mut original = book(&row(1, &number("A1", 1)), "");
+    let links = |all: &[(&str, &str, &str)]| {
+        let ids = ["rId1", "rId2"];
+        let all: Vec<_> = all
+            .iter()
+            .zip(ids)
+            .map(|((_, kind, at), id)| (id, *kind, *at))
+            .collect();
+        rels(&all)
+    };
+    let names = |all: &[(&str, &str, &str)]| {
+        let all: Vec<_> = all
+            .iter()
+            .zip(["1", "2"])
+            .map(|((name, ..), id)| (*name, id))
+            .collect();
+        let row =
+            |(name, id): &(&str, &str)| format!("<sheet name=\"{name}\" sheetId=\"{id}\" r:id=\"rId{id}\"/>");
+        let rows: String = all.iter().map(row).collect();
+        format!("<workbook xmlns=\"{S}\" xmlns:r=\"{R}\"><sheets>{rows}</sheets></workbook>")
+    };
+    let book_links = "xl/_rels/workbook.xml.rels";
+    put(&mut original, "xl/workbook.xml", &names(&places));
+    put(&mut original, book_links, &links(&places));
+    put(&mut original, "xl/chartsheets/sheet1.xml", "<chartsheet/>");
+    let saved = Engine::default().save(&original, |parts| {
+        put(parts, "xl/workbook.xml", &names(&places[..1]));
+        put(parts, book_links, &links(&places[..1]));
+        parts.remove("xl/chartsheets/sheet1.xml");
+        swap(parts, "xl/worksheets/sheet1.xml", "<v>1</v>", "<v>2</v>");
+    });
+    assert_eq!(saved.how, How::Woven);
+    assert_eq!(lost(&saved), vec![(Kind::Charts, 1)]);
 }
 
 #[test]

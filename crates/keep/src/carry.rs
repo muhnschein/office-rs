@@ -172,6 +172,7 @@ impl Job<'_, '_> {
         }
         let old = o.tree(o_part)?;
         let Some(edits) = followed(&old, &n.tree(n_part)?) else {
+            self.rough = true;
             return Ok(false);
         };
         let new = splice(old.src(), edits)?.into_bytes();
