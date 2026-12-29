@@ -2757,6 +2757,7 @@ dependencies = [
  "qmetaobject",
  "qttypes",
  "tempfile",
+ "test-keyboard",
 ]
 
 [[package]]
@@ -3772,6 +3773,16 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "test-keyboard"
+version = "0.1.0"
+dependencies = [
+ "cpp",
+ "cpp_build",
+ "qmetaobject",
+ "qttypes",
 ]
 
 [[package]]

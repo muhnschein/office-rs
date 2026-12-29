@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![recursion_limit = "1024"]
-#![allow(non_snake_case)]
+#![allow(non_snake_case, clippy::useless_transmute)]
 
 pub mod app;
 mod desk;
 mod document;
 pub mod heap;
+mod keyboard;
 mod page_view;
 mod paper;
 mod qml_check;
 mod start;
+mod text;
 mod translation;
 
 pub use qml_check::qml_check;
@@ -22,6 +24,7 @@ const QML_URI: &CStr = c"OfficeRs";
 pub fn register_types() {
     qmetaobject::qml_register_singleton_type::<app::App>(QML_URI, 1, 0, c"App");
     qmetaobject::qml_register_type::<document::Document>(QML_URI, 1, 0, c"Document");
+    qmetaobject::qml_register_type::<keyboard::KeyTarget>(QML_URI, 1, 0, c"KeyTarget");
     qmetaobject::qml_register_type::<page_view::PageView>(QML_URI, 1, 0, c"PageView");
 }
 

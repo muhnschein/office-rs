@@ -36,6 +36,7 @@ What office-rs is: `PROJECT.md`.
 crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
+crates/office-qt/tests/keyboard  test only: QML type that sends key and input method events
 crates/harbour-office-rs     binary (exported C main)
 qml/                         pages/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched

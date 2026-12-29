@@ -6,7 +6,7 @@ QtObject {
     id: root
 
     property bool reachedEnd
-    property int left: 4
+    property int left: 5
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
 
     property Document letter: Document {
@@ -44,6 +44,10 @@ QtObject {
         layoutWidth: 400
         onStatusChanged: if (status === "failed") {
             root.same(problem, "locked", "problem of a locked letter")
+            root.done()
+        }
+        onStepped: {
+            root.same(status + " " + writing + " " + moving, "failed false false", "writing in a failed letter")
             root.done()
         }
     }
