@@ -72,12 +72,12 @@ Page {
                 bottomPadding: Theme.paddingLarge
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                //% "An office suite for Sailfish OS."
+                //% "Office suite for Sailfish OS"
                 text: qsTrId("office-about-tagline")
             }
 
             SectionHeader {
-                //% "Good to know"
+                //% "Tip"
                 text: qsTrId("office-about-hint-title")
             }
 
@@ -87,16 +87,16 @@ Page {
                 bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                //% "Hold a word in a text, or tap a cell in a sheet, to open the tools for it."
+                //% "Touch and hold a word, or tap a cell, to open its tools."
                 text: qsTrId("office-about-hint")
             }
 
             ValueButton {
                 objectName: "sourceEntry"
                 width: parent.width
-                //% "Source code and licence"
+                //% "Source code"
                 label: qsTrId("office-about-source")
-                //% "Kirjo is free software under the LGPL-2.1."
+                //% "Free software, LGPL 2.1 or later"
                 description: qsTrId("office-about-source-description")
                 onClicked: Qt.openUrlExternally(page.sourceUrl)
             }
@@ -104,9 +104,9 @@ Page {
             ValueButton {
                 objectName: "partsEntry"
                 width: parent.width
-                //% "Parts made by others"
+                //% "Third-party software"
                 label: qsTrId("office-about-parts")
-                //% "Their names and licences"
+                //% "Licences and source code"
                 description: qsTrId("office-about-parts-description")
                 onClicked: pageStack.push(Qt.resolvedUrl("PartsPage.qml"))
             }
@@ -116,7 +116,7 @@ Page {
                 width: parent.width
                 //% "Privacy"
                 label: qsTrId("office-about-privacy")
-                //% "Kirjo collects nothing about you."
+                //% "No data is collected"
                 description: qsTrId("office-about-privacy-description")
                 onClicked: Qt.openUrlExternally(page.sourceUrl + "/blob/main/PRIVACY.md")
             }
@@ -126,7 +126,7 @@ Page {
                 width: parent.width
                 //% "Report a problem"
                 label: qsTrId("office-about-report")
-                //% "The versions are copied for your report."
+                //% "Copies the app and system version to the clipboard"
                 description: qsTrId("office-about-report-description")
                 onClicked: page.reportProblem()
             }

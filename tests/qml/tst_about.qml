@@ -19,8 +19,8 @@ Item {
     function checkEntries() {
         Find.same(/^Sailfish OS \d/.test(App.osName()), true, "system's name and version")
         var expected = {
-            "sourceEntry": "Source code and licence",
-            "partsEntry": "Parts made by others",
+            "sourceEntry": "Source code",
+            "partsEntry": "Third-party software",
             "privacyEntry": "Privacy",
             "reportEntry": "Report a problem"
         }
