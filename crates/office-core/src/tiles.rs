@@ -2,6 +2,7 @@
 
 pub const TILE: u32 = 512;
 const SIDE: f64 = TILE as f64;
+const MOST_TILES: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
@@ -194,6 +195,7 @@ fn tiles_over(area: &Area) -> impl Iterator<Item = Tile> {
         (span(area.x, area.right()), span(area.y, area.bottom()))
     };
     rows.flat_map(move |row| columns.clone().map(move |column| Tile { column, row }))
+        .take(MOST_TILES)
 }
 
 fn span(from: f64, to: f64) -> std::ops::Range<u32> {
@@ -433,6 +435,14 @@ mod tests {
         assert_eq!(gap.to_paper(99.0), 99.0);
         assert_eq!(gap.to_paper(120.0), 100.0);
         assert_eq!(gap.to_paper(150.0), 110.0);
+    }
+
+    #[test]
+    fn an_absurd_window_asks_for_a_bounded_number_of_tiles() {
+        let huge = Area::new(0.0, 0.0, f64::MAX, f64::MAX);
+        let scene = Scene::new(f64::MAX, f64::MAX, huge, NO_GAP);
+        assert_eq!(scene.pieces().len(), MOST_TILES);
+        assert_eq!(scene.wanted(0.0).len(), MOST_TILES);
     }
 
     #[test]

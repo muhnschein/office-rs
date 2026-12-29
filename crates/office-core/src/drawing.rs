@@ -257,7 +257,10 @@ mod tests {
         wishes.set(2, stamp(1, 0, 1.0), "b", rows(70));
         let room = wishes.under_way.capacity();
         assert!(room >= 170);
-        while wishes.start_next().is_some() {}
+        for _ in 0..170 {
+            assert!(wishes.start_next().is_some());
+        }
+        assert_eq!(wishes.start_next(), None);
         assert_eq!(wishes.under_way.capacity(), room);
     }
 
