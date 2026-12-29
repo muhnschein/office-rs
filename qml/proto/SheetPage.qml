@@ -14,6 +14,13 @@ Page {
     readonly property int columns: 26
     readonly property int rows: 60
 
+    function pick(pickedRow, pickedColumn) {
+        row = pickedRow
+        column = pickedColumn
+        gap.place = String.fromCharCode(65 + column) + (row + 1)
+        motion.openAt((row + 1) * cellHeight)
+    }
+
     function drop() {
         motion.close()
         row = -1
@@ -142,13 +149,13 @@ Page {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        if (page.row >= 0) {
+                        var row = Math.floor(split.toDocument(mouse.y) / page.cellHeight)
+                        var column = Math.floor(mouse.x / page.cellWidth)
+                        if (row === page.row && column === page.column) {
                             page.drop()
                             return
                         }
-                        page.row = Math.floor(split.toDocument(mouse.y) / page.cellHeight)
-                        page.column = Math.floor(mouse.x / page.cellWidth)
-                        motion.openAt((page.row + 1) * page.cellHeight)
+                        page.pick(row, column)
                     }
                 }
                 Rectangle {
@@ -201,9 +208,8 @@ Page {
                 sideways.contentX = (round % 6) * 370 * page.unit
                 grid.contentY = (round % 5) * 260 * page.unit
             } else if (step === 1) {
-                page.column = Math.floor(sideways.contentX / page.cellWidth) + 1
-                page.row = Math.floor((grid.contentY + grid.height * [0.3, 0.55, 0.85][round % 3]) / page.cellHeight)
-                motion.openAt((page.row + 1) * page.cellHeight)
+                page.pick(Math.floor((grid.contentY + grid.height * [0.3, 0.55, 0.85][round % 3]) / page.cellHeight),
+                          Math.floor(sideways.contentX / page.cellWidth) + 1)
             } else {
                 page.drop()
             }

@@ -6,6 +6,7 @@ MouseArea {
     id: handle
 
     property Item space
+    property bool above
     readonly property bool held: pressed
     signal movedTo(real px, real py)
 
@@ -14,17 +15,18 @@ MouseArea {
     preventStealing: true
     onPositionChanged: {
         var point = mapToItem(space, mouse.x, mouse.y)
-        movedTo(point.x, point.y - height * 0.7)
+        movedTo(point.x, point.y + height * (above ? 0.7 : -0.7))
     }
 
     Rectangle {
+        y: handle.above ? handle.height - height : 0
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(2, Theme.paddingSmall / 4)
         height: Theme.paddingMedium
         color: Theme.highlightDimmerColor
     }
     Rectangle {
-        y: Theme.paddingMedium
+        y: handle.above ? handle.height - Theme.paddingMedium - height : Theme.paddingMedium
         anchors.horizontalCenter: parent.horizontalCenter
         width: Theme.paddingLarge
         height: width

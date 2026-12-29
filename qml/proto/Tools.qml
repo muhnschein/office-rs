@@ -5,7 +5,11 @@ import Sailfish.Silica 1.0
 Column {
     id: tools
 
+    height: Theme.itemSizeMedium + 2 * Theme.itemSizeSmall
+
     Row {
+        height: Theme.itemSizeMedium
+
         Repeater {
             model: [
                 { icon: "icon-m-clipboard", text: "Cut" },
@@ -22,6 +26,8 @@ Column {
         }
     }
     Row {
+        height: Theme.itemSizeSmall
+
         Repeater {
             model: ["B", "I", "U", "Colour", "List"]
 
@@ -43,6 +49,8 @@ Column {
         }
     }
     Row {
+        height: Theme.itemSizeSmall
+
         Repeater {
             model: [["Style", "Body text"], ["Size", "11"], ["Font", "Calibri"]]
 

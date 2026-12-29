@@ -139,9 +139,10 @@ Page {
                 readonly property var at: page.first < 0 ? null : page.box(page.first)
 
                 space: split
+                above: true
                 visible: !!at
                 x: at ? at.x - width / 2 : 0
-                y: at ? at.y + at.height : 0
+                y: at ? at.y - height : 0
                 onMovedTo: page.select(Math.min(page.nearest(px, py), page.last), page.last)
             }
             Handle {

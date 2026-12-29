@@ -14,11 +14,23 @@ Item {
     property real reserved
     property int length: 200
     property string phase
+    property real next: -1
 
     function openAt(cut) {
+        if (open && Math.abs(cut - split.cut) < 1)
+            return
+        if (split.gap > 0) {
+            next = cut
+            if (open)
+                shut(cut > split.cut)
+            return
+        }
+        begin(cut)
+    }
+
+    function begin(cut) {
         console.log("PROTO begin open " + label)
-        animation.stop()
-        split.gap = 0
+        next = -1
         split.cut = cut
         split.prepared = true
         gap.wanted = true
@@ -29,16 +41,22 @@ Item {
     }
 
     function close() {
-        if (!open)
-            return
+        next = -1
+        if (open)
+            shut(false)
+    }
+
+    function shut(keepBelow) {
         open = false
         console.log("PROTO begin close " + label)
         var hidden = Math.max(0, Math.min(split.gap, flick.contentY - offset - split.cut))
         var last = Math.max(0, offset + split.fullHeight - flick.height)
-        run("close", 0, Math.min(last, flick.contentY - hidden))
+        var target = flick.contentY - (keepBelow ? split.gap : hidden)
+        run("close", 0, Math.max(0, Math.min(last, target)))
     }
 
     function run(name, gapTo, contentTo) {
+        animation.stop()
         phase = name
         gapAnimation.to = gapTo
         contentAnimation.to = contentTo
@@ -51,10 +69,12 @@ Item {
         onStarted: console.log("PROTO start " + motion.phase + " " + motion.label)
         onStopped: {
             console.log("PROTO end " + motion.phase + " " + motion.label)
-            if (!motion.open) {
-                motion.reserved = 0
-                motion.gap.wanted = false
-            }
+            if (motion.open || motion.split.gap > 0)
+                return
+            motion.reserved = 0
+            motion.gap.wanted = false
+            if (motion.next >= 0)
+                motion.begin(motion.next)
         }
 
         NumberAnimation {

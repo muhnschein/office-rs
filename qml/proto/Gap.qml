@@ -7,6 +7,7 @@ Item {
 
     property bool lateTools
     property bool wanted
+    property string place
     property alias toolsReady: loader.active
     readonly property real paperAbove: Theme.itemSizeExtraSmall * 0.6
     readonly property real paperBelow: Theme.paddingSmall
@@ -42,7 +43,27 @@ Item {
         y: gap.paperAbove
         active: gap.wanted || !gap.lateTools
         sourceComponent: Component {
-            Tools { width: gap.width }
+            Item {
+                width: gap.width
+                height: tools.y + tools.height
+
+                Label {
+                    id: name
+
+                    visible: gap.place.length > 0
+                    x: Theme.horizontalPageMargin
+                    height: visible ? Theme.itemSizeExtraSmall : 0
+                    verticalAlignment: Text.AlignVCenter
+                    color: Theme.highlightColor
+                    text: gap.place
+                }
+                Tools {
+                    id: tools
+
+                    y: name.height
+                    width: gap.width
+                }
+            }
         }
     }
     Rectangle {
