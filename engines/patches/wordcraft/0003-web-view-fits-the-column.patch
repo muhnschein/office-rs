@@ -1,8 +1,86 @@
+diff --git a/crates/layout/src/boxes.rs b/crates/layout/src/boxes.rs
+index 0f7abbc..933c528 100644
+--- a/crates/layout/src/boxes.rs
++++ b/crates/layout/src/boxes.rs
+@@ -1,7 +1,7 @@
+ use super::ctx::{Ctx, Joining, page_anchored};
+ use super::floats::{
+     AnchoredFloat, AreaKind, ObjFrame, ObjectPlacement, WrapArea, align_in, drawing_wrap, drawn_size, float_rect, floating, left_out_objects,
+-    place_objects, rel_exclusions, wrap_area,
++    place_objects, rel_exclusions, web_place, wrap_area,
+ };
+ use super::flow::again;
+ use super::page::{PageFrame, margin_y};
+@@ -9,7 +9,7 @@ use super::placed::Placed;
+ use super::table_flow::below;
+ use super::{
+     Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
+-    Wrap, WrapText, display, para, table,
++    ViewMode, Wrap, WrapText, display, para, table,
+ };
+ use wordcraft_doc::props::Rgb;
+ 
+@@ -410,6 +410,12 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
+                     // Only paragraph-relative placement excludes space-before. Line anchors
+                     // and frameless page/margin fallbacks retain the text-top origin.
+                     let float_y = if float.v_rel == Anchor::Paragraph { para_top } else { y };
++                    if ctx.opts.view == ViewMode::Web {
++                        let (r, area) = web_place(ctx, o, (0.0, width), y, (w, h), float, &excl);
++                        excl.extend(area);
++                        floats.insert(oi, AnchoredFloat::new(r));
++                        continue;
++                    }
+                     let mut r = float_rect(frame, (0.0, width), float_y, w, h, float);
+                     // Only move an offset-positioned float when its box crosses the outer
+                     // cell edge. Cell text margins and wrap distances do not move the object.
 diff --git a/crates/layout/src/ctx.rs b/crates/layout/src/ctx.rs
-index f6669de..06266d5 100644
+index f6669de..78cc996 100644
 --- a/crates/layout/src/ctx.rs
 +++ b/crates/layout/src/ctx.rs
-@@ -588,10 +588,10 @@ impl Ctx<'_> {
+@@ -349,7 +349,7 @@ impl Ctx<'_> {
+         space_before: f32,
+         label: Option<(String, Level)>,
+     ) -> Arc<ParaLayout> {
+-        let fitted = self.fitted_boxes(p);
++        let fitted = self.fitted_boxes(p, width);
+         let (key, eq_number) = self.para_key(p, width, table, WrapAreas { exclusions, space_before }, label.as_ref(), &fitted);
+         self.cache.used.insert(key.clone());
+         if let Some(pl) = self.cache.paras.get(&key) {
+@@ -430,7 +430,7 @@ impl Ctx<'_> {
+         label: Option<(String, Level)>,
+         measure: impl FnOnce(&ParaLayout) -> (f32, f32),
+     ) -> (f32, f32) {
+-        let fitted = self.fitted_boxes(p);
++        let fitted = self.fitted_boxes(p, width);
+         let (key, eq_number) = self.para_key(p, width, table, WrapAreas { exclusions: &[], space_before: 0.0 }, label.as_ref(), &fitted);
+         self.cache.used.insert(key.clone());
+         if let Some(m) = self.cache.measures.get(&key) {
+@@ -459,13 +459,22 @@ impl Ctx<'_> {
+ 
+     /// The heights of `p`'s inline text boxes that resize to fit their text, by object index
+     /// ([`para::ParaEnv::fitted`]).
+-    fn fitted_boxes(&mut self, p: &Paragraph) -> Vec<(usize, f32)> {
++    fn fitted_boxes(&mut self, p: &Paragraph, width: f32) -> Vec<(usize, f32)> {
+         let mut out = Vec::new();
+         for (k, o) in p.objects.iter().enumerate() {
+-            let InlineObject::Shape { story: Some(id), w, float, .. } = o else { continue };
++            let InlineObject::Shape { story: Some(id), w, h, float, .. } = o else { continue };
+             if float.wrap != Wrap::Inline || float.rot != 0.0 {
+                 continue;
+             }
++            // Narrowed to the column in the web view, the box keeps the room its text needs. Its
++            // height is given before the narrowing, which scales it.
++            let rp = self.doc.styles.resolve_para(&p.props);
++            let room = (width - rp.indent_left.max(0.0) - rp.indent_right.max(0.0)).max(18.0);
++            if self.opts.view == ViewMode::Web && *w > room {
++                let grow = *w / room;
++                out.push((k, self.fitted_height(*id, room).unwrap_or(*h * grow) * grow));
++                continue;
++            }
+             if let Some(h) = self.fitted_height(*id, *w) {
+                 out.push((k, h));
+             }
+@@ -588,10 +597,10 @@ impl Ctx<'_> {
          }
      }
  
@@ -15,30 +93,82 @@ index f6669de..06266d5 100644
      }
  }
  
+@@ -681,12 +690,12 @@ mod tests {
+             header_repeats: 0,
+         };
+ 
+-        ctx.fitted_boxes(&p);
++        ctx.fitted_boxes(&p, 400.0);
+         assert_eq!(ctx.fitted.len(), 1);
+         ctx.fields.page_format = wordcraft_doc::section::NumFormat::CardinalText;
+-        ctx.fitted_boxes(&p);
++        ctx.fitted_boxes(&p, 400.0);
+         assert_eq!(ctx.fitted.len(), 2, "the same box with a different PAGE format needs its own height");
+-        ctx.fitted_boxes(&p);
++        ctx.fitted_boxes(&p, 400.0);
+         assert_eq!(ctx.fitted.len(), 2, "matching field context reuses the fitted height");
+     }
+ }
 diff --git a/crates/layout/src/floats.rs b/crates/layout/src/floats.rs
-index 25ac11e..c901255 100644
+index 25ac11e..f030f47 100644
 --- a/crates/layout/src/floats.rs
 +++ b/crates/layout/src/floats.rs
-@@ -101,6 +101,18 @@ pub(crate) fn float_rect(frame: Option<PageFrame>, col: (f32, f32), y0: f32, w:
+@@ -101,6 +101,54 @@ pub(crate) fn float_rect(frame: Option<PageFrame>, col: (f32, f32), y0: f32, w:
      Rect::new(align_in(hx, float.x, w, h_align), align_in(vy, float.y, h, v_align), w, h)
  }
  
-+/// Where the web view puts a floating object of `size` anchored in a paragraph starting at `y0`:
-+/// there is no paper to place it on, so it stays at or below its paragraph, inside the column `col`
-+/// and no wider than it.
-+fn web_rect(col: (f32, f32), y0: f32, (w, h): (f32, f32), float: &Float) -> Rect {
-+    let k = if w > col.1 && w > 0.0 { col.1 / w } else { 1.0 };
-+    let (w, h) = (w * k, h * k);
++/// Where the web view puts floating object `o` of `size`, anchored in a paragraph starting at `y0`,
++/// and the area text keeps clear of. There is no paper to place it on: it stays at or below its
++/// paragraph, inside the column `col` and no wider than it, below the areas already `taken`.
++/// Unless it lies behind the text or is a mere shape, text gives way to it, as it may have moved.
++pub(crate) fn web_place(
++    ctx: &mut Ctx,
++    o: &InlineObject,
++    col: (f32, f32),
++    y0: f32,
++    (w, h): (f32, f32),
++    float: &Float,
++    taken: &[WrapArea],
++) -> (Rect, Option<WrapArea>) {
++    let spin = float.spin();
++    let wide = spin.extent(w, h).0;
++    let (mut w, mut h) = (w, h);
++    if wide > col.1 && wide > 0.0 {
++        let k = col.1 / wide;
++        w *= k;
++        // Text doesn't shrink with its box: what the box loses across it gets down.
++        h = if o.text_box().is_some() { ctx.float_height(o, w, h / k) } else { h * k };
++    }
 +    let by_text = matches!(float.v_rel, Anchor::Column | Anchor::Paragraph);
-+    let x = align_in(col, float.x, w, float.h_align).clamp(col.0, (col.0 + col.1 - w).max(col.0));
 +    let y = y0 + if by_text { wordcraft_geom::finite(float.y).clamp(0.0, 31_680.0) } else { 0.0 };
-+    Rect::new(x, y, w, h)
++    let mut b = spin.bounds(Rect::new(align_in(col, float.x, w, float.h_align), y, w, h));
++    b.x = b.x.clamp(col.0, (col.0 + col.1 - b.w).max(col.0));
++    b.y = b.y.max(y0);
++    let blocks = float.wrap != Wrap::BehindText && (o.text_box().is_some() || !matches!(o, InlineObject::Shape { .. }));
++    if blocks {
++        let mut areas: Vec<Rect> = taken.iter().map(|a| a.0).filter(|a| a.bottom() > b.y).collect();
++        areas.sort_by(|a, b| a.y.total_cmp(&b.y));
++        for area in areas {
++            if area.intersects(&b) {
++                b.y = area.bottom();
++            }
++        }
++    }
++    let r = Rect::new(b.x + (b.w - w) / 2.0, b.y + (b.h - h) / 2.0, w, h);
++    let wrap = if blocks && float.wrap == Wrap::InFrontOfText {
++        Cow::Owned(Float { wrap: Wrap::TopAndBottom, ..float.clone() })
++    } else {
++        drawing_wrap(ctx.doc, float)
++    };
++    let outline = ctx.wrap_outline(o, (r.w, r.h));
++    let area = wrap_area(r, &wrap, outline.as_deref().map(Vec::as_slice));
++    (r, area)
 +}
 +
  /// The size of an object `w` by `h` on the page `f`: a width or height given as a share of the page
  /// or a margin (`wp14:sizeRelH`, `wp14:sizeRelV`) is that share of it, any other its own. As
  /// measured in Word for Windows (#6770): the page's width or height, the text area's (the page less
-@@ -591,7 +603,7 @@ fn anchor_floats_but(
+@@ -591,7 +639,7 @@ fn anchor_floats_but(
      let (col_x, width) = (pb.col_x(), pb.col_w());
      let mut rects = HashMap::new();
      let mut areas = HashMap::new();
@@ -47,26 +177,55 @@ index 25ac11e..c901255 100644
          // (A mark from a page before may be short of the areas this page started with.)
          pb.excl.truncate(excl_mark.max(pb.seeded));
          let page = pb.pages.len().saturating_sub(1);
-@@ -614,10 +626,17 @@ fn anchor_floats_but(
-             }
-             let (w, h) = drawn_size(ctx, Some(&frame), o, w, h, float);
-             // Positions relative to the paragraph start above its space before (Word for Windows).
--            let mut r = float_rect(Some(frame), (col_x, width), y0 - before, w, h, float);
-+            let mut r = if pb.web { web_rect((col_x, width), y0, (w, h), float) } else { float_rect(Some(frame), (col_x, width), y0 - before, w, h, float) };
-             let outline = ctx.wrap_outline(o, (r.w, r.h));
+@@ -619,6 +667,9 @@ fn anchor_floats_but(
              let outline = outline.as_deref().map(Vec::as_slice);
--            let wrap = drawing_wrap(ctx.doc, float);
-+            let mut wrap = drawing_wrap(ctx.doc, float);
-+            if pb.web && matches!(o, InlineObject::Image { .. }) {
-+                // Placed for another width, a picture would hide text or another picture here.
-+                if wrap.wrap == Wrap::InFrontOfText {
-+                    wrap = Cow::Owned(Float { wrap: Wrap::TopAndBottom, ..float.clone() });
-+                }
-+                r.y = pb.excl.iter().filter(|a| a.0.intersects(&r)).map(|a| a.0.bottom()).fold(r.y, f32::max);
-+            }
+             let wrap = drawing_wrap(ctx.doc, float);
              let mut area = wrap_area(r, &wrap, outline);
++            if pb.web {
++                (r, area) = web_place(ctx, o, (col_x, width), y0, (w, h), float, &pb.excl);
++            }
              if pb.settle && text_before {
                  let seed = early.and_then(|v| v.iter().find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
+                 (r, area) = settle_early(r, area, seed, top, |r| wrap_area(r, &wrap, outline));
+diff --git a/crates/layout/src/flow.rs b/crates/layout/src/flow.rs
+index 3a7fe02..a0c633f 100644
+--- a/crates/layout/src/flow.rs
++++ b/crates/layout/src/flow.rs
+@@ -515,6 +515,10 @@ impl<'a> Flow<'a> {
+         // Spacing in lines is a line of the section's grid, as the paragraph will be laid out.
+         let rp = ctx.resolve_spaced(&p.props);
+         let space_before = rp.space_before;
++        // One long page never clears the areas passed.
++        if pb.web {
++            pb.excl.retain(|(r, ..)| r.bottom() > pb.y);
++        }
+         let excl_mark = pb.excl.len();
+         let guess = pb.y + space_before;
+         if starts_chain(ctx, p, block) {
+diff --git a/crates/layout/src/pass.rs b/crates/layout/src/pass.rs
+index 13f59e6..dd541f8 100644
+--- a/crates/layout/src/pass.rs
++++ b/crates/layout/src/pass.rs
+@@ -559,13 +559,17 @@ fn finish_pages(pb: PageBuilder, doc: &Document, sections: &[(usize, &SectionPro
+     pages
+ }
+ 
+-/// The web page is one long page as high as its text.
++/// The web page is one long page as high as its text and the objects in it.
+ fn fit_web_page(pages: &mut [Page]) {
+     let Some(p) = pages.first_mut() else { return };
+     let bottom = p
+         .items
+         .iter()
+-        .filter_map(|it| if let Placed::Lines { y, para, l0, l1, .. } = it { item_bottom(*y, para, *l0, *l1) } else { None })
++        .filter_map(|it| match it {
++            Placed::Lines { y, para, l0, l1, .. } => item_bottom(*y, para, *l0, *l1),
++            Placed::Object { rect, spin, .. } => Some(spin.bounds(*rect).bottom()),
++            _ => None,
++        })
+         .fold(0.0f32, f32::max);
+     p.h = bottom + 36.0;
+ }
 diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
 index e03e838..97f222f 100644
 --- a/crates/layout/src/table.rs
@@ -107,3 +266,28 @@ index e03e838..97f222f 100644
          if total > avail { if rtl { avail - total } else { 0.0 } } else { x.clamp(0.0, avail - total) }
      } else {
          x
+diff --git a/crates/layout/src/table_flow.rs b/crates/layout/src/table_flow.rs
+index 44005be..e62a83c 100644
+--- a/crates/layout/src/table_flow.rs
++++ b/crates/layout/src/table_flow.rs
+@@ -386,6 +386,20 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
+     }
+     .unwrap_or_else(|| {
+         let x = pb.col_x() + tl.x;
++        if pb.web {
++            // On one long page nothing below cuts the table: it goes below what it would run into.
++            let height = bound(remaining);
++            while let Some(bottom) = pb
++                .excl
++                .iter()
++                .map(|a| a.0)
++                .filter(|r| r.y < pb.y + height && r.bottom() > pb.y + 0.01 && r.x < x + tl.width && r.right() > x)
++                .map(|r| r.bottom())
++                .reduce(f32::max)
++            {
++                pb.y = bottom;
++            }
++        }
+         below_floats(ctx, pb, x, x + tl.width);
+         (x, f32::INFINITY)
+     });

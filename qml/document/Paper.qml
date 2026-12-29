@@ -14,9 +14,10 @@ Item {
     property real viewY
     property real gapAt
     property real gapSize
-    readonly property bool open: !!document && document.revision > 0
-    readonly property real fullWidth: document && open ? Math.ceil(document.pageWidth(page) * zoom) : 0
-    readonly property real fullHeight: document && open ? Math.ceil(document.pageHeight(page) * zoom) : 0
+    readonly property int revision: document ? document.revision : 0
+    readonly property bool open: revision > 0
+    readonly property real fullWidth: revision > 0 ? Math.ceil(document.pageWidth(page) * zoom) : 0
+    readonly property real fullHeight: revision > 0 ? Math.ceil(document.pageHeight(page) * zoom) : 0
 
     clip: true
 
@@ -36,7 +37,7 @@ Item {
     PageView {
         anchors.fill: parent
         document: paper.open ? paper.document.number : 0
-        revision: paper.open ? paper.document.revision : 0
+        revision: paper.revision
         page: paper.page
         zoom: paper.zoom
         zooming: paper.zooming

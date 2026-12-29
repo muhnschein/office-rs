@@ -14,8 +14,9 @@ Item {
     property var linesBetween
     readonly property real inSight: zoom > 0 ? (upright ? height : width) / zoom : 0
     readonly property real chunk: Math.pow(2, Math.ceil(Math.log(Math.max(1, inSight / 4)) / Math.LN2))
-    readonly property int first: zoom > 0 ? Math.floor(view / zoom / chunk) : 0
-    readonly property int last: zoom > 0 ? Math.ceil((view / zoom + inSight) / chunk) : 0
+    readonly property real paperView: view < gapAt ? view : Math.max(gapAt, view - gapSize)
+    readonly property int first: zoom > 0 ? Math.floor(paperView / zoom / chunk) : 0
+    readonly property int last: zoom > 0 ? Math.ceil((paperView / zoom + inSight) / chunk) : 0
     readonly property var lines: linesBetween && zoom > 0 ? linesBetween(first * chunk, last * chunk) : []
 
     clip: true

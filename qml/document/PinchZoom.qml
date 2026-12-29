@@ -38,6 +38,7 @@ Item {
     }
 
     Fingers {
+        objectName: "fingers"
         anchors.fill: parent
         slack: Theme.startDragDistance
         onBegan: {

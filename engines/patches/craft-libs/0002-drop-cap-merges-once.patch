@@ -1,30 +1,41 @@
+diff --git a/crates/docx/src/read/story.rs b/crates/docx/src/read/story.rs
+index 77046a7..ff9db90 100644
+--- a/crates/docx/src/read/story.rs
++++ b/crates/docx/src/read/story.rs
+@@ -119,6 +119,8 @@ pub struct StoryCtx {
+     pub in_hf: bool,
+     /// Reading a table cell's paragraphs (not a text box inside one).
+     in_cell: bool,
++    /// The last paragraph read took in the drop cap framed before it.
++    cap_merged: bool,
+ }
+ 
+ /// Paragraph content under construction.
 diff --git a/crates/docx/src/read/story/blocks.rs b/crates/docx/src/read/story/blocks.rs
-index 6170b43..76c03c8 100644
+index 6170b43..7e4c2a4 100644
 --- a/crates/docx/src/read/story/blocks.rs
 +++ b/crates/docx/src/read/story/blocks.rs
-@@ -10,12 +10,15 @@ impl Reader<'_> {
-         if depth > crate::xml::MAX_DEPTH {
-             return;
-         }
-+        let mut merged = 0;
+@@ -13,9 +13,13 @@ impl Reader<'_> {
          for e in parent.els() {
              match e.name.as_str() {
                  "w:p" => {
++                    let merged = sc.cap_merged;
                      let p = self.read_para(sc, e, rels, depth);
 -                    // A framed drop-cap paragraph merges into the paragraph it starts.
 -                    if let Some(Block::Para(prev)) = out.last().map(|b| &**b)
++                    sc.cap_merged = false;
 +                    // A framed drop-cap paragraph merges into the paragraph it starts, and only
 +                    // into that one, however short it is.
-+                    if merged != out.len()
++                    if !merged
 +                        && let Some(Block::Para(prev)) = out.last().map(|b| &**b)
                          && prev.props.drop_cap.is_some()
                          && prev.section.is_none()
                          && prev.text.len() <= 16
-@@ -39,6 +42,7 @@ impl Reader<'_> {
+@@ -39,6 +43,7 @@ impl Reader<'_> {
                          first.append(p);
                          first.props = props;
                          out.push(para_block(first));
-+                        merged = out.len();
++                        sc.cap_merged = true;
                          continue;
                      }
                      out.push(para_block(p));

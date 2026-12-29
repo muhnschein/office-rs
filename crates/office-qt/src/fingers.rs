@@ -71,8 +71,8 @@ cpp! {{
             const bool closed = !item->isVisible() || !item->isEnabled();
             QVector<OfficeFinger> fingers;
             for (const QTouchEvent::TouchPoint &point : event->touchPoints()) {
-                const QPointF at = item->mapFromScene(point.scenePos());
-                const bool outside = closed || !item->contains(item->mapFromScene(point.startScenePos()));
+                const QPointF at = item->mapFromScene(point.pos());
+                const bool outside = closed || !item->contains(item->mapFromScene(point.startPos()));
                 fingers << OfficeFinger{point.id(), at.x(), at.y(), point.state() == Qt::TouchPointReleased, outside};
             }
             const int answer = hear(fingers, false);

@@ -9,12 +9,21 @@ Item {
 
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    property var waiting: ["letter", "budget", "talk", "locked"]
+    readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
+    readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
+    readonly property var pageOf: ({ letter: 0, larger: 0, budget: 1, talk: 2, locked: 3 })
+    property var seen: ({})
+    property var waiting: ["letter", "larger", "budget", "talk", "locked"]
 
     function checkLetter(page, body) {
         var gap = Find.named(body, "gap")
-        body.hold(40 * body.zoom, 40 * body.zoom)
+        var touch = Find.named(body, "touch")
+        var word = 40 * body.zoom
+        touch.press(word, word)
+        touch.hold(word, word + 2 * Theme.startDragDistance)
+        Find.same(gap.copied, "", "words to copy after a slow swipe")
+        touch.press(word, word)
+        touch.hold(word, word)
         Find.same(gap.copied, "The", "word to copy")
         Find.same(body.marks.length, 1, "marks on one word")
         var handle = Find.named(body, "endHandle")
@@ -27,6 +36,65 @@ Item {
         Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
         body.tap(motion.at + 60)
         Find.same(gap.copied, "", "words to copy after dropping them")
+        checkCrossed(body, gap, "startHandle", [40, 40], [60, 200])
+        checkCrossed(body, gap, "endHandle", [60, 200], [40, 40])
+    }
+
+    function checkCrossed(body, gap, name, held, other) {
+        var handle = Find.named(body, name)
+        body.hold(held[0] * body.zoom, held[1] * body.zoom)
+        handle.grabbed()
+        handle.movedTo(other[0] * body.zoom, other[1] * body.zoom)
+        var passage = gap.copied
+        Find.same(passage.indexOf("The allotment in spring\n"), 0, "passage after " + name + " crossed the other one")
+        handle.grabbed()
+        handle.movedTo(held[0] * body.zoom, held[1] * body.zoom)
+        Find.same(gap.copied, passage, "passage after " + name + " was taken back")
+        body.drop()
+    }
+
+    function stretch(body, by, px, py) {
+        var fingers = Find.named(body, "fingers")
+        fingers.began(px, py)
+        fingers.moved(by, px, py)
+        return fingers
+    }
+
+    function near(found, wanted, what) {
+        Find.same(Math.abs(found - wanted) <= 1, true, what + " (" + found + ", expected " + wanted + ")")
+    }
+
+    function checkLargerText(page, body) {
+        var flick = Find.named(body, "flick")
+        var gap = Find.named(body, "gap")
+        var motion = Find.named(body, "motion")
+        if (seen.zoom === undefined) {
+            motion.reset()
+            flick.contentY = 400 * body.zoom
+            body.hold(60 * body.zoom, 440 * body.zoom)
+            seen = { zoom: body.zoom, word: gap.copied, y: flick.contentY }
+            Find.same(gap.copied.length > 0, true, "word held before the pinch")
+            var fingers = stretch(body, 1.5, 100, 200)
+            near(body.zoom / seen.zoom * 100, 150, "text size while two fingers are down, in percent")
+            Find.same(page.backNavigation, false, "back swipe during a pinch")
+            Find.same(flick.interactive, false, "scrolling during a pinch")
+            seen.place = body.firstMark.y * body.zoom - flick.contentY
+            fingers.ended()
+            Find.same(body.stretching, true, "large page shown until the text is wrapped anew")
+            return false
+        }
+        if (body.stretching)
+            return false
+        near(body.zoom / seen.zoom * 100, 150, "text size after the pinch, in percent")
+        near(body.pageWidth * body.zoom, page.width, "width of the text wrapped anew")
+        Find.same(flick.contentX, 0, "sideways place after the pinch")
+        Find.same(gap.copied, seen.word, "word held after the pinch")
+        near(motion.at, (body.lastMark.y + body.lastMark.height) * body.zoom + Theme.paddingSmall, "gap below the held word")
+        Find.same(Math.abs(body.firstMark.y * body.zoom - flick.contentY - seen.place) < 40 * body.zoom, true, "held word stays near its place on screen")
+        Find.same(page.backNavigation, true, "back swipe after the pinch")
+        stretch(body, 100, 100, 200).ended()
+        near(body.stretchedZoom, page.width / body.leastPageWidth, "largest text")
+        return true
     }
 
     function checkBudget(page, body) {
@@ -46,11 +114,14 @@ Item {
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
         var sum = (numbers.lines[7].start + 5) * body.zoom
         var touch = Find.named(body, "touch")
-        touch.pressX = x
-        touch.pressY = sum - 2 * Theme.startDragDistance
+        touch.press(x, sum - 2 * Theme.startDragDistance)
         touch.release(x, sum)
         Find.same(gap.place, "B3", "cell held after a swipe that could not scroll")
-        touch.pressY = sum
+        touch.press(x, sum)
+        touch.move(x, sum + 2 * Theme.startDragDistance)
+        touch.release(x, sum)
+        Find.same(gap.place, "B3", "cell held after a swipe out and back")
+        touch.press(x, sum)
         touch.release(x, sum)
         Find.same(gap.content, "=SUM(B3:B7)", "formula in the gap")
         body.hold(x, sum)
@@ -64,6 +135,10 @@ Item {
         body.tap(x, motion.at + 10)
         Find.same(gap.place, "B3", "cell held after a tap on its tools")
         Find.same(!!body.held, true, "cell still held after a tap on its tools")
+        motion.size = 2 * numbers.chunk * numbers.zoom
+        grid.contentY = motion.at + motion.size + 5
+        Find.same(numbers.lines[0].name, "1", "first row number looked up below an open gap")
+        checkLargerSheet(body, grid, motion, numbers)
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
         Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")
@@ -76,14 +151,52 @@ Item {
         Find.same(gap.content, "Square", "heading on the second sheet")
     }
 
+    function checkLargerSheet(body, grid, motion, numbers) {
+        var zoom = body.zoom
+        var at = motion.cut
+        grid.contentX = 0
+        grid.contentY = 0
+        var size = motion.size
+        var fingers = stretch(body, 2, numbers.width + 100, 100)
+        near(body.zoom, zoom * 2, "sheet zoom")
+        near(motion.at, at * zoom * 2, "gap at its row in the larger sheet")
+        Find.same(motion.size, size, "height of the gap in the larger sheet")
+        near(grid.contentX, 100, "sideways place that keeps the cell under the fingers")
+        fingers.moved(0.01, numbers.width + 100, 100)
+        near(body.zoom * 100, body.plainZoom * 40, "smallest sheet, in percent")
+        Find.same(numbers.lines[0].name, "1", "first row number of the smallest sheet")
+        fingers.moved(1, numbers.width + 100, 100)
+        fingers.ended()
+        near(body.zoom, zoom, "sheet zoom taken back")
+    }
+
     function checkTalk(page, body) {
         Find.same(body.count, 3, "slides in the list")
-        Find.same(body.headerItem.description, "3 slides", "slides in the header")
+        Find.same(Find.named(body, "header").description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")
         Find.same(slide.height, slide.fullHeight, "drawn part of a slide in full sight")
-        body.contentY = 50
+        var flick = Find.named(body, "flick")
+        var above = body.top(0)
+        flick.contentY = above + 50
         Find.same(slide.y + " " + slide.viewY + " " + (slide.fullHeight - slide.height), "50 50 50", "drawn part of a slide half out of sight")
+        flick.contentY = 0
+        var fingers = stretch(body, 3, 100, above + 50)
+        near(body.zoom, body.fit * 3, "zoom of larger slides")
+        Find.same(flick.contentX + " " + flick.contentY, "200 100", "place that keeps the slide under the fingers")
+        near(slide.fullWidth, page.width * 3, "width of a larger slide")
+        fingers.moved(0.1, 100, above + 50)
+        fingers.ended()
+        Find.same(body.enlarged, 1, "smallest slides fill the width")
+        Find.same(flick.contentX + " " + flick.contentWidth, "0 " + page.width, "nothing beside the smallest slides")
+        for (var place = 0; place <= flick.contentHeight - flick.height; place += 150) {
+            flick.contentY = place
+            var first = body.at(place)
+            var shown = []
+            for (var i = 0; i < body.atOnce; ++i)
+                shown.push(body.first + i)
+            Find.same(shown.indexOf(first) >= 0, true, "slide " + first + " is there at " + place)
+        }
     }
 
     function checkLocked(page, body) {
@@ -94,11 +207,12 @@ Item {
 
     function look() {
         waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(["letter", "budget", "talk", "locked"].indexOf(name)).item
+            var page = pages.itemAt(pageOf[name]).item
             if (!page || !page.ready && !page.failed)
                 return true
-            checks[name](page, Find.named(page, "body").item)
-            return false
+            if (name === "larger" && waiting.indexOf("letter") >= 0)
+                return true
+            return checks[name](page, Find.named(page, "body").item) === false
         })
         reachedEnd = waiting.length === 0
     }
@@ -106,7 +220,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
+        model: root.files
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {
