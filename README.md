@@ -10,8 +10,11 @@ presentations, built on [wordcraft](https://github.com/storytold/wordcraft),
 spectrum, a whole range of colours or things.
 
 Work has just started. The app opens .docx, .xlsx and .pptx files for reading,
-and you can copy words and cells from them. The start page lists the files you
-opened last and takes you back to where you left them. Editing comes next.
+and you can copy words from texts and cells from spreadsheets. The start page
+lists the files you opened last and takes you back to where you left them.
+Editing comes next.
+
+It works offline and collects nothing about you: see [PRIVACY.md](PRIVACY.md).
 
 To build it or help, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

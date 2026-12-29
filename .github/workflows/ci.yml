@@ -86,7 +86,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +109,69 @@ jobs:
           path: RPMS/harbour-kirjo-*.rpm
       - name: Harbour validator, installability, QML on the target
         run: make check-rpm
+      - name: Tool that opens the real files on a phone
+        if: github.event_name == 'workflow_dispatch'
+        run: make realfiles-phone
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: realfiles-aarch64
+          path: prebuilt/realfiles
+          if-no-files-found: error
+
+  rebuild:
+    name: RPM rebuild from a fresh clone
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cross-build tools (i386 C library for the SDK compiler)
+        run: ./tools/ci/apt-install.sh --no-install-recommends libc6-i386
+      - name: Rebuild
+        env:
+          TZ: Pacific/Chatham
+        run: |
+          umask 0002
+          CARGO_HOME="$RUNNER_TEMP/cargo" REBUILD_REPO="$GITHUB_WORKSPACE" \
+            ./tools/rebuild-rpm.sh --ref "$GITHUB_SHA" "$RUNNER_TEMP/rebuilt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rebuilt-harbour-kirjo
+          path: ${{ runner.temp }}/rebuilt/*.rpm
+          if-no-files-found: error
+
+  reproducible:
+    name: RPM rebuilds byte for byte
+    needs: [rpm, rebuild]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: harbour-kirjo-aarch64
+          path: ${{ runner.temp }}/rpms
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rebuilt-harbour-kirjo
+          path: ${{ runner.temp }}/rebuilt
+      - name: Compare
+        run: ./tools/verify-rpm.sh --rebuilt "$RUNNER_TEMP/rebuilt" "$RUNNER_TEMP"/rpms/*.rpm
+
+  changelog:
+    name: Changelog fragments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make changelog-check
 
   zizmor:
     name: Workflow audit (zizmor, offline)
@@ -142,7 +205,7 @@ jobs:
   passed:
     name: CI passed
     if: always()
-    needs: [changes, check, mutation, rpm, zizmor, supply-chain]
+    needs: [changes, check, mutation, rpm, changelog, rebuild, reproducible, zizmor, supply-chain]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -151,5 +214,5 @@ jobs:
           persist-credentials: false
       - env:
           NEEDS: ${{ toJSON(needs) }}
-          MAY_SKIP: ${{ needs.changes.outputs.code == 'false' && 'check mutation rpm' || github.event_name != 'pull_request' && 'mutation' || '' }}
+          MAY_SKIP: ${{ needs.changes.outputs.code == 'false' && 'check mutation rpm rebuild reproducible' || github.event_name == 'workflow_dispatch' && 'mutation' || github.event_name == 'push' && 'mutation rebuild reproducible' || 'rebuild reproducible' }}
         run: ./tools/ci/passed.sh

@@ -1,0 +1,28 @@
+# Privacy
+
+Kirjo collects nothing about you and sends nothing anywhere. It doesn't
+ask for permission to use the internet, so Sailfish OS keeps it offline.
+
+- **Your documents** stay on your phone. The app can reach the Documents and
+  Downloads folders, memory cards and USB drives. It opens the files you pick
+  and doesn't change them.
+- **Recent files:** the app remembers the last 50 files you opened. For each it
+  keeps the name and folder, when you opened it, the size and date of the file,
+  the place where you stopped, with the heading or sheet name there, and a
+  picture of that page. This stays in the app's own folder on the phone. An
+  entry stays when the file itself is deleted. Hold a file to remove it from the
+  list, or pick "Clear list" in the menu; the pictures go with the entries.
+- **Sharing:** a file leaves the app only when you select it and tap Share. You
+  then choose where it goes.
+- **Clipboard:** words and cells you copy go to the phone's clipboard, where
+  other apps can read them until you copy something else.
+- **Links:** the About page links to the source code. Your browser opens it
+  when you tap it, not before.
+- **None of these:** adverts, accounts, usage statistics, crash reports.
+
+Jolla's own [privacy policy](https://jolla.com/privacy-policy/) covers what the
+Jolla Store and Sailfish OS record.
+
+This page describes the current version and changes with the app. Questions are
+welcome as an [issue](https://github.com/muhnschein/office-rs/issues); issues
+are public, so please leave out anything private.
