@@ -370,3 +370,62 @@ fn cells_that_move_up_with_a_look_the_engine_cannot_tell_apart_are_named() {
     });
     assert_eq!(lost(&saved), vec![(Kind::Formatting, 1)]);
 }
+
+fn note_links(all: &[&str]) -> String {
+    let own = |at: &&str| format!("<hyperlink ref=\"{at}\" display=\"note\"/>");
+    format!(
+        "<hyperlinks>{}</hyperlinks>",
+        all.iter().map(own).collect::<String>()
+    )
+}
+
+fn after_a_new_row(after: &str) -> (String, Saved) {
+    let engine = Engine::default().cutting("<hyperlinks>", "</hyperlinks>");
+    let engine = engine.cutting("<sortState", "</sortState>");
+    let saved = engine.save(&book(&rows(THREE), after), |parts| {
+        put(parts, SHEET1, &sheet(&rows(SECOND_ADDED), ""))
+    });
+    assert_eq!(saved.how, How::Woven);
+    (sheet_of(&saved), saved)
+}
+
+#[test]
+fn a_link_without_a_target_whose_cell_moved_goes_and_is_named() {
+    let (got, saved) = after_a_new_row(&note_links(&["A1", "B3"]));
+    assert_eq!(got, sheet(&rows(SECOND_ADDED), &note_links(&["A1"])));
+    assert_eq!(lost(&saved), vec![(Kind::Links, 1)]);
+}
+
+#[test]
+fn the_last_link_left_behind_takes_its_list_along() {
+    let (got, _) = after_a_new_row(&note_links(&["B3"]));
+    assert_eq!(got, sheet(&rows(SECOND_ADDED), ""));
+}
+
+#[test]
+fn a_sort_order_goes_when_one_of_its_places_moved() {
+    let sorted =
+        |at: &str, by: &str| format!("<sortState ref=\"{at}\"><sortCondition ref=\"{by}\"/></sortState>");
+    let kept = |after: &str| after_a_new_row(after).0.contains("<sortState");
+    assert!(kept(&sorted("A1:B1", "B1")));
+    assert!(!kept(&sorted("A1:B3", "B1")));
+    assert!(!kept(&sorted("A1:B1", "B1:B3")));
+}
+
+#[test]
+fn places_without_rows_stay_when_nothing_moved() {
+    let links = note_links(&["B:B"]);
+    let engine = Engine::default().cutting("<hyperlinks>", "</hyperlinks>");
+    let edit = |parts: &mut Parts| swap(parts, SHEET1, "<v>7</v>", "<v>8</v>");
+    weaves(&engine, &book(&rows(THREE), &links), edit, edit);
+}
+
+#[test]
+fn a_link_and_a_sort_order_the_engine_moved_itself_stay() {
+    let after = |at: &str| {
+        let sorted = format!("<sortState ref=\"A1:{at}\"><sortCondition ref=\"{at}\"/></sortState>");
+        format!("{sorted}{}", note_links(&[at]))
+    };
+    let edit = |parts: &mut Parts| put(parts, SHEET1, &sheet(&rows(SECOND_ADDED), &after("B4")));
+    weaves(&Engine::default(), &book(&rows(THREE), &after("B3")), edit, edit);
+}

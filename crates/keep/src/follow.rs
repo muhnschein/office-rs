@@ -185,9 +185,13 @@ pub struct SheetAfter {
 impl SheetAfter {
     pub fn of(o: &Tree, b: (&Tree, &dyn Meaning), n: (&Tree, &dyn Meaning)) -> SheetAfter {
         let place = |p: Placed| n.0.leaf_text(p.at);
+        let own = |id: Id| Some(n.0.get(id, "ref")?.into_owned());
+        let linked = (0..n.0.len())
+            .filter(|id| matches!(n.0.local(*id), "hyperlink" | "sortState" | "sortCondition"))
+            .filter_map(own);
         SheetAfter {
             paired: main_rules(o).into_keys().collect(),
-            known: placed(n.0).into_iter().map(place).collect(),
+            known: placed(n.0).into_iter().map(place).chain(linked).collect(),
             ranks: priorities(n.0).into_iter().map(|(_, rank)| rank).collect(),
             steady: steady(b, n),
         }
@@ -196,7 +200,25 @@ impl SheetAfter {
     pub fn settle(&self, new: Tree) -> Result<Tree, Error> {
         let mut edits = self.newer_rules(&new);
         edits.extend(self.ranked_rules(&new));
+        if self.steady.moves() {
+            edits.extend(self.left_behind(&new));
+        }
         mended(new, edits)
+    }
+
+    fn left_behind(&self, new: &Tree) -> Edits {
+        let refs = |id: Id| new.below(id).filter_map(|k| new.get(k, "ref"));
+        let stays = |id: &Id| refs(*id).all(|at| self.known.contains(&*at) || self.steady.holds(&at));
+        let links = new.kid(ROOT, "hyperlinks");
+        let own: Vec<Id> = links.into_iter().flat_map(|k| new.kids(k)).collect();
+        let sorts = (0..new.len()).filter(|id| new.local(*id) == "sortState");
+        let mut gone: Vec<Id> = own.iter().copied().filter(|id| !stays(id)).collect();
+        if gone.len() == own.len() {
+            gone = links.into_iter().collect();
+        }
+        gone.extend(sorts.filter(|id| !stays(id)));
+        let all = gone.into_iter().map(|id| (new.whole(id), String::new()));
+        all.collect()
     }
 
     fn newer_rules(&self, new: &Tree) -> Edits {
