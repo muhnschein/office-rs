@@ -1,0 +1,67 @@
+name: Engine test package
+on:
+  push:
+    branches:
+      - claude/project-thread-poh2yi
+    paths:
+      - spike/**
+      - .github/workflows/spike.yml
+permissions:
+  contents: read
+concurrency:
+  group: spike-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  SDK_IMAGE: mirror.gcr.io/coderus/sailfishos-platform-sdk-aarch64:5.2.0.15@sha256:e5f7596d14502746b308c3dde36f65fc25d7f76c45a01acaed56a1f55b76f592
+  TARGET: SailfishOS-5.2.0.15-aarch64
+jobs:
+  package:
+    name: Package (${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [small, release]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: SDK scripts
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: muhnschein/lautta
+          ref: b26c5bf710b94226aef636a29fa860ba5d749007
+          path: lautta
+          persist-credentials: false
+      - name: Test documents
+        run: |
+          pip install --quiet python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 pillow==12.0.0
+          mkdir -p spike/samples
+          cd spike && python3 make-samples.py
+      - name: Lift the SDK
+        run: ./lautta/tools/ci/lift-sdk.sh "$SDK_IMAGE" "$TARGET" "$RUNNER_TEMP/sdk"
+      - name: Build
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          rustup target add aarch64-unknown-linux-gnu --toolchain 1.95.0 || rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-linux-gnu
+          ./spike/align.sh "$RUNNER_TEMP/aligned"
+          "$RUNNER_TEMP/aligned/spike/cross.sh" "$RUNNER_TEMP/sdk" --features sailfish
+          mkdir -p spike/prebuilt
+          cp "$RUNNER_TEMP/aligned/spike/target/aarch64-unknown-linux-gnu/$PROFILE/harbour-officespike" spike/prebuilt/
+          "$RUNNER_TEMP/sdk/bin/aarch64-meego-linux-gnu-gcc" --version | head -1
+          LD_LIBRARY_PATH="$RUNNER_TEMP/sdk/hostlib" "$RUNNER_TEMP/sdk/cross/bin/aarch64-meego-linux-gnu-strip" spike/prebuilt/harbour-officespike
+          ls -l spike/prebuilt
+      - name: Package
+        run: |
+          chmod -R a+rwX spike
+          docker run --rm -v "$PWD/spike:/home/mersdk/src" -w /home/mersdk/src "$SDK_IMAGE" mb2 -t "$TARGET" build
+          sha256sum spike/RPMS/*.rpm spike/prebuilt/harbour-officespike | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbour-officespike-${{ matrix.profile }}
+          path: spike/RPMS/*.rpm
+          retention-days: 14
+          if-no-files-found: error
