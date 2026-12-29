@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use crate::book::{book_part, main_part, Book, Looks};
 use crate::cells::{numbered, settled, unshared, Changed};
+use crate::charts::{followed, is_chart};
 use crate::follow::{relocated, sheets, After, DeckAfter, SheetAfter, WordAfter};
 use crate::ids::{entries, space, twins, Ids, Role, Space, LISTED};
 use crate::order::{SHEET, WORD};
@@ -45,6 +46,10 @@ impl Refs for Carrier<'_, '_, '_> {
 
     fn text(&mut self, n: &Tree, id: Id) -> Result<Option<String>, Error> {
         self.book.as_mut().map_or(Ok(None), |book| book.text(n, id))
+    }
+
+    fn home(&self, n: &Tree, cell: Id) -> Option<String> {
+        Some(self.book.as_ref()?.home(n, cell)?.to_string())
     }
 
     fn learn(&mut self, o: &Tree, o_id: Id, b: &Tree, b_id: Id) {
@@ -148,12 +153,29 @@ impl Job<'_, '_> {
         let Some(o_part) = self.parts.original(b_part) else {
             return Ok(false);
         };
+        if !same && self.follow_chart(&o_part, b_part, n_part)? {
+            return Ok(true);
+        }
         let written = !same && self.write(&o_part, b_part, n_part)?;
         if !written && linked {
             return Ok(false);
         }
         self.add_rels(&o_part, n_part, b_part, &pairs)?;
         self.drop_rels(&o_part, b_part, &pairs)?;
+        Ok(true)
+    }
+
+    fn follow_chart(&mut self, o_part: &str, b_part: &str, n_part: &str) -> Result<bool, Error> {
+        let (o, b, n) = (self.parts.o, self.parts.b, self.parts.n);
+        if !is_chart(n, n_part) || o.print(o_part) != b.print(b_part) {
+            return Ok(false);
+        }
+        let old = o.tree(o_part)?;
+        let Some(edits) = followed(&old, &n.tree(n_part)?) else {
+            return Ok(false);
+        };
+        let new = splice(old.src(), edits)?.into_bytes();
+        self.parts.changes.parts.insert(o_part.to_string(), new);
         Ok(true)
     }
 
@@ -235,7 +257,7 @@ impl Job<'_, '_> {
         let sheet = n.name_key(ROOT) == hash_of((hash_of(SHEET), "worksheet"));
         self.ids.enter(&o, &n);
         if let Some(book) = self.book.as_mut().filter(|_| sheet) {
-            book.enter(&o, &b);
+            book.enter(&o, &b, self.how != How::PartsReplaced);
         }
         let looks = self.looks.clone();
         let twins = self.parts.b_of_n.clone();

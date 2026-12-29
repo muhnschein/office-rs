@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use std::collections::HashMap;
+
+use crate::book::Looks;
+use crate::package::Package;
+use crate::parts::RELATIONSHIPS;
+use crate::xml::{hash_of, Id, Tree, ROOT};
+
+struct Tab {
+    link: usize,
+    part: String,
+    name: String,
+    number: String,
+}
+
+pub struct Tabs {
+    pub ours: Vec<usize>,
+    pub theirs: Vec<usize>,
+    pub pairs: Vec<(usize, usize)>,
+}
+
+fn listed(package: &Package, book: &str) -> Vec<Tab> {
+    let (Ok(tree), rels) = (package.tree(book), package.rels(book)) else {
+        return Vec::new();
+    };
+    let read = |id: Id| {
+        let link = |a: &&_| tree.attr_key(a).0 == hash_of(RELATIONSHIPS);
+        let wanted = tree.attr_value(tree.attrs(id).iter().find(link)?);
+        let link = rels.iter().position(|r| r.id == wanted)?;
+        Some(Tab {
+            link,
+            part: rels[link].part.clone()?,
+            name: tree.get(id, "name")?.into_owned(),
+            number: tree.get(id, "sheetId")?.into_owned(),
+        })
+    };
+    let list = tree.kid(ROOT, "sheets").into_iter();
+    list.flat_map(|list| tree.kids(list)).filter_map(read).collect()
+}
+
+fn contents(tree: &Tree, looks: &Looks) -> HashMap<u64, usize> {
+    let mut out = HashMap::new();
+    for value in (0..tree.len()).filter_map(|id| looks.value(tree, id)) {
+        *out.entry(value).or_default() += 1;
+    }
+    out
+}
+
+fn alike(old: &HashMap<u64, usize>, new: &HashMap<u64, usize>) -> bool {
+    let left = |(key, count): (&u64, &usize)| new.get(key).map_or(0, |other| *count.min(other));
+    let shared: usize = old.iter().map(left).sum();
+    shared * 2 >= old.values().sum()
+}
+
+fn matched(ours: &[Tab], theirs: &[Tab], alike: impl Fn(&Tab, &Tab) -> bool) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for wanted in [(true, true), (true, false), (false, true)] {
+        let agree = |a: &Tab, b: &Tab| (a.name == b.name, a.number == b.number) == wanted;
+        for new in theirs {
+            let free = |old: &&Tab| !out.iter().any(|(i, j)| *i == old.link || *j == new.link);
+            let fits = |old: &&Tab| agree(old, new) && (wanted == (true, true) || alike(old, new));
+            let old = ours.iter().filter(free).find(fits);
+            out.extend(old.map(|old| (old.link, new.link)));
+        }
+    }
+    out
+}
+
+pub fn tabs(ours: (&Package, &str), theirs: (&Package, &str)) -> Option<Tabs> {
+    let is_book = |(package, part): (&Package, &str)| package.rels(part).iter().any(|r| r.is("worksheet"));
+    if !is_book(ours) || !is_book(theirs) {
+        return None;
+    }
+    let (old, new) = (listed(ours.0, ours.1), listed(theirs.0, theirs.1));
+    let read = |package: &Package, tab: &Tab| {
+        let (tree, looks) = (package.tree(&tab.part).ok()?, Looks::of(package).ok()?);
+        Some(contents(&tree, &looks))
+    };
+    let alike = |a: &Tab, b: &Tab| {
+        let both = read(ours.0, a).zip(read(theirs.0, b));
+        both.is_some_and(|(a, b)| alike(&a, &b))
+    };
+    Some(Tabs {
+        pairs: matched(&old, &new, alike),
+        ours: old.into_iter().map(|t| t.link).collect(),
+        theirs: new.into_iter().map(|t| t.link).collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::package::tests::{opened, zipped};
+    use crate::parts::{Parts, RELATIONSHIPS};
+
+    fn links(all: &[(&str, &str)]) -> String {
+        let link = |(at, (kind, target)): (usize, &(&str, &str))| {
+            format!("<Relationship Id=\"r{at}\" Type=\"x/{kind}\" Target=\"/{target}\"/>")
+        };
+        let all: String = all.iter().enumerate().map(link).collect();
+        format!("<Relationships>{all}</Relationships>")
+    }
+
+    fn book(sheets: &[(&str, &str)]) -> Vec<u8> {
+        let main = [("officeDocument", "book.xml")];
+        let mut list = String::new();
+        let mut own = Vec::new();
+        let mut parts = vec![("_rels/.rels".to_string(), links(&main))];
+        for (at, (name, number)) in sheets.iter().enumerate() {
+            list.push_str(&format!(
+                "<sheet name=\"{name}\" sheetId=\"{number}\" r:id=\"r{at}\"/>"
+            ));
+            own.push(("worksheet", format!("s{at}.xml")));
+            let table = format!("t{at}.xml");
+            let cache = format!("c{at}.xml");
+            parts.push((
+                format!("_rels/s{at}.xml.rels"),
+                links(&[("pivotTable", table.as_str())]),
+            ));
+            parts.push((
+                format!("_rels/{table}.rels"),
+                links(&[("pivotCacheDefinition", cache.as_str())]),
+            ));
+            parts.push((
+                format!("s{at}.xml"),
+                "<worksheet><c><v>1</v></c></worksheet>".to_string(),
+            ));
+            parts.push((table, "<table/>".to_string()));
+            parts.push((cache, "<cache/>".to_string()));
+        }
+        own.extend((0..sheets.len()).map(|at| ("pivotCacheDefinition", format!("c{at}.xml"))));
+        let own: Vec<(&str, &str)> = own.iter().map(|(kind, part)| (*kind, part.as_str())).collect();
+        parts.push(("_rels/book.xml.rels".to_string(), links(&own)));
+        parts.push((
+            "book.xml".to_string(),
+            format!("<workbook xmlns:r=\"{RELATIONSHIPS}\"><sheets>{list}</sheets></workbook>"),
+        ));
+        parts.push(("[Content_Types].xml".to_string(), "<Types/>".to_string()));
+        let parts: Vec<(&str, &str)> = parts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        zipped(&parts)
+    }
+
+    #[test]
+    fn a_pivot_table_is_followed_to_its_own_cache() {
+        let (old, new) = (book(&[("One", "1")]), book(&[("One (2)", "1"), ("One", "2")]));
+        let (old, new) = (opened(&old), opened(&new));
+        let parts = Parts::new(&old, &old, &new);
+        for part in ["s", "t", "c"] {
+            let twin = parts.b_of_n.get(&format!("{part}1.xml")).map(String::as_str);
+            assert_eq!(twin, Some(&*format!("{part}0.xml")));
+            assert_eq!(parts.b_of_n.get(&format!("{part}0.xml")), None);
+        }
+    }
+}

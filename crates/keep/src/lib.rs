@@ -3,6 +3,7 @@ mod align;
 mod book;
 mod carry;
 mod cells;
+mod charts;
 mod check;
 mod follow;
 mod ids;
@@ -13,6 +14,7 @@ mod package;
 mod parts;
 mod sense;
 mod strict;
+mod tabs;
 mod weave;
 mod xml;
 
