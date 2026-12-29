@@ -1,0 +1,78 @@
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index 994b0a8..6e9e075 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -236,8 +236,7 @@ pub(crate) fn copy_result(s: &mut Session, mut f: Fragment, text: String) -> Cmd
+     if d.media.is_empty() {
+         d.media = s.doc.media.clone();
+     }
+-    let html = wordcraft_formats::html::export_fragment(&d).map_err(|e| CmdError::Failed(format!("the copy cannot be exported as HTML: {e}")))?;
+-    let rtf = wordcraft_formats::rtf::export(&d).map_err(|e| CmdError::Failed(format!("the copy cannot be exported as RTF: {e}")))?;
++    let (html, rtf) = if s.clipboard_exports { exports(&d)? } else { Default::default() };
+     let mut r = json!({"text": text});
+     for (k, v) in [("html", &html), ("rtf", &rtf)] {
+         if !v.is_empty() {
+@@ -262,6 +261,13 @@ pub(crate) fn copy_result(s: &mut Session, mut f: Fragment, text: String) -> Cmd
+     Ok(r)
+ }
+ 
++/// A copy as HTML and as RTF.
++fn exports(d: &wordcraft_doc::Document) -> Result<(String, String), CmdError> {
++    let html = wordcraft_formats::html::export_fragment(d).map_err(|e| CmdError::Failed(format!("the copy cannot be exported as HTML: {e}")))?;
++    let rtf = wordcraft_formats::rtf::export(d).map_err(|e| CmdError::Failed(format!("the copy cannot be exported as RTF: {e}")))?;
++    Ok((html, rtf))
++}
++
+ /// Cut the selection, selected object, or whole table cells to the clipboard and remove it from the document.
+ fn cut(s: &mut Session, _: &Value) -> CmdResult {
+     // What the deletion takes goes to the clipboard too.
+diff --git a/crates/engine/src/session.rs b/crates/engine/src/session.rs
+index 32de5ad..a6fca44 100644
+--- a/crates/engine/src/session.rs
++++ b/crates/engine/src/session.rs
+@@ -100,6 +100,9 @@ pub struct Session {
+     /// RTF for the system clipboard beside [`Self::clipboard_html`], for programs that read RTF
+     /// rather than HTML; empty when nothing was copied.
+     pub clipboard_rtf: String,
++    /// Whether Copy and Cut also make the HTML and RTF above. They hold every copied picture again
++    /// as text, several times its size, so a host that offers neither turns this off.
++    pub clipboard_exports: bool,
+     /// Items collected by Copy and Cut this session, for the Clipboard pane.
+     pub clip_history: crate::cmd::edit::ClipHistory,
+     pub find: FindState,
+diff --git a/crates/engine/src/session/documents.rs b/crates/engine/src/session/documents.rs
+index dcda348..a17731a 100644
+--- a/crates/engine/src/session/documents.rs
++++ b/crates/engine/src/session/documents.rs
+@@ -274,6 +274,7 @@ impl Session {
+             clipboard_text: _,
+             clipboard_html: _,
+             clipboard_rtf: _,
++            clipboard_exports: _,
+             clip_history: _,
+             registry: _,
+             author: _,
+diff --git a/crates/engine/src/session/lifecycle.rs b/crates/engine/src/session/lifecycle.rs
+index 778285d..648dd5a 100644
+--- a/crates/engine/src/session/lifecycle.rs
++++ b/crates/engine/src/session/lifecycle.rs
+@@ -113,6 +113,7 @@ impl Session {
+             clipboard_text: String::new(),
+             clipboard_html: String::new(),
+             clipboard_rtf: String::new(),
++            clipboard_exports: true,
+             clip_history: Default::default(),
+             find,
+             goal_x,
+diff --git a/crates/engine/src/session/snapshot.rs b/crates/engine/src/session/snapshot.rs
+index 2528d6e..eb6d225 100644
+--- a/crates/engine/src/session/snapshot.rs
++++ b/crates/engine/src/session/snapshot.rs
+@@ -113,6 +113,7 @@ impl Session {
+             clipboard_text: _,
+             clipboard_html: _,
+             clipboard_rtf: _,
++            clipboard_exports: _,
+             clip_history: _,
+             find,
+             goal_x: _,

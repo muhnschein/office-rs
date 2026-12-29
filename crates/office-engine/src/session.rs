@@ -92,6 +92,7 @@ impl Open {
                 session.view.proofing = false;
                 session.prefs.autocorrect.enabled = false;
                 session.prefs.paste_adjusts_spacing = false;
+                session.clipboard_exports = false;
                 session.view.mode = wordcraft_layout::ViewMode::Web;
                 Open::Text(Box::new(session))
             }

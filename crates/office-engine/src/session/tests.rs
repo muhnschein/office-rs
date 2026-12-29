@@ -373,3 +373,25 @@ fn an_open_sheet_keeps_no_second_copy_of_its_file() {
     };
     assert!(book.journal.is_empty());
 }
+
+#[test]
+fn only_the_last_copy_is_kept_and_without_exports() {
+    let bytes = include_bytes!("../../../../tests/documents/letter.docx");
+    let Ok(Open::Text(mut session)) = Open::from_bytes("letter.docx", bytes, &Locale::default()) else {
+        panic!("a letter opens as text");
+    };
+    let start = session.sel.focus.clone();
+    let mut writer = Writer::default();
+    for letters in [2, 1] {
+        let mut end = start.clone();
+        end.off = letters;
+        session.set_selection(wordcraft_engine::Selection {
+            anchor: start.clone(),
+            focus: end,
+        });
+        writer.step(&mut session, &TextStep::Copy(String::new())).unwrap();
+    }
+    assert_eq!(session.clipboard_text, "T");
+    assert!(session.clip_history.is_empty());
+    assert_eq!(session.clipboard_html.len() + session.clipboard_rtf.len(), 0);
+}

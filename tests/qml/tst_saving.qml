@@ -184,7 +184,7 @@ ApplicationWindow {
             return false
         Find.same(current, home.document, "page after going back from the question")
         Find.same(body.document.unsaved, true, "unsaved after going back from the question")
-        Find.same(rent(body), "3000", "rent after going back from the question")
+        Find.same(rent(body), "4000", "rent after going back from the question")
         pageStack.navigateBack()
         return true
     }

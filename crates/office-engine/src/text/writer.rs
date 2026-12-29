@@ -70,7 +70,7 @@ impl Writer {
     fn take(&mut self, session: &mut Session, command: &str, text: &str) -> Result<(), Refusal> {
         run(session, command, json!({}))?;
         self.copied = Some(text.to_owned());
-        Ok(())
+        run(session, "edit.clearClipboard", json!({}))
     }
 
     fn edit(&mut self, session: &mut Session, edit: &Edit, before: usize) -> Result<(), Refusal> {

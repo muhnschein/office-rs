@@ -18,6 +18,7 @@ Item {
     property bool stretching
     property real stretchedZoom
     property bool waiting
+    property bool undrawn
     property real oldGapAt
     readonly property real shownGapAt: waiting ? oldGapAt * zoom : motion.at
     readonly property alias writing: keys.focus
@@ -213,7 +214,7 @@ Item {
         var gapBefore = shownGapAt
         var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
         oldGapAt = gapBefore / zoom
-        waiting = true
+        waiting = !undrawn
         if (!stretching)
             return
         if (selecting)
@@ -272,6 +273,10 @@ Item {
             keys.refresh()
         }
         onLostWord: Qt.inputMethod.reset()
+        onUndrawn: {
+            body.undrawn = true
+            body.waiting = false
+        }
         onAnswered: body.refuse(problem)
     }
 
@@ -420,6 +425,7 @@ Item {
                     objectName: "caretHandle"
                     visible: held || wanted && body.writing && !body.selecting
                     opacity: body.waiting ? 0 : 1
+                    enabled: !body.waiting
                     space: space
                     motion: motion
                     zoom: body.zoom
@@ -438,6 +444,7 @@ Item {
                     above: true
                     visible: held || body.selecting
                     opacity: body.waiting ? 0 : 1
+                    enabled: !body.waiting
                     space: space
                     motion: motion
                     zoom: body.zoom
@@ -455,6 +462,7 @@ Item {
                     height: motion.open ? gap.paperAbove + Theme.paddingSmall : Theme.itemSizeSmall
                     visible: held || body.selecting
                     opacity: body.waiting ? 0 : 1
+                    enabled: !body.waiting
                     space: space
                     motion: motion
                     zoom: body.zoom
