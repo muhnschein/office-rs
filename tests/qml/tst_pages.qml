@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import OfficeRs 1.0
+import Kirjo 1.0
 import "../../qml/pages"
 import "find.js" as Find
 
@@ -14,9 +14,9 @@ Item {
     DocumentPage { id: document }
 
     Component.onCompleted: {
-        Find.same(Find.named(about, "appVersion").text, "office-rs " + App.version, "version line")
+        Find.same(Find.named(about, "appVersion").text, "Kirjo " + App.version, "version line")
         var expected = {
-            "unknown": "This is not a document office-rs knows",
+            "unknown": "This is not a document Kirjo knows",
             "unreadable": "This file can't be read",
             "too-large": "This file is too large for this phone",
             "locked": "Documents with a password can't be opened yet",
@@ -26,7 +26,7 @@ Item {
         for (var name in expected)
             Find.same(document.problem(name), expected[name], "text for " + name)
         Find.same(document.hint("locked"), "", "hint for a locked document")
-        Find.same(document.hint("memory"), "Close office-rs before you open another document", "hint for memory")
+        Find.same(document.hint("memory"), "Close Kirjo before you open another document", "hint for memory")
         reachedEnd = true
     }
 }

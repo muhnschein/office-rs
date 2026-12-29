@@ -142,7 +142,7 @@ class Scope(unittest.TestCase):
     def test_third_party_excluded(self):
         paths = list(nc.tracked())
         self.assertIn("Makefile", paths)
-        self.assertIn("qml/harbour-office-rs.qml", paths)
+        self.assertIn("qml/harbour-kirjo.qml", paths)
         self.assertFalse([p for p in paths if p.startswith("third_party/")])
 
     def test_unknown_formats_unchecked(self):

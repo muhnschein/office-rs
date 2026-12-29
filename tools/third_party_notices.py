@@ -19,7 +19,7 @@ def run(*command):
 
 
 def linked_crates():
-    tree = run("cargo", "tree", "--locked", "--target", TARGET, "-p", "harbour-office-rs", "--features", "sailfish",
+    tree = run("cargo", "tree", "--locked", "--target", TARGET, "-p", "harbour-kirjo", "--features", "sailfish",
                "-e", "normal,no-proc-macro", "--prefix", "none", "-f", "{p}")
     return {tuple(line.split()[:2]) for line in tree.splitlines()}
 
