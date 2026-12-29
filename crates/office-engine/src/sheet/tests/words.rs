@@ -65,8 +65,10 @@ fn numbers_show_in_columns_excel_fitted_to_them() {
             let sheet = bare(book);
             sheet.default_col_width = width;
             number(sheet, "A1", value);
-            let mut style = Style::default();
-            style.num_fmt = NumFmt::new("0");
+            let style = Style {
+                num_fmt: NumFmt::new("0"),
+                ..Style::default()
+            };
             styled(book, "A1", style);
         });
         book.paint(0, 2.0, &Area::new(0.0, 0.0, f64::from(width) * 2.0, 120.0))
@@ -112,8 +114,10 @@ fn text_excel_fitted_beside_a_filled_cell_keeps_its_last_letter() {
 fn an_accounting_sign_stands_at_the_left_of_the_cell() {
     let book = view(|book| {
         number(bare(book), "A1", 5.0);
-        let mut style = Style::default();
-        style.num_fmt = NumFmt::new("_(\"$\"* #,##0_)");
+        let mut style = Style {
+            num_fmt: NumFmt::new("_(\"$\"* #,##0_)"),
+            ..Style::default()
+        };
         styled(book, "A1", style.clone());
         number(sheet(book), "A2", 5.0);
         style.num_fmt = NumFmt::new("\"$\"*-0");
@@ -252,7 +256,7 @@ fn text_is_centred_across_the_cells_that_ask_for_it() {
     let book = view(|book| {
         text(bare(book), "A1", "ab");
         for cell in ["A1", "B1", "C1"] {
-            styled(book, cell, aligned(across.clone()));
+            styled(book, cell, aligned(across));
         }
     });
     let found = [0, 1, 2, 3].map(|column| dark(&cell_of(&book, column, 0)).len());
@@ -269,7 +273,7 @@ fn text_asked_to_shrink_fits_its_cell() {
         ..Alignment::default()
     };
     let words = "nnnnnnnnnnnnnnnnnn|";
-    let book = written(words, align.clone());
+    let book = written(words, align);
     assert!(dark(&cell_of(&book, 2, 0)).is_empty());
     let (_, small_top, right, small_bottom) = bounds(&cell_of(&book, 1, 0));
     assert!((105..118).contains(&right));
