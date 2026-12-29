@@ -93,7 +93,7 @@ Item {
                 objectName: "touch"
                 anchors.fill: parent
                 onTapped: body.tap(py)
-                onPressAndHold: body.hold(mouse.x, mouse.y)
+                onHeld: body.hold(px, py)
             }
             Repeater {
                 model: body.marks
