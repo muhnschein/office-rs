@@ -7,9 +7,8 @@ Item {
     id: root
 
     property bool reachedEnd
-    readonly property var officeWidths: ({
-        "Calibri": 188.56, "Cambria": 199.03, "Arial": 201.78, "Times New Roman": 185.81, "Courier New": 258
-    })
+    readonly property var fonts: ["Calibri", "Cambria", "Arial", "Times New Roman", "Courier New"]
+    readonly property var officeWidths: [188.56, 199.03, 201.78, 185.81, 258]
 
     function lines() {
         var found = []
@@ -22,14 +21,13 @@ Item {
     }
 
     function look() {
-        var fonts = Object.keys(officeWidths)
         var found = lines()
         Find.same(found.length, fonts.length, "lines, one per font")
         for (var i = 0; i < fonts.length; ++i) {
             Find.same(found[i].text, "Hamburgefonstiv attention office 0123456789", "line in " + fonts[i])
             var width = found[i].areas[0].width
-            var near = Math.abs(width - officeWidths[fonts[i]]) < 0.1
-            Find.same(near ? officeWidths[fonts[i]] : width, officeWidths[fonts[i]], "width in " + fonts[i])
+            var near = Math.abs(width - officeWidths[i]) < 0.1
+            Find.same(near ? officeWidths[i] : width, officeWidths[i], "width in " + fonts[i])
         }
         reachedEnd = true
     }
