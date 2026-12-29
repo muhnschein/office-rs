@@ -167,6 +167,20 @@ fn undoing_back_to_the_saved_state_leaves_nothing_to_save() {
 }
 
 #[test]
+fn a_saved_change_undone_and_saved_gives_the_first_file_back() {
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("budget.xlsx");
+    let first = fs::read(&path).unwrap();
+    let mut desk = Desk::open(path.clone());
+    desk.set_rent("1000");
+    desk.save().unwrap();
+    assert!(fs::read(&path).unwrap() != first);
+    desk.step(Change::Undo);
+    desk.save().unwrap();
+    assert!(fs::read(&path).unwrap() == first);
+}
+
+#[test]
 fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
     let folder = folder_with(&["budget.xlsx"]);
     let path = folder.path().join("budget.xlsx");
