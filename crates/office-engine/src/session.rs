@@ -354,7 +354,7 @@ impl Session {
     }
 
     fn run(&mut self, command: &str) -> Result<(), Refusal> {
-        self.writer = Writer::default();
+        self.writer.rest();
         self.open.run(command)
     }
 

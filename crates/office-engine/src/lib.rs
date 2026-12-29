@@ -17,5 +17,5 @@ pub use painter::{Drawn, Painter};
 pub use raster::Raster;
 pub use saving::{Accepted, Loss};
 pub use session::{resave, view_of, Change, Failure, Refusal};
-pub use text::{Align, Format, Look, Mark, Spot, TextStep, Writing};
+pub use text::{Align, Format, Look, Mark, Row, Spot, TextStep, Writing};
 pub use view::{Line, Place, View};

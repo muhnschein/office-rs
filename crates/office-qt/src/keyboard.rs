@@ -2,7 +2,7 @@
 use crate::document::{self, Document};
 use cpp::cpp;
 use office_core::typing::{Input, Written};
-use office_engine::Change;
+use office_engine::{Change, TextStep};
 use qmetaobject::prelude::*;
 use qmetaobject::QQuickItem;
 use std::os::raw::c_void;
@@ -77,13 +77,15 @@ cpp! {{
         rust!(OfficeKeys_write [item: *mut c_void as "QObject *", composed: QString as "QString",
                                 finished: QString as "QString", from: i32 as "int", length: i32 as "int",
                                 caret: i32 as "int"] {
-            KeyTarget::give(item, Input::Written(Written {
+            for input in written(Written {
                 composed: composed.to_string(),
                 finished: finished.to_string(),
                 from,
                 length,
                 caret: (caret >= 0).then_some(caret),
-            }));
+            }) {
+                KeyTarget::give(item, input);
+            }
         });
         event->accept();
     }
@@ -203,6 +205,20 @@ impl QQuickItem for KeyTarget {
         self.filter = Filter(unsafe {
             cpp!([item as "QQuickItem *"] -> *mut c_void as "OfficeKeys *" { return new OfficeKeys(item); })
         });
+    }
+}
+
+fn written(written: Written) -> Vec<Input<Change>> {
+    let is_pasted =
+        written.finished.contains(['\n', '\r']) && written.composed.is_empty() && written.length == 0;
+    if is_pasted {
+        let paste = TextStep::Paste(written.finished);
+        vec![
+            Input::Written(Written::default()),
+            Input::Command(Change::Text(paste)),
+        ]
+    } else {
+        vec![Input::Written(written)]
     }
 }
 

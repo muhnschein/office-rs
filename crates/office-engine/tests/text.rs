@@ -4,7 +4,7 @@ use office_core::tiles::{Area, Tile};
 use office_core::typing::{Edit, Input, Paragraph, Step, Typing, Written};
 use office_core::Limits;
 use office_engine::{
-    Accepted, Align, Change, Engine, Format, Job, Look, News, Request, Spot, TextStep, View,
+    Accepted, Align, Change, Engine, Format, Job, Look, News, Request, Row, Spot, TextStep, View,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -389,7 +389,7 @@ fn moving_the_caret_with_the_keyboard_keeps_the_composed_word() {
 fn any_other_step_ends_the_composed_word() {
     for step in [
         TextStep::Drop,
-        TextStep::Erase,
+        TextStep::Cut(String::new()),
         TextStep::Paste(String::new()),
         TextStep::Format(Format::Bold),
         TextStep::Edit(Edit::Enter),
@@ -763,7 +763,7 @@ fn a_tap_on_words_that_are_gone_lands_near_them() {
         .map(|name| spot(&desk.view, after(&desk.view, name)))
         .collect();
     desk.select("above", "below");
-    desk.run(TextStep::Erase);
+    desk.run(TextStep::Cut(String::new()));
     assert_eq!(desk.text(), "");
     for spot in late {
         desk.run(TextStep::Word(spot.clone()));
@@ -780,7 +780,7 @@ fn a_selection_across_table_cells_can_be_deleted_and_undone() {
     let whole = desk.text();
     desk.select("north", "beans");
     assert_eq!(desk.view.selected_text(), "north\npeas\nsouth\nbeans");
-    desk.run(TextStep::Erase);
+    desk.run(TextStep::Cut(String::new()));
     let left = desk.text();
     assert!(left.starts_with("above") && left.ends_with("below"), "{left}");
     assert!(!left.contains("peas"), "{left}");
@@ -800,7 +800,7 @@ fn moving_the_caret_or_selecting_draws_nothing_new() {
     desk.run(TextStep::Grab { end: false });
     desk.drag(before(&desk.view, "one"));
     desk.run(TextStep::Drop);
-    desk.run(TextStep::Erase);
+    desk.run(TextStep::Cut(String::new()));
     assert_eq!(desk.view.revision, shown + 1);
     desk.compose("x");
     assert_eq!(desk.view.revision, shown + 2);
@@ -937,10 +937,10 @@ fn pasted_paragraphs_are_one_undo_step_and_nothing_is_added() {
 #[test]
 fn erasing_needs_a_selection() {
     let mut desk = Desk::at_end_of("one two", "one");
-    desk.run(TextStep::Erase);
+    desk.run(TextStep::Cut(String::new()));
     assert_eq!(desk.text(), "one two");
     desk.hold("two");
-    desk.run(TextStep::Erase);
+    desk.run(TextStep::Cut(String::new()));
     assert_eq!(desk.text(), "one ");
 }
 
@@ -988,7 +988,7 @@ fn a_picture_can_be_selected_deleted_and_brought_back() {
     assert!(before > 0);
     desk.select("East", "Reminder");
     assert!(!desk.view.selected_text().contains('\u{fffc}'));
-    desk.run(TextStep::Erase);
+    desk.run(TextStep::Cut(String::new()));
     desk.key(written("", "x", 0, 0));
     desk.view.paint(0, 1.0, Tile { column: 0, row: 0 });
     desk.undo();
@@ -1099,7 +1099,80 @@ fn a_word_can_be_composed_and_corrected_while_changes_are_tracked() {
     desk.key(written("", "hello", 0, 0));
     assert_eq!(desk.text(), "one two hello");
     desk.hold("one");
-    desk.run(TextStep::Erase);
+    desk.run(TextStep::Cut(String::new()));
     assert_eq!(paragraph_of(&desk.view).text, "one two hello");
     assert_eq!(desk.undo_all().len(), 2);
+}
+
+#[test]
+fn a_picture_that_was_cut_comes_back_when_pasted() {
+    let mut desk = Desk::open(sample("letter.docx"));
+    let shown = |document: &Document| {
+        let objects = document.body.iter().filter_map(|block| block.as_para());
+        objects
+            .map(|paragraph| paragraph.text.matches('\u{fffc}').count())
+            .sum::<usize>()
+    };
+    let before = shown(&desk.saved());
+    assert!(before > 0);
+    desk.select("frost", "swallows");
+    let text = desk.view.selected_text();
+    desk.run(TextStep::Cut(text.clone()));
+    assert!(shown(&desk.saved()) < before);
+    desk.run(TextStep::Paste(text.clone()));
+    assert_eq!(shown(&desk.saved()), before);
+    desk.undo();
+    desk.run(TextStep::Paste(format!("{text}!")));
+    assert!(shown(&desk.saved()) < before);
+}
+
+#[test]
+fn copied_words_keep_their_look_when_pasted() {
+    let mut desk = Desk::with_text("one two");
+    desk.hold("one");
+    desk.format(Format::Bold);
+    desk.run(TextStep::Copy("one".to_owned()));
+    desk.tap_after("two");
+    desk.run(TextStep::Paste("one".to_owned()));
+    assert!(look(&desk.view).bold);
+    desk.run(TextStep::Paste("uno".to_owned()));
+    assert_eq!(desk.text().matches("uno").count(), 1);
+}
+
+#[test]
+fn highlight_and_clearing_show_in_the_look() {
+    let mut desk = Desk::with_text("one two");
+    desk.hold("two");
+    desk.format(Format::Highlight("#ffff00".to_owned()));
+    assert_eq!(look(&desk.view).highlight, "#ffff00");
+    desk.format(Format::Highlight(String::new()));
+    assert_eq!(look(&desk.view).highlight, "");
+    desk.format(Format::Highlight("#000080".to_owned()));
+    desk.format(Format::Bold);
+    assert_eq!(look(&desk.view).highlight, "#000080");
+    desk.format(Format::Clear);
+    assert_eq!(look(&desk.view).highlight, "");
+    assert!(!look(&desk.view).bold);
+    assert_eq!(desk.view.selected_text(), "two");
+}
+
+#[test]
+fn rows_are_added_and_deleted_only_in_a_table() {
+    let mut desk = Desk::open(sample("letter.docx"));
+    let rows = |document: &Document| {
+        let tables = document.body.iter().filter_map(|block| block.as_table());
+        tables.map(|table| table.rows.len()).sum::<usize>()
+    };
+    let before = rows(&desk.saved());
+    assert!(!look(&desk.view).table);
+    desk.run(TextStep::Format(Format::Row(Row::Below)));
+    assert_eq!(desk.refused.len(), 1);
+    desk.hold("East");
+    assert!(look(&desk.view).table);
+    desk.refused.clear();
+    desk.format(Format::Row(Row::Above));
+    desk.format(Format::Row(Row::Below));
+    assert_eq!(rows(&desk.saved()), before + 2);
+    desk.format(Format::Row(Row::Delete));
+    assert_eq!(rows(&desk.saved()), before + 1);
 }

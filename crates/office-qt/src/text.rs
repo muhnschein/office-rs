@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use office_engine::{Align, Format, Look};
+use office_engine::{Align, Format, Look, Row};
 use qmetaobject::prelude::*;
 use qttypes::{QVariantList, QVariantMap};
 
@@ -21,8 +21,20 @@ pub fn format(name: &str, value: String) -> Option<Format> {
         "size" => Format::Size(value.parse().ok()?),
         "font" => Format::Font(value),
         "align" => Format::Align(ALIGNS.iter().find(|(name, _)| *name == value)?.1),
+        "highlight" => Format::Highlight(value),
+        "clear" => Format::Clear,
+        "row" => Format::Row(row(&value)?),
         _ => return None,
     })
+}
+
+fn row(name: &str) -> Option<Row> {
+    match name {
+        "above" => Some(Row::Above),
+        "below" => Some(Row::Below),
+        "delete" => Some(Row::Delete),
+        _ => None,
+    }
 }
 
 pub fn look(look: &Look) -> QVariantMap {
@@ -37,6 +49,8 @@ pub fn look(look: &Look) -> QVariantMap {
         ("size", f64::from(look.size).into()),
         ("font", string(&look.font)),
         ("align", string(align.map_or("", |(name, _)| name))),
+        ("highlight", string(&look.highlight)),
+        ("table", look.table.into()),
     ])
 }
 

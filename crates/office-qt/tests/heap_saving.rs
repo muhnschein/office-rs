@@ -91,6 +91,7 @@ impl Desk {
             limits: Limits {
                 heap_bytes: heap_bytes as u64,
                 file_bytes: heap_bytes as u64,
+                picture_bytes: heap_bytes as u64 / 4,
                 cell_characters: 1024,
             },
             on_start: heap::limit_document_thread,

@@ -189,7 +189,7 @@ Window {
 
     function erase() {
         same(letter.selectedText().indexOf("STwos allotment"), 0, "text up to the dragged end")
-        letter.erase()
+        same(letter.cut().indexOf("STwos allotment"), 0, "cut text")
     }
 
     function pasteOver() {

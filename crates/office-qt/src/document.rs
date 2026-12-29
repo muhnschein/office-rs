@@ -67,7 +67,8 @@ pub struct Document {
     drag: qt_method!(fn(&self, x: f64, y: f64)),
     letGo: qt_method!(fn(&self)),
     paste: qt_method!(fn(&self, text: QString)),
-    erase: qt_method!(fn(&self)),
+    copy: qt_method!(fn(&self) -> QString),
+    cut: qt_method!(fn(&self) -> QString),
     format: qt_method!(fn(&self, name: QString, value: QString)),
     marks: qt_method!(fn(&self, from: f64, to: f64) -> QVariantList),
     selectedText: qt_method!(fn(&self) -> QString),
@@ -207,8 +208,18 @@ impl Document {
         self.send(Change::Text(TextStep::Paste(text.to_string())));
     }
 
-    fn erase(&self) {
-        self.send(Change::Text(TextStep::Erase));
+    fn copy(&self) -> QString {
+        self.take(TextStep::Copy)
+    }
+
+    fn cut(&self) -> QString {
+        self.take(TextStep::Cut)
+    }
+
+    fn take(&self, step: fn(String) -> TextStep) -> QString {
+        let text = self.selectedText();
+        self.send(Change::Text(step(text.to_string())));
+        text
     }
 
     fn format(&self, name: QString, value: QString) {

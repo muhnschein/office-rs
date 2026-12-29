@@ -26,6 +26,7 @@ impl Clock {
             width: 400.0,
             limits: Limits::for_memory(0),
             on_start: || {},
+            heap_used: || 0,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let clock = Clock { engine, news };
@@ -37,7 +38,7 @@ impl Clock {
         loop {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => return view,
-                News::Changed(_, outcome) => outcome.unwrap(),
+                News::Answered(_, outcome) => outcome.unwrap(),
                 News::Failed(failure) => panic!("{failure:?}"),
                 News::Saved(_) => panic!("nothing was to be saved"),
             }
@@ -45,11 +46,14 @@ impl Clock {
     }
 
     fn set(&self, cell: &str, input: String) -> Arc<View> {
-        assert!(self.engine.send(Job::Change(Change::Cell {
-            page: 0,
-            cell: cell.to_owned(),
-            input,
-        })));
+        assert!(self.engine.send(Job::Step(
+            1,
+            Change::Cell {
+                page: 0,
+                cell: cell.to_owned(),
+                input,
+            }
+        )));
         self.view()
     }
 

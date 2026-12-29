@@ -23,15 +23,18 @@ Item {
         { id: "justify", name: qsTrId("office-text-align-justify") }
     ]
 
+    property bool copied
+
     signal write()
 
     function copy() {
-        Clipboard.text = document.selectedText()
+        Clipboard.text = document.copy()
+        copied = true
     }
 
     function cut() {
-        copy()
-        document.erase()
+        Clipboard.text = document.cut()
+        copied = true
         write()
     }
 
@@ -144,7 +147,7 @@ Item {
                 sign: "../icons/paste.svg"
                 //% "Paste"
                 name: qsTrId("office-text-paste")
-                enabled: Clipboard.hasText
+                enabled: Clipboard.hasText || tools.copied
                 onClicked: tools.paste()
             }
         }

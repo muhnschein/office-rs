@@ -5,7 +5,7 @@ mod step;
 mod writer;
 
 pub use passage::Passage;
-pub use step::{Align, Format, Look, Spot, TextStep, Writing};
+pub use step::{Align, Format, Look, Row, Spot, TextStep, Writing};
 pub use writer::Writer;
 
 use crate::pictures::Pictures;

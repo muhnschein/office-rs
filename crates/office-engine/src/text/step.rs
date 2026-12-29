@@ -35,6 +35,13 @@ pub enum Align {
     Justify,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Above,
+    Below,
+    Delete,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Format {
     Bold,
@@ -46,6 +53,9 @@ pub enum Format {
     Size(f32),
     Font(String),
     Align(Align),
+    Highlight(String),
+    Clear,
+    Row(Row),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +68,8 @@ pub enum TextStep {
     Drag(Spot),
     Drop,
     Paste(String),
-    Erase,
+    Copy(String),
+    Cut(String),
     Format(Format),
 }
 
@@ -73,6 +84,8 @@ pub struct Look {
     pub size: f32,
     pub font: String,
     pub align: Option<Align>,
+    pub highlight: String,
+    pub table: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
