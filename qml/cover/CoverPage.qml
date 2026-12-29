@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 
 CoverBackground {
     CoverPlaceholder {
-        //% "office-rs"
+        //% "Kirjo"
         text: qsTrId("office-app-name")
     }
 }

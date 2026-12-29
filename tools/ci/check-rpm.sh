@@ -3,7 +3,7 @@
 set -eu
 : "${SDK_IMAGE:?}" "${TARGET:?}"
 VALIDATOR_COMMIT=f4f085718c419cae10a1102f9e6b9894fcc25f29
-name=harbour-office-rs
+name=harbour-kirjo
 
 if [ "${1:-}" != --in-sdk ]; then
     root=$(cd "$(dirname "$0")/../.." && pwd)
