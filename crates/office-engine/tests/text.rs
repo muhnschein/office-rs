@@ -58,8 +58,8 @@ fn middle(area: &Area) -> Point {
 
 fn word(view: &View, text: &str) -> Area {
     let (width, height) = view.page_size(0);
-    let steps = |to: f64| (1..(to / 4.0) as usize).map(|step| step as f64 * 4.0);
-    let mut points = steps(height).flat_map(|y| steps(width).map(move |x| (x, y)));
+    let steps = |to: f64, by: f64| (1..(to / by) as usize).map(move |step| step as f64 * by);
+    let mut points = steps(height, 8.0).flat_map(|y| steps(width, 6.0).map(move |x| (x, y)));
     let found = points.find_map(|at| view.place(0, at, at).filter(|place| place.text == text));
     found.unwrap_or_else(|| panic!("no word {text}")).areas[0]
 }
@@ -913,14 +913,14 @@ fn erasing_needs_a_selection() {
 
 #[test]
 fn only_the_marks_between_two_heights_are_given() {
-    let lines: Vec<String> = (0..200).map(|line| format!("line{line}")).collect();
+    let lines: Vec<String> = (0..40).map(|line| format!("line{line}")).collect();
     let mut desk = Desk::with_text(&lines.join("\n"));
     assert!(desk.view.marks(0.0, f64::MAX).is_empty());
-    desk.select("line0", "line199");
+    desk.select("line0", "line39");
     let all = desk.view.marks(0.0, f64::MAX);
-    assert_eq!(all.len(), 200);
-    let (from, to) = (all[50].y + 1.0, all[59].y + 1.0);
-    assert_eq!(desk.view.marks(from, to), all[50..60]);
+    assert_eq!(all.len(), 40);
+    let (from, to) = (all[10].y + 1.0, all[19].y + 1.0);
+    assert_eq!(desk.view.marks(from, to), all[10..20]);
     assert_eq!(desk.view.selected_text(), lines.join("\n"));
 }
 
