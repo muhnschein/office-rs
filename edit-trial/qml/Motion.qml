@@ -13,6 +13,7 @@ Item {
     property bool open
     property real reserved
     property real next: -1
+    property real target
 
     function openAt(cut) {
         if (open && Math.abs(cut - paper.cut) < 1) {
@@ -53,6 +54,7 @@ Item {
         animation.stop()
         gapAnimation.to = gapTo
         contentAnimation.to = contentTo
+        target = contentTo
         animation.start()
     }
 

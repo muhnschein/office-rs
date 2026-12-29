@@ -1,0 +1,16 @@
+until pageStack.currentPage.at !== null
+wait 700
+# a number typed straight after tapping another cell goes there
+tapat pageStack.currentPage.cellPoint(1, 1)
+wait 900
+tapat pageStack.currentPage.padPoint(13)
+tapat pageStack.currentPage.cellPoint(3, 1)
+eval pageStack.currentPage.key("7")
+wait 1200
+eval pageStack.currentPage.report()
+eval pageStack.currentPage.key("enter")
+wait 600
+eval pageStack.currentPage.report()
+tapat pageStack.currentPage.cellPoint(1, 1)
+wait 900
+eval pageStack.currentPage.report()

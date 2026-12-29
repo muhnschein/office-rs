@@ -17,6 +17,8 @@ Page {
     property string result
     property bool wrong
     property string goal
+    property bool asked
+    property var held: []
 
     function toPage(y) {
         return y < paper.cut ? y : y + paper.gap
@@ -45,6 +47,10 @@ Page {
         return "gap ends at " + Math.round(paper.cut + paper.gap - flick.contentY) + " of " + flick.height
     }
 
+    function picked() {
+        return cell + " '" + field.text + "' selected '" + field._editor.selectedText + "'"
+    }
+
     function swipedAway() {
         field._editor.focus = false
     }
@@ -61,6 +67,7 @@ Page {
         editing = true
         motion.openAt((paper.state.rect.y + paper.state.rect.h) * unit)
         field.forceActiveFocus()
+        answered()
     }
 
     function done(then) {
@@ -73,26 +80,47 @@ Page {
     }
 
     function move() {
-        leave()
-        if (goal.length === 0)
+        if (goal.length === 0) {
+            leave()
             return
+        }
+        editing = false
         paper.wantedBy = paper.run("selection.set", JSON.stringify({ cell: goal }))
     }
 
     function word(name) {
+        if (asked) {
+            held.push(["word", name])
+            return
+        }
         key((field.text.length === 0 || field.selectedText === field.text ? "=" : "") + name + "(")
     }
 
     function leave() {
+        asked = false
+        held = []
         editing = false
         lettersWanted = false
         field.focus = false
         motion.close()
     }
 
+    function answered() {
+        asked = false
+        var keys = held
+        held = []
+        for (var i = 0; i < keys.length; ++i)
+            keys[i][0] === "word" ? word(keys[i][1]) : key(keys[i][1])
+    }
+
     function key(text) {
+        if (asked) {
+            held.push(["key", text])
+            return
+        }
         Qt.inputMethod.commit()
         if (text === "enter") {
+            asked = true
             done("")
             return
         }
@@ -125,7 +153,6 @@ Page {
     SilicaFlickable {
         id: flick
 
-
         anchors {
             top: header.bottom
             bottom: pad.top
@@ -141,8 +168,8 @@ Page {
             if (!page.editing)
                 return
             var bottom = paper.cut + fold.fullHeight + Theme.paddingLarge
-            if (bottom > contentY + height)
-                contentY = bottom - height
+            var top = paper.cut - page.at.rect.h * page.unit
+            contentY = Math.max(0, Math.min(top, Math.max(motion.target, bottom - height)))
         }
 
         Paper {
@@ -161,6 +188,7 @@ Page {
                         field.text = p.text
                         field.cursorPosition = p.caret
                         page.last = p.start
+                        page.answered()
                     } else {
                         page.done(state.tapped.name)
                     }
@@ -173,6 +201,7 @@ Page {
                     }
                     page.wrong = true
                     page.result = state.set.error
+                    page.answered()
                     return
                 }
                 if (state.tried && page.editing) {
@@ -189,18 +218,24 @@ Page {
                 id: touch
 
                 property real pressX
+                property real pressY
                 property bool leftwards
 
                 anchors.fill: parent
                 onPressed: {
                     leftwards = false
                     pressX = mouse.x
+                    pressY = mouse.y
                 }
                 onPositionChanged: leftwards = mouse.x < pressX
                 onClicked: {
+                    if (Math.abs(mouse.x - pressX) > Theme.startDragDistance || Math.abs(mouse.y - pressY) > Theme.startDragDistance)
+                        return
                     Qt.inputMethod.commit()
                     var seq = paper.touch(page.editing ? 1 : 0, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
-                    if (!page.editing)
+                    if (page.editing)
+                        page.asked = true
+                    else
                         paper.wantedBy = seq
                 }
             }
@@ -240,7 +275,10 @@ Page {
                         leftMargin: 2 * Theme.itemSizeSmall
                     }
                     horizontalAlignment: Text.AlignRight
-                    truncationMode: TruncationMode.Fade
+                    maximumLineCount: page.wrong ? 3 : 1
+                    wrapMode: page.wrong ? Text.WordWrap : Text.NoWrap
+                    elide: Text.ElideRight
+                    font.pixelSize: page.wrong ? Theme.fontSizeTiny : Theme.fontSizeMedium
                     height: Theme.itemSizeExtraSmall
                     verticalAlignment: Text.AlignVCenter
                     color: page.wrong ? Theme.secondaryColor : Theme.highlightColor
@@ -302,7 +340,7 @@ Page {
         id: pad
 
         anchors.bottom: parent.bottom
-        open: page.editing && !page.lettersWanted
+        open: page.editing && !page.lettersWanted && !Qt.inputMethod.visible
         onKey: page.key(text)
         onWord: page.word(name)
         onLetters: {

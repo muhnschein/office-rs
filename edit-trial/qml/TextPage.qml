@@ -15,9 +15,17 @@ Page {
     readonly property string gapNow: Math.round(paper.cut) + "+" + Math.round(paper.gap) + " view " + Math.round(flick.contentY)
     property bool wantFold
     property bool placing
+    property double awaited
 
     function toPage(y) {
         return y < paper.cut ? y : y + paper.gap
+    }
+
+    function lowest(marks) {
+        var bottom = 0
+        for (var i = 0; i < marks.length; ++i)
+            bottom = Math.max(bottom, marks[i].y + marks[i].h)
+        return bottom
     }
 
     function handleAt() {
@@ -42,7 +50,7 @@ Page {
 
     function reveal() {
         var now = paper.state
-        if (!now.caret || dragging || !writing)
+        if (!now.caret || dragging || !writing || now.seq < awaited)
             return
         var box = now.selecting ? now.end : now.caret
         var top = header.height + page.toPage(box.y * unit) - Theme.paddingMedium
@@ -56,18 +64,14 @@ Page {
     function follow(kind, px, py) {
         scroller.kind = kind
         paper.touch(kind, px / unit, paper.toDocument(py) / unit)
-        scroller.speed = 0
         var y = header.height + py - flick.contentY
-        if (y < Theme.itemSizeLarge)
-            scroller.speed = -1
-        else if (y > flick.height - Theme.itemSizeLarge)
-            scroller.speed = 1
+        scroller.speed = y < Theme.itemSizeLarge ? -1 : y > flick.height - Theme.itemSizeLarge ? 1 : 0
         scroller.px = px
         scroller.py = py
     }
 
     function tool(id, params) {
-        paper.run(id, params || "{}")
+        awaited = paper.run(id, params || "{}")
     }
 
     allowedOrientations: Orientation.Portrait
@@ -121,7 +125,7 @@ Page {
             seen: Qt.rect(0, flick.contentY - y, page.width, flick.height)
             onStateChanged: {
                 if (state.selecting && page.wantFold && !page.dragging)
-                    motion.openAt((state.end.y + state.end.h) * page.unit)
+                    motion.openAt(page.lowest(state.marks) * page.unit)
                 else if (!state.selecting && motion.open)
                     motion.close()
                 page.reveal()
@@ -134,7 +138,7 @@ Page {
                 preventStealing: stretching
                 onClicked: {
                     Qt.inputMethod.commit()
-                    paper.touch(0, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
+                    page.awaited = paper.touch(0, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
                     caretHandle.wanted = true
                     page.type()
                 }

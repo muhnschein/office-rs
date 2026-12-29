@@ -1,0 +1,16 @@
+until pageStack.currentPage.at !== null
+wait 700
+tapat pageStack.currentPage.cellPoint(2, 3)
+wait 900
+eval pageStack.currentPage.picked()
+tapat pageStack.currentPage.cellPoint(2, 4)
+wait 100
+eval pageStack.currentPage.picked()
+wait 900
+eval pageStack.currentPage.picked()
+# a swipe down at the very top opens nothing
+eval pageStack.currentPage.leave()
+wait 400
+swipe 500 500 520 1100 300
+wait 600
+eval pageStack.currentPage.picked() + " editing " + pageStack.currentPage.editing
