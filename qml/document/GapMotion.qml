@@ -70,7 +70,7 @@ Item {
 
     function keepInSight() {
         if (open && !moving)
-            flick.contentY = inSight()
+            flick.contentY = Math.max(0, flick.contentY, lowestView())
     }
 
     function lowestView() {

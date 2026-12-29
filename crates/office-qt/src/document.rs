@@ -83,8 +83,8 @@ pub struct Document {
     saveOver: qt_method!(fn(&mut self)),
     changeArea: qt_method!(fn(&self, page: i32, area: QString, tool: QString, value: QString) -> i32),
     askResult: qt_method!(fn(&self, page: i32, cell: QString, input: QString) -> i32),
-    askCopy: qt_method!(fn(&self, page: i32, area: QString) -> i32),
     told: qt_signal!(question: i32, answer: QString),
+    copied: qt_signal!(step: i32, text: QString),
     block: qt_method!(fn(&self, page: i32, from: QString, to: QString) -> QVariantMap),
     sum: qt_method!(fn(&self, page: i32, area: QString) -> QString),
     beside: qt_method!(fn(&self, page: i32, cell: QString, down: i32, right: i32) -> QString),
@@ -175,6 +175,7 @@ impl Document {
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
             News::Told(question, answer) => self.told(whole(question), answer.unwrap_or_default().into()),
+            News::Copied(step, text) => self.copied(whole(step), text.into()),
             News::Saved(outcome) => self.end_saving(outcome),
         }
     }
@@ -205,17 +206,10 @@ impl Document {
     }
 
     fn askResult(&self, page: i32, cell: QString, input: QString) -> i32 {
-        self.ask(Question::Result {
+        self.ask(Question {
             page: index(page),
             cell: cell.to_string(),
             input: input.to_string(),
-        })
-    }
-
-    fn askCopy(&self, page: i32, area: QString) -> i32 {
-        self.ask(Question::Copied {
-            page: index(page),
-            area: area.to_string(),
         })
     }
 

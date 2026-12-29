@@ -5,11 +5,11 @@ use crate::session::Change;
 use gridcraft_engine::core::CellRef;
 use gridcraft_engine::model::{CalcMode, Workbook};
 use gridcraft_engine::{display, DocState, Session, Trust};
-use serde_json::json;
 use std::sync::Arc;
 
 pub(crate) struct Scratch {
     session: Session,
+    lost: bool,
 }
 
 impl Scratch {
@@ -17,7 +17,7 @@ impl Scratch {
         let mut session = Session::new();
         let empty = DocState::from_saved(Workbook::new(), None, String::new(), Trust::FromFile);
         session.add_document(empty);
-        Scratch { session }
+        Scratch { session, lost: true }
     }
 
     pub fn load(&mut self, book: &Workbook) {
@@ -25,6 +25,7 @@ impl Scratch {
         copy.calc.mode = CalcMode::Manual;
         self.put(Arc::new(copy));
         self.session.clipboard = None;
+        self.lost = false;
     }
 
     pub fn book(&self) -> Option<&Arc<Workbook>> {
@@ -42,6 +43,9 @@ impl Scratch {
     }
 
     pub fn result(&mut self, page: usize, cell: &str, input: &str) -> Option<String> {
+        if self.lost {
+            return None;
+        }
         let before = Arc::clone(self.book()?);
         let sheet = edit::sheet_index(&before, page)?;
         let at = CellRef::parse(cell)?;
@@ -52,10 +56,27 @@ impl Scratch {
         Some(display::cell_text(&after, after.sheet(sheet)?, at))
     }
 
-    pub fn copied(&mut self, page: usize, area: &str) -> Option<String> {
-        let copied = edit::on_area(&mut self.session, page, area, "edit.copy", json!({}));
-        self.session.clipboard = None;
-        copied.ok()?["text"].as_str().map(str::to_owned)
+    fn apply(&mut self, change: &Change) -> bool {
+        if self.lost {
+            return false;
+        }
+        match change {
+            Change::Cell { page, cell, input } => {
+                self.edit(|session| edit::set_cell(session, *page, cell, input))
+            }
+            Change::Area {
+                page,
+                area,
+                tool,
+                value,
+            } if edit::keeps_places(tool) => {
+                self.edit(|session| edit::use_tool(session, *page, area, tool, value))
+            }
+            _ => {
+                self.lost = true;
+                false
+            }
+        }
     }
 
     fn put(&mut self, book: Arc<Workbook>) {
@@ -72,7 +93,6 @@ pub(crate) struct Sketch {
     characters: usize,
     pictures: Decoded,
     waiting: Vec<(u64, Change)>,
-    lost: bool,
 }
 
 pub(crate) struct Drawn {
@@ -87,57 +107,37 @@ impl Sketch {
             characters,
             pictures: Decoded::default(),
             waiting: Vec::new(),
-            lost: true,
         }
     }
 
     pub fn step(&mut self, number: u64, change: Change) -> Option<Drawn> {
-        let changed = self.apply(&change);
         self.waiting.push((number, change));
+        let (_, change) = self.waiting.last()?;
+        let changed = self.scratch.apply(change);
         changed.then(|| self.drawn(number)).flatten()
     }
 
-    pub fn settle(&mut self, last: u64, shown: &BookView) -> Option<Drawn> {
-        self.pictures = shown.decoded();
+    pub fn reset(&mut self) {
+        self.scratch = Scratch::new();
+        self.pictures = Decoded::default();
+    }
+
+    pub fn settle(&mut self, last: u64, shown: Option<&BookView>) -> Option<Drawn> {
         self.waiting.retain(|(number, _)| *number > last);
+        let shown = shown?;
+        self.pictures = shown.decoded();
         self.scratch.load(shown.workbook());
-        self.lost = false;
-        let waiting = std::mem::take(&mut self.waiting);
         let mut newest = None;
-        for (number, change) in &waiting {
-            if self.apply(change) {
+        for (number, change) in &self.waiting {
+            if self.scratch.apply(change) {
                 newest = Some(*number);
             }
         }
-        self.waiting = waiting;
         self.drawn(newest?)
     }
 
     pub fn scratch(&mut self) -> &mut Scratch {
         &mut self.scratch
-    }
-
-    fn apply(&mut self, change: &Change) -> bool {
-        if self.lost {
-            return false;
-        }
-        match change {
-            Change::Cell { page, cell, input } => self
-                .scratch
-                .edit(|session| edit::set_cell(session, *page, cell, input)),
-            Change::Area {
-                page,
-                area,
-                tool,
-                value,
-            } if edit::keeps_places(tool) => self
-                .scratch
-                .edit(|session| edit::use_tool(session, *page, area, tool, value)),
-            _ => {
-                self.lost = true;
-                false
-            }
-        }
     }
 
     fn drawn(&self, last: u64) -> Option<Drawn> {

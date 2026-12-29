@@ -33,16 +33,10 @@ pub enum Job {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Question {
-    Result {
-        page: usize,
-        cell: String,
-        input: String,
-    },
-    Copied {
-        page: usize,
-        area: String,
-    },
+pub struct Question {
+    pub page: usize,
+    pub cell: String,
+    pub input: String,
 }
 
 pub enum News {
@@ -50,6 +44,7 @@ pub enum News {
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
     Told(u64, Option<String>),
+    Copied(u64, String),
     Saved(Result<Vec<Loss>, SaveProblem>),
 }
 
@@ -129,7 +124,11 @@ fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Res
                     untold.answers.push((number, Ok(())));
                 }
                 Job::Step(number, change) => {
-                    untold.answers.push((number, session.step(number, &change)));
+                    let answer = session.step(number, &change);
+                    if let Some(text) = answer.is_ok().then(|| session.copied(&change)).flatten() {
+                        tell(News::Copied(number, text));
+                    }
+                    untold.answers.push((number, answer));
                     untold.stale = true;
                 }
                 Job::Save(accepted) => {

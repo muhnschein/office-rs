@@ -51,7 +51,9 @@ impl Desk {
         match self.next() {
             News::Shown(view) => view,
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Answered(..) | News::Told(..) | News::Saved(_) => panic!("expected a view"),
+            News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => {
+                panic!("expected a view")
+            }
         }
     }
 
@@ -258,7 +260,14 @@ fn a_changed_cell_can_be_undone_and_done_again() {
 
 #[test]
 fn every_waiting_step_is_answered_in_order_after_a_view_that_has_it() {
-    let desk = Desk::open(sample("letter.docx"));
+    let refused = Err(Refusal::default());
+    for (name, answer) in [("letter.docx", refused), ("budget.xlsx", Ok(()))] {
+        answers_in_order(name, &answer);
+    }
+}
+
+fn answers_in_order(name: &str, expected: &Result<(), Refusal>) {
+    let desk = Desk::open(sample(name));
     desk.view();
     let set = |input: &str| Change::Cell {
         page: 0,
@@ -273,11 +282,13 @@ fn every_waiting_step_is_answered_in_order_after_a_view_that_has_it() {
         match desk.next() {
             News::Shown(view) => shown = view.last_step,
             News::Answered(number, answer) => {
-                assert_eq!((number, answer), (answered + 1, Err(Refusal::default())));
+                assert_eq!((number, answer), (answered + 1, expected.clone()));
                 assert!(number <= shown, "answer {number} before the view with it");
                 answered = number;
             }
-            News::Failed(_) | News::Told(..) | News::Saved(_) => panic!("expected views and answers"),
+            News::Failed(_) | News::Told(..) | News::Copied(..) | News::Saved(_) => {
+                panic!("expected views and answers")
+            }
         }
     }
 }
@@ -286,7 +297,7 @@ fn every_waiting_step_is_answered_in_order_after_a_view_that_has_it() {
 fn a_sheet_answers_while_typing_and_other_documents_do_not() {
     let desk = Desk::open(sample("budget.xlsx"));
     desk.view();
-    let typed = |input: &str| Question::Result {
+    let typed = |input: &str| Question {
         page: 0,
         cell: "Z1".to_owned(),
         input: input.to_owned(),
@@ -504,7 +515,7 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
     let crash = move |event| match event {
         News::Shown(_) => panic!("made up"),
         News::Failed(failure) => tell.send(failure).unwrap(),
-        News::Answered(..) | News::Told(..) | News::Saved(_) => {}
+        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => {}
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));
@@ -528,4 +539,40 @@ fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
             }
         }
     }
+}
+
+#[test]
+fn copied_text_holds_the_results_of_what_was_typed_before() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    desk.view();
+    let typed = Change::Cell {
+        page: 0,
+        cell: "B3".to_owned(),
+        input: "1000".to_owned(),
+    };
+    let copy = |area: &str| Change::Area {
+        page: 0,
+        area: area.to_owned(),
+        tool: "copy".to_owned(),
+        value: String::new(),
+    };
+    for (number, change) in [typed, copy("D3"), copy("nowhere"), copy("B3")]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(desk.engine.send(Job::Step(number as u64 + 1, change)));
+    }
+    let mut heard = Vec::new();
+    while !matches!(heard.last(), Some((4, None))) {
+        match desk.next() {
+            News::Copied(step, text) => heard.push((step, Some(text))),
+            News::Answered(step, _) => heard.push((step, None)),
+            _ => {}
+        }
+    }
+    let copied: Vec<_> = heard
+        .iter()
+        .filter_map(|(step, text)| Some((*step, text.as_deref()?)))
+        .collect();
+    assert_eq!(copied, [(2, "1,820.00 €\n"), (4, "1,000.00 €\n")]);
 }

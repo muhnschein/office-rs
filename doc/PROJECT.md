@@ -54,13 +54,15 @@ Text:
 
 Sheets:
 
-- gridcraft recalculates inside every change, up to seconds in a slow sheet. So second thread, "sketch" (`office-engine/src/sketching.rs`, `sheet/sketch.rs`), keeps copy of workbook that calculates nothing by itself: shows typed value at once, answers `Question`s (`News::Told`: result of half-typed formula, text to copy). Real view replaces sketch when done.
-- All news of a sheet pass sketch thread; it numbers `revision`, puts steps not yet in real view back on top. Panic there → fresh sketch, real view shown.
+- gridcraft recalculates inside every change, up to seconds in a slow sheet. So second thread, "sketch" (`office-engine/src/sketching.rs`, `sheet/sketch.rs`), keeps copy of workbook that calculates nothing by itself: shows typed value at once, answers `Question`s (`News::Told`: result of half-typed formula). Real view replaces sketch when done.
+- All news of a sheet pass sketch thread; it numbers `revision`, puts steps not yet in real view back on top. Panic there, or half of heap limit in use → empty sketch that answers nothing until next real view; waiting steps are kept.
 - Rows moved, sort, paste, undo, redo can't be sketched: page takes no taps until answered (`blockedBy`), busy sign after 0.6 s.
 - Steps not taken together: ten quick entries in a slow sheet = ten recalculations, save waits for them.
 - Tap = type, hold = select. Typing: `FormulaField` in gap below row, own `NumberPad` (beside sheet in landscape), Sailfish keyboard behind "abc". Selecting: `SheetTools` in gap, rarer ones on `SheetMorePage`.
 - Formulas typed and shown American way (dot, comma between values); plain numbers, dates in phone's region. Tapped cell goes into formula when caret stands where a value may (`office_core::formula::point`), replaces reference under caret. Other sheets' cells: only by typing.
 - `commit()` takes typed text over, or refuses and names mistake. Save, undo, other cell, other sheet all go through it. Text not taken over yet counts as unsaved.
+- Copied text (`News::Copied`) comes from document thread, so results in it are right even in a slow sheet; written in phone's region, because paste reads it that way. Page remembers it: same text back from clipboard → `pasteOwn`, engine pastes its own copy with formulas and formats.
+- Cell with a format ending in `%`: offered as `12.5%`, because engine reads a bare 1 or more there as percent, less as fraction.
 - Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
 
 ## Limits

@@ -48,7 +48,7 @@ impl Clock {
                         return shown.unwrap();
                     }
                 }
-                News::Told(..) => panic!("nothing was asked"),
+                News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
                 News::Failed(failure) => panic!("{failure:?}"),
                 News::Saved(_) => panic!("nothing was to be saved"),
             }

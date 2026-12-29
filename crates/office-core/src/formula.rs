@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use std::collections::HashMap;
+
 const MOST_LETTERS: usize = 3;
 const MOST_DIGITS: usize = 7;
 
@@ -29,6 +31,8 @@ pub fn references(text: &str) -> Vec<Reference> {
     }
     let mut at = 1;
     let mut sheet = None;
+    let mut numbers = HashMap::new();
+    let (mut counted, mut place) = (0, 0);
     while at < text.len() {
         let (end, token) = token(text, at);
         let named = match token {
@@ -42,12 +46,14 @@ pub fn references(text: &str) -> Vec<Reference> {
         };
         let on = sheet.take();
         if let Some(name) = named {
-            let same = |other: &&Reference| other.name == name && other.sheet == on;
-            let next = found.iter().map(|other| other.number + 1).max().unwrap_or(0);
-            let number = found.iter().find(same).map_or(next, |other| other.number);
+            let next = numbers.len();
+            let number = *numbers.entry((on.clone(), name.clone())).or_insert(next);
+            let start = place + units(&text[counted..at]);
+            place = start + units(&text[at..end]);
+            counted = end;
             found.push(Reference {
-                start: units(&text[..at]),
-                end: units(&text[..end]),
+                start,
+                end: place,
                 sheet: on,
                 name,
                 number,

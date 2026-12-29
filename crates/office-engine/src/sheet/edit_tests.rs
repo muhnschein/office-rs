@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use super::edit::{formula_problem, functions, set_cell, use_tool};
+use super::edit::{copied, formula_problem, functions, set_cell, use_tool};
 use super::sketch::Scratch;
 use super::BookView;
 use crate::region::tests::{finnish, known};
@@ -7,8 +7,8 @@ use crate::region::{offered, Locale};
 use crate::session::{view_of, Change, Refusal};
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::model::{
-    BorderStyle, CalcMode, Cell, Color, EditRange, Formula, PasswordHash, Sheet, SheetProtection, Style,
-    Visibility, Workbook,
+    BorderStyle, CalcMode, Cell, Color, EditRange, Formula, NumFmt, PasswordHash, Sheet, SheetProtection,
+    Style, StyleId, Visibility, Workbook,
 };
 use gridcraft_engine::{display, io, DocState, Session, Trust};
 use office_core::Limits;
@@ -406,8 +406,13 @@ fn a_formula_is_refused_for_the_reason_shown_before() {
 
 #[test]
 fn a_formula_with_a_decimal_comma_is_a_mistake_with_every_sign_in_front() {
-    for input in ["=1,5*2", "+B1*1,5", "-1,5*2", "-1,5/2", "+1,5^2"] {
+    for input in [
+        "=1,5*2", "+B1*1,5", "-1,5*2", "-1,5/2", "+1,5^2", "+A1+1,5", "-1,5-2",
+    ] {
         assert!(formula_problem(input).is_some(), "{input}");
+    }
+    for input in ["-1,5", "+1,5", "-1,5e-3", "-1,5 cm - 2", "+A1+1.5"] {
+        assert_eq!(formula_problem(input), None, "{input}");
     }
 }
 
@@ -464,13 +469,58 @@ fn a_result_is_shown_without_changing_the_copy() {
 
 #[test]
 fn copied_text_comes_from_the_page_that_shows() {
-    let mut real = session(three_sheets);
-    set_cell(&mut real, 1, "A1", "a").unwrap();
-    set_cell(&mut real, 1, "B1", "1.5").unwrap();
-    let mut scratch = Scratch::new();
-    scratch.load(book(&real));
-    assert_eq!(scratch.copied(1, "A1:B1").as_deref(), Some("a\t1.5\n"));
-    assert_eq!(scratch.copied(2, "A1"), None);
+    let mut session = session(three_sheets);
+    set_cell(&mut session, 1, "A1", "a \"b\"").unwrap();
+    set_cell(&mut session, 1, "B1", "1.5").unwrap();
+    set_cell(&mut session, 1, "A2", "a \"b\"\nc").unwrap();
+    assert_eq!(copied(&session), None);
+    use_tool(&mut session, 1, "A1:B2", "copy", "").unwrap();
+    assert_eq!(
+        copied(&session).as_deref(),
+        Some("a \"b\"\t1.5\n\"a \"\"b\"\"\nc\"\t\n")
+    );
+}
+
+#[test]
+fn copied_text_is_read_back_as_the_same_values() {
+    let shown = [
+        ("en_US", "1,234.50", "1.234", "12/5/2026", "12.50%"),
+        ("de_DE", "1.234,50", "1,234", "05.12.2026", "12,50%"),
+        ("en_GB", "1,234.50", "1.234", "05/12/2026", "12.50%"),
+    ];
+    for (tag, amount, number, date, share) in shown {
+        let mut session = session(|book| {
+            let cells = [
+                (1234.5, "#,##0.00"),
+                (1.234, "General"),
+                (46361.0, "m/d/yyyy"),
+                (0.125, "0.00%"),
+            ];
+            for (column, (value, format)) in cells.into_iter().enumerate() {
+                let style = book
+                    .styles
+                    .derive(StyleId::default(), |style| style.num_fmt = NumFmt::new(format));
+                let mut cell = Cell::value(Value::Number(value));
+                cell.style = style;
+                let at = CellRef::new(0, u32::try_from(column).unwrap());
+                book.sheet_mut(0).unwrap().set_cell(at, cell);
+            }
+        });
+        session.set_system_region(known(tag).region());
+        tool(&mut session, "A1:D1", "cut", "");
+        let text = copied(&session).unwrap();
+        assert_eq!(text, format!("{amount}\t{number}\t{date}\t{share}\n"));
+        for (row, paste) in [(3, "pasteOwn"), (5, "pasteOwn"), (7, "paste")] {
+            tool(&mut session, &format!("A{row}"), paste, &text);
+            for (column, wanted) in ["A", "B", "C", "D"]
+                .into_iter()
+                .zip([1234.5, 1.234, 46361.0, 0.125])
+            {
+                let cell = format!("{column}{row}");
+                assert_eq!(value(&session, &cell), Value::Number(wanted), "{tag} {cell}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -558,11 +608,11 @@ fn value(session: &Session, cell: &str) -> Value {
 fn pasted_text_goes_into_text_cells_and_quoted_cells_as_it_is() {
     let mut session = session(|_| {});
     session.set_system_region(finnish().region());
-    tool(&mut session, "B1:B2", "number", "@");
+    tool(&mut session, "B2", "number", "@");
     tool(&mut session, "A1", "paste", "1,5\t1,5\r\n2,5\t5.12.2026");
     assert_eq!(value(&session, "A1"), Value::Number(1.5));
     assert_eq!(value(&session, "A2"), Value::Number(2.5));
-    assert_eq!(value(&session, "B1"), Value::text("1,5"));
+    assert_eq!(value(&session, "B1"), Value::Number(1.5));
     assert_eq!(value(&session, "B2"), Value::text("5.12.2026"));
     tool(
         &mut session,

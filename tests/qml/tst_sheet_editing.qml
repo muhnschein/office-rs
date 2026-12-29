@@ -50,6 +50,16 @@ Item {
         body.tap(at.x, at.y)
     }
 
+    function label(item, text) {
+        for (var i = 0; i < item.children.length; ++i) {
+            var child = item.children[i]
+            var found = child.line && child.text === text ? child : label(child, text)
+            if (found)
+                return found
+        }
+        return null
+    }
+
     function hold(name) {
         var at = middle(name)
         body.hold(at.x, at.y)
@@ -390,6 +400,10 @@ Item {
         var tools = Find.named(body, "tools")
         Find.same(body.block.columnWidth, newWidth, "width of the column")
         Find.same(body.block.area.width < plainWidth / 2, true, "column drawn narrower")
+        var next = file.beside(0, body.block.first, 0, 1)
+        var area = file.block(0, next, next).area
+        var letter = label(Find.named(body, "letters"), next.replace(/[0-9]/g, ""))
+        near(letter.middle, area.x + area.width / 2, "letter of the column after a narrower one")
         Find.same(tools.open, "columnWidth", "set in the gap after a new width")
         tools.tool("columnWidth", "999")
     }
@@ -682,8 +696,12 @@ Item {
         if (body.blocked)
             return false
         Find.same(shows("K4").input, "=J4*2", "own copy before its text is known")
-        file.told(99, "")
-        Find.same(body.copying + " " + Clipboard.text, "0 other", "clipboard after a copy that gave nothing")
+        file.copied(98, "earlier")
+        Find.same(body.copying + " " + Clipboard.text, "99 earlier", "clipboard after an earlier copy")
+        file.answered(98, "no")
+        Find.same(body.copying + " " + body.copied, "99 earlier", "copy after another step was refused")
+        file.answered(99, "no")
+        Find.same(body.copying + " " + body.copied, "0 earlier", "copy that was refused")
     }
 
     function plainText() {

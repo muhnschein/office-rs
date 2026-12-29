@@ -218,11 +218,11 @@ Item {
     function use(name, value) {
         if (blocked)
             return
-        if (name === "copy" || name === "cut")
-            copying = document.askCopy(page, block.name)
         var own = copying > 0 || copied !== "" && copied === Clipboard.text
         var step = name === "paste" ? document.changeArea(page, block.name, own ? "pasteOwn" : name, Clipboard.text)
                                     : document.changeArea(page, block.name, name, value)
+        if (name === "copy" || name === "cut")
+            copying = step
         if (/^(paste|insert|delete|sort)/.test(name))
             wait(step)
     }
@@ -303,7 +303,7 @@ Item {
         id: released
 
         interval: 1
-        onTriggered: if (body.selecting) body.openTools()
+        onTriggered: if (body.selecting && !body.dragging) body.openTools()
     }
     Timer {
         function moved(place, way, last) {
@@ -328,20 +328,20 @@ Item {
         onTold: {
             if (question === body.question)
                 field.result = answer
-            if (question !== body.copying)
-                return
-            body.copying = 0
-            if (answer !== "") {
-                body.copied = answer
-                Clipboard.text = answer
-            }
+        }
+        onCopied: {
+            body.copied = text
+            Clipboard.text = text
+            if (step >= body.copying)
+                body.copying = 0
         }
         onAnswered: {
             if (step >= body.blockedBy)
                 body.blockedBy = 0
             if (problem !== "") {
                 tools.reset()
-                body.copied = ""
+                if (step === body.copying)
+                    body.copying = 0
                 //% "This change is not possible here"
                 Notices.show(qsTrId("office-sheet-refused"))
             }
@@ -445,7 +445,7 @@ Item {
         leastZoom: pinch.least
         view: grid.contentX
         current: body.current.replace(/[0-9]/g, "")
-        linesBetween: function(from, to) { return body.document.columns(body.page, from, to) }
+        linesBetween: function(from, to) { return body.revision > 0 ? body.document.columns(body.page, from, to) : [] }
     }
 
     LineNames {
@@ -464,13 +464,13 @@ Item {
         gapAt: motion.at
         gapSize: motion.size
         current: body.current.replace(/[A-Z]/g, "")
-        linesBetween: function(from, to) { return body.document.rows(body.page, from, to) }
+        linesBetween: function(from, to) { return body.revision > 0 ? body.document.rows(body.page, from, to) : [] }
 
         TextMetrics {
             id: widest
 
-            readonly property real end: body.document.pageHeight(body.page) - 1
-            readonly property var last: body.document.rows(body.page, end, end)[0]
+            readonly property real end: body.revision > 0 ? body.document.pageHeight(body.page) - 1 : 0
+            readonly property var last: body.revision > 0 ? body.document.rows(body.page, end, end)[0] : undefined
 
             font.pixelSize: Theme.fontSizeExtraSmall
             text: last ? last.name : ""
@@ -546,7 +546,7 @@ Item {
                 border.width: 0
             }
             Repeater {
-                model: body.typing ? body.references : []
+                model: body.typing ? body.references.slice(0, 60) : []
 
                 CellFrame {
                     readonly property bool here: modelData.sheet === "" || modelData.sheet === body.document.pageName(body.page)
@@ -709,7 +709,11 @@ Item {
         most: body.plainZoom * 3
         toPaper: function(x, y) { return { x: x / body.zoom, y: motion.toPaper(y) / body.zoom } }
         toContent: function(spot) { return { x: spot.x * body.zoom, y: motion.toView(spot.y * body.zoom) } }
-        onActiveChanged: motion.arrive()
+        onActiveChanged: {
+            motion.arrive()
+            if (!active && body.selecting && !motion.open)
+                released.start()
+        }
         onStretched: body.zoom = to
     }
 

@@ -6,7 +6,6 @@ QtObject {
     id: root
 
     property bool reachedEnd
-    property int copy
 
     property Document budget: Document {
         path: Qt.resolvedUrl("../../documents/budget.xlsx").toString().replace("file://", "")
@@ -28,14 +27,17 @@ QtObject {
         onTold: {
             if (question === 1) {
                 root.same(answer, "42", "result while typing")
-                root.copy = askCopy(0, "B3:C3")
-            } else if (question === root.copy) {
-                root.same(answer.split("\t").length, 2, "copied fields")
-                root.same(changeArea(0, "B3:C3", "clear", ""), 1, "number of the step")
+                root.same(changeArea(0, "B3:C3", "copy", ""), 1, "number of the step")
             }
         }
+        onCopied: {
+            root.same(step + " " + text.replace(/[ \u00a0]/g, ""), "1 820,00€\t820,00€\n", "copied fields")
+            changeArea(0, "B3:C3", "clear", "")
+        }
         onAnswered: {
-            root.same(problem, "", "problem of clearing")
+            root.same(problem, "", "problem of step " + step)
+            if (step === 1)
+                return
             root.same(place(0, 0, 0, 150, 45).text, "", "rent after clearing")
             root.reachedEnd = true
         }

@@ -47,7 +47,7 @@ fn view_of(news: News) -> Arc<View> {
     match news {
         News::Shown(view) => view,
         News::Failed(failure) => panic!("{failure:?}"),
-        News::Answered(..) | News::Told(..) | News::Saved(_) => panic!("expected a view"),
+        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => panic!("expected a view"),
     }
 }
 
@@ -93,7 +93,9 @@ impl Desk {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.shown = view,
                 News::Saved(outcome) => return outcome,
-                News::Failed(_) | News::Answered(..) | News::Told(..) => panic!("expected the save to end"),
+                News::Failed(_) | News::Answered(..) | News::Told(..) | News::Copied(..) => {
+                    panic!("expected the save to end")
+                }
             }
         }
     }
@@ -211,7 +213,7 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
                 told.push("saved".to_owned());
             }
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Told(..) => panic!("nothing was asked"),
+            News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
         }
     }
     let (views, ends): (Vec<String>, Vec<String>) =

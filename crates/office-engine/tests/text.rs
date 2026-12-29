@@ -176,7 +176,7 @@ impl Desk {
                 }
             }
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Told(..) => panic!("nothing was asked"),
+            News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
             News::Saved(_) => panic!("nothing was saved"),
         }
     }

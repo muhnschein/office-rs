@@ -25,7 +25,7 @@ fn shown(session: &mut Session) -> Hint {
 }
 
 fn result(number: u64, input: &str) -> Hint {
-    let question = Question::Result {
+    let question = Question {
         page: 0,
         cell: "Z9".to_owned(),
         input: input.to_owned(),
@@ -161,11 +161,10 @@ fn other_news_passes_in_order() {
 #[test]
 fn only_the_newest_input_is_worked_out() {
     let mut session = session();
-    let area = "A2:B2".to_owned();
     let news = told(vec![
         shown(&mut session),
         result(1, "=1+1"),
-        Hint::Ask(2, Question::Copied { page: 0, area }),
+        Hint::Step(1, typed("H3", "41")),
         result(3, "=2+3"),
     ]);
     let answers: Vec<_> = news
@@ -175,7 +174,20 @@ fn only_the_newest_input_is_worked_out() {
             _ => None,
         })
         .collect();
-    assert_eq!(answers, [(2, "Item\tJanuary\n".to_owned()), (3, "5".to_owned())]);
+    assert_eq!(answers, [(3, "5".to_owned())]);
+    assert_eq!(views(&news).len(), 2);
+}
+
+fn desk<T: Fn(News)>(heap_used: fn() -> u64, tell: &T) -> Desk<'_, T> {
+    let limits = Limits::for_memory(0);
+    Desk {
+        sketch: Sketch::new(limits.cell_characters),
+        limits,
+        heap_used,
+        shown: None,
+        revision: 0,
+        tell,
+    }
 }
 
 #[test]
@@ -183,15 +195,7 @@ fn a_failure_in_the_sketch_leaves_the_document_shown() {
     let mut session = session();
     let told = RefCell::new(Vec::new());
     let tell = |news| told.borrow_mut().push(news);
-    let limits = Limits::for_memory(0);
-    let mut desk = Desk {
-        sketch: Sketch::new(limits.cell_characters),
-        limits,
-        heap_used: || 0,
-        shown: None,
-        revision: 0,
-        tell: &tell,
-    };
+    let mut desk = desk(|| 0, &tell);
     desk.take(shown(&mut session));
     assert_eq!(desk.guarded(|_| -> Option<()> { panic!("sketch") }), None);
     desk.take(Hint::Step(1, typed("H3", "41")));
@@ -216,4 +220,38 @@ fn without_memory_to_spare_only_the_document_is_shown() {
     );
     assert_eq!(views(&news).len(), 1);
     assert!(matches!(news.last().unwrap(), News::Told(1, None)));
+}
+
+#[test]
+fn a_sketch_that_lost_its_book_for_a_while_gives_no_wrong_answers_and_forgets_no_step() {
+    let mut session = session();
+    let told = RefCell::new(Vec::new());
+    let tell = |news| told.borrow_mut().push(news);
+    let mut desk = desk(|| 0, &tell);
+    desk.take(shown(&mut session));
+    desk.take(Hint::Step(1, typed("H3", "41")));
+    desk.heap_used = || u64::MAX;
+    desk.take(Hint::Step(2, typed("H4", "42")));
+    desk.take(result(1, "=B3*2"));
+    desk.heap_used = || 0;
+    desk.take(result(2, "=B3*2"));
+    desk.take(Hint::Step(3, typed("H5", "43")));
+    session.step(1, &typed("H3", "41")).unwrap();
+    desk.take(shown(&mut session));
+    desk.take(result(3, "=B3*2"));
+    let news = told.borrow();
+    let answers: Vec<_> = news
+        .iter()
+        .filter_map(|news| match news {
+            News::Told(number, answer) => Some((*number, answer.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answers, [(1, None), (2, None), (3, Some("1640"))]);
+    let last = *views(&news).last().unwrap();
+    assert_eq!(last.last_step, 3);
+    assert_eq!(
+        ["H3", "H4", "H5"].map(|cell| text(last, cell)),
+        ["41", "42", "43"]
+    );
 }

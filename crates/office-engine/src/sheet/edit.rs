@@ -3,6 +3,7 @@ use super::select::whole_merges;
 use crate::region::{offered, typed_into};
 use gridcraft_engine::cmd::formulas::function_list;
 use gridcraft_engine::core::{CellRef, RangeRef};
+use gridcraft_engine::display::cell_text;
 use gridcraft_engine::model::python::is_py_formula;
 use gridcraft_engine::model::{Visibility, Workbook};
 use gridcraft_engine::{formula, functions as built_in, Session};
@@ -13,6 +14,9 @@ const NO_CELL: &str = "no such cell";
 const NO_SHEET: &str = "no such sheet";
 const NO_TOOL: &str = "no such tool";
 const NO_WIDTH: &str = "no such width";
+const COPY: &str = "copy";
+const CUT: &str = "cut";
+const MOST_COPIED: u64 = 2_000_000;
 const PASTE: &str = "paste";
 const PASTE_OWN: &str = "pasteOwn";
 const QUOTE: char = '"';
@@ -155,10 +159,44 @@ pub fn on_area(
     done
 }
 
+pub fn copies(tool: &str) -> bool {
+    matches!(tool, COPY | CUT)
+}
+
+pub fn copied(session: &Session) -> Option<String> {
+    let copy = session.clipboard.as_ref()?;
+    let sheet = copy.wb.sheet(copy.sheet)?;
+    let start = copy.range.start;
+    let area = if copy.range.count() > MOST_COPIED {
+        RangeRef::new(start, start.offset_clamped(1999, 999))
+    } else {
+        copy.range
+    };
+    let mut text = String::new();
+    for row in (area.start.row..=area.end.row).filter(|row| !sheet.is_row_hidden(*row)) {
+        for column in area.start.col..=area.end.col {
+            if column > area.start.col {
+                text.push('\t');
+            }
+            text += &as_field(cell_text(&copy.wb, sheet, CellRef::new(row, column)));
+        }
+        text.push('\n');
+    }
+    Some(text)
+}
+
+fn as_field(text: String) -> String {
+    if text.contains(BETWEEN_CELLS) {
+        format!("\"{}\"", text.replace(QUOTE, "\"\""))
+    } else {
+        text
+    }
+}
+
 fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
     Some(match tool {
-        "copy" => ("edit.copy", None),
-        "cut" => ("edit.cut", None),
+        COPY => ("edit.copy", None),
+        CUT => ("edit.cut", None),
         PASTE | PASTE_OWN => ("edit.paste", Some("text")),
         "fillDown" => ("edit.fillDown", None),
         "fillRight" => ("edit.fillRight", None),
@@ -182,8 +220,7 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
 pub fn keeps_places(tool: &str) -> bool {
     matches!(
         tool,
-        "copy"
-            | "cut"
+        COPY | CUT
             | "fillDown"
             | "fillRight"
             | "clear"
@@ -220,11 +257,12 @@ pub fn formula_problem(input: &str) -> Option<String> {
 
 fn signed_problem(input: &str) -> Option<String> {
     let parses = |text: &str| formula::parse_closing_parens(text, formula::parse);
-    let meant = input.starts_with(['+', '-']) && input.contains(['*', '/', '^', '(']);
+    let after_sign = input.strip_prefix(['+', '-'])?;
+    let meant = after_sign.contains(['*', '/', '^', '(', '+', '-']);
     let mistake = parses(input).err().filter(|_| meant)?;
-    parses(&input.replace(',', "."))
-        .is_ok()
-        .then(|| mistake.to_string())
+    let with_dot = input.replace(',', ".");
+    let is_sum = parses(&with_dot).is_ok() && with_dot.parse::<f64>().is_err();
+    is_sum.then(|| mistake.to_string())
 }
 
 pub fn functions() -> Vec<(String, String)> {

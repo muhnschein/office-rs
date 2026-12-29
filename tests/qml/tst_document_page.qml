@@ -242,6 +242,11 @@ Item {
         scroller.contentY = 0
         gap.keepInSight()
         Find.same(scroller.contentY, 50 + Theme.paddingLarge, "place that shows the gap again")
+        scroller.contentY = 200
+        gap.lift = 30
+        gap.keepInSight()
+        gap.keepInSight()
+        Find.same(scroller.contentY, 200, "place of a gap in sight while the head grows")
         closeGap()
         scroller.contentY = 0
         gap.keepInSight()
