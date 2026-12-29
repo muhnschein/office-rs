@@ -15,6 +15,7 @@ What office-rs is: `PROJECT.md`.
 - One craft-libs for all three: `Cargo.toml` patches every craft-libs crate to our checkout. New craft crate in tree → add its line, else a second copy gets linked.
 - Own patch: edit in `engines/src/<engine>`, `git add -N . && git diff > ../../patches/<engine>/NNNN-what.patch`, then `ENGINES_DISCARD=1 ./tools/engines.sh`. Without that variable script refuses to throw edits away.
 - Patches today: deckcraft fits craft-libs' newer interface; video decoders and font downloads become optional and stay off.
+- Borrowed patches, until an engine update brings them: storytold's open pull requests deckcraft 2828 (0010), 2830 (0011), 3339 (0012), 3204 (0013) and gridcraft 3700 (0010), 3994 (0011). Ours on top: deckcraft 0014 (names under columns), 0015 to 0018 and gridcraft 0012 (repairs: long names, many points, labels over slices, hidden axis, turned text). New pin → drop what it has; `crates/office-engine/tests/charts.rs` and tests in `sheet/objects.rs` tell whether charts still hold.
 - Program limit 70 MB (`check-rpm.sh`). Release profile: small code, but speed for crates that draw, lay out, unpack.
 
 ## Rules

@@ -1,0 +1,139 @@
+diff --git a/crates/chart/src/render.rs b/crates/chart/src/render.rs
+index 8119f71f..0680f182 100644
+--- a/crates/chart/src/render.rs
++++ b/crates/chart/src/render.rs
+@@ -45,6 +45,9 @@ pub(crate) const MAX_LINE_PTS: usize = 2000;
+ pub(crate) const MAX_MARKERS: usize = 5000;
+ /// Data labels are skipped when a series has more points than this.
+ const MAX_LABELS: usize = 200;
++/// Points over all of a chart's series beyond which none is labelled: the labels would only cover
++/// each other.
++const MAX_CHART_LABELS: usize = 2_000;
+ /// Columns and bars narrower than this (in pixels) are merged per pixel column into one rectangle.
+ pub(crate) const MIN_BAR_PX: f32 = 0.25;
+ /// Most wedges a doughnut draws for the whole chart. The per-series point budget does not bound
+diff --git a/crates/chart/src/render/cartesian.rs b/crates/chart/src/render/cartesian.rs
+index 564868a9..47e6fd64 100644
+--- a/crates/chart/src/render/cartesian.rs
++++ b/crates/chart/src/render/cartesian.rs
+@@ -3,8 +3,8 @@ use super::legend::cat_label;
+ use super::lines::{decimate_area, draw_markers, draw_runs};
+ use super::trend::{draw_trend_labels, draw_trendlines, max_backward, max_forward, max_forward_slots, supports_trendline};
+ use super::{
+-    Chart, ChartData, ChartKind, Ctx, Fmt, HAlign, LABEL_SIZE, MAX_LABELS, MAX_LINE_PTS, MAX_MARKERS, MAX_POINTS, MIN_BAR_PX, Prim, Rgba, Scale,
+-    SeriesData, TEXT, VAlign, WHITE, clean, nice_scale,
++    Chart, ChartData, ChartKind, Ctx, Fmt, HAlign, LABEL_SIZE, MAX_CHART_LABELS, MAX_LABELS, MAX_LINE_PTS, MAX_MARKERS, MAX_POINTS, MIN_BAR_PX, Prim,
++    Rgba, Scale, SeriesData, TEXT, VAlign, WHITE, clean, nice_scale,
+ };
+ use gridcraft_model::{LabelPosition, SeriesLabels};
+ 
+@@ -359,7 +359,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+ 
+     let (slot_of, nslots) = column_slots(&fams, &sec);
+     let bw = cw / (nslots + 1.5);
+-    let labels_on = ncat <= MAX_LABELS;
++    let labels_on = ncat <= MAX_LABELS && ncat * data.series.len() <= MAX_CHART_LABELS;
+     // Area labels wait until every area is filled, so a later (stacked) area can't paint over them.
+     let mut area_labels = Vec::new();
+ 
+@@ -559,7 +559,7 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+                 draw_markers(ctx, px.iter().flatten().copied(), 3.5, s.color);
+             }
+         }
+-        if let Some(l) = series_labels(chart, s).filter(|_| pts.len() <= MAX_LABELS) {
++        if let Some(l) = series_labels(chart, s).filter(|_| pts.len() <= MAX_LABELS && pts.len() * data.series.len() <= MAX_CHART_LABELS) {
+             for (j, (p, raw)) in px.iter().zip(pts).enumerate() {
+                 if let (Some(p), Some((_, y))) = (p, raw) {
+                     let t = label_text(&l, s, &cat_label(data, j), &fy.format(*y, None));
+diff --git a/crates/chart/src/resolve.rs b/crates/chart/src/resolve.rs
+index d3a28fa4..38f05cff 100644
+--- a/crates/chart/src/resolve.rs
++++ b/crates/chart/src/resolve.rs
+@@ -605,7 +605,12 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
+     let mut category_levels = Vec::new();
+     for (i, s) in chart.series.iter().take(MAX_SERIES).enumerate() {
+         let values = nums(wb, sheet, &s.values, limit);
+-        let name = s.name.as_deref().map(|n| series_name(wb, sheet, n)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Series{}", i + 1));
++        let name = s
++            .name
++            .as_deref()
++            .map(|n| clip_label(&series_name(wb, sheet, n), usize::MAX))
++            .filter(|n| !n.is_empty())
++            .unwrap_or_else(|| format!("Series{}", i + 1));
+         let color = s
+             .color
+             .as_ref()
+diff --git a/crates/chart/src/tests.rs b/crates/chart/src/tests.rs
+index bf355643..96a812a3 100644
+--- a/crates/chart/src/tests.rs
++++ b/crates/chart/src/tests.rs
+@@ -2814,3 +2814,28 @@ fn general_labels_and_numeric_categories_use_the_region_decimal() {
+     c.series = vec![Series { categories: Some("A1:A2".into()), values: "B1:B2".into(), ..Default::default() }];
+     assert_eq!(resolve(&wb, 0, &c).categories, vec!["1,5".to_string(), "2,25".to_string()]);
+ }
++
++#[test]
++fn a_series_name_of_any_length_is_cut_before_labels_repeat_it() {
++    let mut wb = Workbook::new();
++    if let Some(sh) = wb.sheet_mut(0) {
++        sh.set_value(CellRef::new(0, 0), Value::Number(1.0));
++    }
++    let mut c = chart(ChartKind::ColumnClustered);
++    c.series = vec![Series { name: Some(format!("\"{}\"", "é".repeat(20_000))), values: "A1:A1".into(), ..Default::default() }];
++    assert_eq!(resolve(&wb, 0, &c).series[0].name.chars().count(), 255);
++}
++
++#[test]
++fn a_chart_of_many_labelled_series_drops_its_labels() {
++    let labelled = |count: usize| {
++        let values: Vec<f64> = (0..100).map(|v| f64::from(v) + 0.5).collect();
++        let mut s = series("Many", &values, [20, 96, 130, 255], ChartKind::ColumnClustered);
++        s.labels = Some(gridcraft_model::SeriesLabels { series_name: true, ..Default::default() });
++        let d = ChartData { categories: (0..100).map(|c| c.to_string()).collect(), series: vec![s; count], ..Default::default() };
++        let mut c = chart(ChartKind::ColumnClustered);
++        c.legend = gridcraft_model::LegendPos::None;
++        texts(&render(&c, &d, 400.0, 300.0, &ApproxMeasure)).iter().filter(|t| **t == "Many").count()
++    };
++    assert_eq!((labelled(20), labelled(21)), (2_000, 0));
++}
+diff --git a/crates/xlsx/src/chart.rs b/crates/xlsx/src/chart.rs
+index 35e8159f..f02931ec 100644
+--- a/crates/xlsx/src/chart.rs
++++ b/crates/xlsx/src/chart.rs
+@@ -370,16 +370,13 @@ fn bool_val(e: &El, tag: &str) -> bool {
+ }
+ 
+ /// A series' `c:dLbls`: deleted, or what its labels show, where and at what angle (`a:bodyPr rot`,
+-/// in 60000ths of a degree clockwise).
++/// in 60000ths of a degree clockwise; Excel writes -60000000, beyond any angle, for "not turned").
+ fn read_series_labels(d: &El) -> SeriesLabels {
+     if bool_val(d, "delete") {
+         return SeriesLabels::default();
+     }
+-    let rot = d
+-        .path(&["txPr", "bodyPr"])
+-        .and_then(|b| b.attr_f64("rot"))
+-        .filter(|r| r.is_finite())
+-        .map_or(0.0, |r| (-r / 60000.0).clamp(-90.0, 90.0) as f32);
++    let rot =
++        d.path(&["txPr", "bodyPr"]).and_then(|b| b.attr_f64("rot")).filter(|r| r.abs() <= 90.0 * 60000.0).map_or(0.0, |r| (-r / 60000.0) as f32);
+     SeriesLabels {
+         value: bool_val(d, "showVal"),
+         series_name: bool_val(d, "showSerName"),
+diff --git a/crates/xlsx/src/tests/series_labels.rs b/crates/xlsx/src/tests/series_labels.rs
+index 1731030a..9b0aaa33 100644
+--- a/crates/xlsx/src/tests/series_labels.rs
++++ b/crates/xlsx/src/tests/series_labels.rs
+@@ -58,7 +58,9 @@ fn series_labels_are_written_back() {
+     assert_eq!(back.series[0].labels, Some(named));
+     assert_eq!(back.series[1].labels, Some(SeriesLabels::default()));
+     assert!(back.data_labels);
+-    // Out-of-range angles are kept within a quarter turn.
+-    let c = chart("<c:dLbls><c:txPr><a:bodyPr rot=\"-99999999\"/></c:txPr><c:showVal val=\"1\"/></c:dLbls>", "");
+-    assert_eq!(c.series[0].labels.unwrap().rotation, 90.0);
++    // Excel's "not turned", and any other angle past a quarter turn, is level.
++    for rot in ["-60000000", "5400001", "NaN"] {
++        let c = chart(&format!("<c:dLbls><c:txPr><a:bodyPr rot=\"{rot}\"/></c:txPr><c:showVal val=\"1\"/></c:dLbls>"), "");
++        assert_eq!(c.series[0].labels.unwrap().rotation, 0.0, "{rot}");
++    }
+ }
