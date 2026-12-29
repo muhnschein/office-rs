@@ -19,11 +19,12 @@ pub struct Place {
     pub text: String,
     pub input: String,
     pub areas: Vec<Area>,
+    pub turned: bool,
 }
 
 pub(crate) enum Content {
     Text(Box<TextView>),
-    Book(BookView),
+    Book(Box<BookView>),
     Slides(Box<SlidesView>),
 }
 

@@ -3,7 +3,7 @@
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, News, Place, Refusal, Request, Saved, View,
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Refusal, Request, Saved, View,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -30,6 +30,7 @@ fn request(path: PathBuf) -> Request {
         width: 400.0,
         limits: Limits::for_memory(0),
         on_start: || {},
+        locale: Locale::default(),
     }
 }
 
@@ -180,7 +181,10 @@ fn a_word_under_the_finger_is_found_and_grows_to_a_passage() {
         passage.text
     );
     assert!(passage.areas.len() > 3);
-    assert_eq!(view.place(0, below, (40.0, 40.0)), Some(passage));
+    assert!(!title.turned && !passage.turned);
+    let upwards = view.place(0, below, (40.0, 40.0)).unwrap();
+    assert!(upwards.turned);
+    assert_eq!((upwards.text, upwards.areas), (passage.text, passage.areas));
     assert_eq!(view.place(7, (40.0, 40.0), (40.0, 40.0)), None);
 }
 

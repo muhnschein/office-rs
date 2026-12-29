@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::{desk, heap};
+use crate::{desk, heap, locale};
 use office_core::DocumentKind;
 use office_engine::{Change, Engine, Job, Line, News, Place, Refusal, Request, View};
 use qmetaobject::prelude::*;
@@ -97,6 +97,7 @@ impl Document {
             width: self.layoutWidth,
             limits,
             on_start: heap::limit_this_thread,
+            locale: locale::of_the_phone(),
         };
         self.status = OPENING.into();
         self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
@@ -273,6 +274,7 @@ fn found(place: Place) -> QVariantMap {
         ("text", QString::from(place.text).into()),
         ("input", QString::from(place.input).into()),
         ("areas", areas.into()),
+        ("turned", place.turned.into()),
     ])
 }
 

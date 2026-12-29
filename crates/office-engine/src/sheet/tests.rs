@@ -4,6 +4,11 @@ use super::*;
 use gridcraft_engine::model::{BorderLine, BorderStyle, Color, HAlign, ShapeFormat, ShapeKind, Style};
 use office_core::tiles::{Tile, TILE};
 
+mod borders;
+mod conditions;
+mod grounds;
+mod marks;
+
 const SIDE: f64 = TILE as f64;
 
 fn view(fill: impl FnOnce(&mut Workbook)) -> BookView {
@@ -261,7 +266,7 @@ fn a_thick_outline_reaches_into_the_next_tile() {
 fn a_wrapped_line_in_a_shape_is_centred_without_its_space() {
     let font = Font {
         family: "Calibri",
-        size: 11.0 * cell::PIXELS_PER_POINT,
+        size: 11.0 * words::PIXELS_PER_POINT,
         bold: false,
         italic: false,
     };

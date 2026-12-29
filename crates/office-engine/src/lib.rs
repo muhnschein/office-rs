@@ -2,6 +2,7 @@
 mod engine;
 mod painter;
 mod raster;
+mod region;
 mod session;
 mod sheet;
 mod slides;
@@ -12,4 +13,5 @@ pub use engine::{Engine, Job, News, Request};
 pub use painter::{Drawn, Painter};
 pub use raster::Raster;
 pub use session::{resave, view_of, Change, Failure, Refusal, Saved};
+pub use region::Locale;
 pub use view::{Line, Place, View};

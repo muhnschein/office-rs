@@ -6,6 +6,7 @@ pub mod app;
 mod desk;
 mod document;
 pub mod heap;
+mod locale;
 mod page_view;
 mod paper;
 mod qml_check;

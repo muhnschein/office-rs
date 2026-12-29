@@ -2,7 +2,10 @@
 use crate::raster::Raster;
 use kurbo::{Affine, BezPath, Rect, Shape};
 use std::sync::Arc;
-use vello_cpu::{peniko, Image, ImageSource, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
+use vello_cpu::color::PremulRgba8;
+use vello_cpu::{
+    peniko, Image, ImageSource, PaintType, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources,
+};
 use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
 use wordcraft_fonts::{shape, FaceRef, FontDb};
 
@@ -143,6 +146,10 @@ impl Ink {
         }
     }
 
+    pub fn bounds(&self) -> Rect {
+        Rect::new(0.0, 0.0, self.width.into(), self.height.into())
+    }
+
     pub fn finish(mut self) -> Raster {
         self.ctx.flush();
         let mut rgba = vec![0u8; usize::from(self.width) * usize::from(self.height) * 4];
@@ -189,6 +196,14 @@ impl Ink {
         self.ctx.stroke_path(path);
     }
 
+    pub fn painted(&mut self, rect: &Rect, paint: impl Into<PaintType>, placed: Affine) {
+        self.ctx.set_transform(self.view);
+        self.ctx.set_paint(paint);
+        self.ctx.set_paint_transform(placed);
+        self.ctx.fill_rect(rect);
+        self.ctx.reset_paint_transform();
+    }
+
     pub fn picture(&mut self, rect: &Rect, picture: &Arc<Pixmap>) {
         let (width, height) = (f64::from(picture.width()), f64::from(picture.height()));
         self.ctx.set_transform(self.view);
@@ -201,6 +216,25 @@ impl Ink {
             .set_paint_transform(Affine::translate((rect.x0, rect.y0)) * fit);
         self.ctx.fill_rect(rect);
         self.ctx.reset_paint_transform();
+    }
+
+    pub fn layer(&mut self, draw: impl FnOnce(u32, u32) -> Vec<u8>) {
+        let pixels = draw(self.width.into(), self.height.into());
+        let pixels: Vec<PremulRgba8> = pixels
+            .chunks_exact(4)
+            .map(|c| PremulRgba8 {
+                r: c[0],
+                g: c[1],
+                b: c[2],
+                a: c[3],
+            })
+            .collect();
+        if pixels.len() != usize::from(self.width) * usize::from(self.height) {
+            return;
+        }
+        let whole = Rect::new(0.0, 0.0, self.width.into(), self.height.into());
+        let layer = Arc::new(Pixmap::from_parts(pixels, self.width, self.height));
+        self.within(self.view.inverse(), |ink| ink.picture(&whole, &layer));
     }
 
     pub fn line(&mut self, line: &Line, at: Affine, colour: peniko::Color) {

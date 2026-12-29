@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::session::{Change, Failure, Refusal, Saved, Session};
+use crate::region::Locale;
 use crate::view::View;
 use office_core::Limits;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -15,6 +16,7 @@ pub struct Request {
     pub path: PathBuf,
     pub width: f64,
     pub limits: Limits,
+    pub locale: Locale,
     pub on_start: fn(),
 }
 
@@ -59,7 +61,7 @@ impl Engine {
 }
 
 fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Result<(), Failure> {
-    let mut session = Session::open(&request.path, request.limits)?;
+    let mut session = Session::open(&request.path, request.limits, &request.locale)?;
     session.set_width(request.width);
     tell(News::Shown(Arc::new(session.view()?)));
     while let Ok(job) = waiting.recv() {
@@ -100,6 +102,22 @@ fn newest_width_only(mut jobs: Vec<Job>) -> Vec<Job> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_changes_at_once_are_shown_too() {
+        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
+        let mut session = Session::from_bytes("budget.xlsx", bytes.to_vec(), Limits::for_memory(0), &Locale::default()).unwrap();
+        let change = |cell: &str| {
+            Job::Change(Change::Cell {
+                page: 0,
+                cell: cell.to_owned(),
+                input: "1".to_owned(),
+            })
+        };
+        assert!(run_all(&mut session, vec![change("B3"), change("B4")], &|_| {}));
+        assert!(run_all(&mut session, vec![change("B3"), Job::Save], &|_| {}));
+        assert!(!run_all(&mut session, vec![Job::Save, Job::Save], &|_| {}));
+    }
 
     #[test]
     fn only_the_newest_width_is_laid_out() {
