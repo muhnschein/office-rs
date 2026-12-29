@@ -164,6 +164,23 @@ mod tests {
     }
 
     #[test]
+    fn fingers_one_above_the_other_pinch_too() {
+        let mut pinch = Pinch::default();
+        for y in [300.0, 320.0] {
+            pinch.hear(&[at(1, 0.0, 100.0), at(2, 0.0, y)], SLACK);
+        }
+        let moved = pinch.hear(&[at(1, 0.0, 100.0), at(2, 0.0, 540.0)], SLACK);
+        assert_eq!(
+            moved,
+            Heard::Moved {
+                by: 2.0,
+                x: 0.0,
+                y: 320.0
+            }
+        );
+    }
+
+    #[test]
     fn the_scale_counts_from_where_the_slack_ends() {
         let mut pinch = Pinch::default();
         pinch.hear(&[at(1, 100.0, 0.0), at(2, 200.0, 0.0)], SLACK);

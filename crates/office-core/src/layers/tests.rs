@@ -182,6 +182,76 @@ fn text_wrapped_twice_holds_still_where_it_was_last_seen() {
 }
 
 #[test]
+fn a_still_picture_grows_with_the_fingers() {
+    let gap = Gap {
+        at: 8200.0,
+        height: 150.0,
+    };
+    let mut layers = Layers::default();
+    layers.show(
+        1,
+        0,
+        Sight {
+            gap,
+            ..wrapped_at(500.0, 8000.0)
+        },
+        false,
+    );
+    paint(&mut layers, "first");
+    layers.show(2, 0, wrapped_at(400.0, 9000.0), true);
+    let before = layers.shown();
+    let around = |y: f64| (y + 500.0) * 1.1 - 500.0;
+    let mut now = wrapped_at(400.0, around(9000.0));
+    now.zoom = 2.2;
+    now.window.x = 50.0;
+    layers.show(2, 0, now, true);
+    let after = layers.shown();
+    let bottom = |shown: &[Shown]| shown.iter().map(|s| s.piece.target.bottom()).fold(0.0, f64::max);
+    let cut = |shown: &[Shown]| {
+        let ends = shown.iter().map(|s| s.piece.target.bottom());
+        ends.filter(|end| *end < 320.0).fold(0.0, f64::max)
+    };
+    assert_eq!((cut(&before), bottom(&before)), (200.0, 1000.0));
+    assert!(
+        (cut(&after) - (500.0 - 300.0 * 1.1)).abs() < 1e-6,
+        "{}",
+        cut(&after)
+    );
+    assert!((bottom(&after) - 1000.0).abs() < 1e-6);
+    let ratio = |s: &Shown| s.piece.target.width / s.piece.source.width;
+    assert!(after.iter().all(|s| s.stretched && (ratio(s) - 1.1).abs() < 1e-9));
+}
+
+#[test]
+fn a_still_picture_follows_sideways_from_where_it_was_left() {
+    let mut old = wrapped_at(500.0, 8000.0);
+    old.window.x = 30.0;
+    let mut now = wrapped_at(400.0, 9000.0);
+    now.window.x = 100.0;
+    let still = Still {
+        sight: old,
+        from: (now.window.x, now.window.y),
+        zoom: now.zoom,
+    };
+    assert_eq!(still.sight(&now).window.x, 30.0);
+    now.zoom *= 1.5;
+    now.window.x = 200.0;
+    assert_eq!(still.sight(&now).window.x, 30.0 * 1.5 + (200.0 - 100.0 * 1.5));
+}
+
+#[test]
+fn a_late_tile_of_the_text_before_wrapping_is_refused() {
+    let mut layers = Layers::default();
+    layers.show(3, 0, wrapped_at(500.0, 0.0), false);
+    paint(&mut layers, "first");
+    let late = layers.stamp();
+    layers.show(4, 0, wrapped_at(400.0, 0.0), false);
+    let tile = layers.wanted(0.0)[0];
+    assert!(!layers.put(tile, late, "late"));
+    assert!(layers.put(tile, layers.stamp(), "second"));
+}
+
+#[test]
 fn a_still_picture_leaves_when_scrolled_far() {
     for (x, y, stays) in [(499.0, 499.0, true), (500.0, 0.0, false), (0.0, -500.0, false)] {
         let mut layers = Layers::default();
@@ -227,7 +297,8 @@ fn few_old_layers_are_kept() {
     layers.show(1, 0, sight(2.4, 0.0, 0.0), false);
     let mut held: Vec<u32> = layers.held().into_iter().map(|(layer, _)| layer).collect();
     held.dedup();
-    assert_eq!(held, [first + 1, first + 2, first + 3]);
+    assert_eq!(held, [first, first + 2, first + 3]);
+    assert!(whole(area(&layers.shown(), first)));
 }
 
 #[test]

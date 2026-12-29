@@ -11,13 +11,12 @@ Item {
     readonly property int heldMark: 0
     readonly property int startMark: 1
     readonly property int endMark: 2
-    readonly property real leastPageWidth: 144
+    property real leastPageWidth
     property int revision
     property real pageWidth
     readonly property real plainZoom: Theme.fontSizeSmall / 11
-    readonly property real fit: width / Math.max(1, pageWidth)
-    readonly property real zoom: stretching ? stretchedZoom : fit
-    readonly property bool fits: Math.abs(stretchedZoom / fit - 1) < 0.001
+    readonly property real asked: width / Math.max(1, document.layoutWidth)
+    readonly property real zoom: stretching ? stretchedZoom : asked
     property bool stretching
     property real stretchedZoom
     property var from
@@ -88,9 +87,17 @@ Item {
             openGap()
     }
 
+    function arrived() {
+        return Math.abs(pageWidth / document.layoutWidth - 1) < 0.001
+    }
+
     function wrapped(width) {
-        var seen = stretching ? pinch.toContent(pinch.held).y - flick.contentY : 0
         pageWidth = width
+        if (!stretching && !arrived() && pinch.held) {
+            stretchedZoom = asked
+            stretching = true
+            pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
+        }
         var start = document.marked(startMark)
         var end = document.marked(endMark)
         if (held && start.y !== undefined && end.y !== undefined) {
@@ -103,9 +110,15 @@ Item {
         var spot = document.marked(heldMark)
         if (spot.y !== undefined)
             pinch.held = spot
-        flick.contentY = Math.max(0, Math.round(pinch.toContent(pinch.held).y - seen))
-        if (!pinch.active && fits)
+        flick.cancelFlick()
+        scrollTo(pinch.toContent(pinch.held).y - pinch.seenAt)
+        if (!pinch.active && arrived())
             rest()
+    }
+
+    function scrollTo(y) {
+        var end = header.height + Math.ceil(document.pageHeight(0) * zoom) + motion.reserved - flick.height
+        flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
     }
 
     function rest() {
@@ -173,6 +186,10 @@ Item {
         anchors.fill: parent
         interactive: !pinch.active
         flickableDirection: Flickable.VerticalFlick
+        onContentYChanged: {
+            if (body.stretching && moving && !pinch.active)
+                pinch.hold(width / 2, height / 2)
+        }
         contentWidth: body.stretching ? paper.fullWidth : width
         contentHeight: header.height + paper.fullHeight + motion.reserved
 
@@ -273,10 +290,9 @@ Item {
         }
         onStretched: body.stretchedZoom = to
         onFinished: {
-            if (body.fits)
+            body.zoomed(body.stretchedZoom)
+            if (body.arrived())
                 body.rest()
-            else
-                body.zoomed(body.stretchedZoom)
         }
     }
 

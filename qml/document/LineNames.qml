@@ -17,7 +17,8 @@ Item {
     readonly property real paperView: view < gapAt ? view : Math.max(gapAt, view - gapSize)
     readonly property int first: zoom > 0 ? Math.floor(paperView / zoom / chunk) : 0
     readonly property int last: zoom > 0 ? Math.ceil((paperView / zoom + inSight) / chunk) : 0
-    readonly property var lines: linesBetween && zoom > 0 ? linesBetween(first * chunk, last * chunk) : []
+    readonly property bool scaled: zoom > 0
+    readonly property var lines: linesBetween && scaled ? linesBetween(first * chunk, last * chunk) : []
 
     clip: true
     onLinesChanged: {
