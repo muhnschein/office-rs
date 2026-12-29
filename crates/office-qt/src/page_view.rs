@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::useless_transmute)]
 use crate::desk;
+use crate::document::whole;
 use crate::paper::Paper;
 use office_core::layers::Layers;
 use office_core::tiles::{Area, Gap, Sight, Tile, TILE};
 use office_engine::Drawn;
 use qmetaobject::prelude::*;
 use qmetaobject::scenegraph::{ContainerNode, SGNode};
-use qmetaobject::{QPointer, QQuickItem};
+use qmetaobject::{queued_callback, QPointer, QQuickItem};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -33,6 +35,9 @@ pub struct PageView {
     viewY: qt_property!(f64; WRITE setViewY),
     gapAt: qt_property!(f64; WRITE setGapAt),
     gapHeight: qt_property!(f64; WRITE setGapHeight),
+    whole: qt_signal!(revision: i32),
+    told: u64,
+    tell: Option<Box<dyn Fn(u64)>>,
     viewer: u64,
     layers: Layers<Option<Picture>>,
 }
@@ -125,6 +130,15 @@ impl PageView {
         self.load(paper, &wanted);
         self.layers.drop_covered(Option::is_none);
         paper.show(&self.layers.shown());
+        self.tell_whole();
+    }
+
+    fn tell_whole(&mut self) {
+        let news = self.layers.whole().filter(|revision| *revision != self.told);
+        if let (Some(revision), Some(tell)) = (news, &self.tell) {
+            tell(revision);
+            self.told = revision;
+        }
     }
 
     fn load(&mut self, paper: &mut Paper, wanted: &[Tile]) {
@@ -154,7 +168,13 @@ impl QQuickItem for PageView {
             cpp::cpp!([item as "QQuickItem *"] { item->setFlag(QQuickItem::ItemHasContents); });
         }
         let viewer = self.viewer;
-        SHOWN.with(|shown| shown.borrow_mut().insert(viewer, QPointer::from(&*self)));
+        let shown = QPointer::from(&*self);
+        SHOWN.with(|all| all.borrow_mut().insert(viewer, shown.clone()));
+        self.tell = Some(Box::new(queued_callback(move |revision| {
+            if let Some(view) = shown.as_pinned() {
+                view.borrow().whole(whole(revision));
+            }
+        })));
         desk::painter();
         self.redraw();
     }

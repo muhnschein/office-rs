@@ -17,6 +17,9 @@ Item {
     readonly property real zoom: stretching ? stretchedZoom : asked
     property bool stretching
     property real stretchedZoom
+    property bool waiting
+    property real oldGapAt
+    readonly property real shownGapAt: waiting ? oldGapAt * zoom : motion.at
     readonly property alias writing: keys.focus
     readonly property alias scrolling: scroller.running
     property bool editing
@@ -48,7 +51,7 @@ Item {
     }
 
     function tap(px, py) {
-        if (motion.covers(py))
+        if (waiting || motion.covers(py))
             return
         write(spot(px, py))
     }
@@ -61,7 +64,7 @@ Item {
     }
 
     function hold(px, py) {
-        if (motion.covers(py))
+        if (waiting || motion.covers(py))
             return false
         var at = spot(px, py)
         rest()
@@ -207,6 +210,10 @@ Item {
             stretching = true
             pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
         }
+        var gapBefore = shownGapAt
+        var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
+        oldGapAt = gapBefore / zoom
+        waiting = true
         if (!stretching)
             return
         if (selecting)
@@ -218,6 +225,7 @@ Item {
             pinch.held = spot
         flick.cancelFlick()
         scrollTo(pinch.toContent(pinch.held).y - pinch.seenAt)
+        oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
         if (!pinch.active && arrived())
             settle()
     }
@@ -304,6 +312,11 @@ Item {
             viewY: flick.contentY
             gapAt: motion.at
             gapSize: motion.size
+            shownGapAt: body.shownGapAt
+            onWhole: {
+                if (revision >= body.revision)
+                    body.waiting = false
+            }
         }
         SilicaFlickable {
             id: flick
@@ -342,6 +355,7 @@ Item {
                 }
                 Areas {
                     objectName: "marks"
+                    shown: !body.waiting
                     list: body.marks
                     zoom: body.zoom
                     motion: motion
@@ -349,6 +363,7 @@ Item {
                 }
                 Areas {
                     objectName: "composed"
+                    shown: !body.waiting
                     list: body.document.composed || []
                     zoom: body.zoom
                     motion: motion
@@ -372,7 +387,7 @@ Item {
                     Rectangle {
                         objectName: "caret"
                         anchors.fill: parent
-                        visible: body.writing && !body.selecting
+                        visible: body.writing && !body.selecting && !body.waiting
                         color: Theme.highlightBackgroundColor
                     }
                 }
@@ -381,7 +396,7 @@ Item {
 
                     objectName: "gap"
                     x: flick.contentX
-                    y: motion.at
+                    y: body.shownGapAt
                     width: parent.width
                     height: motion.size
                     visible: height > 0
@@ -404,6 +419,7 @@ Item {
 
                     objectName: "caretHandle"
                     visible: held || wanted && body.writing && !body.selecting
+                    opacity: body.waiting ? 0 : 1
                     space: space
                     motion: motion
                     zoom: body.zoom
@@ -421,6 +437,7 @@ Item {
                     objectName: "startHandle"
                     above: true
                     visible: held || body.selecting
+                    opacity: body.waiting ? 0 : 1
                     space: space
                     motion: motion
                     zoom: body.zoom
@@ -437,6 +454,7 @@ Item {
                     objectName: "endHandle"
                     height: motion.open ? gap.paperAbove + Theme.paddingSmall : Theme.itemSizeSmall
                     visible: held || body.selecting
+                    opacity: body.waiting ? 0 : 1
                     space: space
                     motion: motion
                     zoom: body.zoom

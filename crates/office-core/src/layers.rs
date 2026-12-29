@@ -166,7 +166,7 @@ impl<T> Layers<T> {
     fn set_aside(&mut self) {
         let next = Layer::numbered(self.front.number.wrapping_add(1));
         let front = std::mem::replace(&mut self.front, next);
-        if !front.tiles.is_empty() {
+        if self.whole().is_some() && !front.tiles.is_empty() {
             self.old.push(front);
         }
         if self.old.len() > MOST_OLD_LAYERS {
@@ -201,6 +201,11 @@ impl<T> Layers<T> {
         }
     }
 
+    pub fn whole(&self) -> Option<u64> {
+        let waits = self.old.iter().any(|layer| layer.still.is_some());
+        (!waits).then_some(self.stamp().revision)
+    }
+
     pub fn held(&self) -> Vec<(u32, Tile)> {
         self.old
             .iter()
@@ -210,7 +215,7 @@ impl<T> Layers<T> {
     }
 
     pub fn shown(&self) -> Vec<Shown> {
-        let front = (!self.old.iter().any(|layer| layer.still.is_some())).then_some(&self.front);
+        let front = self.whole().map(|_| &self.front);
         let mut shown = Vec::new();
         for layer in self.old.iter().chain(front) {
             let scene = layer.scene(&self.sight);

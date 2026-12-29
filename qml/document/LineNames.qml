@@ -7,49 +7,97 @@ Item {
 
     property bool upright
     property real zoom
+    property real leastZoom
     property real view
     property real gapAt: Infinity
     property real gapSize
     property string current
     property var linesBetween
-    readonly property real inSight: zoom > 0 ? (upright ? height : width) / zoom : 0
-    readonly property real chunk: Math.pow(2, Math.ceil(Math.log(Math.max(1, inSight / 4)) / Math.LN2))
+    readonly property real chunk: 320
+    readonly property int usual: upright ? 16 : 5
+    readonly property real longest: Math.max(length, Screen.width, Screen.height)
+    readonly property bool filling: filled < chunks.count
+    property int filled
+    readonly property real length: upright ? height : width
     readonly property real paperView: view < gapAt ? view : Math.max(gapAt, view - gapSize)
-    readonly property int first: zoom > 0 ? Math.floor(paperView / zoom / chunk) : 0
-    readonly property int last: zoom > 0 ? Math.ceil((paperView / zoom + inSight) / chunk) : 0
-    readonly property bool scaled: zoom > 0
-    readonly property var lines: linesBetween && scaled ? linesBetween(first * chunk, last * chunk) : []
+    readonly property int first: chunkAt(paperView - Theme.fontSizeExtraSmall)
+    readonly property int last: chunkAt(paperView + length + Theme.fontSizeExtraSmall)
+    readonly property real textScale: Math.min(1, zoom * 14 / Theme.fontSizeExtraSmall)
+
+    function chunkAt(place) {
+        return zoom > 0 ? Math.max(0, Math.floor(place / zoom / chunk)) : 0
+    }
+
+    function linesOf(number) {
+        var from = number * chunk
+        return linesBetween(from, from + chunk).filter(function(line) {
+            var middle = line.start + line.size / 2
+            return middle >= from && middle < from + chunk
+        })
+    }
 
     clip: true
-    onLinesChanged: {
-        while (labels.count < lines.length)
-            labels.append({ used: true })
+
+    Item {
+        objectName: "labels"
+        x: names.upright ? 0 : -names.view
+        y: names.upright ? -names.view : 0
+
+        Repeater {
+            id: chunks
+
+            model: names.leastZoom > 0 ? Math.ceil(names.longest / names.leastZoom / names.chunk) + 2 : 0
+            onModelChanged: names.filled = 0
+
+            Item {
+                id: slot
+
+                readonly property int number: names.first + ((index - names.first) % chunks.count + chunks.count) % chunks.count
+                readonly property bool ready: (index < names.filled || number <= names.last) && names.zoom > 0 && !!names.linesBetween
+                readonly property int made: labels.count
+                readonly property var lines: ready ? names.linesOf(number) : []
+
+                function fill(count) {
+                    while (labels.count < count)
+                        labels.append({ used: true })
+                }
+
+                onLinesChanged: fill(lines.length)
+
+                ListModel {
+                    id: labels
+                }
+                Repeater {
+                    model: labels
+
+                    Text {
+                        readonly property var line: slot.lines[index]
+                        readonly property real middle: line ? line.start + line.size / 2 : 0
+                        readonly property real below: names.gapSize > 0 && middle * names.zoom >= names.gapAt ? names.gapSize : 0
+                        readonly property real place: middle * names.zoom + below
+
+                        visible: !!line
+                        x: names.upright ? (names.width - width) / 2 : place - width / 2
+                        y: names.upright ? place - height / 2 : (names.height - height) / 2
+                        scale: names.textScale
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: text === names.current ? Theme.highlightColor : Theme.secondaryColor
+                        text: line ? line.name : ""
+                    }
+                }
+            }
+        }
     }
-
-    ListModel {
-        id: labels
-    }
-
-    Repeater {
-        model: labels
-
-        Text {
-            readonly property var line: names.lines[index]
-            readonly property real start: line ? line.start * names.zoom : 0
-            readonly property real place: start - names.view + (start >= names.gapAt ? names.gapSize : 0)
-            readonly property real size: line ? line.size * names.zoom : 0
-
-            visible: !!line
-            x: names.upright ? 0 : place
-            y: names.upright ? place : 0
-            width: names.upright ? names.width : size
-            height: names.upright ? size : names.height
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            font.family: Theme.fontFamily
-            font.pixelSize: Math.max(1, Math.min(Theme.fontSizeExtraSmall, Math.round(names.zoom * 14)))
-            color: text === names.current ? Theme.highlightColor : Theme.secondaryColor
-            text: line ? line.name : ""
+    Timer {
+        interval: 30
+        repeat: true
+        running: names.filling
+        onTriggered: {
+            var slot = chunks.itemAt(names.filled)
+            slot.fill(Math.min(names.usual, slot.made + 4))
+            if (slot.made >= names.usual)
+                names.filled += 1
         }
     }
 }

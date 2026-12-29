@@ -23,22 +23,64 @@ Item {
         Find.same(Math.abs(found - wanted) <= 1, true, what + " (" + found + ", expected " + wanted + ")")
     }
 
+    function label(item, text) {
+        var children = item.children
+        for (var i = 0; i < children.length; ++i) {
+            var found = children[i].text === text && children[i].visible ? children[i] : label(children[i], text)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function textsIn(item) {
+        var texts = item.middle === undefined ? 0 : 1
+        for (var i = 0; i < item.children.length; ++i)
+            texts += textsIn(item.children[i])
+        return texts
+    }
+
+    function namesOf(item) {
+        var names = item.line ? [item.text] : []
+        for (var i = 0; i < item.children.length; ++i)
+            names = names.concat(namesOf(item.children[i]))
+        return names
+    }
+
+    function checkRowNames(body, grid, motion, numbers, what) {
+        var names = namesOf(numbers)
+        Find.same(names.filter(function(name, i) { return names.indexOf(name) !== i }).join(), "", "row numbers shown twice " + what)
+        for (var y = 5; y < grid.height; y += grid.height / 5) {
+            var place = grid.contentY + y
+            if (motion.covers(place))
+                continue
+            var paper = motion.toPaper(place) / body.zoom
+            var cell = body.document.place(body.page, 0, paper, 0, paper)
+            if (!cell.name)
+                continue
+            var name = label(numbers, cell.name.slice(1))
+            Find.same(!!name, true, "number of row " + cell.name + " " + what)
+            var middle = cell.areas[0].y + cell.areas[0].height / 2
+            near(name.mapToItem(grid, 0, name.height / 2).y, motion.toView(middle * body.zoom) - grid.contentY, "place of the number of row " + cell.name + " " + what)
+        }
+    }
+
     function checkBudget(page, body) {
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
+        if (numbers.filling || letters.filling)
+            return false
         Find.same(body.title, "budget.xlsx", "title of the sheet")
-        Find.same(letters.lines[1].name, "B", "second column")
-        Find.same(numbers.lines[2].name, "3", "third row")
         Find.same(numbers.width < page.width / 4, true, "row numbers leave room for the sheet")
-        var x = (letters.lines[1].start + 5) * body.zoom
-        var y = (numbers.lines[2].start + 5) * body.zoom
+        var x = label(letters, "B").middle * body.zoom
+        var y = label(numbers, "3").middle * body.zoom
         body.hold(x, y)
         Find.same(gap.place, "B3", "cell named in the gap")
         Find.same(gap.content, "820", "what the cell holds")
         Find.same(Find.named(body, "copy").copied, "820.00 €", "what the cell shows")
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
-        var sum = (numbers.lines[7].start + 5) * body.zoom
+        var sum = label(numbers, "8").middle * body.zoom
         var touch = Find.named(body, "touch")
         touch.press(x, sum - 2 * Theme.startDragDistance)
         touch.release(x, sum)
@@ -63,7 +105,9 @@ Item {
         Find.same(!!body.held, true, "cell still held after a tap on its tools")
         motion.size = 2 * numbers.chunk * numbers.zoom
         grid.contentY = motion.at + motion.size + 5
-        Find.same(numbers.lines[0].name, "1", "first row number looked up below an open gap")
+        checkRowNames(body, grid, motion, numbers, "below an open gap")
+        grid.contentY = motion.at - 50
+        checkRowNames(body, grid, motion, numbers, "above an open gap")
         checkLargerSheet(body, grid, motion, numbers)
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
@@ -73,8 +117,22 @@ Item {
         Find.same(motion.reserved, 0, "room for the gap on another sheet")
         Find.same(grid.contentY, 0, "scroll position on another sheet")
         Find.same(body.page, 1, "chosen sheet")
-        body.hold((letters.lines[1].start + 5) * body.zoom, 5)
+        body.hold(label(letters, "B").middle * body.zoom, 5)
         Find.same(gap.content, "Square", "heading on the second sheet")
+        checkManyRows(body, grid, motion, numbers)
+    }
+
+    function checkManyRows(body, grid, motion, numbers) {
+        motion.arrive()
+        var made = textsIn(numbers)
+        var fingers = stretch(body, 0.01, 100, 100)
+        checkRowNames(body, grid, motion, numbers, "of many small rows")
+        grid.contentY = grid.contentHeight / 2
+        checkRowNames(body, grid, motion, numbers, "far down")
+        fingers.moved(1, 100, 100)
+        checkRowNames(body, grid, motion, numbers, "far down in the first size")
+        Find.same(textsIn(numbers), made, "texts for row numbers after a pinch")
+        fingers.ended()
     }
 
     function checkLargerSheet(body, grid, motion, numbers) {
@@ -89,7 +147,7 @@ Item {
         near(grid.contentX, 100, "sideways place that keeps the cell under the fingers")
         fingers.moved(0.01, numbers.width + 100, 100)
         near(body.zoom * 100, body.plainZoom * 40, "smallest sheet, in percent")
-        Find.same(numbers.lines[0].name, "1", "first row number of the smallest sheet")
+        checkRowNames(body, grid, motion, numbers, "of the smallest sheet")
         fingers.moved(1, numbers.width + 100, 100)
         fingers.ended()
         near(body.zoom, zoom, "sheet zoom taken back")
@@ -159,8 +217,7 @@ Item {
             var page = pages.itemAt(["budget", "talk", "locked"].indexOf(name)).item
             if (!page || !page.ready && !page.failed)
                 return true
-            checks[name](page, Find.named(page, "body").item)
-            return false
+            return checks[name](page, Find.named(page, "body").item) === false
         })
         reachedEnd = waiting.length === 0
     }
@@ -172,7 +229,7 @@ Item {
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {
-                width: 540, height: 960, path: root.folder + modelData, fileName: modelData
+                visible: true, width: 540, height: 960, path: root.folder + modelData, fileName: modelData
             })
         }
     }

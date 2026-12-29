@@ -14,10 +14,13 @@ Item {
     property real viewY
     property real gapAt
     property real gapSize
+    property real shownGapAt: gapAt
     readonly property int revision: document ? document.revision : 0
     readonly property bool open: revision > 0
     readonly property real fullWidth: document && revision > 0 ? Math.ceil(document.pageWidth(page) * zoom) : 0
     readonly property real fullHeight: document && revision > 0 ? Math.ceil(document.pageHeight(page) * zoom) : 0
+
+    signal whole(int revision)
 
     clip: true
 
@@ -25,16 +28,17 @@ Item {
         x: paper.wide ? 0 : -paper.viewX
         y: -paper.viewY
         width: paper.wide ? paper.width : paper.fullWidth
-        height: paper.gapSize > 0 ? paper.gapAt : paper.fullHeight
+        height: paper.gapSize > 0 ? paper.shownGapAt : paper.fullHeight
     }
     Rectangle {
         x: paper.wide ? 0 : -paper.viewX
-        y: paper.gapAt + paper.gapSize - paper.viewY
+        y: paper.shownGapAt + paper.gapSize - paper.viewY
         width: paper.wide ? paper.width : paper.fullWidth
-        height: paper.fullHeight - paper.gapAt
+        height: paper.fullHeight - paper.shownGapAt
         visible: paper.gapSize > 0
     }
     PageView {
+        objectName: "view"
         anchors.fill: parent
         document: paper.open ? paper.document.number : 0
         revision: paper.revision
@@ -45,5 +49,6 @@ Item {
         viewY: paper.viewY
         gapAt: paper.gapAt
         gapHeight: paper.gapSize
+        onWhole: paper.whole(revision)
     }
 }
