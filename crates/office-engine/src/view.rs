@@ -2,7 +2,7 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::TextView;
+use crate::text::{Spot, TextView, Writing};
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
 
@@ -86,6 +86,26 @@ impl View {
             Content::Book(book) => book.place(page, to.0, to.1),
             Content::Slides(_) => None,
         }
+    }
+
+    pub fn writing(&self) -> Option<&Writing> {
+        None
+    }
+
+    pub fn spot(&self, _page: usize, _x: f64, _y: f64) -> Option<Spot> {
+        None
+    }
+
+    pub fn marks(&self, _from: f64, _to: f64) -> Vec<Area> {
+        Vec::new()
+    }
+
+    pub fn selected_text(&self) -> String {
+        String::new()
+    }
+
+    pub fn styles(&self) -> Vec<(String, String)> {
+        Vec::new()
     }
 
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {

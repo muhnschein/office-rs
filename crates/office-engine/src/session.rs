@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::TextView;
+use crate::text::{TextStep, TextView};
 use crate::view::{Content, View};
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
@@ -52,6 +52,7 @@ pub enum Change {
     },
     Undo,
     Redo,
+    Text(TextStep),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -290,6 +291,7 @@ impl Session {
             Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
             Change::Undo => self.open.run("edit.undo"),
             Change::Redo => self.open.run("edit.redo"),
+            Change::Text(_) => Err(Refusal::default()),
         }
     }
 

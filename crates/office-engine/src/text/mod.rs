@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod step;
+
+pub use step::{Align, Format, Look, Spot, TextStep, Writing};
+
 use crate::raster::Raster;
 use crate::view::Place;
 use office_core::tiles::Area;
@@ -164,7 +168,7 @@ mod tests {
 
     #[test]
     fn a_tile_drawn_from_nearby_items_looks_like_the_whole_page() {
-        let bytes = include_bytes!("../../../tests/documents/letter.docx");
+        let bytes = include_bytes!("../../../../tests/documents/letter.docx");
         let mut session = Session::new(wordcraft_engine::io::open_bytes("letter.docx", bytes).unwrap());
         session.view.mode = wordcraft_layout::ViewMode::Web;
         session.view.web_width = 400.0;
