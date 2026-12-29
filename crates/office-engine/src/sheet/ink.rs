@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use super::script::stretches;
 use crate::raster::Raster;
 use kurbo::{Affine, BezPath, Rect, Shape};
 use std::sync::Arc;
@@ -7,7 +8,7 @@ use vello_cpu::{
     peniko, Image, ImageSource, PaintType, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources,
 };
 use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
-use wordcraft_fonts::{shape, FaceRef, FontDb};
+use wordcraft_fonts::{shape_run, FaceRef, FontDb, ShapedGlyph};
 
 const SLANT: f64 = -0.21;
 const EMBOLDEN: f64 = 0.03;
@@ -42,30 +43,50 @@ impl Line {
             .char_indices()
             .nth(most)
             .map_or(text, |(end, _)| &text[..end]);
+        let mut line = Line::empty(font);
+        for (range, backwards) in stretches(text, None) {
+            line.push(&text[range], font, backwards);
+        }
+        line
+    }
+
+    pub fn stretch(text: &str, font: &Font, backwards: bool) -> Line {
+        let mut line = Line::empty(font);
+        line.push(text, font, backwards);
+        line
+    }
+
+    fn empty(font: &Font) -> Line {
         let main = resolve(font.family, font.bold, font.italic);
         let (up, down) = line_metrics(main.face.get());
         let k = font.size / main.face.get().upem.max(1.0);
-        let mut line = Line {
+        Line {
             glyphs: Vec::new(),
             faces: vec![main],
             size: font.size,
             width: 0.0,
             up: up * k,
             down: down * k,
-        };
-        let mut run = String::new();
-        let mut face = 0;
-        for c in text.chars() {
-            let wanted = line.face_for(c, font);
-            if wanted != face {
-                line.push_run(&run, face);
-                run.clear();
-                face = wanted;
-            }
-            run.push(c);
         }
-        line.push_run(&run, face);
-        line
+    }
+
+    fn push(&mut self, text: &str, font: &Font, backwards: bool) {
+        let mut runs: Vec<(usize, &str)> = Vec::new();
+        let (mut start, mut face) = (0, 0);
+        for (at, c) in text.char_indices() {
+            let wanted = self.face_for(c, font);
+            if wanted != face {
+                runs.push((face, &text[start..at]));
+                (start, face) = (at, wanted);
+            }
+        }
+        runs.push((face, &text[start..]));
+        if backwards {
+            runs.reverse();
+        }
+        for (face, run) in runs {
+            self.push_run(run, face, backwards);
+        }
     }
 
     pub fn height(&self) -> f64 {
@@ -97,13 +118,17 @@ impl Line {
         })
     }
 
-    fn push_run(&mut self, run: &str, face: usize) {
+    fn push_run(&mut self, run: &str, face: usize, backwards: bool) {
         if run.is_empty() {
             return;
         }
         let shaped = self.faces[face].face.get();
         let k = self.size / shaped.upem.max(1.0);
-        for glyph in shape(shaped, run, &[], |c| c) {
+        let mut glyphs = shape_run(shaped, run, &[], |c| c, backwards);
+        if backwards {
+            turn_round(&mut glyphs);
+        }
+        for glyph in glyphs {
             self.glyphs.push(Glyph {
                 face,
                 id: glyph.gid,
@@ -112,6 +137,13 @@ impl Line {
             });
             self.width += f64::from(glyph.x_advance) * k;
         }
+    }
+}
+
+fn turn_round(glyphs: &mut [ShapedGlyph]) {
+    glyphs.reverse();
+    for cluster in glyphs.chunk_by_mut(|a, b| a.cluster == b.cluster) {
+        cluster.reverse();
     }
 }
 
@@ -282,6 +314,22 @@ mod tests {
         let faces: Vec<usize> = line.glyphs.iter().map(|glyph| glyph.face).collect();
         assert_eq!(faces, [0, line.faces.len() - 1, 0]);
         assert!(line.glyphs.windows(2).all(|pair| pair[0].x < pair[1].x));
+    }
+
+    #[test]
+    fn letters_from_right_to_left_are_set_in_that_order() {
+        let shown = |text: &str| {
+            let line = Line::set(text, &FONT, 10);
+            line.glyphs
+                .iter()
+                .map(|glyph| (glyph.face, glyph.id))
+                .collect::<Vec<_>>()
+        };
+        let one = |text: &str| shown(text)[0];
+        assert_ne!(one("א"), one("ב"));
+        assert_eq!(shown("אב"), [one("ב"), one("א")]);
+        assert_eq!(shown("1 אב"), [one("ב"), one("א"), (0, one(" ").1), one("1")]);
+        assert_eq!(shown("a אב"), [one("a"), one(" "), one("ב"), one("א")]);
     }
 
     #[test]

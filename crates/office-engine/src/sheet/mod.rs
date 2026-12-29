@@ -12,10 +12,13 @@ mod marks;
 mod objects;
 mod pens;
 mod pixels;
+mod row;
+mod script;
 mod select;
 mod shapes;
 pub(crate) mod sketch;
 mod words;
+mod wrap;
 
 use crate::raster::Raster;
 use crate::view::{Line, Place};
@@ -26,7 +29,7 @@ use gridcraft_chart::Prim;
 use gridcraft_engine::cf::CfCache;
 use gridcraft_engine::core::{col_to_letters, CellRef, RangeRef, Value, MAX_COLS, MAX_ROWS};
 use gridcraft_engine::model::{
-    Anchor, Chart, Image, LineIndex, LineInfo, Shape, Sheet, Visibility, Workbook,
+    Anchor, Chart, HAlign, Image, LineIndex, LineInfo, Shape, Sheet, TextRun, Visibility, Workbook,
 };
 use ink::{opaque, Ink};
 use kurbo::{Affine, Rect};
@@ -38,7 +41,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use vello_cpu::Pixmap;
-use words::Room;
+use words::{Content, Room};
 
 const GRID_LINE: [u8; 3] = [0xD9; 3];
 const GRID_LINE_WIDTH: f64 = 0.5;
@@ -339,8 +342,15 @@ impl BookView {
         for cell in &cells {
             let value = sheet.value(cell.at);
             if !value.is_empty() {
-                let room = || room_beside(page, sheet, &near, cell.at);
-                cell.paint_text(ink, &self.book, &value, self.characters, room);
+                let content = Content {
+                    book: &self.book,
+                    value: &value,
+                    runs: self.runs(sheet, cell.at, &value),
+                    most: self.characters,
+                    mirrored: sheet.right_to_left,
+                };
+                let room = || self.room_beside(page, sheet, &near, cell.at);
+                cell.paint_text(ink, content, room);
             }
         }
         net.paint(ink, &pixels);
@@ -394,6 +404,42 @@ impl BookView {
             objects::chart_parts(&self.book, sheet, chart)
         });
         objects::paint_chart(ink, &parts, rect);
+    }
+
+    fn runs(&self, sheet: &Sheet, at: CellRef, value: &Value) -> Option<&[TextRun]> {
+        let Value::Text(text) = value else {
+            return None;
+        };
+        let runs = self.book.rich_text.0.get(text.as_ref())?;
+        let typed = sheet.cell(at).is_some_and(|cell| cell.formula.is_none());
+        typed.then_some(runs)
+    }
+
+    fn room_beside(&self, page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> Room {
+        let taken = |column: &u32| {
+            let next = CellRef::new(at.row, *column);
+            sheet.value_ref(next).is_some_and(|value| *value != Value::Empty)
+                || merges.iter().any(|merge| merge.contains(next))
+        };
+        let across = |column: u32| {
+            let style = self.book.styles.get(sheet.style_id(CellRef::new(at.row, column)));
+            style.align.h == HAlign::CenterAcross
+        };
+        let end = (at.col + SPILL_REACH).min(page.axes.column_count);
+        let right = (at.col + 1..end).find(taken).unwrap_or(end);
+        let start = at.col.saturating_sub(SPILL_REACH);
+        let left = (start..at.col)
+            .rev()
+            .find(taken)
+            .map_or(start, |column| column + 1);
+        let last = (at.col + 1..right)
+            .find(|column| !across(*column))
+            .unwrap_or(right);
+        Room {
+            left: page.axes.columns.start(left),
+            right: page.axes.columns.start(right),
+            across: page.axes.columns.start(last),
+        }
     }
 
     fn take_looks(&self, sheet: usize) -> CfCache {
@@ -512,34 +558,27 @@ fn columns_with_ink(page: &Page, sheet: &Sheet, row: u32, range: RangeRef) -> Ve
             .filter(|(_, cell)| !cell.value.is_empty())
             .map(|(column, _)| column)
     };
-    let before = filled(first.saturating_sub(SPILL_REACH), first)
+    let axes = &page.axes;
+    let reach = axes.rows.start(row + 1) - axes.rows.start(row);
+    let (from, to) = (
+        axes.columns.start(first) - reach,
+        axes.columns.start(last + 1) + reach,
+    );
+    let mut before: Vec<u32> = filled(first.saturating_sub(SPILL_REACH), first)
         .filter(|c| *c < first)
-        .last();
-    let after = filled(last, last.saturating_add(SPILL_REACH).min(MAX_COLS - 1)).find(|c| *c > last);
+        .collect();
+    let near = before.partition_point(|c| axes.columns.start(c + 1) < from);
+    before.drain(..near.min(before.len().saturating_sub(1)));
+    let after = filled(last, last.saturating_add(SPILL_REACH).min(MAX_COLS - 1))
+        .filter(|c| *c > last)
+        .enumerate()
+        .take_while(|(i, c)| *i == 0 || axes.columns.start(*c) < to)
+        .map(|(_, c)| c);
     let shown = |column: &u32| page.axes.columns.start(*column) < page.axes.columns.start(column + 1);
     let mut columns: Vec<u32> = before.into_iter().filter(shown).collect();
     columns.extend(page.axes.columns.visible(first, last));
     columns.extend(after.into_iter().filter(shown));
     columns
-}
-
-fn room_beside(page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> Room {
-    let taken = |column: u32| {
-        let next = CellRef::new(at.row, column);
-        sheet.value_ref(next).is_some_and(|value| *value != Value::Empty)
-            || merges.iter().any(|merge| merge.contains(next))
-    };
-    let end = (at.col + SPILL_REACH).min(page.axes.column_count);
-    let right = (at.col + 1..end).find(|column| taken(*column)).unwrap_or(end);
-    let start = at.col.saturating_sub(SPILL_REACH);
-    let left = (start..at.col)
-        .rev()
-        .find(|column| taken(*column))
-        .map_or(start, |column| column + 1);
-    Room {
-        left: page.axes.columns.start(left),
-        right: page.axes.columns.start(right),
-    }
 }
 
 #[cfg(test)]

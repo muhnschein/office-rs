@@ -1,0 +1,180 @@
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index d4f923e..856470c 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -34,7 +34,7 @@ pub use style::{
+ };
+ pub use workbook::{
+     CalcMode, CalcSettings, DefinedName, DefinedNames, DocProps, EQUATION_BUDGET_MESSAGE, IndirectReferenceSyntax, MAX_EQUATION_LAYOUT_BYTES,
+-    NamesMut, PhoneticProps, PhoneticRun, PhoneticString, RefHost, ScriptDefault, ShowObjects, TextDefaults, Workbook, WorkbookView,
++    NamesMut, PhoneticProps, PhoneticRun, PhoneticString, RefHost, RichText, ScriptDefault, ShowObjects, TextDefaults, TextRun, Workbook, WorkbookView,
+     WriteReservation,
+ };
+ 
+diff --git a/crates/model/src/workbook.rs b/crates/model/src/workbook.rs
+index c19c5e2..c94af2c 100644
+--- a/crates/model/src/workbook.rs
++++ b/crates/model/src/workbook.rs
+@@ -437,6 +437,25 @@ pub struct PhoneticString {
+     pub props: Option<PhoneticProps>,
+ }
+ 
++/// A stretch of a string item and the font its `<rPr>` states; `None` is the cell's own font.
++#[derive(Clone, Debug)]
++pub struct TextRun {
++    /// Length of the stretch in bytes of the item's text.
++    pub bytes: usize,
++    pub font: Option<crate::Font>,
++}
++
++/// The formatting inside shared strings, by their text. Kept for painting only: it is neither
++/// written nor compared, and a text that two items hold is left out.
++#[derive(Clone, Debug, Default)]
++pub struct RichText(pub Arc<std::collections::HashMap<Arc<str>, Vec<TextRun>>>);
++
++impl PartialEq for RichText {
++    fn eq(&self, _: &RichText) -> bool {
++        true
++    }
++}
++
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ pub struct Workbook {
+     pub sheets: Vec<Arc<Sheet>>,
+@@ -488,6 +507,8 @@ pub struct Workbook {
+     /// which holds unmodelled parts), so it is saved to JSON as well as to XLSX.
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub phonetics: Vec<PhoneticString>,
++    #[serde(skip)]
++    pub rich_text: RichText,
+     /// VBA project (`xl/vbaProject.bin`) carried through unchanged. GridCraft does not run
+     /// macros; the blob is preserved so that saving a macro-enabled workbook never destroys the
+     /// macros it arrived with. base64 in JSON. `None` = the workbook has no macros. Shared, so a
+@@ -878,6 +899,7 @@ impl Workbook {
+             cell_styles: vec![],
+             preserved_table_styles: None,
+             phonetics: vec![],
++            rich_text: RichText::default(),
+             vba_project: None,
+             csv_delimiter: None,
+             macros: crate::macros::Macros::default(),
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index 09a0e03..870c8ce 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -5,12 +5,12 @@ use std::sync::Arc;
+ 
+ use gridcraft_core::{DateSystem, RangeRef};
+ use gridcraft_model::{
+-    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, Sheet, ShowObjects, Style, StyleId, StyleTable, Visibility,
+-    Workbook, WorkbookView,
++    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, RichText, Sheet, ShowObjects, Style, StyleId, StyleTable,
++    TextRun, Visibility, Workbook, WorkbookView,
+ };
+ 
+ use crate::package::{Package, Rel};
+-use crate::styles::{StylesIn, read_styles};
++use crate::styles::{StylesIn, read_font, read_styles};
+ use crate::xml::{self, El};
+ use crate::{IoError, ReadReport};
+ 
+@@ -26,6 +26,7 @@ pub struct Ctx<'a> {
+     pub long_strings: std::collections::HashSet<usize>,
+     /// Phonetic (furigana) data of the shared strings, one entry per base text.
+     pub phonetics: Vec<PhoneticString>,
++    pub rich_text: RichText,
+     /// Cell format index → model style.
+     pub xf_map: Vec<StyleId>,
+     pub dxfs: Vec<Style>,
+@@ -198,6 +199,34 @@ pub fn find_rel<'r>(rels: &'r [Rel], kind: &str) -> Option<&'r Rel> {
+ /// out and counts in a warning, and drops the rest.
+ const STRING_CHILDREN: &[(&str, usize)] = &[("t", usize::MAX), ("phoneticPr", 1), ("r", usize::MAX), ("rPh", usize::MAX)];
+ 
++/// The runs of a string item that formats a part of its text.
++fn text_runs(si: &El, text: &str) -> Option<Vec<TextRun>> {
++    if !si.kids("r").any(|r| r.child("rPr").is_some()) {
++        return None;
++    }
++    let mut runs = Vec::new();
++    for r in si.children.iter().filter(|c| matches!(c.name.as_str(), "t" | "r")) {
++        let bytes = if r.name == "t" { xml::decode_xstring(&r.text).len() } else { xml::rich_text(r).len() };
++        runs.push(TextRun { bytes, font: r.child("rPr").map(|p| read_font(p, &crate::tables::INDEXED)) });
++    }
++    // Escapes split over two runs decode only together.
++    (runs.iter().map(|r| r.bytes).sum::<usize>() == text.len()).then_some(runs)
++}
++
++/// Cells hold only the text of their string, so a text that two items hold stays plain.
++fn rich_text(mut formatted: HashMap<Arc<str>, (usize, Vec<TextRun>)>, sst: &[Option<Arc<str>>]) -> RichText {
++    if !formatted.is_empty() {
++        for (i, text) in sst.iter().enumerate() {
++            if let Some(text) = text
++                && formatted.get(text).is_some_and(|(at, _)| *at != i)
++            {
++                formatted.remove(text);
++            }
++        }
++    }
++    RichText(Arc::new(formatted.into_iter().map(|(text, (_, runs))| (text, runs)).collect()))
++}
++
+ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError> {
+     // Shared strings, streamed item by item. Phonetic (furigana) runs are kept next to the text
+     // they annotate, so an open + save does not delete them.
+@@ -206,6 +235,7 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+             Some(b) => {
+                 let mut sst = Vec::new();
+                 let mut phonetics = Vec::new();
++                let mut formatted = HashMap::new();
+                 let mut dropped = 0usize;
+                 let mut long_strings = std::collections::HashSet::new();
+                 let mut cut = 0usize;
+@@ -253,7 +283,11 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+                             phonetics.push(PhoneticString { text: text.clone(), runs, props });
+                         }
+                     }
+-                    sst.push(Some(Arc::from(text)));
++                    let text: Arc<str> = Arc::from(text);
++                    if let Some(runs) = text_runs(&si, &text) {
++                        formatted.entry(text.clone()).or_insert((sst.len(), runs));
++                    }
++                    sst.push(Some(text));
+                     Ok(())
+                 });
+                 let (dropped_elements, ignored) = match res {
+@@ -297,6 +331,7 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+                         "shared strings: {cut} string(s) were being read when the part reached its element limit; each lost, whole, the parts that did not fit within that limit{missing}{phonetic}{props}"
+                     ));
+                 }
++                cx.rich_text = rich_text(formatted, &sst);
+                 cx.sst = sst;
+                 cx.long_strings = long_strings;
+                 cx.keep_phonetics(phonetics);
+@@ -443,6 +478,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+         sst: vec![],
+         long_strings: Default::default(),
+         phonetics: vec![],
++        rich_text: RichText::default(),
+         xf_map: vec![],
+         dxfs: vec![],
+         palette: crate::tables::INDEXED.to_vec(),
+@@ -709,6 +745,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+     crate::array_formula::apply_legacy(&mut wb, legacy_formulas, functions);
+     wb.styles = cx.styles;
+     wb.phonetics = cx.phonetics;
++    wb.rich_text = cx.rich_text;
+     crate::pivot::recover_cache_texts(&mut wb, functions.cell_text);
+     if let Some(warning) = cx.google_sheets_fallbacks.warning() {
+         // The file-open notice displays the first ordinary reader warning.
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 51d55a5..ac1d8c0 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -1429,6 +1429,7 @@ mod tests {
+             sst: vec![],
+             long_strings: Default::default(),
+             phonetics: vec![],
++            rich_text: Default::default(),
+             xf_map: vec![],
+             dxfs: vec![],
+             palette: vec![],

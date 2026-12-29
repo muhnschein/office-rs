@@ -2730,6 +2730,8 @@ dependencies = [
  "office-core",
  "serde_json",
  "tempfile",
+ "unicode-bidi",
+ "unicode-linebreak",
  "vello_cpu",
  "wordcraft-engine",
  "wordcraft-fonts",
