@@ -1,0 +1,395 @@
+diff --git a/crates/layout/src/cache.rs b/crates/layout/src/cache.rs
+index d7b54dd..fde264b 100644
+--- a/crates/layout/src/cache.rs
++++ b/crates/layout/src/cache.rs
+@@ -23,6 +23,8 @@ pub(crate) struct Key {
+     pub(crate) read_spacing: Option<u32>,
+     pub(crate) grid: (u32, u32, u32, bool),
+     pub(crate) fit: bool,
++    /// The web view's indents and tab stops, fitted to the column ([`para::ParaEnv::narrow`]).
++    pub(crate) narrow: bool,
+     /// Heights of the paragraph's inline boxes that resize to fit their text.
+     pub(crate) fitted: u64,
+     pub(crate) hide_deleted: HideDeleted,
+diff --git a/crates/layout/src/ctx.rs b/crates/layout/src/ctx.rs
+index 78cc996..6843f59 100644
+--- a/crates/layout/src/ctx.rs
++++ b/crates/layout/src/ctx.rs
+@@ -291,6 +291,7 @@ impl Ctx<'_> {
+             read_line_spacing: None,
+             grid: para::Grid::default(),
+             fit_objects: false,
++            narrow: false,
+             fitted: &[],
+             joined: false,
+         };
+@@ -468,7 +469,10 @@ impl Ctx<'_> {
+             }
+             // Narrowed to the column in the web view, the box keeps the room its text needs. Its
+             // height is given before the narrowing, which scales it.
+-            let rp = self.doc.styles.resolve_para(&p.props);
++            let mut rp = self.doc.styles.resolve_para(&p.props);
++            if self.opts.view == ViewMode::Web {
++                para::fit_indents(&mut rp, width);
++            }
+             let room = (width - rp.indent_left.max(0.0) - rp.indent_right.max(0.0)).max(18.0);
+             if self.opts.view == ViewMode::Web && *w > room {
+                 let grow = *w / room;
+@@ -547,6 +551,7 @@ impl Ctx<'_> {
+             read_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing.map(f32::to_bits) } else { None },
+             grid: self.grid.key(),
+             fit: self.fit_inline_objects(),
++            narrow: self.opts.view == ViewMode::Web,
+             fitted: if fitted.is_empty() { 0 } else { hash_of(&format!("{fitted:?}")) },
+             hide_deleted: self.hide_deleted,
+             section_end: p.section.is_some(),
+@@ -592,6 +597,7 @@ impl Ctx<'_> {
+             read_line_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing } else { None },
+             grid: self.grid,
+             fit_objects: self.fit_inline_objects(),
++            narrow: self.opts.view == ViewMode::Web,
+             fitted,
+             joined,
+         }
+diff --git a/crates/layout/src/flow.rs b/crates/layout/src/flow.rs
+index a0c633f..199a41b 100644
+--- a/crates/layout/src/flow.rs
++++ b/crates/layout/src/flow.rs
+@@ -1867,6 +1867,7 @@ fn para_ahead_or_lay(ctx: &mut Ctx, p: &Paragraph, width: f32, label: Option<(St
+                 read_line_spacing: if ctx.opts.view == ViewMode::Read { ctx.opts.read_line_spacing } else { None },
+                 grid: ctx.grid,
+                 fit_objects: false,
++                narrow: ctx.opts.view == ViewMode::Web,
+                 fitted: &[],
+                 joined: false,
+             };
+diff --git a/crates/layout/src/para.rs b/crates/layout/src/para.rs
+index 2398e47..18bc2d6 100644
+--- a/crates/layout/src/para.rs
++++ b/crates/layout/src/para.rs
+@@ -23,6 +23,7 @@ mod grid;
+ mod justify;
+ mod lines;
+ mod model;
++mod narrow;
+ mod paragraph;
+ mod proof;
+ mod tabs;
+@@ -44,6 +45,7 @@ pub use grid::{Exclusion, Grid, is_east_asian};
+ use lines::break_lines;
+ pub(crate) use lines::{block_spans, takes_room};
+ pub use model::{CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout, StyleRun, VisCl};
++pub(crate) use narrow::fit_indents;
+ #[cfg(test)]
+ pub(crate) use paragraph::glue_objects;
+ pub use paragraph::layout_para;
+@@ -390,6 +392,7 @@ mod label_spacing_tests {
+             numeral: crate::NumeralMode::default(),
+             read_line_spacing: None,
+             fit_objects: false,
++            narrow: false,
+             fitted: &[],
+             joined: false,
+         };
+@@ -608,6 +611,7 @@ mod tests {
+             numeral: Default::default(),
+             read_line_spacing: None,
+             fit_objects: false,
++            narrow: false,
+             fitted: &[],
+             joined: false,
+         };
+diff --git a/crates/layout/src/para/lines.rs b/crates/layout/src/para/lines.rs
+index c71f19c..3b12d59 100644
+--- a/crates/layout/src/para/lines.rs
++++ b/crates/layout/src/para/lines.rs
+@@ -242,7 +242,7 @@ impl<'e> Breaker<'e> {
+             // On the line it shares with the paragraph before (#3986), kept clear of that one's
+             // text by an exclusion, a joined paragraph's own indents don't hold its text back.
+             first_left: if env.joined { (rp.indent_left + rp.indent_first).min(0.0) } else { rp.indent_left + rp.indent_first },
+-            default_tab: settings.default_tab,
++            default_tab: if env.narrow { super::narrow::fit_default_tab(settings.default_tab, text, width) } else { settings.default_tab },
+             hanging_at: if rp.indent_first < 0.0 { Some(rp.indent_left) } else { None },
+             tab_origin: if settings.odf.is_some_and(|o| o.tabs_from_indent) { rp.indent_left } else { 0.0 },
+             shrink_spaces: rp.align == Align::Justify && settings.effective_compat_mode() >= wordcraft_doc::COMPAT_MODE_CURRENT,
+diff --git a/crates/layout/src/para/model.rs b/crates/layout/src/para/model.rs
+index 7c6d4b9..9f8f301 100644
+--- a/crates/layout/src/para/model.rs
++++ b/crates/layout/src/para/model.rs
+@@ -430,6 +430,8 @@ pub struct ParaEnv<'a> {
+     /// Shrink inline drawings wider than the line to fit it in text boxes or reading columns.
+     /// Elsewhere such a drawing keeps its size and the page edge clips it.
+     pub fit_objects: bool,
++    /// Fit indents and tab stops set for paper into the column (the web view).
++    pub narrow: bool,
+     /// Heights of the paragraph's inline text boxes that resize to fit their text, by object
+     /// index: they take these instead of their saved heights.
+     pub fitted: &'a [(usize, f32)],
+diff --git a/crates/layout/src/para/narrow.rs b/crates/layout/src/para/narrow.rs
+new file mode 100644
+index 0000000..97c3ecd
+--- /dev/null
++++ b/crates/layout/src/para/narrow.rs
+@@ -0,0 +1,74 @@
++//! Indents and tab stops are set for paper. The web view's column can be much narrower, so there they
++//! are drawn together: small ones keep their size, large ones leave room for the text.
++use super::{ResolvedPara, TabAlign, TabLeader, TabStop};
++
++/// How far text may hang out of the column: half of the web view's margin.
++const OVERHANG: f32 = 9.0;
++/// The share of the column the indents take unchanged, and the most they take.
++const INDENTS: (f32, f32) = (0.4, 0.5);
++/// The share of the column a deep hanging paragraph's first line stays right of, however wide its
++/// number: past it, the number gives way before the levels lose their order.
++const DEEP: f32 = 0.3;
++/// The share of the column whose tab stops stay where they are.
++const NEAR_TABS: f32 = 0.25;
++/// This many tabs in a row push text aside rather than line it up.
++const PUSHING_TABS: usize = 4;
++
++/// `used` points of indent in a column `width` wide: larger ones get closer to the most allowed, so
++/// that a deeper one still stands further in.
++fn drawn_in(used: f32, width: f32) -> f32 {
++    let (free, room) = (INDENTS.0 * width, (INDENTS.1 - INDENTS.0) * width);
++    if used <= free { used } else { free + (used - free) * room / (used - free + room) }
++}
++
++/// Fit the indents of `rp` into a column `width` wide. A hanging or first-line indent keeps its size
++/// while the paragraph's own indent can give way.
++pub(crate) fn fit_indents(rp: &mut ResolvedPara, width: f32) {
++    let edge = rp.indent_left.min(rp.indent_left + rp.indent_first);
++    let (lead, right, hang) = (edge.max(-OVERHANG), rp.indent_right.max(-OVERHANG), rp.indent_first.abs());
++    let used = (lead + hang).max(0.0) + right.max(0.0);
++    let room = drawn_in(used, width);
++    if lead == edge && right == rp.indent_right && room == used {
++        return;
++    }
++    let k = if used > 0.0 { room / used } else { 1.0 };
++    let scaled = |v: f32| if v > 0.0 { v * k } else { v };
++    let start = scaled(lead + hang);
++    let lead = (start - hang).max(lead.min(DEEP * width)).min(start);
++    rp.indent_right = scaled(right);
++    (rp.indent_left, rp.indent_first) = if rp.indent_first < 0.0 { (start, lead - start) } else { (lead, start - lead) };
++}
++
++/// Move the tab stops of `rp`, whose text has `tabs` tabs, into a column `width` wide, in their
++/// order: the text of a right stop ends inside it, and a left or centre stop leaves room for the text
++/// after it. The first far left stop goes where an indent as large goes, so columns made with one and
++/// the other stay in line.
++pub(super) fn fit_tabs(rp: &mut ResolvedPara, tabs: usize, width: f32) {
++    let plain = |t: &TabStop| t.align == TabAlign::Left && t.leader == TabLeader::None;
++    // Many more stops than tabs are a ladder to indent lines with: its near steps keep their size.
++    if rp.tabs.iter().filter(|t| plain(t)).count() > 2 * tabs + 2 {
++        rp.tabs.retain(|t| t.pos <= width || !plain(t));
++        rp.tabs.iter_mut().for_each(|t| t.pos = t.pos.min(width));
++        return;
++    }
++    let near = NEAR_TABS * width;
++    let Some(first) = rp.tabs.iter().find(|t| t.pos > near) else { return };
++    let (from, to) = if plain(first) { (first.pos, drawn_in(first.pos, width)) } else { (near, near) };
++    let share = |t: &TabStop| match t.align {
++        _ if plain(t) => 0.65,
++        TabAlign::Center => 0.8,
++        _ => 1.0,
++    };
++    let k = rp.tabs.iter().filter(|t| t.pos > from).map(|t| (share(t) * width - to) / (t.pos - from)).fold(1.0f32, f32::min);
++    for t in rp.tabs.iter_mut().filter(|t| t.pos >= from) {
++        t.pos = to + (t.pos - from) * k;
++    }
++}
++
++/// The distance of default tab stops for `text` in a column `width` wide: where many tabs in a row
++/// push text to the right, closer than `default`, so that it lands in the column.
++pub(super) fn fit_default_tab(default: f32, text: &str, width: f32) -> f32 {
++    let row = text.split(|c| c != '\t').map(str::len).max().unwrap_or(0);
++    let pushed = row as f32 * default;
++    if row >= PUSHING_TABS && pushed > 0.0 { default * drawn_in(pushed, width) / pushed } else { default }
++}
+diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
+index de710e9..d62723e 100644
+--- a/crates/layout/src/para/paragraph.rs
++++ b/crates/layout/src/para/paragraph.rs
+@@ -133,6 +133,10 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
+     if doc.settings.odf.is_some() {
+         odf_padding(&mut rp);
+     }
++    if env.narrow {
++        super::narrow::fit_indents(&mut rp, env.width);
++        super::narrow::fit_tabs(&mut rp, p.text.matches('\t').count(), env.width);
++    }
+     rp
+ }
+ 
+diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
+index 97f222f..8d88776 100644
+--- a/crates/layout/src/table.rs
++++ b/crates/layout/src/table.rs
+@@ -357,6 +357,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
+                 read_line_spacing: None,
+                 grid: crate::para::Grid::default(),
+                 fit_objects: false,
++                narrow: false,
+                 fitted: &[],
+                 joined: false,
+             };
+diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
+index ef531da..8ee8d7c 100644
+--- a/crates/layout/src/tests.rs
++++ b/crates/layout/src/tests.rs
+@@ -27,6 +27,7 @@ mod ligature;
+ mod line_end_kern;
+ pub(crate) mod linear;
+ mod missing_glyphs;
++mod narrow;
+ mod nbsp;
+ mod nested_cant_split;
+ mod nested_table;
+diff --git a/crates/layout/src/tests/narrow.rs b/crates/layout/src/tests/narrow.rs
+new file mode 100644
+index 0000000..5b94967
+--- /dev/null
++++ b/crates/layout/src/tests/narrow.rs
+@@ -0,0 +1,131 @@
++//! Indents and tab stops set for paper, in the web view's narrower column.
++use super::*;
++use crate::para::{Line, ParaLayout};
++use wordcraft_doc::props::{ParaProps, TabAlign, TabLeader, TabStop};
++
++const WIDTH: f32 = 360.0;
++/// The column between the web view's margins.
++const COLUMN: f32 = WIDTH - 36.0;
++
++fn laid(text: &str, view: ViewMode, mode: u32, props: &dyn Fn(&mut ParaProps)) -> (DocLayout, Arc<ParaLayout>) {
++    crate::test_fonts();
++    let mut d = Document::from_text(text);
++    d.settings.compat_mode = Some(mode);
++    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), props).unwrap();
++    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions { view, web_width: WIDTH, ..Default::default() });
++    let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
++    (l, para)
++}
++
++fn web(text: &str, props: &dyn Fn(&mut ParaProps)) -> Arc<ParaLayout> {
++    laid(text, ViewMode::Web, 15, props).1
++}
++
++fn indented(left: f32, first: f32, right: f32) -> impl Fn(&mut ParaProps) {
++    move |p| (p.indent_left, p.indent_first, p.indent_right) = (Some(left), Some(first), Some(right))
++}
++
++fn room(l: &Line) -> f32 {
++    l.right - l.left
++}
++
++const TEXT: &str = "Yours sincerely, the treasurer of the club and all its members";
++
++#[test]
++fn large_indents_leave_half_the_column_to_the_text() {
++    for (left, first, right) in [(283.0, 0.0, 0.0), (369.0, 0.0, 0.0), (170.0, 0.0, 170.0), (0.0, 0.0, 400.0), (0.0, 300.0, 0.0), (1e9, 0.0, 1e9)] {
++        let para = web(TEXT, &indented(left, first, right));
++        for line in &para.lines {
++            assert!(room(line) >= COLUMN / 2.0 - 0.1 && line.left >= 0.0 && line.right <= COLUMN + 0.1, "{left} {first} {right}: {line:?}");
++        }
++    }
++}
++
++#[test]
++fn a_deeper_indent_still_stands_further_in() {
++    let lefts: Vec<f32> = [0.0, 36.0, 108.0, 180.0, 252.0, 324.0].iter().map(|l| web(TEXT, &indented(*l, 0.0, 0.0)).lines[0].left).collect();
++    assert!(lefts.windows(2).all(|w| w[1] > w[0] + 1.0), "{lefts:?}");
++    assert_eq!(lefts[..3], [0.0, 36.0, 108.0], "small ones stay as they are");
++}
++
++#[test]
++fn a_hanging_indent_keeps_its_size_and_nothing_hangs_off_the_screen() {
++    let deep = web(TEXT, &indented(300.0, -36.0, 0.0));
++    assert!((deep.lines[1].left - deep.lines[0].left - 36.0).abs() < 0.1, "{:?}", deep.lines);
++    let out = web(TEXT, &indented(-72.0, 0.0, -72.0));
++    assert!(out.lines[0].left > -18.0 && out.lines[0].right < COLUMN + 18.0, "{:?}", out.lines[0]);
++}
++
++fn stops(list: &[(f32, TabAlign)]) -> impl Fn(&mut ParaProps) {
++    let tabs: Vec<TabStop> = list.iter().map(|(pos, align)| TabStop { pos: *pos, align: *align, leader: TabLeader::None }).collect();
++    move |p| p.tabs = Some(tabs.clone())
++}
++
++/// Where each byte of `at` is drawn in the text laid out for the phone, across the page.
++fn drawn_at(text: &str, mode: u32, tabs: &[(f32, TabAlign)], at: &[usize]) -> Vec<f32> {
++    let (l, para) = laid(text, ViewMode::Web, mode, &stops(tabs));
++    assert_eq!(para.lines.len(), 1, "{text:?} on one line, mode {mode}");
++    at.iter().map(|o| l.caret(&Pos::body(0, *o)).unwrap().x - 18.0).collect()
++}
++
++#[test]
++fn text_after_a_far_tab_stays_on_the_line_in_every_mode() {
++    for mode in [12, 14, 15] {
++        for align in [TabAlign::Right, TabAlign::Decimal, TabAlign::Center, TabAlign::Left] {
++            let x = drawn_at("Salary\t2014", mode, &[(453.0, align)], &[7, 11]);
++            assert!(x[0] > COLUMN * 0.45 && x[1] <= COLUMN + 0.1, "{align:?} mode {mode}: {x:?}");
++        }
++        let x = drawn_at("Total\t12.50", mode, &[(453.0, TabAlign::Right)], &[11]);
++        assert!((x[0] - COLUMN).abs() < 0.1, "a right stop ends at the edge: {x:?}");
++    }
++}
++
++#[test]
++fn tab_stops_keep_their_order_and_near_ones_their_place() {
++    let tabs = [(40.0, TabAlign::Left), (226.0, TabAlign::Center), (453.0, TabAlign::Right)];
++    let x = drawn_at("1\tMiddle\tMid\tEnd", 15, &tabs, &[2, 9, 13, 16]);
++    assert!((x[0] - 40.0).abs() < 0.1 && x.windows(2).all(|w| w[1] > w[0]) && (x[3] - COLUMN).abs() < 0.1, "{x:?}");
++}
++
++#[test]
++fn a_far_left_stop_lines_up_with_an_indent_as_large() {
++    for at in [142.0, 227.0, 283.0] {
++        let hanging = web(TEXT, &indented(at, -at, 0.0)).lines[1].left;
++        let x = drawn_at("2014\tHere", 15, &[(at, TabAlign::Left)], &[5]);
++        assert!((x[0] - hanging).abs() < 0.1, "{at}: {x:?} {hanging}");
++    }
++}
++
++#[test]
++fn a_wide_number_does_not_take_a_deep_level_left_of_the_others() {
++    let first = |left, hang: f32| web(TEXT, &indented(left, -hang, 0.0)).lines[0].left;
++    assert!(first(180.0, 72.0) >= first(110.0, 20.0) - COLUMN * 0.05);
++}
++
++#[test]
++fn a_ladder_of_stops_keeps_its_steps() {
++    let ladder: Vec<_> = (1..=16).map(|i| (45.8 * i as f32, TabAlign::Left)).collect();
++    for tabs in 1..=4 {
++        let x = drawn_at(&("\t".repeat(tabs) + "code"), 15, &ladder, &[tabs]);
++        assert!((x[0] - 45.8 * tabs as f32).abs() < 0.1, "{tabs}: {x:?}");
++    }
++}
++
++#[test]
++fn text_pushed_right_with_many_tabs_stays_whole() {
++    for tabs in 4..14 {
++        let text = "\t".repeat(tabs) + "29 December 2026";
++        let x = drawn_at(&text, 15, &[], &[tabs, text.len()]);
++        assert!(x[0] >= COLUMN * 0.35 && x[1] <= COLUMN, "{tabs}: {x:?}");
++    }
++    let x = drawn_at("a\t\tb", 15, &[], &[3]);
++    assert!((x[0] - 72.0).abs() < 0.1, "a few keep their size: {x:?}");
++}
++
++#[test]
++fn print_layout_and_the_page_views_keep_the_paper_s_measures() {
++    for view in [ViewMode::Print, ViewMode::Read, ViewMode::Draft] {
++        let (_, para) = laid(TEXT, view, 15, &indented(250.0, 0.0, 0.0));
++        assert_eq!(para.lines[0].left, 250.0, "{view:?}");
++    }
++}
+diff --git a/crates/layout/src/tests/times_twin_fallback.rs b/crates/layout/src/tests/times_twin_fallback.rs
+index 14b604f..fa846fa 100644
+--- a/crates/layout/src/tests/times_twin_fallback.rs
++++ b/crates/layout/src/tests/times_twin_fallback.rs
+@@ -106,6 +106,7 @@ pub(super) fn test_env<'a>(doc: &'a Document, fields: &'a FieldCtx) -> ParaEnv<'
+         read_line_spacing: None,
+         grid: Grid::default(),
+         fit_objects: false,
++        narrow: false,
+         fitted: &[],
+         joined: false,
+     }
