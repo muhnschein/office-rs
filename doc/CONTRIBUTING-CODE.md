@@ -1,6 +1,6 @@
 # Code conventions
 
-What office-rs is: `PROJECT.md`.
+What Kirjo is: `PROJECT.md`.
 
 ## Toolchain
 
@@ -20,7 +20,7 @@ What office-rs is: `PROJECT.md`.
 ## Rules
 
 - No `unwrap()`/`expect()`/`panic!` outside tests (clippy denies). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function.
-- `unsafe` only in `office-qt` and `harbour-office-rs`.
+- `unsafe` only in `office-qt` and `harbour-kirjo`.
 - Logic in `office-core`, without Qt: CI runs `cargo-mutants` on its changed lines. New code ≥ 90 % line coverage (Sonar gates 80 %).
 - Reader of file bytes → cargo-fuzz target in same PR. `fuzz/fuzz_targets/open.rs` opens and paints all three kinds: `CARGO_PROFILE_RELEASE_LTO=off cargo +nightly fuzz run -s none open` (put `tests/documents` in its corpus first; whole-program linking needs over 15 GB with fuzzing hooks).
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
@@ -36,7 +36,7 @@ What office-rs is: `PROJECT.md`.
 crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
-crates/harbour-office-rs     binary (exported C main)
+crates/harbour-kirjo         binary (exported C main)
 qml/                         pages/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
 fuzz/                        cargo-fuzz target
@@ -45,4 +45,4 @@ tests/qml/host               QML tests without Silica (make check)
 tests/qml                    QML tests on SDK target (make check-rpm)
 ```
 
-`harbour-office-rs --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).
+`harbour-kirjo --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).

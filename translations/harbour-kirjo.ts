@@ -4,7 +4,7 @@
 <context>
     <name></name>
     <message id="office-app-name">
-        <source>office-rs</source>
+        <source>Kirjo</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-title">
@@ -16,11 +16,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source-description">
-        <source>office-rs is free software under the LGPL-2.1.</source>
+        <source>Kirjo is free software under the LGPL-2.1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
-        <source>This is not a document office-rs knows</source>
+        <source>This is not a document Kirjo knows</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-menu-about">
@@ -75,11 +75,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-memory-hint">
-        <source>Close office-rs before you open another document</source>
+        <source>Close Kirjo before you open another document</source>
+        <oldsource>Close office-rs before you open another document</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-damaged-hint">
-        <source>The file is damaged, or made in a way office-rs doesn&apos;t know</source>
+        <source>The file is damaged, or made in a way Kirjo doesn&apos;t know</source>
+        <oldsource>The file is damaged, or made in a way office-rs doesn&apos;t know</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-opening">
