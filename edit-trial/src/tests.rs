@@ -523,6 +523,24 @@ mod sheets {
     }
 
     #[test]
+    fn a_reference_is_replaced_whole_wherever_the_caret_stands_in_it() {
+        assert_eq!(point("=A12", 3, Some(1), "B5"), pointed("=B5", 3, 1));
+        assert_eq!(point("=A12+C3", 1, None, "B5"), pointed("=B5+C3", 3, 1));
+        assert_eq!(point("=2", 1, None, "B5"), None);
+    }
+
+    #[test]
+    fn a_result_names_the_input_it_belongs_to() {
+        let (_dir, mut s) = budget();
+        s.apply(Op::Try("=6*7".into()));
+        let v = s.view().json;
+        assert_eq!(
+            (v["tried"]["input"].as_str(), v["tried"]["value"].as_str()),
+            (Some("=6*7"), Some("42"))
+        );
+    }
+
+    #[test]
     fn places_count_in_the_units_the_text_field_uses() {
         assert_eq!(point("=\"🛶\"&", 6, None, "B5"), pointed("=\"🛶\"&B5", 8, 6));
     }

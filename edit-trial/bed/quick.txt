@@ -14,3 +14,33 @@ eval pageStack.currentPage.report()
 tapat pageStack.currentPage.cellPoint(1, 1)
 wait 900
 eval pageStack.currentPage.report()
+# letters from the keyboard straight after tapping another cell go there too
+eval pageStack.currentPage.leave()
+wait 400
+tapat pageStack.currentPage.cellPoint(0, 1)
+wait 900
+tapat pageStack.currentPage.padPoint("abc")
+wait 300
+ime |x|0|0
+tapat pageStack.currentPage.cellPoint(0, 2)
+ime |y|0|0
+ime |z|0|0
+wait 1500
+eval pageStack.currentPage.picked()
+key enter
+wait 600
+tapat pageStack.currentPage.cellPoint(0, 1)
+wait 900
+eval pageStack.currentPage.picked()
+# keyboard digits after a tapped reference follow it
+eval pageStack.currentPage.fill("=")
+eval pageStack.currentPage.key("(")
+tapat pageStack.currentPage.cellPoint(1, 1)
+ime |*2|0|0
+wait 700
+eval pageStack.currentPage.report()
+# a late result does not replace a newer input
+eval pageStack.currentPage.fill("=6*7")
+eval pageStack.currentPage.fill("7")
+wait 700
+eval pageStack.currentPage.report()

@@ -54,7 +54,9 @@ text shows 250 to 280 ms late, 360 at worst.
    interface side, because the keyboard asks for that text and waits for the answer.
 2. Number every step sent to the engine: keys, taps, undo, formatting. After a tap or a
    command, hold keys back until its answer is there. The same goes for the formula
-   field: without it, a digit typed right after tapping another cell went into the old one.
+   field, with our number pad and with the Sailfish keyboard, which writes into the field
+   by itself: without it, what was typed right after tapping another cell went into the
+   old one. Show a live result only if it belongs to the text that stands there now.
 3. Publish caret, selection, composed word and the number of the last step together with
    the layout, in one unchanging view. Never scroll to a caret from a view that is older
    than the last tap.

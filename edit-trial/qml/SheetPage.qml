@@ -18,6 +18,8 @@ Page {
     property bool wrong
     property string goal
     property bool asked
+    property string askedText
+    property int askedCaret
     property var held: []
 
     function toPage(y) {
@@ -47,6 +49,10 @@ Page {
         return "gap ends at " + Math.round(paper.cut + paper.gap - flick.contentY) + " of " + flick.height
     }
 
+    function fill(text) {
+        field.text = text
+    }
+
     function picked() {
         return cell + " '" + field.text + "' selected '" + field._editor.selectedText + "'"
     }
@@ -56,6 +62,7 @@ Page {
     }
 
     function edit() {
+        catchUp()
         cell = paper.state.cell
         field.text = paper.state.input
         field.cursorPosition = field.text.length
@@ -105,6 +112,31 @@ Page {
         motion.close()
     }
 
+    function ask() {
+        Qt.inputMethod.commit()
+        field._editor.deselect()
+        askedText = field.text
+        askedCaret = field.cursorPosition
+        asked = true
+    }
+
+    function catchUp() {
+        if (!asked)
+            return
+        Qt.inputMethod.commit()
+        var now = field.text
+        var tail = askedText.length - askedCaret
+        var same = 0
+        while (same < askedCaret && same < now.length - tail && now.charAt(same) === askedText.charAt(same))
+            same += 1
+        for (var i = same; i < askedCaret; ++i)
+            held.push(["key", "delete"])
+        for (i = same; i < now.length - tail; ++i)
+            held.push(["key", now.charAt(i)])
+        field.text = askedText
+        field.cursorPosition = askedCaret
+    }
+
     function answered() {
         asked = false
         var keys = held
@@ -120,7 +152,7 @@ Page {
         }
         Qt.inputMethod.commit()
         if (text === "enter") {
-            asked = true
+            ask()
             done("")
             return
         }
@@ -183,8 +215,10 @@ Page {
             seen: Qt.rect(flick.contentX, flick.contentY, flick.width, flick.height)
             onStateChanged: {
                 if (state.tapped && page.editing) {
+                    page.catchUp()
                     var p = paper.point(field.text, field.cursorPosition, page.last, state.tapped.name)
                     if (p.text) {
+                        page.asked = false
                         field.text = p.text
                         field.cursorPosition = p.caret
                         page.last = p.start
@@ -195,6 +229,7 @@ Page {
                     return
                 }
                 if (state.set && page.editing) {
+                    page.catchUp()
                     if (!state.set.error) {
                         page.move()
                         return
@@ -204,7 +239,7 @@ Page {
                     page.answered()
                     return
                 }
-                if (state.tried && page.editing) {
+                if (state.tried && page.editing && state.tried.input === field.text) {
                     page.wrong = !!state.tried.error
                     page.result = page.wrong ? "…" : state.tried.value
                 }
@@ -234,7 +269,7 @@ Page {
                     Qt.inputMethod.commit()
                     var seq = paper.touch(page.editing ? 1 : 0, mouse.x / page.unit, paper.toDocument(mouse.y) / page.unit)
                     if (page.editing)
-                        page.asked = true
+                        page.ask()
                     else
                         paper.wantedBy = seq
                 }
@@ -309,14 +344,14 @@ Page {
                     }
                     inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                     onTextChanged: {
-                        if (!page.editing)
+                        if (!page.editing || page.asked)
                             return
                         if (text.charAt(0) === "=")
                             paper.run("try", text)
                         else
                             page.result = text
                     }
-                    EnterKey.onClicked: page.done("")
+                    EnterKey.onClicked: page.key("enter")
                 }
             }
         }

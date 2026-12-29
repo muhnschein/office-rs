@@ -116,6 +116,7 @@ impl Sheet {
                     .session
                     .execute("formulas.evaluate", json!({"formula": input, "cell": at}));
                 self.tried = shown(v.map_err(|e| e.to_string()));
+                self.tried["input"] = json!(input);
             }
             Op::Run(id, v) => {
                 self.run(&id, v);

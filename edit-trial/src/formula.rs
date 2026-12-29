@@ -27,21 +27,24 @@ pub fn point(text: &str, caret: usize, last: Option<usize>, name: &str) -> Optio
     }
     let at = byte(text, caret);
     let before = &text[..at];
+    let rest = text[at..].trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '$');
+    let end = text.len() - rest.len();
     let start = match last {
-        Some(start) if start < caret && is_reference(&text[byte(text, start)..at]) => byte(text, start),
+        Some(start) if start < caret && is_reference(&text[byte(text, start)..end]) => byte(text, start),
         _ => {
             let quotes = before.matches('"').count();
             let open = before
                 .trim_end()
                 .ends_with(['=', '(', '+', '-', '*', '/', '^', '&', '<', '>', ',', ';', ':']);
-            if quotes % 2 == 1 || !open {
+            let cut = end > at && !is_reference(&text[at..end]);
+            if quotes % 2 == 1 || !open || cut {
                 return None;
             }
             at
         }
     };
     let units = |s: &str| s.encode_utf16().count();
-    let text = format!("{}{name}{}", &text[..start], &text[at..]);
+    let text = format!("{}{name}{}", &text[..start], &text[end..]);
     Some(Pointed {
         caret: units(&text[..start + name.len()]),
         start: units(&text[..start]),
