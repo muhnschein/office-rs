@@ -1,7 +1,7 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # SPDX-License-Identifier: LGPL-2.1-or-later
 set -eu
-nightly=nightly-2026-12-28
+nightly="nightly-2026-12-28"
 cargo_fuzz=0.13.2
 
 usage() {
@@ -38,7 +38,9 @@ mkdir -p fuzz/seeds/open
 cp tests/documents/* fuzz/seeds/open/
 ulimit -s 32768
 status=0
-[ $# -gt 0 ] || set -- $(cargo "+$nightly" fuzz list)
+if [ $# -eq 0 ]; then
+    for target in $(cargo "+$nightly" fuzz list); do set -- "$@" "$target"; done
+fi
 [ $# -gt 0 ] || { echo "fuzz.sh: no target to run" >&2; exit 1; }
 for target in "$@"; do
     echo "== $target"
