@@ -21,6 +21,10 @@ fn open(name: &str) -> View {
     view_of(name, &sample(name), Limits::for_memory(0)).unwrap()
 }
 
+fn rtf(body: &str) -> Vec<u8> {
+    format!("{{\\rtf1 {body}\\par}}").into_bytes()
+}
+
 fn failure(name: &str, bytes: &[u8]) -> Failure {
     match view_of(name, bytes, Limits::for_memory(0)) {
         Err(failure) => failure,
@@ -88,12 +92,35 @@ fn sheets_of_other_formats_show_their_cells() {
 }
 
 #[test]
+fn a_csv_shows_its_fields_as_they_are() {
+    let fields = [
+        "03.04.2026",
+        "03/04/2026",
+        "01067",
+        "00491701234567",
+        "1234567890123456789",
+    ];
+    let view = view_of("a.csv", fields.join(";").as_bytes(), Limits::for_memory(0)).unwrap();
+    assert_eq!(view.note, None);
+    for (name, field) in ["A1", "B1", "C1", "D1", "E1"].into_iter().zip(fields) {
+        assert_eq!(cell(&view, 0, name).text, field);
+    }
+}
+
+#[test]
 fn an_ods_shows_values_only_and_says_so() {
     let view = open("budget.ods");
     let sum = cell(&view, 0, "D3");
     assert_eq!((sum.text.as_str(), sum.input.as_str()), ("1640", "1640"));
-    assert_eq!(view.note, Some(Note::ValuesOnly));
-    assert_eq!(resave("budget.ods", &sample("budget.ods")), Err(Failure::Refused));
+    for name in ["budget.ods", "budget.xlsx", "budget.csv"] {
+        let view = view_of(name, &sample("budget.ods"), Limits::for_memory(0)).unwrap();
+        assert_eq!(view.note, Some(Note::ValuesOnly), "{name}");
+        assert_eq!(
+            resave(name, &sample("budget.ods")),
+            Err(Failure::Refused),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -146,8 +173,17 @@ fn an_old_or_plain_file_is_saved_in_the_new_format() {
 
 #[test]
 fn a_note_tells_what_a_file_holds_but_the_page_does_not_show() {
-    assert_eq!(open("notes.odt").note, Some(Note::PartsHidden));
-    assert_eq!(open("budget.xls").note, Some(Note::PartsMissing));
+    let footnote = rtf("Honey{\\footnote Weighed in dry}");
+    let header = rtf("{\\header Orchard}Honey");
+    for bytes in [&footnote, &header] {
+        let view = view_of("a.rtf", bytes, Limits::for_memory(0)).unwrap();
+        assert_eq!(view.note, Some(Note::PartsHidden));
+    }
+    let plain = view_of("a.rtf", &rtf("Honey"), Limits::for_memory(0)).unwrap();
+    assert_eq!(plain.note, None);
+    assert_eq!(open("figures.odt").note, Some(Note::PartsHidden));
+    assert_eq!(open("budget.xls").note, Some(Note::OldSheet));
+    assert_eq!(open("damaged.pptx").note, Some(Note::PartsMissing));
     for name in ["hives.txt", "hives.csv", "budget.xlsx", "talk.pptx", "talk.ppt"] {
         assert_eq!(open(name).note, None, "{name}");
     }
@@ -167,10 +203,19 @@ fn a_file_that_cannot_be_opened_is_told_by_its_reason() {
         old[at..at + 6].copy_from_slice(&EXCEL_95);
     }
     assert_eq!(failure("budget.xls", &old), Failure::TooOld);
+    assert_eq!(
+        failure("a.xls", &[9, 0, 4, 0, 2, 0, 16, 0, 9, 9]),
+        Failure::TooOld
+    );
+    assert_eq!(failure("a.xls", b"no\0workbook"), Failure::Damaged);
+    assert!(view_of("a.xls", b"a table\tas text", Limits::for_memory(0)).is_ok());
+    let wide: Vec<u8> = "\u{feff}a\tb".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert!(view_of("a.xls", &wide, Limits::for_memory(0)).is_ok());
+    assert_eq!(failure("vast.ods", &sample("vast.ods")), Failure::TooLarge);
     assert_eq!(failure("talk.odp", b"PK"), Failure::NotYet);
     assert_eq!(failure("photo.jpg", b"PK"), Failure::Unknown);
     for format in Format::ALL {
-        let name = format!("a.{}", format.extension());
+        let name = format!("A.{}", format.extension().to_uppercase());
         assert_eq!(failure(&name, b""), Failure::Empty, "{name}");
     }
 }
@@ -178,7 +223,9 @@ fn a_file_that_cannot_be_opened_is_told_by_its_reason() {
 #[test]
 fn the_name_of_a_damaged_file_does_not_change_the_reason() {
     for format in ["docx", "odt", "doc", "xlsx", "ods", "xls", "pptx", "ppt"] {
-        let name = format!("encrypted password BIFF5 too large.{format}");
-        assert_eq!(failure(&name, b"PK\x03\x04 broken"), Failure::Damaged, "{name}");
+        for reason in ["encrypted password", "BIFF5", "too large"] {
+            let name = format!("{reason}.{format}");
+            assert_eq!(failure(&name, b"PK\x03\x04 broken"), Failure::Damaged, "{name}");
+        }
     }
 }

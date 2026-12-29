@@ -15,6 +15,23 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
+const LOCKED: [&str; 3] = ["password", "encrypted", "encryption"];
+const TOO_OLD: [&str; 4] = ["BIFF5", "6.0/95", "PowerPoint 95", "magic 0xA5DB"];
+const TOO_LARGE: [&str; 8] = [
+    "too large",
+    "larger than the size limit",
+    "larger than DeckCraft",
+    "in the package is larger than",
+    "files are larger than",
+    "compress to more than",
+    "compresses to more than",
+    "limit exceeded",
+];
+const FIRST_EXCELS: [&[u8]; 3] = [&[0x09, 0x00, 0x04], &[0x09, 0x02, 0x06], &[0x09, 0x04, 0x06]];
+const COMPOUND_FILE: &[u8] = &[0xD0, 0xCF, 0x11, 0xE0];
+const PACKAGE: &[u8] = b"PK";
+const WIDE_TEXT: [&[u8]; 2] = [&[0xFF, 0xFE], &[0xFE, 0xFF]];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unknown,
@@ -51,13 +68,14 @@ impl Failure {
         }
     }
 
-    fn from_engine(message: &str) -> Failure {
+    fn from_engine(name: &str, message: &str) -> Failure {
+        let message = message.replace(name, "");
         let says = |words: &[&str]| words.iter().any(|word| message.contains(word));
-        if says(&["password", "encrypted"]) {
+        if says(&LOCKED) {
             Failure::Locked
-        } else if says(&["BIFF5", "6.0/95"]) {
+        } else if says(&TOO_OLD) {
             Failure::TooOld
-        } else if says(&["too large"]) {
+        } else if says(&TOO_LARGE) {
             Failure::TooLarge
         } else {
             Failure::Damaged
@@ -79,6 +97,7 @@ pub struct Saved {
     pub original: Arc<[u8]>,
     pub written: Vec<u8>,
     pub format: Format,
+    pub missing: Option<usize>,
 }
 
 enum Open {
@@ -88,15 +107,12 @@ enum Open {
 }
 
 impl Open {
-    fn from_bytes(format: Format, bytes: &[u8]) -> Result<(Open, Option<Note>), Failure> {
-        if bytes.is_empty() {
-            return Err(Failure::Empty);
-        }
-        let name = format!("document.{}", format.extension());
-        let failed = |error: &dyn Display| Failure::from_engine(&error.to_string());
+    fn from_bytes(name: &str, format: Format, bytes: &[u8]) -> Result<(Open, Option<Note>), Failure> {
+        look_at(format, bytes)?;
+        let failed = |error: &dyn Display| Failure::from_engine(name, &error.to_string());
         Ok(match format.kind() {
             DocumentKind::Text => {
-                let document = wordcraft_engine::io::open_bytes(&name, bytes).map_err(|e| failed(&e))?;
+                let document = wordcraft_engine::io::open_bytes(name, bytes).map_err(|e| failed(&e))?;
                 let note = note::on_text(&document);
                 let mut session = wordcraft_engine::Session::new(document);
                 session.view.proofing = false;
@@ -106,33 +122,39 @@ impl Open {
             DocumentKind::Sheet => {
                 let mut session = gridcraft_engine::Session::new();
                 let base64 = gridcraft_engine::io::base64_encode(bytes);
-                let file = json!({"name": name, "base64": base64, "readOnly": true});
+                let file = json!({"name": name, "base64": base64, "readOnly": true, "csvAsText": true});
                 let told = session.execute("file.open", file).map_err(|e| failed(&e))?;
-                if matches!(format, Format::Ods | Format::Csv) {
-                    columns::widen_to_fit(&mut session).map_err(|e| failed(&e))?;
+                let note = note::on_sheet(&told);
+                if format == Format::Csv || note == Some(Note::ValuesOnly) {
+                    let document = session.doc_mut().map_err(|e| failed(&e))?;
+                    columns::widen_to_fit(&mut document.wb);
+                    document.saved = Arc::clone(&document.wb);
                 }
-                (Open::Book(Box::new(session)), note::on_sheet(format, &told))
+                (Open::Book(Box::new(session)), note)
             }
             DocumentKind::Slides => {
                 let (slides, damage) =
-                    deckcraft_engine::cmd::file::open_checked(&name, bytes).map_err(|e| failed(&e))?;
+                    deckcraft_engine::cmd::file::open_checked(name, bytes).map_err(|e| failed(&e))?;
                 let note = (!damage.is_empty()).then_some(Note::PartsMissing);
                 (Open::Slides(Box::new(slides)), note)
             }
         })
     }
 
-    fn to_bytes(&self, saved_as: Format, original: &[u8]) -> Result<Vec<u8>, Failure> {
-        match self {
-            Open::Text(session) if saved_as == Format::Odt => opendocument::save(&session.doc, original),
+    fn to_bytes(&self, saved_as: Format, original: &[u8]) -> Result<(Vec<u8>, Option<usize>), Failure> {
+        let bytes = match self {
+            Open::Text(session) if saved_as == Format::Odt => {
+                let written = opendocument::save(&session.doc, original).ok_or(Failure::Refused)?;
+                return Ok((written.bytes, Some(written.missing)));
+            }
             Open::Text(session) => wordcraft_engine::io::save_bytes("document.docx", &session.doc).ok(),
             Open::Book(session) => session
                 .doc()
                 .ok()
                 .and_then(|document| gridcraft_engine::io::save_bytes(&document.wb, "document.xlsx").ok()),
             Open::Slides(slides) => deckcraft_engine::cmd::file::save_bytes(slides, "pptx").ok(),
-        }
-        .ok_or(Failure::Refused)
+        };
+        Ok((bytes.ok_or(Failure::Refused)?, None))
     }
 }
 
@@ -140,10 +162,24 @@ fn format_of(name: &str) -> Result<Format, Failure> {
     Format::of_file_name(name).ok_or_else(|| Failure::of_name(name))
 }
 
+fn look_at(format: Format, bytes: &[u8]) -> Result<(), Failure> {
+    let starts = |marks: &[&[u8]]| marks.iter().any(|mark| bytes.starts_with(mark));
+    if bytes.is_empty() {
+        Err(Failure::Empty)
+    } else if format != Format::Xls || starts(&[COMPOUND_FILE, PACKAGE]) || starts(&WIDE_TEXT) {
+        Ok(())
+    } else if starts(&FIRST_EXCELS) {
+        Err(Failure::TooOld)
+    } else if bytes.contains(&0) {
+        Err(Failure::Damaged)
+    } else {
+        Ok(())
+    }
+}
+
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
-    let format = format_of(name)?;
-    let (open, _) = Open::from_bytes(format, bytes)?;
-    open.to_bytes(format.saved_as().ok_or(Failure::Refused)?, bytes)
+    let limits = Limits::for_memory(0);
+    Ok(Session::from_bytes(name, bytes.to_vec(), limits)?.save()?.written)
 }
 
 pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure> {
@@ -190,7 +226,7 @@ impl Session {
 
     pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
         let format = format_of(name)?;
-        let (open, note) = Open::from_bytes(format, &bytes)?;
+        let (open, note) = Open::from_bytes(name, format, &bytes)?;
         Ok(Session {
             open,
             format,
@@ -231,9 +267,7 @@ impl Session {
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
         let Change::Cell { page, cell, input } = change;
-        if self.format.saved_as().is_none() {
-            return Err(Failure::Refused);
-        }
+        self.saved_as()?;
         let Open::Book(session) = &mut self.open else {
             return Err(Failure::Refused);
         };
@@ -248,12 +282,19 @@ impl Session {
             .map_err(|_| Failure::Refused)
     }
 
+    fn saved_as(&self) -> Result<Format, Failure> {
+        let whole = self.note != Some(Note::ValuesOnly);
+        self.format.saved_as().filter(|_| whole).ok_or(Failure::Refused)
+    }
+
     pub fn save(&self) -> Result<Saved, Failure> {
-        let format = self.format.saved_as().ok_or(Failure::Refused)?;
+        let format = self.saved_as()?;
+        let (written, missing) = self.open.to_bytes(format, &self.original)?;
         Ok(Saved {
             original: Arc::clone(&self.original),
-            written: self.open.to_bytes(format, &self.original)?,
+            written,
             format,
+            missing,
         })
     }
 }
@@ -277,6 +318,36 @@ mod tests {
         assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
         assert_eq!(read(path, 10), Err(Failure::TooLarge));
         assert!(read(path, 1 << 20).unwrap().len() > 10);
+    }
+
+    #[test]
+    fn the_engines_words_give_the_reason() {
+        for (told, reason) in [
+            ("this workbook is password-protected", Failure::Locked),
+            (
+                "the workbook uses XOR obfuscation encryption, which is not read",
+                Failure::Locked,
+            ),
+            (
+                "Excel 5.0/95 workbooks (BIFF5) are not supported",
+                Failure::TooOld,
+            ),
+            (
+                "the presentation was made by PowerPoint 95 or earlier",
+                Failure::TooOld,
+            ),
+            ("not a Word file: magic 0xA5DB, expected 0xA5EC", Failure::TooOld),
+            ("the file is too large: XLS", Failure::TooLarge),
+            (
+                "the parts decompress to more than 512 MiB in all",
+                Failure::TooLarge,
+            ),
+            ("part a decompresses to more than 512 MiB", Failure::TooLarge),
+            ("stream \"Pictures\" is larger than the file", Failure::Damaged),
+            ("password.doc: no document", Failure::Damaged),
+        ] {
+            assert_eq!(Failure::from_engine("password.doc", told), reason, "{told}");
+        }
     }
 
     #[test]

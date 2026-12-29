@@ -18,15 +18,17 @@ Today: opens files below, shows them, copies words and cells. No editing in UI y
 | .odt | .odt | see below |
 | .ods | not at all | gridcraft reads values only: no formulas, formatting, hidden state. View only, page says so |
 | .doc, .rtf, .txt | .docx | |
-| .xls, .csv | .xlsx | .xls charts not read |
+| .xls | .xlsx | charts, pictures, comments not read; page says so |
+| .csv | .xlsx | every field stays text as written: gridcraft reads dates and numbers the American way until a region is set |
 | .ppt | .pptx | |
 | .odp | not opened | deckcraft can't read it; page says so |
 
 - `Format::saved_as` decides: file never saved in another format unasked, `Saved.format` names it.
 - No own OpenDocument converter: engines are getting theirs. Check their newest code before adding here.
-- .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again; words lost → wordcraft's plain save; lost there too → save refused.
-- Engines get a neutral file name: their error text repeats it, and we search that text for reason ("password", "too large").
-- .ods, .csv hold no column widths we can read: columns widened to content, up to 240 units.
+- .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again: body words lost → wordcraft's plain save; lost there too → save refused. Lost pictures, notes, text boxes, headers, or things the engine never read are counted in `Saved.missing`: saving UI must tell the user.
+- Failure reason comes from engine's error text, file name taken out first.
+- Content beats extension in engines: .ods named .xlsx opens as values only, so it is never saved.
+- .ods, .csv hold no column widths we can read: columns widened to content of first 1000 rows, up to 240 units.
 - `Note`: one line under page header when file holds something not shown.
 
 ## How a file gets on screen

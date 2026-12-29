@@ -17,6 +17,7 @@ SilicaListView {
         width: body.width
 
         PageHeader {
+            objectName: "slidesHeader"
             title: body.title
             //% "%n slides"
             description: qsTrId("office-document-slides", body.document.pageCount)

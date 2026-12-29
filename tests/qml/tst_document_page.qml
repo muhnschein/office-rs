@@ -106,7 +106,7 @@ Item {
 
     function checkTalk(page, body) {
         Find.same(body.count, 3, "slides in the list")
-        Find.same(body.headerItem.description, "3 slides", "slides in the header")
+        Find.same(Find.named(body.headerItem, "slidesHeader").description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")
         Find.same(slide.height, slide.fullHeight, "drawn part of a slide in full sight")
@@ -122,8 +122,11 @@ Item {
 
     function checkNotes(page, body) {
         var note = Find.named(body, "note")
-        Find.same(note.text, "Comments, headers and footers of this file are not shown", "note on a text")
+        Find.same(note.text, "Comments, footnotes, headers and footers of this file are not shown", "note on a text")
         Find.same(note.height > note.implicitHeight, true, "room for the note")
+        var end = note.mapToItem(body, 0, note.height).y
+        Find.same(Find.named(body, "touch").mapToItem(body, 0, 0).y, end, "text starts below the note")
+        Find.same(-Find.named(body, "paper").viewY, end, "drawing starts below the note")
         var touch = Find.named(body, "touch")
         var gap = Find.named(body, "gap")
         touch.press(20 * body.zoom, 15 * body.zoom)
@@ -133,7 +136,7 @@ Item {
 
     function checkValues(page, body) {
         var note = Find.named(body, "note")
-        Find.same(note.text.indexOf("Only the values"), 0, "note on an ods")
+        Find.same(note.text.indexOf("Only values"), 0, "note on an ods")
         var letters = Find.named(body, "letters")
         Find.same(letters.y >= note.mapToItem(body, 0, note.height).y, true, "sheet starts below the note")
     }
@@ -142,6 +145,11 @@ Item {
         Find.same(body.count, 2, "slides of an old presentation")
         var note = Find.named(body.headerItem, "note")
         Find.same(note.text + note.height, "0", "note on slides that are shown whole")
+        var bare = Find.named(body.headerItem, "slidesHeader").height
+        Find.same(body.headerItem.height, bare, "header without a note")
+        note.note = "parts-missing"
+        Find.same(note.text, "Some parts of this file can't be shown", "note on slides")
+        Find.same(body.headerItem.height > bare, true, "header with a note")
     }
 
     function look() {

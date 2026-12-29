@@ -7,7 +7,7 @@ QtObject {
     id: root
 
     property bool reachedEnd
-    property int left: 5
+    property int left: 6
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
 
     property Document letter: Document {

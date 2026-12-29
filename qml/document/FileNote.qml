@@ -8,13 +8,16 @@ Label {
     function words(name) {
         switch (name) {
         case "values-only":
-            //% "Only the values of this file are shown, without formulas and formatting. It can't be changed here yet."
+            //% "Only values are shown, without formulas and formatting"
             return qsTrId("office-document-note-values-only")
+        case "old-sheet":
+            //% "Charts, pictures and comments of xls files are not shown"
+            return qsTrId("office-document-note-old-sheet")
         case "parts-missing":
             //% "Some parts of this file can't be shown"
             return qsTrId("office-document-note-parts-missing")
         case "parts-hidden":
-            //% "Comments, headers and footers of this file are not shown"
+            //% "Comments, footnotes, headers and footers of this file are not shown"
             return qsTrId("office-document-note-parts-hidden")
         default:
             return ""

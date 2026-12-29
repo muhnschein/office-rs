@@ -70,6 +70,7 @@ Item {
     Paper {
         id: paper
 
+        objectName: "paper"
         anchors.fill: parent
         document: body.document
         zoom: body.zoom

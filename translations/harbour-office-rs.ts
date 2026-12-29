@@ -87,7 +87,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-note-values-only">
-        <source>Only the values of this file are shown, without formulas and formatting. It can&apos;t be changed here yet.</source>
+        <source>Only values are shown, without formulas and formatting</source>
+        <oldsource>Only the values of this file are shown, without formulas and formatting. It can&apos;t be changed here yet.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-note-parts-missing">
@@ -95,7 +96,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-note-parts-hidden">
-        <source>Comments, headers and footers of this file are not shown</source>
+        <source>Comments, footnotes, headers and footers of this file are not shown</source>
+        <oldsource>Comments, headers and footers of this file are not shown</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-not-yet">
@@ -111,7 +113,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown-hint">
-        <source>office-rs opens texts, sheets and slides made with Microsoft Office or LibreOffice</source>
+        <source>office-rs opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
+        <oldsource>office-rs opens texts, sheets and slides made with Microsoft Office or LibreOffice</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-not-yet-hint">
@@ -136,6 +139,10 @@
     </message>
     <message id="office-document-too-old-hint">
         <source>Save it in a newer format on a computer to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-note-old-sheet">
+        <source>Charts, pictures and comments of xls files are not shown</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
