@@ -9,6 +9,8 @@ Item {
     property real offset
     property real paperHeight
     property real fullSize
+    property real viewHeight: flick ? flick.height : 0
+    property real lift
     property real zoom: 1
     property real cut
     readonly property real at: cut * zoom
@@ -47,8 +49,28 @@ Item {
         cut = place / zoom
         reserved = fullSize
         open = true
-        var bottom = offset + at + fullSize + Theme.paddingLarge
-        run(fullSize, Math.max(flick.contentY, bottom - flick.height))
+        run(fullSize, inSight())
+    }
+
+    function inSight() {
+        return Math.max(0, flick.contentY + lift, offset + at + fullSize + Theme.paddingLarge - viewHeight)
+    }
+
+    function follow(place) {
+        arrive()
+        if (!open || Math.abs(place - at) > viewHeight / 2) {
+            openAt(place)
+            return
+        }
+        var by = place - at
+        cut = place / zoom
+        flick.contentY = Math.max(0, flick.contentY + by)
+        flick.contentY = inSight()
+    }
+
+    function keepInSight() {
+        if (open && !moving)
+            flick.contentY = inSight()
     }
 
     function close() {
@@ -73,8 +95,8 @@ Item {
     function shut(keepBelow) {
         open = false
         var hidden = Math.max(0, Math.min(size, flick.contentY - offset - at))
-        var last = Math.max(0, offset + paperHeight - flick.height)
-        var target = flick.contentY - (keepBelow ? size : hidden)
+        var last = Math.max(0, offset + paperHeight - viewHeight)
+        var target = flick.contentY + lift - (keepBelow ? size : hidden)
         run(0, Math.max(0, Math.min(last, target)))
     }
 
@@ -83,6 +105,13 @@ Item {
         sizeAnimation.to = sizeTo
         contentAnimation.to = contentTo
         animation.start()
+    }
+
+    onFullSizeChanged: {
+        if (!open)
+            return
+        reserved = fullSize
+        run(fullSize, inSight())
     }
 
     ParallelAnimation {

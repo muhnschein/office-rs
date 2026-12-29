@@ -8,6 +8,7 @@ Item {
     id: root
 
     property bool reachedEnd
+    property var pageStack: ({ panelSize: 0 })
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
     readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
@@ -66,14 +67,14 @@ Item {
 
     function checkLargerText(page, body) {
         var flick = Find.named(body, "flick")
-        var gap = Find.named(body, "gap")
+        var copy = Find.named(body, "copy")
         var motion = Find.named(body, "motion")
         if (seen.zoom === undefined) {
             motion.reset()
             flick.contentY = 400 * body.zoom
             body.hold(60 * body.zoom, 440 * body.zoom)
-            seen = { zoom: body.zoom, word: gap.copied, y: flick.contentY }
-            Find.same(gap.copied.length > 0, true, "word held before the pinch")
+            seen = { zoom: body.zoom, word: copy.copied, y: flick.contentY }
+            Find.same(copy.copied.length > 0, true, "word held before the pinch")
             var fingers = stretch(body, 1.5, 100, 200)
             near(body.zoom / seen.zoom * 100, 150, "text size while two fingers are down, in percent")
             Find.same(page.backNavigation, false, "back swipe during a pinch")
@@ -88,7 +89,7 @@ Item {
         near(body.zoom / seen.zoom * 100, 150, "text size after the pinch, in percent")
         near(body.pageWidth * body.zoom, page.width, "width of the text wrapped anew")
         Find.same(flick.contentX, 0, "sideways place after the pinch")
-        Find.same(gap.copied, seen.word, "word held after the pinch")
+        Find.same(copy.copied, seen.word, "word held after the pinch")
         near(motion.at, (body.lastMark.y + body.lastMark.height) * body.zoom + Theme.paddingSmall, "gap below the held word")
         Find.same(Math.abs(body.firstMark.y * body.zoom - flick.contentY - seen.place) < 40 * body.zoom, true, "held word stays near its place on screen")
         Find.same(page.backNavigation, true, "back swipe after the pinch")
@@ -98,7 +99,6 @@ Item {
     }
 
     function checkBudget(page, body) {
-        var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
         Find.same(body.title, "budget.xlsx", "title of the sheet")
@@ -108,33 +108,32 @@ Item {
         var x = (letters.lines[1].start + 5) * body.zoom
         var y = (numbers.lines[2].start + 5) * body.zoom
         body.hold(x, y)
-        Find.same(gap.place, "B3", "cell named in the gap")
-        Find.same(gap.content, "820", "what the cell holds")
-        Find.same(Find.named(body, "copy").copied, "820.00 €", "what the cell shows")
+        Find.same(body.selecting + " " + body.block.name, "true B3", "cell selected by holding it")
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
+        body.tap(x, y)
+        Find.same(body.mode, "", "selection after a tap beside its tools")
         var sum = (numbers.lines[7].start + 5) * body.zoom
         var touch = Find.named(body, "touch")
         touch.press(x, sum - 2 * Theme.startDragDistance)
         touch.release(x, sum)
-        Find.same(gap.place, "B3", "cell held after a swipe that could not scroll")
+        Find.same(body.mode, "", "typing after a swipe that could not scroll")
         touch.press(x, sum)
         touch.move(x, sum + 2 * Theme.startDragDistance)
         touch.release(x, sum)
-        Find.same(gap.place, "B3", "cell held after a swipe out and back")
+        Find.same(body.mode, "", "typing after a swipe out and back")
         touch.press(x, sum)
         touch.release(x, sum)
-        Find.same(gap.content, "=SUM(B3:B7)", "formula in the gap")
-        body.hold(x, sum)
-        Find.same(body.held, undefined, "cell held after a second tap")
+        Find.same(Find.named(body, "line").text, "=SUM(B3:B7)", "formula to type over")
+        Find.named(body, "close").clicked(null)
         var grid = Find.named(body, "grid")
         var motion = Find.named(body, "motion")
+        motion.reset()
         grid.contentY = 200
         body.hold(x, y)
         Find.same(motion.moving, true, "gap on its way open")
-        motion.size = 50
+        motion.arrive()
         body.tap(x, motion.at + 10)
-        Find.same(gap.place, "B3", "cell held after a tap on its tools")
-        Find.same(!!body.held, true, "cell still held after a tap on its tools")
+        Find.same(body.block.name, "B3", "cell selected after a tap on its tools")
         motion.size = 2 * numbers.chunk * numbers.zoom
         grid.contentY = motion.at + motion.size + 5
         Find.same(numbers.lines[0].name, "1", "first row number looked up below an open gap")
@@ -147,8 +146,8 @@ Item {
         Find.same(motion.reserved, 0, "room for the gap on another sheet")
         Find.same(grid.contentY, 0, "scroll position on another sheet")
         Find.same(body.page, 1, "chosen sheet")
-        body.hold((letters.lines[1].start + 5) * body.zoom, 5)
-        Find.same(gap.content, "Square", "heading on the second sheet")
+        body.tap((letters.lines[1].start + 5) * body.zoom, 5)
+        Find.same(Find.named(body, "line").text, "Square", "heading on the second sheet")
     }
 
     function checkLargerSheet(body, grid, motion, numbers) {

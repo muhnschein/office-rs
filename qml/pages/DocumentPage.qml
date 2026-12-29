@@ -52,6 +52,8 @@ Page {
     allowedOrientations: Orientation.All
     backNavigation: !(body.item && body.item.dragging)
 
+    onStatusChanged: if (status === PageStatus.Active && body.item && body.item.wake) body.item.wake()
+
     Document {
         id: file
 
@@ -94,6 +96,7 @@ Page {
         SheetBody {
             document: file
             title: documentPage.fileName
+            wide: documentPage.isLandscape
         }
     }
     Component {

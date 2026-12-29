@@ -36,6 +36,8 @@ FocusScope {
             line.selectAll()
         quiet = false
         editing = true
+        if (replace && letters)
+            reselect.restart()
     }
 
     function put(text, caret) {
@@ -55,6 +57,7 @@ FocusScope {
         quiet = true
         line._editor.remove(from, to)
         line._editor.insert(from, added)
+        line.cursorPosition = from + added.length
         quiet = false
         edited()
     }
@@ -159,6 +162,7 @@ FocusScope {
             EnterKey.onClicked: formula.press("enter")
             onPartsChanged: most = Math.max(most, parts.length)
             onTextChanged: {
+                reselect.stop()
                 if (!formula.quiet)
                     formula.edited()
             }
@@ -245,6 +249,12 @@ FocusScope {
         font.pixelSize: Theme.fontSizeExtraSmall
         color: Theme.primaryColor
         text: formula.problem
+    }
+    Timer {
+        id: reselect
+
+        interval: 10
+        onTriggered: line.selectAll()
     }
     Timer {
         id: refocus
