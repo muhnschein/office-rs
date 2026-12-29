@@ -148,7 +148,7 @@ impl Session {
         Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)
     }
 
-    fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
+    pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
         Ok(Session {
             open: Open::from_bytes(name, &bytes)?,
             original: bytes.into(),
@@ -206,5 +206,47 @@ impl Session {
             original: Arc::clone(&self.original),
             written: self.open.to_bytes()?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_read_up_to_the_limit() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("five");
+        std::fs::write(&path, b"12345").unwrap();
+        assert_eq!(read(&path, 5).as_deref(), Ok(&b"12345"[..]));
+        assert_eq!(read(&path, 4), Err(Failure::TooLarge));
+    }
+
+    #[test]
+    fn a_file_longer_than_it_says_is_refused_too() {
+        let path = Path::new("/proc/self/status");
+        assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
+        assert_eq!(read(path, 10), Err(Failure::TooLarge));
+        assert!(read(path, 1 << 20).unwrap().len() > 10);
+    }
+
+    #[test]
+    fn every_failure_has_the_name_the_page_asks_for() {
+        let page = include_str!("../../../qml/pages/DocumentPage.qml");
+        for failure in [
+            Failure::Unknown,
+            Failure::Unreadable,
+            Failure::TooLarge,
+            Failure::Locked,
+        ] {
+            assert!(
+                page.contains(&format!("case \"{}\":", failure.name())),
+                "{failure:?}"
+            );
+        }
+        assert_eq!(
+            (Failure::Damaged.name(), Failure::Refused.name()),
+            ("damaged", "refused")
+        );
     }
 }

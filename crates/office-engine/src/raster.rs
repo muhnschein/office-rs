@@ -30,12 +30,15 @@ mod tests {
     fn pixels_are_read_by_place_and_handed_over_in_qts_order() {
         let mut raster = Raster {
             width: 2,
-            height: 1,
-            rgba: vec![1, 2, 3, 255, 4, 5, 6, 255],
+            height: 2,
+            rgba: vec![1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 0, 0, 0, 255],
         };
         assert_eq!(raster.pixel(1, 0), Some([4, 5, 6, 255]));
-        assert_eq!((raster.pixel(2, 0), raster.pixel(0, 1)), (None, None));
-        assert_eq!(raster.take_argb(), [0xFF01_0203, 0xFF04_0506]);
-        assert_eq!((raster.width, raster.height, raster.rgba.len()), (2, 1, 0));
+        assert_eq!((raster.pixel(2, 0), raster.pixel(0, 2)), (None, None));
+        assert_eq!(
+            raster.take_argb(),
+            [0xFF01_0203, 0xFF04_0506, 0xFF07_0809, 0xFF00_0000]
+        );
+        assert_eq!((raster.width, raster.height, raster.rgba.len()), (2, 2, 0));
     }
 }
