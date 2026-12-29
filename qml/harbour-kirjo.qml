@@ -10,9 +10,9 @@ ApplicationWindow {
     property string waiting
 
     function openFile(url) {
-        activate()
         waiting = App.localPath(url) || waiting
         openWaiting()
+        activate()
     }
 
     function openWaiting() {

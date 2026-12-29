@@ -9,11 +9,18 @@ Item {
 
     property bool reachedEnd
     property var heard: []
+    readonly property var platform: ({ type: "a{sv}", value: {} })
     property var calls: [
-        { method: "Activate", given: [], heard: "activated" },
-        { method: "Open", given: [["file:///a.docx", "file:///b.docx"]], heard: "file:///a.docx" },
-        { method: "Open", given: [[]], heard: "activated" }
+        { method: "Activate", given: [platform], heard: "activated" },
+        { method: "Open", given: [files(["file:///a.docx", "file:///b.docx"]), platform], heard: "file:///a.docx" },
+        { method: "Open", given: [files([]), platform], heard: "activated" },
+        { method: "openFiles", given: [files(["file:///c.docx"])], heard: "file:///c.docx" },
+        { method: "openFiles", given: [files([])], heard: "activated" }
     ]
+
+    function files(urls) {
+        return { type: "as", value: urls }
+    }
 
     function next() {
         if (calls.length === 0) {
@@ -22,8 +29,7 @@ Item {
         }
         var call = calls.shift()
         heard = []
-        var given = call.given.map(function(urls) { return { type: "as", value: urls } })
-        app.typedCall(call.method, given.concat({ type: "a{sv}", value: {} }), function() {
+        app.typedCall(call.method, call.given, function() {
             Find.same(heard.join(" "), call.heard, "heard after " + call.method)
             next()
         }, function(error) {

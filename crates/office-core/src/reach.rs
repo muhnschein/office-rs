@@ -66,7 +66,8 @@ mod tests {
                 .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
         };
         assert_eq!(value("X-DBusActivatable"), Some("true"));
-        assert_eq!(value("ExecDBus"), value("Exec"));
+        assert_eq!(value("Exec"), Some("harbour-kirjo"));
+        assert_eq!(value("ExecDBus"), Some("harbour-kirjo -prestart"));
         assert_eq!(value("X-Share-Methods"), Some("files"));
         assert!(desktop.contains("\n[X-Share Method files]\n"));
         let organization = value("OrganizationName").unwrap_or_default();
@@ -76,5 +77,8 @@ mod tests {
         let service = include_str!("../../../qml/AppService.qml");
         assert!(service.contains(&format!("\n    service: \"{name}\"\n")));
         assert!(service.contains(&format!("\n    path: \"/{path}\"\n")));
+        assert_eq!(value("X-Maemo-Service"), Some(name.as_str()));
+        assert_eq!(value("X-Maemo-Object-Path"), Some(&*format!("/{path}")));
+        assert_eq!(value("X-Maemo-Method"), Some(&*format!("{name}.openFiles")));
     }
 }

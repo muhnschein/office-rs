@@ -20,7 +20,8 @@ cpp! {{
         officeInstallTranslation(app.data());
         QScopedPointer<QQuickView> view(SailfishApp::createView());
         view->setSource(SailfishApp::pathToMainQml());
-        view->show();
+        if (!app->arguments().contains(QStringLiteral("-prestart")))
+            view->show();
         return app->exec();
     }
 #else
