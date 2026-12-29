@@ -132,7 +132,9 @@ impl Sense<'_> {
     fn shape_name(&self, (tree, id, a, value): Seen) -> Option<u64> {
         let free = self.loose || on_sheet(tree, id);
         let named = tree.local(id) == "cNvPr" && tree.attr_name(a) == "name";
-        (named && free).then(|| hash_of(value.trim_end_matches(DIGITS)))
+        let (stem, kind) = value.rsplit_once('.').unwrap_or((value, ""));
+        let bare = [stem, kind].map(|part| part.trim_end_matches(DIGITS));
+        (named && free).then(|| hash_of(bare))
     }
 
     fn number(&self, (tree, id, a, value): Seen) -> Option<u64> {
@@ -288,6 +290,11 @@ mod tests {
         ),
         (
             SLIDES,
+            "<x:cNvPr id=\"0\" name=\"image1.png\"/>",
+            "<x:cNvPr id=\"0\" name=\"image2.png\"/>",
+        ),
+        (
+            SLIDES,
             "<x:cNvPr id=\"1\"/><x:t spid=\"1\"/>",
             "<x:cNvPr id=\"7\"/><x:t spid=\"7\"/>",
         ),
@@ -319,6 +326,11 @@ mod tests {
                     SHEET,
                     "<x:row ht=\"1\" customHeight=\"1\"/>",
                     "<x:row ht=\"2\" customHeight=\"1\"/>",
+                ),
+                (
+                    SLIDES,
+                    "<x:cNvPr name=\"image1.png\"/>",
+                    "<x:cNvPr name=\"image1.gif\"/>",
                 ),
                 (SLIDES, "<x:cm idy=\"1\"/>", "<x:cm idy=\"2\"/>"),
                 (SLIDES, "<x:bodyPr anchor=\"b\"/>", "<x:bodyPr/>"),
