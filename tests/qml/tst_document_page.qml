@@ -51,7 +51,13 @@ Item {
         comesBack(body, 0, 0, 0, "start of a letter")
         Find.same(flick.contentY, 0, "scroll position at the start of a letter")
         var gap = Find.named(body, "gap")
-        body.hold(40 * body.zoom, 40 * body.zoom)
+        var touch = Find.named(body, "touch")
+        var word = 40 * body.zoom
+        touch.press(word, word)
+        touch.hold(word, word + 2 * Theme.startDragDistance)
+        Find.same(gap.copied, "", "words to copy after a slow swipe")
+        touch.press(word, word)
+        touch.hold(word, word)
         Find.same(gap.copied, "The", "word to copy")
         Find.same(body.marks.length, 1, "marks on one word")
         var handle = Find.named(body, "endHandle")
@@ -64,6 +70,21 @@ Item {
         Find.same(gap.copied.indexOf("The allotment in spring\n"), 0, "passage after a tap and a hold on the tools")
         body.tap(motion.at + 60)
         Find.same(gap.copied, "", "words to copy after dropping them")
+        checkCrossed(body, gap, "startHandle", [40, 40], [60, 200])
+        checkCrossed(body, gap, "endHandle", [60, 200], [40, 40])
+    }
+
+    function checkCrossed(body, gap, name, held, other) {
+        var handle = Find.named(body, name)
+        body.hold(held[0] * body.zoom, held[1] * body.zoom)
+        handle.grabbed()
+        handle.movedTo(other[0] * body.zoom, other[1] * body.zoom)
+        var passage = gap.copied
+        Find.same(passage.indexOf("The allotment in spring\n"), 0, "passage after " + name + " crossed the other one")
+        handle.grabbed()
+        handle.movedTo(held[0] * body.zoom, held[1] * body.zoom)
+        Find.same(gap.copied, passage, "passage after " + name + " was taken back")
+        body.drop()
         turn(page, body)
     }
 
@@ -89,11 +110,14 @@ Item {
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
         var sum = (numbers.lines[7].start + 5) * body.zoom
         var touch = Find.named(body, "touch")
-        touch.pressX = x
-        touch.pressY = sum - 2 * Theme.startDragDistance
+        touch.press(x, sum - 2 * Theme.startDragDistance)
         touch.release(x, sum)
         Find.same(gap.place, "B3", "cell held after a swipe that could not scroll")
-        touch.pressY = sum
+        touch.press(x, sum)
+        touch.move(x, sum + 2 * Theme.startDragDistance)
+        touch.release(x, sum)
+        Find.same(gap.place, "B3", "cell held after a swipe out and back")
+        touch.press(x, sum)
         touch.release(x, sum)
         Find.same(gap.content, "=SUM(B3:B7)", "formula in the gap")
         body.hold(x, sum)
@@ -107,6 +131,9 @@ Item {
         body.tap(x, motion.at + 10)
         Find.same(gap.place, "B3", "cell held after a tap on its tools")
         Find.same(!!body.held, true, "cell still held after a tap on its tools")
+        motion.size = numbers.chunk
+        grid.contentY = motion.at + motion.size + 5
+        Find.same(numbers.lines[0].name, "1", "first row number looked up below an open gap")
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
         Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")

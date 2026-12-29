@@ -8,11 +8,13 @@ MouseArea {
     property Item space
     property bool above
 
+    signal grabbed()
     signal movedTo(real px, real py)
 
     width: Theme.itemSizeSmall
     height: Theme.itemSizeSmall
     preventStealing: true
+    onPressed: grabbed()
     onPositionChanged: {
         var point = mapToItem(space, mouse.x, mouse.y)
         movedTo(point.x, point.y + height * (above ? 0.7 : -0.7))

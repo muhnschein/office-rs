@@ -173,7 +173,10 @@ fn a_word_under_the_finger_is_found_and_grows_to_a_passage() {
         passage.text
     );
     assert!(passage.areas.len() > 3);
-    assert_eq!(view.place(0, below, (40.0, 40.0)), Some(passage));
+    assert!(!title.turned && !passage.turned);
+    let upwards = view.place(0, below, (40.0, 40.0)).unwrap();
+    assert!(upwards.turned);
+    assert_eq!((upwards.text, upwards.areas), (passage.text, passage.areas));
     assert_eq!(view.place(7, (40.0, 40.0), (40.0, 40.0)), None);
 }
 
@@ -333,7 +336,8 @@ fn text_that_spills_is_drawn_whole_across_tiles() {
 fn the_place_in_a_letter_is_found_again_at_any_width() {
     let desk = Desk::open(sample("letter.docx"));
     let wide = desk.view();
-    let words = |view: &View, y: f64, from: f64, end: f64| view.place(0, (from, y), (end, y)).map(|place| place.text);
+    let words =
+        |view: &View, from: (f64, f64), to: (f64, f64)| view.place(0, from, to).map(|place| place.text);
     let height = wide.page_size(0).1;
     let spots: Vec<_> = (0..height as u32).step_by(23).map(f64::from).collect();
     for y in &spots {
@@ -349,8 +353,8 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
         spot.y = 1.0;
         let there = narrow.find(&spot).unwrap().2;
         let here = wide.find(&spot).unwrap().2;
-        if let Some(word) = words(&wide, here, 200.0, 200.0) {
-            let line = words(&narrow, there, 0.0, 200.0).unwrap();
+        if let Some(word) = words(&wide, (200.0, here), (200.0, here)) {
+            let line = words(&narrow, (0.0, there), (200.0, there + 15.0)).unwrap();
             assert!(line.contains(&word), "{y}: {line} has no {word}");
             moved += u32::from((there - here).abs() > 100.0);
         }
