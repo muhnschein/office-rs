@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
+use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::channel;
 use std::sync::Mutex;
@@ -61,16 +62,16 @@ fn a_result_that_comes_too_late_is_dropped() {
 fn work_goes_on_until_the_last_one_who_wants_it_is_gone() {
     let page = Wanted::default();
     let save = page.clone();
-    let mut reached = 0;
+    let reached = Cell::new(0);
     let done = page.watch().run(|| {
         drop(page);
         point();
-        reached = 1;
+        reached.set(1);
         drop(save);
         point();
-        reached = 2;
+        reached.set(2);
     });
-    assert_eq!((done, reached), (None, 1));
+    assert_eq!((done, reached.get()), (None, 1));
 }
 
 #[test]
@@ -78,16 +79,18 @@ fn another_thread_can_end_the_work() {
     let wanted = Wanted::default();
     let watch = wanted.watch();
     let (tell, told) = channel();
+    let (go_on, held) = channel::<()>();
     let work = thread::spawn(move || {
         watch.run(|| {
+            point();
             tell.send(()).unwrap();
-            loop {
-                point();
-            }
+            held.recv().unwrap();
+            point();
         })
     });
     told.recv().unwrap();
     drop(wanted);
+    go_on.send(()).unwrap();
     assert!(work.join().unwrap().is_none());
 }
 

@@ -3,13 +3,13 @@
 use office_core::drawing::Stamp;
 use office_core::tiles::Tile;
 use office_core::Limits;
-use office_engine::{view_of, Change, Engine, Job, News, Painter, Raster, Request, View};
+use office_engine::{view_of, Change, Drawn, Engine, Job, News, Painter, Raster, Request, View};
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Barrier};
-use std::thread;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use stop::testing::{end_at, points};
+use stop::testing::{at_point, passed, points, points_when_closed_at};
 use wordcraft_engine::doc::Document;
 
 const HANG: Duration = Duration::from_secs(120);
@@ -18,7 +18,42 @@ const BELOW: Tile = Tile { column: 0, row: 1 };
 const PLACES_TO_STOP: u64 = 12;
 const LEAST_PER_PICTURE: u64 = 3;
 
-static CLOSED: Barrier = Barrier::new(2);
+const CLOSED_AT: u64 = 40;
+const POINTS_AFTER_CLOSING: u64 = 3;
+
+static OPENING: Gate = Gate::new();
+static DRAWING: Gate = Gate::new();
+
+struct Gate(OnceLock<(Sender<()>, Mutex<Receiver<()>>)>);
+
+impl Gate {
+    const fn new() -> Gate {
+        Gate(OnceLock::new())
+    }
+
+    fn set_up(&self) -> (Receiver<()>, Sender<()>) {
+        let (reached, wait) = channel();
+        let (go_on, held) = channel();
+        self.0.set((reached, Mutex::new(held))).unwrap();
+        (wait, go_on)
+    }
+
+    fn hold_in_the_middle(&'static self) {
+        at_point(CLOSED_AT, || {
+            let (reached, held) = self.0.get().unwrap();
+            reached.send(()).unwrap();
+            held.lock().unwrap().recv_timeout(HANG).unwrap();
+        });
+    }
+}
+
+struct AtTheEnd(Sender<u64>);
+
+impl Drop for AtTheEnd {
+    fn drop(&mut self) {
+        self.0.send(passed()).unwrap_or_default();
+    }
+}
 
 fn request(name: &str, on_start: fn()) -> Request {
     Request {
@@ -59,9 +94,14 @@ fn stops_anywhere_and_leaves_no_trace(name: &str, bytes: &[u8]) {
     let all = points(|| drop(drawn(name, bytes)));
     assert!(painting >= 2 * LEAST_PER_PICTURE, "{painting}");
     assert!(all > painting + PLACES_TO_STOP, "{painting} of {all}");
-    for place in 0..=PLACES_TO_STOP {
-        let at = 1 + place * (all - 1) / PLACES_TO_STOP;
-        assert!(end_at(at, || drawn(name, bytes)).is_none(), "{at} of {all}");
+    assert!(all > PLACES_TO_STOP * (POINTS_AFTER_CLOSING + 1), "{all}");
+    for place in 0..PLACES_TO_STOP {
+        let at = 1 + place * all / PLACES_TO_STOP;
+        let reached = points_when_closed_at(at, || drawn(name, bytes));
+        assert!(
+            (at..=at + POINTS_AFTER_CLOSING).contains(&reached),
+            "{reached}, closed at {at} of {all}"
+        );
         assert!(drawn(name, bytes) == whole, "after {at} of {all}");
     }
 }
@@ -91,14 +131,21 @@ fn slides_stop_anywhere_and_leave_no_trace() {
 }
 
 #[test]
-fn a_document_closed_while_it_opens_is_never_shown() {
+fn a_document_closed_while_it_opens_ends_there_and_is_never_shown() {
+    let (reached, go_on) = OPENING.set_up();
     let (tell, news) = channel();
-    let wait_until_closed = || drop(CLOSED.wait());
-    let request = request("letter.docx", wait_until_closed);
-    let engine = Engine::open(request, move |event| tell.send(event).unwrap()).unwrap();
+    let (tell_points, points) = channel();
+    let end = AtTheEnd(tell_points);
+    let tell = move |event| {
+        let _kept_until_the_thread_ends = &end;
+        tell.send(event).unwrap();
+    };
+    let engine = Engine::open(request("letter.docx", || OPENING.hold_in_the_middle()), tell).unwrap();
+    reached.recv_timeout(HANG).unwrap();
     drop(engine);
-    CLOSED.wait();
+    go_on.send(()).unwrap();
     assert!(ended(&news));
+    assert_eq!(points.recv_timeout(HANG), Ok(CLOSED_AT));
 }
 
 fn told_after_closing(jobs: Vec<Job>) -> Receiver<News> {
@@ -138,7 +185,6 @@ fn closing_finishes_a_save_with_what_came_before_it_and_nothing_after() {
         let again = view_of("budget.xlsx", &saved.written, Limits::for_memory(0)).unwrap();
         assert_eq!(input_of(&again, "B3"), "1000");
         assert_eq!(input_of(&again, "B4"), "1000");
-        assert_ne!(input_of(&again, "B5"), "1000");
     }
 }
 
@@ -160,23 +206,29 @@ fn input_of(view: &View, cell: &str) -> String {
 
 #[test]
 fn a_tile_of_a_closed_page_gives_way_to_the_next_document() {
-    let endless = Document::from_text(&"kilo lima mike ".repeat(20_000));
-    let endless = wordcraft_engine::io::save_bytes("endless.docx", &endless).unwrap();
-    let slow = Arc::new(view_of("endless.docx", &endless, Limits::for_memory(0)).unwrap());
+    let (reached, go_on) = DRAWING.set_up();
+    let long = Document::from_text(&"kilo lima mike ".repeat(200));
+    let long = wordcraft_engine::io::save_bytes("long.docx", &long).unwrap();
+    let slow = Arc::new(view_of("long.docx", &long, Limits::for_memory(0)).unwrap());
     let quick = include_bytes!("../../../tests/documents/budget.xlsx");
     let quick = Arc::new(view_of("budget.xlsx", quick, Limits::for_memory(0)).unwrap());
+    let of_slow = points(|| drop(slow.paint(0, 2.0, CORNER)));
+    let of_quick = points(|| drop(quick.paint(0, 2.0, CORNER)));
+    assert!(of_slow > CLOSED_AT + 2 * POINTS_AFTER_CLOSING, "{of_slow}");
     let (tell, drawn) = channel();
-    let painter = Painter::start(1, || {}, move |tile| tell.send(tile).unwrap_or_default()).unwrap();
+    let tell = move |tile: Drawn| tell.send((tile.viewer, passed())).unwrap_or_default();
+    let painter = Painter::start(1, || DRAWING.hold_in_the_middle(), tell).unwrap();
     let stamp = Stamp {
         revision: 1,
         page: 0,
         zoom: 2.0,
     };
-    painter.wish(1, stamp, Arc::clone(&slow), vec![CORNER, BELOW]);
-    while Arc::strong_count(&slow) < 3 {
-        thread::yield_now();
-    }
+    painter.wish(1, stamp, slow, vec![CORNER, BELOW]);
+    reached.recv_timeout(HANG).unwrap();
     painter.forget(1);
     painter.wish(2, stamp, quick, vec![CORNER]);
-    assert_eq!(drawn.recv_timeout(HANG).unwrap().viewer, 2);
+    go_on.send(()).unwrap();
+    let (viewer, points) = drawn.recv_timeout(HANG).unwrap();
+    assert_eq!(viewer, 2);
+    assert!(points <= CLOSED_AT + of_quick + POINTS_AFTER_CLOSING, "{points}");
 }

@@ -214,7 +214,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_recalculation_can_stop_at_each_formula() {
+    fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
         let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
         let mut session = Session::from_bytes("budget.xlsx", bytes.to_vec(), Limits::for_memory(0)).unwrap();
         let mut points = |cell: &str| {

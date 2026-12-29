@@ -11,7 +11,7 @@ thread_local! {
 #[derive(Clone, Debug, Default)]
 pub struct Wanted(Arc<()>);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Watch(Option<Weak<()>>);
 
 struct Stopped;
@@ -54,39 +54,52 @@ impl Drop for Before {
 
 #[cfg(feature = "test-support")]
 pub mod testing {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+
+    type Action = (u64, Box<dyn FnOnce()>);
 
     thread_local! {
-        pub(crate) static PASSED: Cell<u64> = const { Cell::new(0) };
-        pub(crate) static END_AT: Cell<u64> = const { Cell::new(u64::MAX) };
+        static PASSED: Cell<u64> = const { Cell::new(0) };
+        static ACTION: RefCell<Option<Action>> = const { RefCell::new(None) };
+    }
+
+    pub fn passed() -> u64 {
+        PASSED.get()
+    }
+
+    pub fn at_point(point: u64, action: impl FnOnce() + 'static) {
+        PASSED.set(0);
+        ACTION.set(Some((point, Box::new(action))));
     }
 
     pub fn points(work: impl FnOnce()) -> u64 {
         PASSED.set(0);
         work();
-        PASSED.get()
+        passed()
     }
 
-    pub fn end_at<T>(point: u64, work: impl FnOnce() -> T) -> Option<T> {
+    pub fn points_when_closed_at<T>(point: u64, work: impl FnOnce() -> T) -> u64 {
         let wanted = super::Wanted::default();
-        PASSED.set(0);
-        END_AT.set(point);
-        let done = wanted.watch().run(work);
-        let reached = PASSED.get() >= point;
-        END_AT.set(u64::MAX);
-        done.filter(|_| !reached)
+        let watch = wanted.watch();
+        at_point(point, move || drop(wanted));
+        drop(watch.run(work));
+        passed()
     }
 
-    pub(crate) fn pass() -> bool {
-        PASSED.set(PASSED.get() + 1);
-        PASSED.get() < END_AT.get()
+    pub(crate) fn pass() {
+        let now = PASSED.get() + 1;
+        PASSED.set(now);
+        let due = ACTION.with_borrow_mut(|action| action.take_if(|(point, _)| *point == now));
+        if let Some((_, act)) = due {
+            act();
+        }
     }
 }
 
 pub fn point() {
-    let wanted = WORK.try_with(|work| work.borrow().is_wanted()).unwrap_or(true);
     #[cfg(feature = "test-support")]
-    let wanted = wanted && testing::pass();
+    testing::pass();
+    let wanted = WORK.try_with(|work| work.borrow().is_wanted()).unwrap_or(true);
     if !wanted && !thread::panicking() {
         resume_unwind(Box::new(Stopped));
     }

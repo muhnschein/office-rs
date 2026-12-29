@@ -102,3 +102,15 @@ index f0c29fd..936e97c 100644
  wordcraft-geom = { workspace = true, features = ["image"] }
  wordcraft-doc = { workspace = true }
  wordcraft-fonts = { workspace = true }
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index b769ac2..32e0aa4 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -396,6 +396,7 @@ fn raster_page(doc: &Document, page: &Page, size: (u16, u16), view: Affine, opts
+             ctx.push_opacity_layer(alpha);
+         }
+         for it in &items {
++            stop::point();
+             draw(&mut ctx, doc, it, view, &visible, opts, pass);
+         }
+         if faded {

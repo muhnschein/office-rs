@@ -39,7 +39,8 @@ impl Board {
         let mut pinned = self.pinned();
         loop {
             if let Some(task) = pinned.wishes.start_next() {
-                let watch = pinned.viewers.entry(task.viewer).or_default().watch();
+                let viewer = pinned.viewers.get(&task.viewer);
+                let watch = viewer.map(Wanted::watch).unwrap_or_default();
                 return (task, watch);
             }
             pinned = self.changed.wait(pinned).unwrap_or_else(PoisonError::into_inner);
@@ -78,7 +79,10 @@ impl Painter {
     }
 
     pub fn wish(&self, viewer: u64, stamp: Stamp, view: Arc<View>, tiles: Vec<Tile>) {
-        self.board.pinned().wishes.set(viewer, stamp, view, tiles);
+        let mut pinned = self.board.pinned();
+        pinned.viewers.entry(viewer).or_default();
+        pinned.wishes.set(viewer, stamp, view, tiles);
+        drop(pinned);
         self.board.changed.notify_all();
     }
 
@@ -106,5 +110,24 @@ fn draw(task: Task<Arc<View>>) -> Drawn {
         stamp,
         tile,
         raster: catch_unwind(paint).unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use office_core::Limits;
+
+    #[test]
+    fn a_viewer_is_known_from_its_first_wish_until_it_leaves() {
+        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
+        let view = crate::session::view_of("budget.xlsx", bytes, Limits::for_memory(0)).unwrap();
+        let painter = Painter::start(0, || {}, |_| {}).unwrap();
+        let known = || painter.board.pinned().viewers.contains_key(&7);
+        let tile = Tile { column: 0, row: 0 };
+        painter.wish(7, Stamp::default(), Arc::new(view), vec![tile]);
+        assert!(known());
+        painter.forget(7);
+        assert!(!known());
     }
 }
