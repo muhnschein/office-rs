@@ -1,25 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::pictures::Pictures;
 use crate::raster::Raster;
 use deckcraft_engine::model::Presentation;
-use deckcraft_engine::render::{forget_pictures, limit_pictures, render_slide, RenderOpts};
+use deckcraft_engine::render::{render_slide, RenderOpts};
 use office_core::tiles::Area;
-use office_core::Limits;
 use std::sync::Arc;
-
-pub struct Pictures;
-
-impl Pictures {
-    pub fn new(limits: &Limits) -> Arc<Pictures> {
-        limit_pictures(usize::try_from(limits.picture_bytes).unwrap_or(usize::MAX));
-        Arc::new(Pictures)
-    }
-}
-
-impl Drop for Pictures {
-    fn drop(&mut self) {
-        forget_pictures();
-    }
-}
 
 pub struct SlidesView {
     slides: Presentation,

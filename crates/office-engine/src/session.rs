@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::pictures::Pictures;
 use crate::sheet::BookView;
-use crate::slides::{Pictures, SlidesView};
+use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
 use office_core::{DocumentKind, Limits};
@@ -151,11 +152,16 @@ impl Session {
 
     pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
         let open = Open::from_bytes(name, &bytes)?;
+        let pictures = match open {
+            Open::Text(_) => Some(Pictures::InText),
+            Open::Slides(_) => Some(Pictures::in_slides(&limits)),
+            Open::Book(_) => None,
+        };
         Ok(Session {
-            pictures: matches!(open, Open::Slides(_)).then(|| Pictures::new(&limits)),
             open,
             original: bytes.into(),
             limits,
+            pictures: pictures.map(Arc::new),
             revision: 0,
         })
     }
@@ -177,7 +183,11 @@ impl Session {
         let content = match &mut self.open {
             Open::Text(session) => {
                 let layout = session.layout();
-                Content::Text(Box::new(TextView::new(session.doc.clone(), layout)))
+                Content::Text(Box::new(TextView::new(
+                    session.doc.clone(),
+                    layout,
+                    self.pictures.clone(),
+                )))
             }
             Open::Book(session) => {
                 let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);

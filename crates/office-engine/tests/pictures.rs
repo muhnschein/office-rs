@@ -33,6 +33,27 @@ fn colour(view: &View, page: usize, zoom: f64) -> [u8; 4] {
 }
 
 #[test]
+fn pictures_in_text_are_let_go_when_the_document_closes() {
+    let open = || {
+        let bytes = include_bytes!("../../../tests/documents/pictures.docx");
+        view_of("pictures.docx", bytes, Limits::for_memory(0)).unwrap()
+    };
+    let paint_all = |view: &View| {
+        for row in 0..8 {
+            view.paint(0, 1.0, Tile { column: 0, row });
+        }
+        wordcraft_render::picture_bytes()
+    };
+    let (first, second) = (open(), open());
+    let both = paint_all(&first).max(paint_all(&second));
+    drop(first);
+    let one = wordcraft_render::picture_bytes();
+    assert!(0 < one && one <= both, "{one} of {both}");
+    drop(second);
+    assert_eq!(wordcraft_render::picture_bytes(), 0);
+}
+
+#[test]
 fn pictures_in_slides_take_no_more_memory_than_allowed() {
     let small = photos(2 * PHOTO);
     for (page, wanted) in COLOURS[..3].iter().enumerate() {

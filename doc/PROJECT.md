@@ -32,6 +32,7 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 | File | quarter of heap limit; regular files only | refused before reading |
 | Pictures of slides kept unpacked | quarter of heap limit, together | least recently drawn go; all go when document closes |
 | One picture in a slide, unpacked | same | grey box instead; WMF and EMF drawings get fewer pixels |
+| Pictures of text documents kept unpacked | 128 MiB for photos, 128 MiB for WMF and EMF drawings (engine's own) | least recently drawn go; all go when document closes |
 | Text drawn per cell | 1024 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
 
