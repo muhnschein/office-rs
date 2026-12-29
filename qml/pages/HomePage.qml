@@ -2,31 +2,55 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Sailfish.Pickers 1.0
+import Sailfish.Share 1.0
 import Kirjo 1.0
+import "../home"
 
 Page {
-    id: page
+    id: homePage
 
-    property var picked
     property Item document
     property bool discarding
+    property var waiting
+    property var remorse
+    property bool sharing
+    property date now: new Date()
+    readonly property bool selecting: Recent.selectedCount > 0
+    //% "%n selected"
+    readonly property string title: selecting ? qsTrId("office-home-selected", Recent.selectedCount)
+                                              : qsTrId("office-app-name")
 
-    function settle() {
-        if (status !== PageStatus.Active)
-            return
-        if (document && document.unsaved && !discarding)
-            ask()
-        else if (document)
-            closeDocument()
-        if (!document && picked)
-            openPicked()
+    function onceActive(work) {
+        waiting = work
+        workLater.restart()
     }
 
-    function openPicked() {
-        var file = picked
-        picked = undefined
+    function work() {
+        if (status !== PageStatus.Active)
+            return
+        if (document && document.unsaved && !discarding) {
+            ask()
+            return
+        }
+        if (document)
+            closeDocument()
+        if (!waiting)
+            return
+        var next = waiting
+        waiting = undefined
+        next()
+    }
+
+    function look() {
+        if (status !== PageStatus.Active)
+            return
+        now = new Date()
+        Recent.check()
+    }
+
+    function open(path, fileName) {
         var made = Qt.createComponent(Qt.resolvedUrl("DocumentPage.qml"))
-        document = made.createObject(page, { path: file.filePath, fileName: file.fileName })
+        document = made.createObject(homePage, { path: path, fileName: fileName })
         pageStack.push(document)
     }
 
@@ -57,17 +81,119 @@ Page {
     }
 
     function discard() {
-        discarding = !!pageStack.pop(page)
+        discarding = !!pageStack.pop(homePage)
+    }
+
+    function openOnceActive(path, fileName) {
+        onceActive(function() { homePage.open(path, fileName) })
+    }
+
+    function choose(path, fileName) {
+        if (selecting)
+            Recent.toggle(path)
+        else
+            openOnceActive(path, fileName)
+    }
+
+    function pick() {
+        pageStack.push(picker)
+    }
+
+    function lay() {
+        layout.row = layout.item ? layout.item.view.row : -1
+        layout.sourceComponent = isPortrait ? upright : turned
+    }
+
+    function afterRemorse(text, work) {
+        if (remorse && remorse.active)
+            remorse.trigger()
+        remorse = Remorse.popupAction(homePage, text, work)
+    }
+
+    function clear() {
+        //% "Cleared the list"
+        afterRemorse(qsTrId("office-home-cleared"), function() { homePage.report(Recent.clear()) })
+    }
+
+    function urlOf(path) {
+        return "file://" + path.split("/").map(encodeURIComponent).join("/")
+    }
+
+    function report(done) {
+        if (!done)
+            notSaved.show()
+    }
+
+    function share() {
+        sharing = true
+        Recent.check()
+    }
+
+    function shareChecked() {
+        var wanted = sharing && Recent.shareable && status === PageStatus.Active
+        sharing = false
+        if (!wanted)
+            return
+        shareAction.resources = Recent.selectedPaths().map(urlOf)
+        Recent.unselect()
+        shareAction.trigger()
+    }
+
+    function showMore() {
+        var paths = Recent.selectedPaths()
+        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title })
+        page.removal.connect(function() { homePage.remove(paths) })
+    }
+
+    function remove(paths) {
+        Recent.unselect()
+        onceActive(function() {
+            //% "Removed %n files from the list"
+            var text = qsTrId("office-recent-forgotten", paths.length)
+            afterRemorse(text, function() { homePage.report(Recent.forget(paths)) })
+        })
     }
 
     allowedOrientations: Orientation.All
-    onStatusChanged: later.restart()
+    onIsPortraitChanged: lay()
+    Component.onCompleted: lay()
+    onStatusChanged: {
+        workLater.restart()
+        look()
+    }
+
+    Connections {
+        target: Qt.application
+        onActiveChanged: {
+            if (Qt.application.active)
+                homePage.look()
+        }
+    }
+
+    Connections {
+        target: Recent
+        onChecked: homePage.shareChecked()
+    }
+
+    Notice {
+        id: notSaved
+
+        //% "Couldn't change the list. Is the phone's storage full?"
+        text: qsTrId("office-home-not-saved")
+        duration: Notice.Long
+    }
 
     Timer {
-        id: later
+        id: workLater
 
         interval: 0
-        onTriggered: page.settle()
+        onTriggered: homePage.work()
+    }
+
+    ShareAction {
+        id: shareAction
+
+        mimeType: "application/*"
     }
 
     Component {
@@ -75,37 +201,157 @@ Page {
 
         FilePickerPage {
             nameFilters: App.fileFilters
-            onSelectedContentPropertiesChanged: page.picked = selectedContentProperties
+            onSelectedContentPropertiesChanged: {
+                var file = selectedContentProperties
+                homePage.openOnceActive(file.filePath, file.fileName)
+            }
         }
     }
 
-    SilicaFlickable {
+    Component {
+        id: upright
+
+        Item {
+            readonly property alias view: grid
+
+            FileGrid {
+                id: grid
+
+                x: -gap
+                width: homePage.width + 2 * gap
+                height: homePage.height
+                latest: headerItem ? headerItem.latest : null
+                drag: dragSelect
+                now: homePage.now
+                room: panel.visibleSize
+                onChosen: homePage.choose(path, fileName)
+                header: Item {
+                    property alias latest: latestFile
+
+                    width: grid.width
+                    height: head.height
+
+                    Column {
+                        id: head
+
+                        x: grid.gap
+                        width: homePage.width
+
+                        PageHeader {
+                            objectName: "title"
+                            page: homePage
+                            title: homePage.title
+                        }
+                        LatestFile {
+                            id: latestFile
+
+                            width: parent.width
+                            height: implicitHeight
+                            drag: dragSelect
+                            now: homePage.now
+                            onChosen: homePage.choose(path, fileName)
+                        }
+                        SectionHeader {
+                            objectName: "section"
+                            visible: grid.count > 0
+                            //% "Recent"
+                            text: qsTrId("office-home-recent")
+                        }
+                    }
+                }
+
+                HomeMenu {
+                    owner: homePage
+                }
+                EmptyHint { }
+            }
+        }
+    }
+
+    Component {
+        id: turned
+
+        SilicaFlickable {
+            readonly property alias view: grid
+
+            anchors {
+                fill: parent
+                bottomMargin: panel.visibleSize
+            }
+            contentHeight: height
+
+            HomeMenu {
+                owner: homePage
+            }
+            PageHeader {
+                id: header
+
+                objectName: "title"
+                page: homePage
+                title: homePage.title
+            }
+            LatestFile {
+                id: latestFile
+
+                anchors.top: header.bottom
+                width: Math.floor(parent.width / 2)
+                height: parent.height - header.height
+                drag: dragSelect
+                now: homePage.now
+                onChosen: homePage.choose(path, fileName)
+            }
+            FileGrid {
+                id: grid
+
+                anchors.top: header.bottom
+                x: latestFile.width
+                width: parent.width - x + gap
+                height: latestFile.height
+                clip: true
+                latest: latestFile
+                drag: dragSelect
+                now: homePage.now
+                onChosen: homePage.choose(path, fileName)
+                header: Item {
+                    width: grid.width - grid.gap
+                    height: title.height
+
+                    SectionHeader {
+                        id: title
+
+                        objectName: "section"
+                        visible: grid.count > 0
+                        text: qsTrId("office-home-recent")
+                    }
+                }
+            }
+            EmptyHint { }
+        }
+    }
+
+    Loader {
+        id: layout
+
+        property int row
+        readonly property Item view: item ? item.view : null
+
         anchors.fill: parent
+        onLoaded: item.view.row = row
+    }
 
-        PullDownMenu {
-            MenuItem {
-                //% "About"
-                text: qsTrId("office-home-menu-about")
-                onClicked: pageStack.push(Qt.resolvedUrl("AboutPage.qml"))
-            }
-            MenuItem {
-                objectName: "openDocument"
-                //% "Open document"
-                text: qsTrId("office-home-menu-open")
-                onClicked: pageStack.push(picker)
-            }
-        }
+    DragSelect {
+        id: dragSelect
 
-        PageHeader {
-            title: qsTrId("office-app-name")
-        }
+        objectName: "drag"
+        view: layout.view
+        bottomInset: homePage.isPortrait ? panel.visibleSize : 0
+    }
 
-        ViewPlaceholder {
-            enabled: true
-            //% "No document open"
-            text: qsTrId("office-home-empty")
-            //% "Pull down to open a document"
-            hintText: qsTrId("office-home-empty-hint")
-        }
+    SelectionPanel {
+        id: panel
+
+        objectName: "panel"
+        onShare: homePage.share()
+        onMore: homePage.showMore()
     }
 }

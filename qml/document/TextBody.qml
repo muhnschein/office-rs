@@ -15,6 +15,7 @@ Item {
     readonly property real plainZoom: Theme.fontSizeSmall / 11
     readonly property real asked: width / Math.max(1, document.layoutWidth)
     readonly property real zoom: stretching ? stretchedZoom : asked
+    readonly property real layoutWidth: document.layoutWidth
     property bool stretching
     property real stretchedZoom
     property bool waiting
@@ -215,8 +216,11 @@ Item {
         var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
         oldGapAt = gapBefore / zoom
         waiting = !undrawn
-        if (!stretching)
+        if (!stretching) {
+            putBack(document.kept())
+            oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
             return
+        }
         if (selecting)
             motion.cut = gapPlace() / zoom
         if (seen === stamp(before))
@@ -231,6 +235,24 @@ Item {
             settle()
     }
 
+    function position() {
+        return { page: 0, x: 0, y: motion.toPaper(flick.contentY) / zoom }
+    }
+
+    function moveTo(page, x, y) {
+        scrollTo(motion.toView(y * zoom))
+        keep()
+    }
+
+    function putBack(place) {
+        if (place.y !== undefined)
+            moveTo(place.page, place.x, place.y)
+    }
+
+    function keep() {
+        document.keep(0, 0, position().y)
+    }
+
     function scrollTo(y) {
         var end = Math.ceil(document.pageHeight(0) * zoom) + motion.reserved - flick.height
         flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
@@ -243,6 +265,7 @@ Item {
     }
 
     onWritingChanged: editing = writing || resting
+    onLayoutWidthChanged: if (!stretching) keep()
     onPullingChanged: {
         if (pulling)
             motion.close()

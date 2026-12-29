@@ -21,6 +21,12 @@ Page {
         case "unknown":
             //% "This is not a document Kirjo knows"
             return qsTrId("office-document-unknown")
+        case "missing":
+            //% "This file is gone"
+            return qsTrId("office-document-missing")
+        case "card-out":
+            //% "This file is on a memory card that isn't inserted"
+            return qsTrId("office-document-card-out")
         case "unreadable":
             //% "This file can't be read"
             return qsTrId("office-document-unreadable")
@@ -44,6 +50,9 @@ Page {
 
     function hint(name) {
         switch (name) {
+        case "missing":
+            //% "It was moved, renamed or deleted"
+            return qsTrId("office-document-missing-hint")
         case "memory":
             //% "Close Kirjo before you open another document"
             return qsTrId("office-document-memory-hint")
@@ -62,13 +71,49 @@ Page {
         saving.saveAndLeave()
     }
 
+    function remember() {
+        if (!body.item)
+            return
+        var at = body.item.position()
+        file.remember(at.page, at.x, at.y)
+    }
+
+    function leave() {
+        remember()
+        if (!body.item)
+            return
+        var at = body.item.position()
+        file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
+    }
+
+    function recall() {
+        var at = file.recall()
+        if (at.page !== undefined)
+            body.item.moveTo(at.page, at.x, at.y)
+        remember()
+    }
+
     allowedOrientations: Orientation.All
     backNavigation: !(body.item && body.item.dragging) && !file.saving
+
+    onStatusChanged: {
+        if (status === PageStatus.Deactivating)
+            leave()
+    }
+
+    Connections {
+        target: Qt.application
+        onActiveChanged: {
+            if (!Qt.application.active)
+                documentPage.leave()
+        }
+    }
 
     Document {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
+        onSaved: if (!problem) documentPage.leave()
     }
     Saving {
         id: saving
@@ -141,5 +186,6 @@ Page {
         active: documentPage.ready
         visible: documentPage.shown
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
+        onLoaded: documentPage.recall()
     }
 }

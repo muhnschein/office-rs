@@ -8,15 +8,55 @@ Item {
     id: root
 
     property bool reachedEnd
+    property var turned: null
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    property var waiting: ["budget", "talk", "locked"]
+    readonly property var checks: ({ letter: checkLetter, budget: checkBudget, talk: checkTalk, locked: checkLocked })
+    property var waiting: ["letter", "budget", "talk", "locked"]
 
     function stretch(body, by, px, py) {
         var fingers = Find.named(body, "fingers")
         fingers.began(px, py)
         fingers.moved(by, px, py)
         return fingers
+    }
+
+    function comesBack(body, page, x, y, what) {
+        body.moveTo(page, x, y)
+        var at = body.position()
+        Find.same([at.page, Math.round(at.x), Math.round(at.y)].join(" "), [page, x, y].join(" "), what)
+    }
+
+    function turn(page, body) {
+        var held = { text: "" }
+        for (var y = 400; !/^[a-z]{4,}$/.test(held.text); y += 5)
+            held = body.document.place(0, 106, y, 106, y)
+        body.moveTo(0, 0, held.areas[0].y + 1)
+        turned = { body: body, word: held.text, before: body.position().y }
+        page.height = 540
+        page.width = 960
+    }
+
+    function checkTurnedLetter() {
+        var body = turned.body
+        if (Math.abs(body.document.pageWidth(0) - body.document.layoutWidth) > 0.01)
+            return
+        var y = body.position().y
+        var line = body.document.place(0, 0, y + 1, 1000, y + 1).text
+        Find.same(line.indexOf(turned.word) >= 0, true, turned.word + " on top after turning, in " + line)
+        var paper = Math.ceil(body.document.pageHeight(0) * body.zoom)
+        Find.same(Find.named(body, "flick").contentHeight, paper, "height to scroll after turning")
+        Find.same(y < turned.before - 20, true, "place moved up in a wider letter")
+        turned = null
+    }
+
+    function checkLetter(page, body) {
+        comesBack(body, 0, 0, 100, "place in a letter")
+        var flick = Find.named(body, "flick")
+        body.moveTo(0, 0, 1e6)
+        Find.same(Math.round(flick.contentY), Math.round(flick.contentHeight - flick.height), "scroll position past the end of a letter")
+        comesBack(body, 0, 0, 0, "start of a letter")
+        Find.same(flick.contentY, 0, "scroll position at the start of a letter")
+        turn(page, body)
     }
 
     function near(found, wanted, what) {
@@ -66,6 +106,11 @@ Item {
     }
 
     function checkBudget(page, body) {
+        comesBack(body, 1, 0, 300, "place on the second sheet")
+        body.moveTo(0, 0, 1e6)
+        var sheet = Find.named(body, "grid")
+        Find.same(sheet.contentY, sheet.contentHeight - sheet.height, "scroll position past the end of a sheet")
+        body.moveTo(0, 0, 0)
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
@@ -173,8 +218,24 @@ Item {
         fingers.ended()
         Find.same(body.enlarged, 1, "smallest slides fill the width")
         Find.same(flick.contentX + " " + flick.contentWidth, "0 " + page.width, "nothing beside the smallest slides")
+        checkPlaces(page, body, flick)
         checkTurned(page, body, flick)
         checkPassing(page, body, flick)
+    }
+
+    function checkPlaces(page, body, flick) {
+        page.height = 480
+        comesBack(body, 1, 0, 20, "place just under the top of a slide")
+        comesBack(body, 1, 0, -30, "place just above a slide")
+        body.moveTo(2, 0, 200)
+        var end = flick.contentY
+        Find.same(Math.round(end), Math.round(flick.contentHeight - flick.height), "scroll position past the last slide")
+        var at = body.position()
+        body.moveTo(0, 0, 0)
+        Find.same(flick.contentY, 0, "scroll position at the first slide")
+        body.moveTo(at.page, at.x, at.y)
+        Find.same(Math.round(flick.contentY), Math.round(end), "scroll position back at the last slide")
+        page.height = 960
     }
 
     function checkTurned(page, body, flick) {
@@ -214,18 +275,20 @@ Item {
 
     function look() {
         waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(["budget", "talk", "locked"].indexOf(name)).item
+            var page = pages.itemAt(["letter", "budget", "talk", "locked"].indexOf(name)).item
             if (!page || !page.ready && !page.failed)
                 return true
             return checks[name](page, Find.named(page, "body").item) === false
         })
-        reachedEnd = waiting.length === 0
+        if (turned)
+            checkTurnedLetter()
+        reachedEnd = waiting.length === 0 && !turned
     }
 
     Repeater {
         id: pages
 
-        model: ["budget.xlsx", "talk.pptx", "locked.docx"]
+        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

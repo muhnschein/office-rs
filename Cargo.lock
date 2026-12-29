@@ -2716,6 +2716,11 @@ dependencies = [
 [[package]]
 name = "office-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "office-engine"
@@ -2724,6 +2729,7 @@ dependencies = [
  "deckcraft-engine",
  "gridcraft-chart",
  "gridcraft-engine",
+ "image",
  "keep",
  "kurbo",
  "office-core",

@@ -30,3 +30,10 @@ path = "fuzz_targets/save.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "recent"
+path = "fuzz_targets/recent.rs"
+test = false
+doc = false
+bench = false

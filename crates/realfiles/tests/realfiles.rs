@@ -95,7 +95,7 @@ fn files_that_do_not_open_as_expected_fail_the_run() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(1), "{text}");
     assert!(text.contains("ok\tdamaged\tdamaged\t"), "{text}");
-    assert!(text.contains("WRONG\tshown\tunreadable\t"), "{text}");
+    assert!(text.contains("WRONG\tshown\tmissing\t"), "{text}");
     assert!(text.ends_with("3 files, 2 not as expected\n"), "{text}");
 }
 
