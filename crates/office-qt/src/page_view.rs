@@ -172,7 +172,8 @@ impl PageView {
             return;
         };
         let sight = self.sight(view.page_size(page));
-        self.layers.show(view.revision, page, sight, self.zooming);
+        self.layers
+            .show(view.page_revision(page), page, sight, self.zooming);
         let wanted = self.wanted();
         self.layers.keep(&wanted);
         let stamp = self.layers.stamp();

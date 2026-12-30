@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens files below, shows them, copies words and cells; edits and saves .docx, .odt, .xlsx. No slide editing yet.
+Today: opens files below, shows them, copies words and cells; edits and saves .docx, .odt, .xlsx, .pptx.
 
 ## File formats
 
@@ -23,7 +23,7 @@ Today: opens files below, shows them, copies words and cells; edits and saves .d
 | .ppt | .pptx | |
 | .odp | not opened | deckcraft can't read it; page says so |
 
-- `Format::saved_as` decides: file never saved in another format unasked. So only files saved as themselves can be changed; in others a change is refused (`other format`), text page says so with first letter, sheet page with first tap (`Document.isFixed`), which there shows what the cell holds. Selecting and copying work in all.
+- `Format::saved_as` decides: file never saved in another format unasked. So only files saved as themselves can be changed; in others a change is refused (`other format`), text and slides pages say so with first letter or slide tool, sheet page with first tap (`Document.isFixed`), which there shows what the cell holds. Selecting and copying work in all.
 - No own OpenDocument converter: engines are getting theirs. Check their newest code before adding here.
 - .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again: body words lost → wordcraft's plain save; lost there too → save refused. Lost pictures, notes, text boxes, headers, or things the engine never read are counted, page asks before it writes (loss kind `parts`). `keep` knows only docx, xlsx, pptx, so .odt goes around it. Room to open the file once more is checked before saving.
 - Failure reason comes from engine's error text, file name taken out first.
@@ -107,6 +107,22 @@ Sheets:
 - Sheets added, renamed, deleted on `SheetsPage` (pull-down menu; `Change::Sheets`). Each is one undo step, so no remorse timer. `SheetBody.follow()` knows sheets by `pageId` (gridcraft's `SheetUid`): stays on sheet shown when others come or go, opens one that is new or back. It runs before anything else reads new `revision`, else scroll place is lost. New sheet gets `sheetId` no sheet had since opening: `keep` pairs sheets by name and number, would weave leftovers of a deleted one into it. `ComboBox` only offers sheets, never holds the choice: Silica resets its index when items change.
 - Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
 - Sort from one held cell: whole block of cells around it, but title merged across columns, and all rows from first sum at end on, stay; held below that sum → whole block, as the engine does (`sheet/sorting.rs`); heading is the engine's guess. Several cells held → exactly those rows, in those columns.
+
+Slides:
+
+- Tap = full screen. Hold = slide is held: word under finger selected, tools open in gap below slide's number, other slides dimmed. Slide held beside its text → tools for slide only. Typing starts from pencil; then tap moves caret, also into another box. New slide → typing starts by itself in its title, one moment after page is back in front: until then PageStack takes focus back, and keyboard with it. Tap beside text, on another slide, or while gap is open → nothing held. `Document.slide` = held slide: page, frame of text box, empty boxes, own background.
+- Number of slide items depends on screen, never on window height or slide count: any change of a Repeater's number builds all anew, white for a moment.
+- Gap = whole number of slides (`motion.cut`), so rotation and pinch need nothing. Gap open exactly while a slide is held and nobody types. Slide and tools taller than window (turned phone, zoomed) → tools stand at window's bottom edge, over the slide, until scrolled to their place. Phone turned while a word is held → word scrolls back into sight above tools.
+- Hint "Tap a slide for full screen. Hold it for tools.": first three decks, or until a slide was tapped or held. Scrolling hides it for this deck. Count lives in dconf, `/apps/harbour-kirjo/hints/slides` (Silica's `FirstTimeUseCounter`).
+- Our code asks deckcraft-text itself for lines of one text box (`slides/frame.rs`): engine's hit test knows no groups. Same text box, same field values as drawing (slide number, date), or caret stands beside letters; stored and drawn length of a field differ (`slides/fields.rs`).
+- Not editable: slide number, date of slide; locked and hidden shapes; charts, SmartArt (drawn from its fallback shapes, engine would lose the change). Text in groups and table cells is. Field in a selection goes in or out whole.
+- Bold, colour, size picked at a bare caret: engine has nowhere to keep that, so `slides/worn.rs` does, until next tap; letters typed after get it, in same undo step.
+- "Automatic" text colour = theme's first text colour, as PowerPoint writes it.
+- Autocorrect, smart quotes, automatic lists of deckcraft are off: phone's keyboard does that.
+- New slide: engine's choice of layout; layout without box for text → "Title and Content". Only slide can't be deleted.
+- Undo history: 1/16 of heap limit, oldest steps go first, newest always stays. Engine's own count misses tables, charts, list styles: `slides/cost.rs` adds them.
+- A tap or drag carries slides as finger saw them (`SlideSpot.seen`), is moved to the place in newest text.
+- Only changed slide is drawn again: `View.page_revision`.
 
 ## Cover
 

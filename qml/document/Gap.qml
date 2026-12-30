@@ -7,9 +7,10 @@ Item {
 
     property string place
     property string content
+    property bool cutsPaper: true
     default property alias tools: tools.data
-    readonly property real paperAbove: Theme.itemSizeExtraSmall * 0.6
-    readonly property real paperBelow: Theme.paddingSmall
+    readonly property real paperAbove: cutsPaper ? Theme.itemSizeExtraSmall * 0.6 : 0
+    readonly property real paperBelow: cutsPaper ? Theme.paddingSmall : 0
     readonly property real toolsHeight: tools.y + tools.childrenRect.height + Theme.paddingSmall
     readonly property real fullHeight: paperAbove + toolsHeight + paperBelow
 

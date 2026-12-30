@@ -3,7 +3,7 @@ use crate::engine::{News, Question};
 use crate::note::Note;
 use crate::session::Change;
 use crate::sheet::sketch::{Drawn, Sketch};
-use crate::view::{Content, View};
+use crate::view::{Content, View, Written};
 use office_core::recent::Stamp;
 use office_core::Limits;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -112,7 +112,7 @@ impl<T: Fn(News)> Desk<'_, T> {
             can_redo: false,
             unsaved: true,
             counted: false,
-            passage: None,
+            writing: Written::Nowhere,
             content: Arc::new(Content::Book(Box::new(drawn.book))),
         });
     }
@@ -138,7 +138,7 @@ impl<T: Fn(News)> Desk<'_, T> {
             note: view.note,
             fixed: view.fixed,
             laid_out_for: None,
-            passage: None,
+            writing: Written::Nowhere,
             content,
         })));
     }

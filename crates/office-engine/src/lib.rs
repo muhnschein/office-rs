@@ -29,5 +29,6 @@ pub use region::Locale;
 pub use saving::{Accepted, Loss};
 pub use session::{resave, view_of, Change, Failure, Refusal};
 pub use sheet::edit::{formula_problem, functions};
-pub use text::{Align, Format, Look, Mark, Row, Spot, TextStep, Writing};
+pub use slides::{Blank, OnSlide, SlideSpot, SlideStep};
+pub use text::{Align, Format, Look, Mark, Row, Spot, TextSpot, TextStep, Writing};
 pub use view::{Block, Line, Place, View, PICTURE};

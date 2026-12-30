@@ -1,26 +1,33 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::slides::SlideSpot;
 use office_core::tiles::Area;
 use office_core::typing::{Edit, Paragraph};
 use std::fmt;
 use std::sync::Arc;
 use wordcraft_engine::doc::{Document, Pos};
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Spot {
+    Text(TextSpot),
+    Slide(SlideSpot),
+}
+
 #[derive(Clone)]
-pub struct Spot {
+pub struct TextSpot {
     pub(crate) at: Pos,
     pub(crate) caret: Pos,
     pub(crate) seen: Arc<Document>,
 }
 
-impl PartialEq for Spot {
-    fn eq(&self, other: &Spot) -> bool {
+impl PartialEq for TextSpot {
+    fn eq(&self, other: &TextSpot) -> bool {
         self.at == other.at && self.caret == other.caret && Arc::ptr_eq(&self.seen, &other.seen)
     }
 }
 
-impl fmt::Debug for Spot {
+impl fmt::Debug for TextSpot {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        out.debug_struct("Spot")
+        out.debug_struct("TextSpot")
             .field("at", &self.at)
             .field("caret", &self.caret)
             .finish_non_exhaustive()

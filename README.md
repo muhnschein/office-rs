@@ -12,9 +12,8 @@ spectrum, a whole range of colours or things.
 Work has just started. The app opens files from Microsoft Office (.docx,
 .xlsx, .pptx, .doc, .xls, .ppt), LibreOffice (.odt, and the values of .ods), and
 .rtf, .txt and .csv files, and you can copy words from texts and cells from
-spreadsheets. You can edit and save .docx, .odt and .xlsx files;
-presentations come next. The start page lists the files you opened last and
-takes you back to where you left them.
+spreadsheets. You can edit and save .docx, .odt, .xlsx and .pptx files. The start
+page lists the files you opened last and takes you back to where you left them.
 
 It works offline and collects nothing about you: see [PRIVACY.md](PRIVACY.md).
 

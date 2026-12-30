@@ -6,7 +6,7 @@ MouseArea {
     id: handle
 
     property Item space
-    property GapMotion motion
+    property Item motion
     property var area
     property real zoom
     property bool above
@@ -18,6 +18,7 @@ MouseArea {
     property real startX
     property real startY
     property bool dragged
+    property bool ringed
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
     signal taken(real px, real py)
@@ -91,6 +92,10 @@ MouseArea {
         height: width
         radius: width / 2
         color: handle.ink
+        border {
+            width: handle.ringed ? Math.max(2, Theme.paddingSmall / 4) : 0
+            color: Theme.highlightBackgroundColor
+        }
         scale: handle.held ? 1.5 : 1
     }
 }

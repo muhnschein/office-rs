@@ -9,9 +9,10 @@ Item {
     id: root
 
     property bool reachedEnd
+    property bool turnedNote
     property var pageStack: ({ panelSize: 0 })
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var files: ["budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx", "budget.xls"]
+    readonly property var files: ["budget.xlsx", "notes.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx", "budget.xls"]
     readonly property var checks: [checkBudget, checkTalk, checkLocked, checkHidden, checkValues, checkOld, checkDamaged, checkMerged]
     property var waiting: [0, 1, 2, 3, 4, 5, 6, 7]
 
@@ -259,9 +260,9 @@ Item {
 
     function checkTalk(page, body) {
         Find.same(!!Find.named(body, "save"), true, "Save in the menu of slides")
-        Find.same(body.count, 3, "slides in the list")
+        Find.same(body.count, 5, "slides in the list")
         Find.same(Find.named(body, "flick").contentY, 0, "place of slides opened for the first time")
-        Find.same(Find.named(body, "header").description, "3 slides", "slides in the header")
+        Find.same(Find.named(body, "header").description, "5 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")
         Find.same(slide.height, slide.fullHeight, "drawn part of a slide in full sight")
@@ -287,7 +288,7 @@ Item {
         page.height = 480
         comesBack(body, 1, 0, 20, "place just under the top of a slide")
         comesBack(body, 1, 0, -30, "place just above a slide")
-        body.moveTo(2, 0, 200)
+        body.moveTo(body.count - 1, 0, 200)
         var end = flick.contentY
         Find.same(Math.round(end), Math.round(flick.contentHeight - flick.height), "scroll position past the last slide")
         var at = body.position()
@@ -314,6 +315,7 @@ Item {
     function checkPassing(page, body, flick) {
         page.width = 1600
         page.height = 100
+        body.tallest = 100
         Find.same(body.atOnce < body.count, true, "fewer slides made than there are")
         for (var slide = 0; slide < body.count; ++slide) {
             flick.contentY = body.top(slide) + 10
@@ -537,9 +539,21 @@ Item {
     }
 
     function checkDamaged(page, body) {
+        if (turnedNote) {
+            if (!Find.named(body, "strip").shown)
+                return false
+            Find.same(Find.named(body, "header").beside, false, "note beside the title when Undo stands there")
+            return true
+        }
+        turnedNote = true
         var note = Find.named(body, "note")
         Find.same(note.text, "Some parts of this file can't be shown", "note on slides")
         Find.same(note.height > note.implicitHeight, true, "room for a note on slides")
+        body.turned = true
+        Find.same(Find.named(body, "header").beside, true, "note beside the title on a turned phone")
+        body.hold(100, 100)
+        body.document.changeSlide("hide", "")
+        return false
     }
 
     function look() {
