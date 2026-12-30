@@ -8,30 +8,38 @@ type Start = (Vec<u32>, usize);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrintedPages {
-    starts: Vec<Start>,
+    count: usize,
+    starts: Vec<(Start, usize)>,
 }
 
 impl PrintedPages {
     pub(crate) fn of(document: &Document) -> Self {
         let printed = layout(document, &mut LayoutCache::new(), &LayoutOptions::default());
-        let mut starts = Vec::with_capacity(printed.pages.len());
+        let mut starts: Vec<(Start, usize)> = Vec::with_capacity(printed.pages.len());
         let mut seen = HashSet::new();
-        for page in &printed.pages {
+        for (number, page) in printed.pages.iter().enumerate() {
             let first = texts(page).filter(|text| seen.insert(text.clone())).min();
-            starts.push(first.max(starts.last().cloned()).unwrap_or_default());
+            let furthest = starts.last().map(|(start, _)| start.clone());
+            starts.push((first.max(furthest).unwrap_or_default(), number));
         }
-        Self { starts }
+        starts.dedup_by(|later, earlier| later.0 == earlier.0);
+        Self {
+            count: printed.pages.len(),
+            starts,
+        }
     }
 
     #[must_use]
-    pub fn count(&self) -> usize {
-        self.starts.len()
+    pub const fn count(&self) -> usize {
+        self.count
     }
 
     #[must_use]
     pub fn page_of(&self, spot: &Spot) -> usize {
-        let before = |start: &Start| (&start.0, start.1) <= (&spot.paragraph, spot.letter);
-        self.starts.partition_point(before).saturating_sub(1)
+        let before = |(start, _): &(Start, usize)| (&start.0, start.1) <= (&spot.paragraph, spot.letter);
+        let begun = self.starts.partition_point(before);
+        let last = begun.checked_sub(1).and_then(|last| self.starts.get(last));
+        last.map_or(0, |(_, number)| *number)
     }
 }
 
@@ -52,7 +60,8 @@ fn texts(page: &Page) -> impl Iterator<Item = Start> + '_ {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use wordcraft_engine::doc::{Block, Table};
+    use wordcraft_engine::doc::section::SectionStart;
+    use wordcraft_engine::doc::{Block, Path, SectionProps, Table};
 
     fn long_text() -> Document {
         let paragraph = "The outer jetty was built in 1998. ".repeat(40);
@@ -85,7 +94,8 @@ mod tests {
     #[test]
     fn a_page_begins_with_its_first_letter() {
         let pages = PrintedPages::of(&long_text());
-        let (paragraph, letter) = pages.starts[1].clone();
+        let ((paragraph, letter), number) = pages.starts[1].clone();
+        assert_eq!(number, 1);
         assert!(letter > 0, "{paragraph:?}");
         let near = |letter| Spot {
             paragraph: paragraph.clone(),
@@ -116,6 +126,18 @@ mod tests {
         assert_eq!(page_of_row(199), last);
         let found: Vec<usize> = (0..200).map(page_of_row).collect();
         assert!((0..=last).all(|page| found.contains(&page)), "{found:?}");
+    }
+
+    #[test]
+    fn a_blank_page_before_a_chapter_counts_but_nobody_is_on_it() {
+        let mut document = Document::from_text("Chapter one\nIts end\nChapter two\nIts end");
+        let end = document.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
+        end.section = Some(Box::new(SectionProps::default()));
+        document.last_section.start = SectionStart::OddPage;
+        let pages = PrintedPages::of(&document);
+        assert_eq!(pages.count(), 3);
+        let found = [at(0, 0), at(0, 5), at(1, 0), at(1, 7), at(2, 0), at(3, 7)];
+        assert_eq!(found.map(|spot| pages.page_of(&spot)), [0, 0, 0, 0, 2, 2]);
     }
 
     #[test]
