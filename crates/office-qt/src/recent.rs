@@ -176,6 +176,14 @@ impl Arranged {
     fn grid(&self) -> &[RecentFile] {
         self.files.get(self.above..).unwrap_or_default()
     }
+
+    fn difference(&self, new: &Arranged) -> Difference {
+        let is_first = |file: &RecentFile| self.files.first().is_some_and(|top| top.path == file.path);
+        if new.files.iter().skip(1).any(is_first) {
+            return Difference::Other;
+        }
+        Difference::between(self.grid(), new.grid())
+    }
 }
 
 #[derive(QObject, Default)]
@@ -211,7 +219,7 @@ impl Recent {
     }
 
     fn show(&mut self, new: Arranged) {
-        match Difference::between(self.arranged.grid(), new.grid()) {
+        match self.arranged.difference(&new) {
             Difference::Removed(rows) => {
                 for row in rows.into_iter().rev() {
                     self.model().begin_remove_rows(whole(row), whole(row));
@@ -426,5 +434,38 @@ impl QAbstractListModel for Recent {
 
     fn role_names(&self) -> HashMap<i32, QByteArray> {
         (USER_ROLE..).zip(ROLES.map(QByteArray::from)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arranged, Difference, RecentFile};
+
+    fn arranged(above: &str, below: &str) -> Arranged {
+        let file = |path: char| RecentFile {
+            path: path.to_string(),
+            ..RecentFile::default()
+        };
+        Arranged {
+            files: above.chars().chain(below.chars()).map(file).collect(),
+            above: above.len(),
+            ..Arranged::default()
+        }
+    }
+
+    #[test]
+    fn a_file_opened_from_the_list_starts_it_anew() {
+        let removed = |rows: &[usize]| Difference::Removed(rows.to_vec());
+        for (old, new, wanted) in [
+            (("a", "bcd"), ("ca", "bd"), Difference::Other),
+            (("ab", "cd"), ("ba", "cd"), Difference::Other),
+            (("a", "bcd"), ("c", "abd"), Difference::Other),
+            (("a", "bcd"), ("a", "bcd"), removed(&[])),
+            (("a", "bcd"), ("a", "bd"), removed(&[1])),
+            (("a", "bcd"), ("b", "cd"), removed(&[0])),
+        ] {
+            let found = arranged(old.0, old.1).difference(&arranged(new.0, new.1));
+            assert_eq!(found, wanted, "{old:?} {new:?}");
+        }
     }
 }
