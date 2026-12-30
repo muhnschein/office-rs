@@ -65,7 +65,9 @@ fn whole_equals_tiles(view: &BookView, zoom: f64) -> usize {
 fn red_in(raster: &Raster) -> usize {
     raster
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[0] > 200 && p[1] < 60)
         .count()
 }
@@ -81,7 +83,7 @@ fn a_label_over_merged_rows_stays_in_its_cell_in_every_tile() {
     });
     assert_eq!(whole_equals_tiles(&book, 2.0), 0);
     let beside = book.paint(0, 2.0, &Area::new(360.0, 0.0, 300.0, 60.0));
-    assert!(beside.rgba.chunks_exact(4).all(|pixel| pixel[0] > 200));
+    assert!(beside.rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[0] > 200));
 }
 
 #[test]
@@ -234,7 +236,7 @@ fn text_reaching_left_into_a_tile_stops_at_a_merge() {
     });
     let dark = |x: f64| {
         let part = book.paint(0, 2.0, &Area::new(x, 0.0, 64.0, 30.0));
-        part.rgba.chunks_exact(4).any(|pixel| pixel[0] < 60)
+        part.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[0] < 60)
     };
     assert!(dark(103.0 * 16.0 - 80.0));
     assert!(!dark(62.0 * 16.0));

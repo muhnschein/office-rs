@@ -149,14 +149,139 @@ fn a_new_slide_gets_a_free_number_and_part() {
     assert_eq!(text_of(&got, "ppt/slides/slide3.xml"), all[2]);
     assert_eq!(text_of(&got, "ppt/slides/slide4.xml"), new);
     let main = text_of(&got, MAIN);
-    let ids: Vec<&str> = main
-        .split("sldId id=\"")
-        .skip(1)
-        .map(|s| s.split('"').next().unwrap())
-        .collect();
+    let ids = numbers(main);
     assert_eq!((ids[0], ids[1], ids[3]), ("300", "310", "320"));
-    assert!(!["300", "310", "320"].contains(&ids[2]), "{main}");
+    assert!(!TAKEN.contains(&ids[2]), "{main}");
 }
+
+fn numbers(main: &str) -> Vec<&str> {
+    let rows = main.split("sldId id=\"").skip(1);
+    rows.map(|row| row.split('"').next().unwrap()).collect()
+}
+
+fn listing(parts: &mut Parts, all: &[&str]) {
+    let names: Vec<[String; 3]> = (0..all.len())
+        .map(|i| {
+            let part = format!("slides/slide{}.xml", i + 1);
+            [(256 + i).to_string(), format!("rId{}", i + 5), part]
+        })
+        .collect();
+    let list: Vec<_> = names.iter().map(|[id, rel, _]| (&**id, &**rel)).collect();
+    let links: Vec<_> = names
+        .iter()
+        .map(|[_, rel, part]| (&**rel, "slide", &**part))
+        .collect();
+    put(parts, MAIN, &deck(&list));
+    put(parts, LINKS, &rels(&links));
+    reorder(parts, all);
+}
+
+#[test]
+fn a_slide_added_after_a_move_shares_its_number_with_no_other() {
+    let all = slides(TEXTS);
+    let new = slide(&shape(2, "Box 9", "something else entirely"));
+    for (order, wanted) in [
+        ([&new, &all[1], &all[0], &all[2]], ["", "310", "300", "320"]),
+        ([&all[1], &new, &all[0], &all[2]], ["310", "", "300", "320"]),
+        ([&all[2], &all[0], &all[1], &new], ["320", "300", "310", ""]),
+    ] {
+        let edit = |parts: &mut Parts| listing(parts, &order.map(|text| &**text));
+        let saved = engine().save(&three(), edit);
+        let got = unzip(&saved.bytes);
+        let ids = numbers(text_of(&got, MAIN));
+        let known: Vec<&str> = ids
+            .iter()
+            .map(|id| if TAKEN.contains(id) { *id } else { "" })
+            .collect();
+        assert_eq!((saved.how, known), (How::Woven, wanted.to_vec()), "{ids:?}");
+    }
+}
+
+fn boxed((id, text): &(u32, &str)) -> String {
+    slide(&shape(*id, "Box", text))
+}
+
+#[test]
+fn a_slide_is_known_by_its_shapes_before_its_words() {
+    let (first, second) = ("report for the first quarter", "report for the second quarter");
+    let known = [(2, first), (3, second), (4, "")];
+    let original = boxes(&known);
+    for after in [
+        [
+            (2, "a report for the first quarter"),
+            (9, first),
+            known[1],
+            known[2],
+        ],
+        [known[0], (9, "report for the first quarters"), known[1], known[2]],
+        [(2, "nothing"), (9, first), (3, first), known[2]],
+        [known[0], (9, ""), (4, "bye"), known[1]],
+        [(4, "bye"), (3, first), (2, second), (9, "")],
+    ] {
+        let new = after.each_ref().map(boxed);
+        let saved = engine().save(&original, |parts| {
+            listing(parts, &new.each_ref().map(|text| &**text))
+        });
+        let got = unzip(&saved.bytes);
+        let ids = numbers(text_of(&got, MAIN));
+        for (at, (own, _)) in known.iter().enumerate() {
+            let place = after.iter().position(|(id, _)| id == own).unwrap();
+            assert_eq!(ids[place], TAKEN[at], "{after:?}");
+            let part = format!("ppt/slides/slide{}.xml", at + 1);
+            let part = text_of(&got, &part);
+            assert!(
+                part.contains(FORGOTTEN) && part.contains(after[place].1),
+                "{part}"
+            );
+        }
+        assert_eq!(saved.how, How::Woven);
+    }
+}
+
+fn boxes(known: &[(u32, &str); 3]) -> Parts {
+    let mut original = three();
+    for (at, own) in known.iter().enumerate() {
+        let path = format!("ppt/slides/slide{}.xml", at + 1);
+        put(&mut original, &path, &boxed(own));
+    }
+    original
+}
+
+#[test]
+fn a_slide_with_other_shapes_in_its_place_stays_the_same_slide() {
+    let first = "ppt/slides/slide1.xml";
+    let known = [(2, "old"), (3, "second"), (4, "third")];
+    for (before, after) in [
+        (boxed(&known[0]), boxed(&(9, "new"))),
+        (boxed(&known[0]), slide("")),
+        (slide(""), boxed(&(9, "new"))),
+    ] {
+        let mut original = boxes(&known);
+        put(&mut original, first, &before);
+        let saved = engine().save(&original, |parts| put(parts, first, &plain(&after)));
+        let got = unzip(&saved.bytes);
+        assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
+        assert_eq!(numbers(text_of(&got, MAIN)), TAKEN);
+        assert_eq!(text_of(&got, first), after);
+    }
+}
+
+#[test]
+fn a_new_slide_takes_nothing_from_one_deleted_elsewhere() {
+    let known = [(2, "old"), (3, "second"), (4, "third")];
+    let new = boxed(&(9, "new"));
+    let after = [boxed(&known[1]), boxed(&known[2]), new.clone()];
+    let edit = |parts: &mut Parts| listing(parts, &after.each_ref().map(|text| &**text));
+    let saved = engine().save(&boxes(&known), edit);
+    let got = unzip(&saved.bytes);
+    let ids = numbers(text_of(&got, MAIN));
+    assert_eq!((saved.how, &ids[..2]), (How::Woven, &["310", "320"][..]));
+    assert!(!TAKEN.contains(&ids[2]), "{ids:?}");
+    assert!(!got.contains_key("ppt/slides/slide1.xml"));
+    assert_eq!(text_of(&got, "ppt/slides/slide4.xml"), plain(&new));
+}
+
+const TAKEN: &[&str] = &["300", "310", "320"];
 
 #[test]
 fn renumbered_shapes_keep_their_own_numbers_and_the_new_one_gets_a_free_one() {

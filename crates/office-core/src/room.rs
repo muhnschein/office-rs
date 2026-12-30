@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::DocumentKind;
 
-pub const LEAST_FOR_COMPARING: u64 = 1024 * 1024;
+pub const LEAST_FOR_COMPARING: u64 = 1_048_576;
 
 struct Quarters {
     media: u64,
