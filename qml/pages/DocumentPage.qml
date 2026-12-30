@@ -84,6 +84,10 @@ Page {
     allowedOrientations: Orientation.All
     backNavigation: !(body.item && body.item.dragging)
 
+    onOrientationTransitionRunningChanged: {
+        if (orientationTransitionRunning && file.kind === "text" && body.item)
+            body.item.turning()
+    }
     onStatusChanged: {
         if (status === PageStatus.Deactivating)
             leave()
@@ -131,6 +135,7 @@ Page {
             document: file
             title: documentPage.fileName
             leastPageWidth: documentPage.leastTextWidth
+            textZoom: documentPage.textZoom
             onZoomed: documentPage.textZoom = to
         }
     }

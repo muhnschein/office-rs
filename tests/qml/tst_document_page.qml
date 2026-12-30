@@ -37,15 +37,16 @@ Item {
         }
         if (body.stretching || !body.arrived())
             return false
-        if (turned.step === 4) {
+        if (turned.step === 8) {
             body.moveTo(0, 0, 0)
             Find.named(body, "view").whole(body.revision)
             turned = null
             return true
         }
         var y = body.position().y
-        var steps = ["turning", "turning back", "a pinch in the middle of turning", "scrolling and turning back"]
-        var slack = turned.step === 2 ? 20 : 0
+        var steps = ["turning", "turning back", "a pinch in the middle of turning", "scrolling and turning back",
+            "a turn and a swipe", "turning back in the lower half", "a pinch and a turn at once", "turning back at the end"]
+        var slack = [2, 6, 7].indexOf(turned.step) < 0 ? 0 : 20
         var ends = [textTo(body, 0, y + 1 - slack), textTo(body, 1000, y + 1 + slack)]
         Find.same(ends[0] <= turned.letters && turned.letters <= ends[1], true, "letter " + turned.letters + " on top after " + steps[turned.step] + ", in " + ends.join(" to "))
         var header = Find.named(body, "header").height
@@ -63,10 +64,42 @@ Item {
             body.wrapped(body.pageWidth + 10)
             Find.same(body.stretching, false, "page stretched by news of a width no longer asked for")
         } else {
-            page.textZoom = turned.zoom
+            checkLower(page, body)
         }
         ++turned.step
         return false
+    }
+
+    function checkLower(page, body) {
+        var flick = Find.named(body, "flick")
+        if (turned.step === 3) {
+            page.textZoom = turned.zoom
+            turn(page, body, 960, 540)
+            flick.contentY += 300
+            body.scrolled()
+            noteTop(body)
+        } else if (turned.step === 4) {
+            holdLine(body, 0.8 * body.document.pageHeight(0))
+            var y = body.position().y
+            turn(page, body, 540, 960)
+            Find.same(body.position().y, y, "place on the page before turning while it is still shown")
+        } else if (turned.step === 5) {
+            holdLine(body, 600)
+            stretch(body, 1.2, 100, 900).ended()
+            Find.same(body.stretching, true, "page stretched when the phone turns")
+            turn(page, body, 960, 540)
+        } else if (turned.step === 6) {
+            body.moveTo(0, 0, 1e6)
+            turn(page, body, 540, 960)
+        } else {
+            page.textZoom = 100
+            near(body.zoom, page.width / body.leastPageWidth, "zoom of text as large as it gets")
+            page.textZoom = turned.zoom
+        }
+    }
+
+    function noteTop(body) {
+        turned.letters = textTo(body, body.pageWidth / 2, body.position().y + 1)
     }
 
     function textTo(body, x, y) {
@@ -74,13 +107,18 @@ Item {
     }
 
     function holdLine(body, from) {
-        body.moveTo(0, 0, body.document.place(0, 106, from, 106, from).areas[0].y + 1)
+        var held = {}
+        for (var y = from; !held.areas; y += 5)
+            held = body.document.place(0, 106, y, 106, y)
+        body.moveTo(0, 0, held.areas[0].y + 1)
     }
 
     function turn(page, body, width, height) {
-        turned.letters = textTo(body, body.pageWidth / 2, body.position().y + 1)
+        noteTop(body)
+        page.orientationTransitionRunning = true
         page.height = height
         page.width = width
+        page.orientationTransitionRunning = false
     }
 
     function checkLetter(page, body) {
@@ -401,6 +439,7 @@ Item {
 
     function checkTalk(page, body) {
         Find.same(body.count, 3, "slides in the list")
+        Find.same(Find.named(body, "flick").contentY, 0, "place of slides opened for the first time")
         Find.same(Find.named(body, "header").description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")

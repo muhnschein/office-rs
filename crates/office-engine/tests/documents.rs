@@ -372,6 +372,7 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     }
     assert!(desk.engine.send(Job::Width(200.0)));
     let narrow = desk.view();
+    assert_eq!(narrow.find(&wide.reading(0, 0.0, 0.0)), Some((0, 0.0, 0.0)));
     let mut moved = 0;
     for y in &spots {
         let mut spot = wide.reading(0, 0.0, *y);

@@ -103,10 +103,14 @@ impl TextView {
         let Some(caret) = self.layout.caret(&hit) else {
             return start;
         };
+        let name = self.heading_before(&hit.path).unwrap_or_default();
+        if y <= 0.0 {
+            return recent::Spot { name, ..start };
+        }
         recent::Spot {
             y: y - f64::from(caret.top),
             letter: hit.off,
-            name: self.heading_before(&hit.path).unwrap_or_default(),
+            name,
             paragraph: hit.path.0,
             ..start
         }

@@ -22,7 +22,7 @@ Item {
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
     property real placedAt
-    property var place: ({ x: 0, y: 0, slide: 0 })
+    property var place: ({ x: 0, y: -1, slide: 0 })
 
     function position() {
         if (flick.contentY < header.height)
@@ -61,7 +61,7 @@ Item {
             return
         var spot = pinch.toContent(place)
         flick.contentX = Math.max(0, Math.min(spot.x, size(zoom).x - flick.width))
-        flick.contentY = Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
+        flick.contentY = place.y < 0 ? 0 : Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
         placedAt = fit
         remember()
     }

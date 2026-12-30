@@ -180,7 +180,7 @@ impl Document {
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {
-        if self.held.is_none() && self.awaits_layout() {
+        if self.awaits_layout() {
             self.held = desk::view(self.number)
                 .zip(usize::try_from(page).ok())
                 .map(|(view, page)| view.reading(page, x, y));

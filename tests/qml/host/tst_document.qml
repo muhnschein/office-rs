@@ -31,8 +31,8 @@ QtObject {
                 var top = held.areas[0].y + 1
                 word = held.text
                 layoutWidth = 200
-                keep(0, 0, top)
                 keep(0, 0, 900)
+                keep(0, 0, top)
                 root.same(Math.round(kept().y), Math.round(top), "place kept in the old layout")
             } else if (revision === 2) {
                 root.same(pageWidth(0), 200, "width of a narrow letter")

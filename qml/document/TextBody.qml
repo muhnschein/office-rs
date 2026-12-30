@@ -15,7 +15,8 @@ Item {
     property int revision
     property real pageWidth
     readonly property real plainZoom: Theme.fontSizeSmall / 11
-    readonly property real asked: width / Math.max(1, document.layoutWidth)
+    property real textZoom: plainZoom
+    readonly property real asked: Math.min(textZoom, width / Math.max(1, leastPageWidth))
     readonly property real zoom: stretching ? stretchedZoom : asked
     property bool stretching
     property real stretchedZoom
@@ -24,6 +25,7 @@ Item {
     readonly property real shownGapAt: waiting ? oldGapAt * zoom : motion.at
     property var from
     property var to
+    property var topBefore
     readonly property real layoutWidth: document.layoutWidth
     readonly property var held: from && to ? document.place(0, from.x, from.y, to.x, to.y) : null
     readonly property var marks: held && held.areas ? held.areas : []
@@ -44,13 +46,34 @@ Item {
         return { page: 0, x: 0, y: Math.max(0, y) }
     }
 
-    function moveTo(page, x, y) {
+    function show(y) {
         scrollTo(y > 0 ? header.height + motion.toView(y * zoom) : 0)
+    }
+
+    function moveTo(page, x, y) {
+        show(y)
         keep()
     }
 
     function keep() {
-        document.keep(0, 0, position().y)
+        document.keep(0, 0, topBefore === undefined ? position().y : topBefore)
+    }
+
+    function turning() {
+        if (!stretching)
+            topBefore = position().y
+        else if (!pinch.active)
+            pinch.hold(0, 0)
+    }
+
+    function scrolled() {
+        if (stretching && !pinch.active)
+            pinch.hold(width / 2, height / 2)
+        if (stretching)
+            return
+        topBefore = undefined
+        if (!arrived())
+            keep()
     }
 
     function lineOf(y) {
@@ -112,6 +135,7 @@ Item {
 
     function wrapped(width) {
         pageWidth = width
+        topBefore = undefined
         var place = document.kept()
         if (!stretching && !arrived() && pinch.held && place.y === undefined) {
             stretchedZoom = asked
@@ -131,7 +155,7 @@ Item {
         waiting = true
         if (!stretching) {
             if (place.y !== undefined)
-                moveTo(place.page, place.x, place.y)
+                show(place.y)
             oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
             return
         }
@@ -218,10 +242,7 @@ Item {
         anchors.fill: parent
         interactive: !pinch.active
         flickableDirection: Flickable.VerticalFlick
-        onContentYChanged: {
-            if (body.stretching && moving && !pinch.active)
-                pinch.hold(width / 2, height / 2)
-        }
+        onContentYChanged: if (moving) body.scrolled()
         contentWidth: body.stretching ? paper.fullWidth : width
         contentHeight: header.height + paper.fullHeight + motion.reserved
 
