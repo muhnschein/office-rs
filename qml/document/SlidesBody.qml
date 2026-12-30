@@ -103,6 +103,7 @@ Item {
 
     function show(slide) {
         var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
+        shownLast = slide
         page.currentChanged.connect(function() {
             shownLast = page.current
             reveal(shownLast)
