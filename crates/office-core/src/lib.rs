@@ -6,10 +6,10 @@ pub mod layers;
 pub mod limits;
 pub mod notices;
 pub mod reach;
-pub mod stamp;
+pub mod recent;
+pub mod requests;
 pub mod tiles;
 
 pub use kind::DocumentKind;
 pub use limits::Limits;
 pub use notices::Notices;
-pub use stamp::Stamp;

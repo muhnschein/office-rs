@@ -55,7 +55,7 @@ fn tiles(paper: &Area, room: u32) -> impl Iterator<Item = (Tile, Area)> {
     let paper = *paper;
     let rows = 0..room.div_ceil(TILE);
     rows.flat_map(|row| (0..WIDTH.div_ceil(TILE)).map(move |column| Tile { column, row }))
-        .map(move |tile| (tile, tile.area_on(&paper)))
+        .map(move |tile| (tile, tile.area().overlap(&paper)))
         .filter(|(_, area)| !area.is_empty())
 }
 

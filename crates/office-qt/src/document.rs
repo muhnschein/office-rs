@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::{desk, heap};
-use office_core::{DocumentKind, Stamp};
+use crate::{desk, heap, recent};
+use office_core::recent::{Spot as Reading, Stamp};
+use office_core::DocumentKind;
 use office_engine::{Engine, Job, Line, News, Place, Request, Spot, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
+const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
@@ -39,11 +41,16 @@ pub struct Document {
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     replaced: qt_method!(fn(&self) -> bool),
+    remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
+    picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
+    recall: qt_method!(fn(&self) -> QVariantMap),
+    keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
+    kept: qt_method!(fn(&mut self) -> QVariantMap),
     mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
     marked: qt_method!(fn(&self, name: i32) -> QVariantMap),
     marks: BTreeMap<i32, Spot>,
     engine: Option<Engine>,
-    stamp: Option<Stamp>,
+    held: Option<Reading>,
 }
 
 impl Document {
@@ -75,7 +82,6 @@ impl Document {
             self.changed();
             return;
         }
-        self.stamp = Stamp::at(Path::new(&path));
         let limits = desk::limits();
         self.number = desk::next_number();
         self.kind = DocumentKind::of_file_name(&path)
@@ -132,8 +138,12 @@ impl Document {
     }
 
     fn replaced(&self) -> bool {
-        let now = Stamp::at(Path::new(&self.path.to_string()));
-        now.is_some() && now != self.stamp
+        let opened = desk::view(self.number).and_then(|view| view.stamp);
+        let now = std::fs::metadata(self.path.to_string())
+            .ok()
+            .as_ref()
+            .map(Stamp::of);
+        opened.is_some() && now.is_some() && now != opened
     }
 
     fn pageWidth(&self, page: i32) -> f64 {
@@ -161,6 +171,59 @@ impl Document {
             view.place(page, (fromX, fromY), (toX, toY))
                 .map_or_else(QVariantMap::default, found)
         })
+    }
+
+    fn remember(&self, page: i32, x: f64, y: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::remember(self.path.to_string(), view.reading(page, x, y), view.stamp);
+        }
+    }
+
+    fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::take_picture(self.path.to_string(), move || view.picture(page, x, y, width));
+        }
+    }
+
+    fn recall(&self) -> QVariantMap {
+        recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn keep(&mut self, page: i32, x: f64, y: f64) {
+        if self.awaits_layout() {
+            self.held = desk::view(self.number)
+                .zip(usize::try_from(page).ok())
+                .map(|(view, page)| view.reading(page, x, y));
+        }
+    }
+
+    fn kept(&mut self) -> QVariantMap {
+        let Some(spot) = self.held.take() else {
+            return QVariantMap::default();
+        };
+        let place = self.find(&spot);
+        if self.awaits_layout() {
+            self.held = Some(spot);
+        }
+        place
+    }
+
+    fn awaits_layout(&self) -> bool {
+        desk::view(self.number)
+            .and_then(|view| view.laid_out_for)
+            .is_some_and(|width| (width - self.layoutWidth).abs() > SAME_WIDTH)
+    }
+
+    fn find(&self, spot: &Reading) -> QVariantMap {
+        desk::view(self.number)
+            .and_then(|view| view.find(spot))
+            .map_or_else(QVariantMap::default, |(page, x, y)| {
+                QVariantMap::from([
+                    ("page", QVariant::from(whole(page))),
+                    ("x", x.into()),
+                    ("y", y.into()),
+                ])
+            })
     }
 
     fn mark(&mut self, name: i32, page: i32, x: f64, y: f64) {

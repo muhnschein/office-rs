@@ -22,7 +22,22 @@ Item {
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
     property real placedAt
-    property var place: ({ x: 0, y: 0, slide: 0 })
+    property var place: ({ x: 0, y: -1, slide: 0 })
+
+    function position() {
+        if (flick.contentY < header.height)
+            return { page: 0, x: 0, y: 0 }
+        var slide = at(flick.contentY)
+        var above = flick.contentY - top(slide)
+        var shown = step - above
+        var next = slide + 1 < count && above > step / 2 && Math.min(step, height - shown) >= shown
+        return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
+    }
+
+    function moveTo(slide, x, y) {
+        var wanted = slide === 0 && y <= 0 ? 0 : top(slide) + y * zoom
+        flick.contentY = Math.max(0, Math.min(wanted, flick.contentHeight - flick.height))
+    }
 
     function size(zoom) {
         var open = document.revision > 0
@@ -46,7 +61,7 @@ Item {
             return
         var spot = pinch.toContent(place)
         flick.contentX = Math.max(0, Math.min(spot.x, size(zoom).x - flick.width))
-        flick.contentY = Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
+        flick.contentY = place.y < 0 ? 0 : Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
         placedAt = fit
         remember()
     }
