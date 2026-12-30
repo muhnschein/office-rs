@@ -61,9 +61,14 @@ pub fn save(original: &[u8], edited: Vec<u8>, room: usize, reopen: Reopen) -> Sa
         .and_then(|baseline| keep(original, baseline, &edited, most, reopen).ok());
     let (bytes, how, rough) = kept
         .flatten()
-        .unwrap_or_else(|| (edited.clone(), How::EngineOnly, true));
+        .unwrap_or_else(|| (up_to_date(&edited, most), How::EngineOnly, true));
     let lost = losses::lost(original, baseline.as_deref(), &edited, &bytes, how, rough, most);
     Saved { bytes, how, lost }
+}
+
+fn up_to_date(edited: &[u8], most: usize) -> Vec<u8> {
+    let cleaned = Package::open(edited, most).and_then(|package| parts::up_to_date(&package));
+    cleaned.unwrap_or_else(|_| edited.to_vec())
 }
 
 fn keep(
