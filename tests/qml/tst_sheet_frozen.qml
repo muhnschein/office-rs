@@ -50,7 +50,7 @@ Item {
     function label(item, text) {
         for (var i = 0; i < item.children.length; ++i) {
             var child = item.children[i]
-            var found = child.line && child.text === text ? child : label(child, text)
+            var found = (child.line && child.visible || child.wide) && child.text === text ? child : label(child, text)
             if (found)
                 return found
         }
