@@ -40,6 +40,7 @@ Item {
     readonly property var field: body ? Find.named(body, "field") : null
     readonly property var pad: body ? Find.named(body, "pad") : null
     readonly property var motion: body ? Find.named(body, "motion") : null
+    readonly property var ownCopy: body ? Find.named(body, "ownCopy") : null
     readonly property var strip: body ? Find.named(body, "strip") : null
     readonly property var bar: body ? Find.named(body, "bar") : null
     readonly property var file: body ? body.document : null
@@ -499,10 +500,11 @@ Item {
     }
 
     function copying() {
+        ownCopy.awake = true
         Clipboard.text = "older"
         hold("B4")
         use("copy")
-        Find.same(body.copying > 0, true, "copy on its way")
+        Find.same(ownCopy.step > 0, true, "copy on its way")
     }
 
     function cutting() {
@@ -728,11 +730,11 @@ Item {
     }
 
     function pastingOwn() {
-        if (body.copying > 0 || file.working)
+        if (ownCopy.step > 0 || file.working)
             return false
-        Find.same(body.copied === Clipboard.text && body.copied !== "", true, "text of the copy is known")
+        Find.same(ownCopy.text === Clipboard.text && ownCopy.text !== "", true, "text of the copy is known")
         Clipboard.text = "other"
-        body.copied = "other"
+        ownCopy.text = "other"
         body.select("J3")
         use("paste")
     }
@@ -741,8 +743,8 @@ Item {
         if (body.blocked)
             return false
         Find.same(shows("K3").input, "=J3*2", "own copy although its text differs")
-        body.copied = ""
-        body.copying = 99
+        ownCopy.text = ""
+        ownCopy.ask(99)
         body.select("J4")
         use("paste")
     }
@@ -752,11 +754,31 @@ Item {
             return false
         Find.same(shows("K4").input, "=J4*2", "own copy before its text is known")
         file.copied(98, "earlier")
-        Find.same(body.copying + " " + Clipboard.text, "99 earlier", "clipboard after an earlier copy")
+        Find.same(ownCopy.step + " " + Clipboard.text, "99 earlier", "clipboard after an earlier copy")
         file.answered(98, "no")
-        Find.same(body.copying + " " + body.copied, "99 earlier", "copy after another step was refused")
+        Find.same(ownCopy.step + " " + ownCopy.text, "99 earlier", "copy after another step was refused")
         file.answered(99, "no")
-        Find.same(body.copying + " " + body.copied, "0 earlier", "copy that was refused")
+        Find.same(ownCopy.step + " " + ownCopy.text, "0 earlier", "copy that was refused")
+        ownCopy.ask(100)
+        Clipboard.text = "newer"
+        Find.same(ownCopy.isNewest(), false, "own copy after something newer was copied elsewhere")
+        file.copied(100, "slow")
+        Find.same(Clipboard.text + " " + ownCopy.step + ownCopy.text, "newer 0", "clipboard after a copy that came too late")
+        ownCopy.ask(101)
+        ownCopy.ask(102)
+        ownCopy.awake = false
+        file.copied(101, "first")
+        Find.same(Clipboard.text, "newer", "clipboard while another app is in sight")
+        ownCopy.awake = true
+        Find.same(Clipboard.text + " " + ownCopy.step, "first 102", "clipboard after coming back")
+        file.copied(102, "second")
+        Find.same(Clipboard.text + " " + ownCopy.step, "second 0", "clipboard after the second of two copies")
+        ownCopy.ask(103)
+        ownCopy.awake = false
+        file.copied(103, "slow")
+        Clipboard.text = "newer"
+        ownCopy.awake = true
+        Find.same(Clipboard.text + ownCopy.text, "newer", "clipboard after copying in another app")
     }
 
     function plainText() {

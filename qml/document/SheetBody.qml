@@ -20,8 +20,6 @@ Item {
     property string to
     property int blockedBy
     property int question
-    property int copying
-    property string copied
     property string held
     property bool plain
     property int pointed: -1
@@ -320,11 +318,10 @@ Item {
             Notices.show(qsTrId("office-sheet-freeze-too-large"), Notice.Long)
             return
         }
-        var own = copying > 0 || copied !== "" && copied === Clipboard.text
-        var step = name === "paste" ? document.changeArea(page, block.name, own ? "pasteOwn" : name, Clipboard.text)
+        var step = name === "paste" ? document.changeArea(page, block.name, ownCopy.isNewest() ? "pasteOwn" : name, Clipboard.text)
                                     : document.changeArea(page, block.name, name, value)
         if (name === "copy" || name === "cut")
-            copying = step
+            ownCopy.ask(step)
         if (/^(paste|insert|delete|sort)/.test(name))
             wait(step)
         else if (/freeze/i.test(name))
@@ -449,23 +446,23 @@ Item {
             if (question === body.question)
                 field.result = answer
         }
-        onCopied: {
-            body.copied = text
-            Clipboard.text = text
-            if (step >= body.copying)
-                body.copying = 0
-        }
+        onCopied: ownCopy.take(step, text)
         onAnswered: {
             if (step >= body.blockedBy)
                 body.blockedBy = 0
             if (problem !== "") {
                 tools.reset()
-                if (step === body.copying)
-                    body.copying = 0
+                ownCopy.refuse(step)
                 //% "This change is not possible here"
                 Notices.show(qsTrId("office-sheet-refused"))
             }
         }
+    }
+
+    OwnCopy {
+        id: ownCopy
+
+        objectName: "ownCopy"
     }
 
     Column {

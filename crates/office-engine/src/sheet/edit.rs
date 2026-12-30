@@ -254,9 +254,10 @@ pub fn copies(tool: &str) -> bool {
 pub fn copied(session: &Session) -> Option<String> {
     let copy = session.clipboard.as_ref()?;
     let sheet = copy.wb.sheet(copy.sheet)?;
-    let start = copy.range.start;
+    let (start, end) = (copy.range.start, copy.range.end);
     let area = if copy.range.count() > MOST_COPIED {
-        RangeRef::new(start, start.offset_clamped(1999, 999))
+        let last = start.offset_clamped(1999, 999);
+        RangeRef::new(start, CellRef::new(last.row.min(end.row), last.col.min(end.col)))
     } else {
         copy.range
     };

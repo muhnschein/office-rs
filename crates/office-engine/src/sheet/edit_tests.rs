@@ -496,6 +496,22 @@ fn copied_text_leaves_out_hidden_rows_and_the_end_of_a_huge_area() {
 }
 
 #[test]
+fn copied_text_of_a_huge_area_holds_nothing_beside_it() {
+    for (area, beside, rows, columns) in [("A1:CV20001", "CW1", 2000, 100), ("B1:XFD150", "B151", 150, 1000)]
+    {
+        let mut session = typed(&[("A1", "in"), ("B1", "in"), (beside, "beside")]);
+        tool(&mut session, area, "copy", "");
+        let text = copied(&session).unwrap();
+        assert!(text.starts_with("in\t") && !text.contains("beside"), "{area}");
+        assert_eq!(text.lines().count(), rows, "{area}");
+        assert!(
+            text.lines().all(|row| row.split('\t').count() == columns),
+            "{area}"
+        );
+    }
+}
+
+#[test]
 fn copied_text_is_read_back_as_the_same_values() {
     let shown = [
         ("en_US", "1,234.50", "1.234", "12/5/2026", "12.50%"),
