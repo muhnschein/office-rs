@@ -12,11 +12,12 @@ QtObject {
 
     property Document letter: Document {
         property real firstHeight
+        property string word
 
         path: root.folder + "letter.docx"
         layoutWidth: 400
         onRevisionChanged: {
-            if (revision === 1) {
+            if (revision === 1 && !word) {
                 root.same(kind, "text", "kind of a letter")
                 root.same(pageCount, 1, "pages of a letter")
                 root.same(pageWidth(0), 400, "width of a letter")
@@ -26,9 +27,21 @@ QtObject {
                 root.same(place(0, reached.x, reached.y, reached.x, reached.y).text, "The", "word a passage reaches back to")
                 root.same(place(1, 40, 40, 40, 40).text, undefined, "word on a page that is not there")
                 firstHeight = pageHeight(0)
+                keep(0, 0, 500)
+                root.same(kept().page, undefined, "place kept while no layout is due")
+                var held = place(0, 200, 500, 200, 500)
+                var top = held.areas[0].y + 1
+                word = held.text
                 layoutWidth = 200
+                keep(0, 0, 900)
+                keep(0, 0, top)
+                root.same(Math.round(kept().y), Math.round(top), "place kept in the old layout")
             } else if (revision === 2) {
                 root.same(pageWidth(0), 200, "width of a narrow letter")
+                var y = kept().y
+                root.same(y > 600, true, "kept place further down in a narrow letter")
+                root.same(place(0, 0, y + 1, 200, y + 1).text.indexOf(word) >= 0, true, word + " at the kept place")
+                root.same(kept().page, undefined, "place kept after the new layout")
                 root.same(pageHeight(0) > firstHeight, true, "narrow letter is longer")
                 root.done()
             }
@@ -62,7 +75,7 @@ QtObject {
         path: root.folder + "missing.pptx"
         layoutWidth: 400
         onStatusChanged: if (status === "failed") {
-            root.same(problem, "unreadable", "problem of a missing file")
+            root.same(problem, "missing", "problem of a missing file")
             root.same(pageCount, 0, "pages of a missing file")
             root.done()
         }

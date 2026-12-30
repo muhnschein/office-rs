@@ -16,6 +16,16 @@ Item {
     readonly property bool dragging: pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
 
+    function position() {
+        return { page: page, x: grid.contentX / zoom, y: motion.toPaper(grid.contentY) / zoom }
+    }
+
+    function moveTo(sheet, x, y) {
+        show(sheet)
+        grid.contentX = Math.max(0, Math.min(x * zoom, grid.contentWidth - grid.width))
+        grid.contentY = Math.max(0, Math.min(y * zoom, grid.contentHeight - grid.height))
+    }
+
     function tap(px, py) {
         if (!motion.covers(py))
             hold(px, py)
@@ -43,6 +53,7 @@ Item {
         motion.reset()
         held = undefined
         page = sheet
+        sheets.currentIndex = sheet
         grid.contentX = 0
         grid.contentY = 0
     }
@@ -56,6 +67,8 @@ Item {
             title: body.title
         }
         ComboBox {
+            id: sheets
+
             objectName: "sheets"
             visible: body.document.pageCount > 1
             //% "Sheet"
@@ -89,6 +102,7 @@ Item {
         height: Theme.itemSizeExtraSmall * 0.6
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentX
         current: body.held ? body.held.name.replace(/[0-9]/g, "") : ""
         linesBetween: function(from, to) { return body.document.columns(body.page, from, to) }
@@ -106,6 +120,7 @@ Item {
         upright: true
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentY
         cut: motion.cut
         gapSize: motion.size

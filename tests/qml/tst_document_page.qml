@@ -8,12 +8,118 @@ Item {
     id: root
 
     property bool reachedEnd
+    property var turned: null
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.docx"]
-    readonly property var checks: ({ letter: checkLetter, larger: checkLargerText, turned: checkTurnedText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, largerNotes: checkLargerNotes })
-    readonly property var pageOf: ({ letter: 0, larger: 0, turned: 0, largest: 0, budget: 1, talk: 2, locked: 3, notes: 4, largerNotes: 4 })
+    readonly property var checks: ({ places: checkPlaces, letter: checkLetter, larger: checkLargerText, turned: checkTurnedText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, largerNotes: checkLargerNotes })
+    readonly property var pageOf: ({ places: 0, letter: 0, larger: 0, turned: 0, largest: 0, budget: 1, talk: 2, locked: 3, notes: 4, largerNotes: 4 })
     property var seen: ({})
-    property var waiting: ["letter", "larger", "turned", "largest", "budget", "talk", "locked", "notes", "largerNotes"]
+    property var waiting: ["places", "letter", "larger", "turned", "largest", "budget", "talk", "locked", "notes", "largerNotes"]
+
+    function comesBack(body, page, x, y, what) {
+        body.moveTo(page, x, y)
+        var at = body.position()
+        Find.same([at.page, Math.round(at.x), Math.round(at.y)].join(" "), [page, x, y].join(" "), what)
+    }
+
+    function checkPlaces(page, body) {
+        if (!turned) {
+            var flick = Find.named(body, "flick")
+            comesBack(body, 0, 0, 100, "place in a letter")
+            body.moveTo(0, 0, 1e6)
+            Find.same(Math.round(flick.contentY), Math.round(flick.contentHeight - flick.height), "scroll position past the end of a letter")
+            comesBack(body, 0, 0, 0, "start of a letter")
+            Find.same(flick.contentY, 0, "scroll position at the start of a letter")
+            turned = { step: 0, zoom: body.zoom }
+            holdLine(body, 400)
+            turn(page, body, 960, 540)
+            return false
+        }
+        if (body.stretching || !body.arrived())
+            return false
+        if (turned.step === 8) {
+            body.moveTo(0, 0, 0)
+            Find.named(body, "view").whole(body.revision)
+            turned = null
+            return true
+        }
+        var y = body.position().y
+        var steps = ["turning", "turning back", "a pinch in the middle of turning", "scrolling and turning back",
+            "a turn and a swipe", "turning back in the lower half", "a pinch and a turn at once", "turning back at the end"]
+        var slack = [2, 6, 7].indexOf(turned.step) < 0 ? 0 : 20
+        var ends = [textTo(body, 0, y + 1 - slack), textTo(body, 1000, y + 1 + slack)]
+        Find.same(ends[0] <= turned.letters && turned.letters <= ends[1], true, "letter " + turned.letters + " on top after " + steps[turned.step] + ", in " + ends.join(" to "))
+        var header = Find.named(body, "header").height
+        var paper = Math.ceil(body.document.pageHeight(0) * body.zoom)
+        Find.same(Find.named(body, "flick").contentHeight, header + paper, "height to scroll after " + steps[turned.step])
+        if (turned.step === 0) {
+            turn(page, body, 540, 960)
+        } else if (turned.step === 1) {
+            turn(page, body, 960, 540)
+            stretch(body, 1.2, 100, 200).ended()
+            stretch(body, 1 / 1.2, 100, 200).ended()
+        } else if (turned.step === 2) {
+            holdLine(body, 600)
+            turn(page, body, 540, 960)
+            body.wrapped(body.pageWidth + 10)
+            Find.same(body.stretching, false, "page stretched by news of a width no longer asked for")
+        } else {
+            checkLower(page, body)
+        }
+        ++turned.step
+        return false
+    }
+
+    function checkLower(page, body) {
+        var flick = Find.named(body, "flick")
+        if (turned.step === 3) {
+            page.textZoom = turned.zoom
+            turn(page, body, 960, 540)
+            flick.contentY += 300
+            body.scrolled()
+            noteTop(body)
+        } else if (turned.step === 4) {
+            holdLine(body, 0.8 * body.document.pageHeight(0))
+            var y = body.position().y
+            turn(page, body, 540, 960)
+            Find.same(body.position().y, y, "place on the page before turning while it is still shown")
+        } else if (turned.step === 5) {
+            holdLine(body, 600)
+            stretch(body, 1.2, 100, 900).ended()
+            Find.same(body.stretching, true, "page stretched when the phone turns")
+            turn(page, body, 960, 540)
+        } else if (turned.step === 6) {
+            body.moveTo(0, 0, 1e6)
+            turn(page, body, 540, 960)
+        } else {
+            page.textZoom = 100
+            near(body.zoom, page.width / body.leastPageWidth, "zoom of text as large as it gets")
+            page.textZoom = turned.zoom
+        }
+    }
+
+    function noteTop(body) {
+        turned.letters = textTo(body, body.pageWidth / 2, body.position().y + 1)
+    }
+
+    function textTo(body, x, y) {
+        return body.document.place(0, 40, 40, x, y).text.length
+    }
+
+    function holdLine(body, from) {
+        var held = {}
+        for (var y = from; !held.areas; y += 5)
+            held = body.document.place(0, 106, y, 106, y)
+        body.moveTo(0, 0, held.areas[0].y + 1)
+    }
+
+    function turn(page, body, width, height) {
+        noteTop(body)
+        page.orientationTransitionRunning = true
+        page.height = height
+        page.width = width
+        page.orientationTransitionRunning = false
+    }
 
     function checkLetter(page, body) {
         var gap = Find.named(body, "gap")
@@ -236,6 +342,14 @@ Item {
     }
 
     function checkBudget(page, body) {
+        comesBack(body, 1, 0, 300, "place on the second sheet")
+        stretch(body, 2, 200, 100).ended()
+        comesBack(body, 1, 0, 300, "place on a larger sheet")
+        stretch(body, 0.5, 200, 100).ended()
+        body.moveTo(0, 0, 1e6)
+        var sheet = Find.named(body, "grid")
+        Find.same(sheet.contentY, sheet.contentHeight - sheet.height, "scroll position past the end of a sheet")
+        body.moveTo(0, 0, 0)
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
@@ -290,6 +404,9 @@ Item {
         body.hold(label(letters, "B").middle * body.zoom, 5)
         Find.same(gap.content, "Square", "heading on the second sheet")
         checkManyRows(body, grid, motion, numbers)
+        page.height = 2400
+        checkRowNames(body, grid, motion, numbers, "in a taller page")
+        page.height = 960
     }
 
     function checkManyRows(body, grid, motion, numbers) {
@@ -303,6 +420,79 @@ Item {
         checkRowNames(body, grid, motion, numbers, "far down in the first size")
         Find.same(textsIn(numbers), made, "texts for row numbers after a pinch")
         fingers.ended()
+        checkFarPinch(body, grid, motion, numbers)
+    }
+
+    function countAsked(names, find) {
+        var asked = []
+        names.linesBetween = function(from, to) {
+            asked.push(from)
+            return find(from, to)
+        }
+        return {
+            twice: function() { return asked.filter(function(from, i) { return asked.indexOf(from) !== i }).join() },
+            restart: function() { asked = [] },
+            any: function() { return asked.length > 0 }
+        }
+    }
+
+    function checkFarPinch(body, grid, motion, numbers) {
+        grid.contentY = grid.contentHeight - 2 * grid.height
+        var rows = countAsked(numbers, function(from, to) { return body.document.rows(body.page, from, to) })
+        var fingers = stretch(body, 1.1, 100, 100)
+        for (var by = 1.2; by < 2; by += 0.1)
+            fingers.moved(by, 100, 100)
+        fingers.ended()
+        Find.same(rows.twice(), "", "row numbers far down worked out twice in one pinch")
+        checkRowNames(body, grid, motion, numbers, "far down after a pinch")
+        rows.restart()
+        grid.contentY = 0
+        Find.same(rows.any(), true, "row numbers worked out after a jump to the top")
+    }
+
+    function shownTimes(item, text) {
+        var times = item.text === text && item.visible ? 1 : 0
+        for (var i = 0; i < item.children.length; ++i)
+            times += shownTimes(item.children[i], text)
+        return times
+    }
+
+    function checkLettersWait(body, grid, fingers) {
+        var letters = Find.named(body, "letters")
+        var placed = 0
+        var count = function() { ++placed }
+        grid.contentX = 300
+        letters.fromChanged.connect(count)
+        fingers.moved(2.2, 200, 100)
+        letters.fromChanged.disconnect(count)
+        Find.same(placed, 1, "times the letters were placed in one step of a pinch")
+    }
+
+    function checkLetters(body, grid) {
+        var letters = Find.named(body, "letters")
+        var both = 0
+        for (grid.contentX = 0; grid.contentX < 2000; grid.contentX += 45) {
+            var from = grid.contentX / body.zoom
+            var columns = body.document.columns(body.page, from + 0.01, from + grid.width / body.zoom - 0.01)
+            both += columns.length > 1 ? 1 : 0
+            columns.forEach(function(column) { checkWideLetter(letters, column, body.zoom, grid.contentX) })
+        }
+        Find.same(both > 0, true, "two wide columns in sight at once")
+    }
+
+    function checkWideLetter(letters, column, zoom, scrolled) {
+        var start = column.start * zoom - scrolled
+        var end = start + column.size * zoom
+        var where = " of column " + column.name + " at " + scrolled
+        var letter = label(letters, column.name)
+        Find.same(shownTimes(letters, column.name), 1, "letters" + where)
+        if (column.size * zoom < 0.6 * letters.width)
+            return
+        var x = letter.mapToItem(letters, 0, 0).x
+        Find.same(x >= start - 1 && x + letter.width <= end + 1, true, "letter inside its column" + where)
+        if (Math.min(end, letters.width) - Math.max(start, 0) < letter.width)
+            return
+        Find.same(x >= -1 && x + letter.width <= letters.width + 1, true, "letter in sight" + where)
     }
 
     function checkLargerSheet(body, grid, motion, numbers) {
@@ -315,6 +505,10 @@ Item {
         near(motion.at, at * zoom * 2, "gap at its row in the larger sheet")
         Find.same(motion.size, motion.fullSize, "height of the gap in the larger sheet")
         near(grid.contentX, 100, "sideways place that keeps the cell under the fingers")
+        checkLetters(body, grid)
+        checkLettersWait(body, grid, fingers)
+        fingers.moved(100, numbers.width + 100, 100)
+        checkLetters(body, grid)
         fingers.moved(0.01, numbers.width + 100, 100)
         near(body.zoom * 100, body.plainZoom * 40, "smallest sheet, in percent")
         checkRowNames(body, grid, motion, numbers, "of the smallest sheet")
@@ -325,6 +519,7 @@ Item {
 
     function checkTalk(page, body) {
         Find.same(body.count, 3, "slides in the list")
+        Find.same(Find.named(body, "flick").contentY, 0, "place of slides opened for the first time")
         Find.same(Find.named(body, "header").description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")
@@ -342,8 +537,27 @@ Item {
         fingers.ended()
         Find.same(body.enlarged, 1, "smallest slides fill the width")
         Find.same(flick.contentX + " " + flick.contentWidth, "0 " + page.width, "nothing beside the smallest slides")
+        checkSlidePlaces(page, body, flick)
         checkTurned(page, body, flick)
         checkPassing(page, body, flick)
+    }
+
+    function checkSlidePlaces(page, body, flick) {
+        page.height = 480
+        comesBack(body, 1, 0, 20, "place just under the top of a slide")
+        comesBack(body, 1, 0, -30, "place just above a slide")
+        body.moveTo(2, 0, 200)
+        var end = flick.contentY
+        Find.same(Math.round(end), Math.round(flick.contentHeight - flick.height), "scroll position past the last slide")
+        var at = body.position()
+        body.moveTo(0, 0, 0)
+        Find.same(flick.contentY, 0, "scroll position at the first slide")
+        body.moveTo(at.page, at.x, at.y)
+        Find.same(Math.round(flick.contentY), Math.round(end), "scroll position back at the last slide")
+        stretch(body, 3, 100, 100).ended()
+        comesBack(body, 1, 0, 20, "place on a larger slide")
+        stretch(body, 0.1, 100, 100).ended()
+        page.height = 960
     }
 
     function checkTurned(page, body, flick) {
