@@ -186,16 +186,28 @@ Item {
         Qt.inputMethod.hide()
     }
 
+    function reason(problem) {
+        if (problem === "other format") {
+            //% "Kirjo can only change text documents saved as docx or odt"
+            return qsTrId("office-text-other-format")
+        }
+        if (/protected|only comments|is limited|is locked/.test(problem)) {
+            //% "This document is protected"
+            return qsTrId("office-text-protected")
+        }
+        return ""
+    }
+
     function refuse(problem) {
-        if (!/protected|only comments|is limited|is locked/.test(problem))
+        var why = reason(problem)
+        if (!why)
             return
         keys.focus = false
         Qt.inputMethod.hide()
         if (warned)
             return
         warned = true
-        //% "This document is protected"
-        Notices.show(qsTrId("office-text-protected"), Notice.Long)
+        Notices.show(why, Notice.Long)
     }
 
     function holdsWord() {
@@ -351,12 +363,13 @@ Item {
         contentHeight: height
 
         SaveMenu { document: body.document }
-        PageHeader {
+        NotedHeader {
             id: header
 
             objectName: "header"
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
+            note: body.document.note
         }
         EditStrip {
             id: strip
@@ -371,6 +384,7 @@ Item {
         Paper {
             id: paper
 
+            objectName: "paper"
             anchors.fill: flick
             document: body.document
             zoom: body.zoom

@@ -20,6 +20,9 @@ wordcraft-layout = { path = "../../engines/src/wordcraft/crates/layout" }
 wordcraft-render = { path = "../../engines/src/wordcraft/crates/render" }
 wordcraft-fonts = { path = "../../engines/src/wordcraft/crates/fonts" }
 wordcraft-geom = { path = "../../engines/src/wordcraft/crates/geom" }
+wordcraft-docx = { path = "../../engines/src/wordcraft/crates/docx" }
+craft-odf = { path = "../../engines/src/craft-libs/crates/odf", features = ["text"] }
+craft-xml = { path = "../../engines/src/craft-libs/crates/xml" }
 craft-font-catalog = { path = "../../engines/src/craft-libs/crates/font-catalog" }
 gridcraft-engine = { path = "../../engines/src/gridcraft/crates/engine" }
 gridcraft-chart = { path = "../../engines/src/gridcraft/crates/chart" }

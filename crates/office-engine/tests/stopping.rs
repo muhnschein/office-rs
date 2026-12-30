@@ -134,6 +134,31 @@ fn a_workbook_stops_anywhere_and_leaves_no_trace() {
 }
 
 #[test]
+fn an_odt_stops_anywhere_and_leaves_no_trace() {
+    let bytes = include_bytes!("../../../tests/documents/notes.odt");
+    stops_anywhere_and_leaves_no_trace("notes.odt", bytes);
+}
+
+#[test]
+fn an_ods_stops_anywhere_and_leaves_no_trace() {
+    let bytes = include_bytes!("../../../tests/documents/budget.ods");
+    stops_anywhere_and_leaves_no_trace("budget.ods", bytes);
+}
+
+#[test]
+fn a_csv_can_stop_at_every_row_it_reads_and_every_cell_it_measures() {
+    let list = |rows: usize| "clover,willow\n".repeat(rows);
+    let opening = |rows: usize| {
+        let list = list(rows);
+        points(|| drop(view_of("a.csv", list.as_bytes(), Limits::for_memory(0)).unwrap()))
+    };
+    let (rows, cells) = (200, 2 * 200);
+    let (read, measured, recalculated) = (rows, cells, cells);
+    assert!(opening(300) - opening(100) >= read + measured + recalculated);
+    stops_anywhere_and_leaves_no_trace("a.csv", list(300).as_bytes());
+}
+
+#[test]
 fn slides_stop_anywhere_and_leave_no_trace() {
     let bytes = include_bytes!("../../../tests/documents/talk.pptx");
     stops_anywhere_and_leaves_no_trace("talk.pptx", bytes);

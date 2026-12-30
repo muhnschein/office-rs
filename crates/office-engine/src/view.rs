@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::note::Note;
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
@@ -37,6 +38,7 @@ pub(crate) enum Content {
 pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
+    pub note: Option<Note>,
     pub laid_out_for: Option<f64>,
     pub last_step: u64,
     pub can_undo: bool,

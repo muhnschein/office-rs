@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::{name, OnDisk, SaveProblem};
 use crate::engine::Request;
-use crate::session::{resave, Failure, Session};
+use crate::session::{format_of, resave, Edited, Failure, Session};
 use keep::{How, Kind};
 use office_core::recent;
-use office_core::{DocumentKind, Parts, Room, LEAST_FOR_COMPARING};
+use office_core::{Format, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -46,7 +46,7 @@ pub(crate) struct Saver {
 impl Saver {
     pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
         let name = name(&request.path);
-        let kind = DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
+        let kind = format_of(&name)?.kind();
         let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
         let original = keep::transitional(&bytes).unwrap_or(bytes);
         let before = (request.heap_used)();
@@ -74,23 +74,38 @@ impl Saver {
         self.disk.stamp()
     }
 
-    pub fn can_write(&mut self, grown: u64) -> bool {
-        let fits = |saver: &Saver| saver.room.can_write(grown, (saver.heap_used)());
+    pub fn original(&self) -> &[u8] {
+        &self.original
+    }
+
+    pub fn can_write(&mut self, format: Format, grown: u64) -> bool {
+        let fits = |saver: &Saver| {
+            let used = (saver.heap_used)();
+            let opens = format != Format::Odt || saver.room.can_open_again(saver.room.first, grown, used);
+            opens && saver.room.can_write(grown, used)
+        };
         fits(self) || {
             self.unedited = None;
             fits(self)
         }
     }
 
-    pub fn save(&mut self, edited: Vec<u8>, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
+    pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
         self.disk.is_writable()?;
-        let (kept, compared) = quietly(|| self.keep(edited, grown)).ok_or(SaveProblem::Refused)?;
-        let lost = losses(&kept, compared);
+        let (bytes, lost) = match edited.missing {
+            Some(missing) => (edited.bytes, parts_lost(missing)),
+            None => {
+                let kept = quietly(|| self.keep(edited.bytes, grown));
+                let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
+                let lost = losses(&kept, compared);
+                (kept.bytes, lost)
+            }
+        };
         let asked = beyond(&self.already_lost, &lost);
         if !beyond(&accepted.losses, &asked).is_empty() {
             return Err(SaveProblem::Lossy(asked));
         }
-        let written = self.disk.write(&kept.bytes, accepted.changes);
+        let written = self.disk.write(&bytes, accepted.changes);
         match written {
             Ok(()) => self.already_lost = lost,
             Err(SaveProblem::Changed) => self.already_lost.clear(),
@@ -140,6 +155,11 @@ impl Saver {
         let copies = (result + baseline) as u64;
         self.room.for_comparing(parts, grown, copies, (self.heap_used)())
     }
+}
+
+fn parts_lost(count: usize) -> Vec<Loss> {
+    let lost = (count > 0).then_some(Loss { kind: "parts", count });
+    lost.into_iter().collect()
 }
 
 fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {

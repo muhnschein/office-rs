@@ -216,13 +216,13 @@ fn confirming_an_array_keeps_it_an_array() {
     sheet.set_cell(at(0), Cell::formula(formula));
     let bytes = gridcraft_engine::io::save_bytes(&book, "book.xlsx").unwrap();
     let mut session = open(&bytes, &finnish());
-    let before = session.open.to_bytes().unwrap();
+    let before = session.written(&[]).unwrap().bytes;
     for row in 0..3 {
         assert_eq!(stored(&session, row).0, Value::Number(2.0 * (row + 1) as f64));
         let text = offered(&session, row);
         enter(&mut session, row, &text);
     }
-    assert!(session.open.to_bytes().unwrap() == before);
+    assert!(session.written(&[]).unwrap().bytes == before);
 }
 
 #[test]
@@ -305,19 +305,57 @@ fn the_phones_formats_never_reach_the_file() {
         .chain([(Value::text("9.12.2025"), "General")])
         .collect();
     let bytes = file(&cells);
-    let american = open(&bytes, &known("en_US")).open.to_bytes().unwrap();
+    let american = open(&bytes, &known("en_US")).written(&[]).unwrap().bytes;
     for locale in locales() {
         let mut session = open(&bytes, &locale);
-        assert!(session.open.to_bytes().unwrap() == american, "{}", locale.tag);
+        assert!(session.written(&[]).unwrap().bytes == american, "{}", locale.tag);
         for row in 0..cells.len() {
             let text = offered(&session, row);
             enter(&mut session, row, &text);
         }
         assert!(
-            session.open.to_bytes().unwrap() == american,
+            session.written(&[]).unwrap().bytes == american,
             "{} confirmed",
             locale.tag
         );
+    }
+}
+
+#[test]
+fn the_engines_words_give_the_reason() {
+    for (told, reason) in [
+        ("this workbook is password-protected", Failure::Locked),
+        (
+            "the workbook uses XOR obfuscation encryption, which is not read",
+            Failure::Locked,
+        ),
+        (
+            "Excel 5.0/95 workbooks (BIFF5) are not supported",
+            Failure::TooOld,
+        ),
+        (
+            "the presentation was made by PowerPoint 95 or earlier",
+            Failure::TooOld,
+        ),
+        ("not a Word file: magic 0xA5DB, expected 0xA5EC", Failure::TooOld),
+        ("the file is too large: XLS", Failure::TooLarge),
+        (
+            "the parts decompress to more than 512 MiB in all",
+            Failure::TooLarge,
+        ),
+        ("part a decompresses to more than 512 MiB", Failure::TooLarge),
+        ("stream \"Pictures\" is larger than the file", Failure::Damaged),
+        (
+            "limit exceeded: the file holds more than 9 parts",
+            Failure::TooLarge,
+        ),
+        (
+            "limit exceeded: XML elements are nested deeper than 257 levels",
+            Failure::Damaged,
+        ),
+        ("password.doc: no document", Failure::Damaged),
+    ] {
+        assert_eq!(Failure::from_engine("password.doc", told), reason, "{told}");
     }
 }
 
@@ -331,11 +369,12 @@ fn every_failure_has_the_name_the_page_asks_for() {
         Failure::Unreadable,
         Failure::TooLarge,
         Failure::Locked,
+        Failure::NotYet,
+        Failure::Empty,
+        Failure::TooOld,
     ] {
-        assert!(
-            page.contains(&format!("case \"{}\":", failure.name())),
-            "{failure:?}"
-        );
+        let case = format!("case \"{}\":", failure.name());
+        assert_eq!(page.matches(&case).count(), 2, "text and hint for {failure:?}");
     }
     assert_eq!(
         (Failure::Damaged.name(), Failure::Refused.name()),
@@ -363,7 +402,9 @@ fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
 #[test]
 fn only_the_last_copy_is_kept_and_without_exports() {
     let bytes = include_bytes!("../../../../tests/documents/letter.docx");
-    let Ok(Open::Text(mut session)) = Open::from_bytes("letter.docx", bytes, &Locale::default()) else {
+    let Ok((Open::Text(mut session), _)) =
+        Open::from_bytes("letter.docx", Format::Docx, bytes, &Locale::default())
+    else {
         panic!("a letter opens as text");
     };
     let start = session.sel.focus.clone();
@@ -402,7 +443,8 @@ fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {
 #[test]
 fn an_open_sheet_keeps_no_second_copy_of_its_file() {
     let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
-    let Open::Book(book) = Open::from_bytes("budget.xlsx", bytes, &Locale::default()).unwrap() else {
+    let Ok((Open::Book(book), _)) = Open::from_bytes("budget.xlsx", Format::Xlsx, bytes, &Locale::default())
+    else {
         panic!("a budget is a book");
     };
     assert!(book.journal.is_empty());

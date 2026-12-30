@@ -12,7 +12,7 @@ pub mod room;
 pub mod tiles;
 pub mod typing;
 
-pub use kind::DocumentKind;
+pub use kind::{DocumentKind, Format};
 pub use limits::Limits;
 pub use notices::Notices;
 pub use room::{Parts, Room, LEAST_FOR_COMPARING};

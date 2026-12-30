@@ -237,6 +237,12 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     let letter = Desk::open(sample("letter.docx"));
     letter.view();
     assert_eq!(letter.change(0, "A1", "1").1, Err(Refusal::default()));
+    for name in ["budget.ods", "budget.xls", "hives.csv"] {
+        let desk = Desk::open(sample(name));
+        desk.view();
+        let answer = desk.change(0, "A1", "1").1;
+        assert_eq!(answer, Err(Refusal("other format".to_owned())), "{name}");
+    }
     let slides = Desk::open(sample("talk.pptx"));
     slides.view();
     assert_eq!(slides.step(1, Change::Undo).1, Err(Refusal::default()));
@@ -291,7 +297,7 @@ fn an_unchanged_document_is_written_the_same_each_time() {
             "{name}"
         );
     }
-    assert_eq!(resave("letter.odt", b""), Err(Failure::Unknown));
+    assert_eq!(resave("letter.pdf", b"PDF"), Err(Failure::Unknown));
 }
 
 #[test]
@@ -561,7 +567,7 @@ fn a_picture_of_a_talk_shows_the_slide_and_the_next_one_with_room_between() {
 #[test]
 fn files_that_cannot_be_opened_say_why() {
     let folder = tempfile::tempdir().unwrap();
-    assert_eq!(failure(sample("nothing.odt")), Failure::Unknown);
+    assert_eq!(failure(sample("nothing.pdf")), Failure::Unknown);
     assert_eq!(failure(sample("missing.docx")), Failure::Missing);
     let directory = folder.path().join("folder.docx");
     std::fs::create_dir(&directory).unwrap();
@@ -615,7 +621,17 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
 
 #[test]
 fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
-    for name in ["letter.docx", "budget.xlsx", "talk.pptx"] {
+    for name in [
+        "letter.docx",
+        "notes.odt",
+        "notes.doc",
+        "notes.rtf",
+        "budget.xlsx",
+        "budget.ods",
+        "budget.xls",
+        "talk.pptx",
+        "talk.ppt",
+    ] {
         let whole = std::fs::read(sample(name)).unwrap();
         for part in 0..12 {
             let at = whole.len() * part / 12;

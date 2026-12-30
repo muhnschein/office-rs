@@ -8,6 +8,7 @@ Item {
 
     property Document document: Document { }
     property string title
+    property bool turned
     property real zoom: plainZoom
     property int page: document.firstPage
     property var held
@@ -63,8 +64,10 @@ Item {
 
         width: parent.width
 
-        PageHeader {
+        NotedHeader {
             title: body.title
+            note: body.document.note
+            sideBySide: body.turned
         }
         ComboBox {
             id: sheets

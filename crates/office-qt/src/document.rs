@@ -8,7 +8,8 @@ use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Change, Engine, Job, Line, Mark, News, Place, Refusal, Request, Spot, TextStep, View, Writing,
+    Accepted, Change, Engine, Job, Line, Mark, News, Note, Place, Refusal, Request, Spot, TextStep, View,
+    Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -17,6 +18,7 @@ use std::cell::{Cell, Ref, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 
 const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
@@ -38,6 +40,7 @@ pub struct Document {
     kind: qt_property!(QString; NOTIFY changed),
     status: qt_property!(QString; NOTIFY changed),
     problem: qt_property!(QString; NOTIFY changed),
+    note: qt_property!(QString; NOTIFY changed),
     revision: qt_property!(i32; NOTIFY changed),
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
@@ -160,7 +163,11 @@ impl Document {
             locale: locale::of_the_phone(),
         };
         self.status = OPENING.into();
-        self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
+        self.engine = Engine::open(
+            request,
+            queued_callback(move |news| let_go(deliver(number, news))),
+        )
+        .ok();
         if self.engine.is_none() {
             self.fail(OUT_OF_MEMORY);
         } else {
@@ -344,12 +351,10 @@ impl Document {
     }
 
     fn show(&mut self, view: Arc<View>) {
-        if self.status.to_string() == FAILED {
-            return;
-        }
         let revision = whole(view.revision);
         let new = revision != self.revision;
         self.status = READY.into();
+        self.note = view.note.map_or("", Note::name).into();
         self.revision = revision;
         self.pageCount = whole(view.page_count());
         self.firstPage = whole(view.first_page());
@@ -611,10 +616,24 @@ fn found(place: Place) -> QVariantMap {
     ])
 }
 
-fn deliver(number: i32, news: News) {
+fn deliver(number: i32, news: News) -> Option<News> {
     let document = OPEN.with(|open| open.borrow().get(&number).cloned());
-    if let Some(document) = document.as_ref().and_then(QPointer::as_pinned) {
-        document.borrow_mut().hear(news);
+    match document.as_ref().and_then(QPointer::as_pinned) {
+        Some(document) if document.borrow().status.to_string() != FAILED => {
+            document.borrow_mut().hear(news);
+            None
+        }
+        _ => Some(news),
+    }
+}
+
+fn let_go<T: Send + 'static>(unwanted: Option<T>) {
+    if let Some(unwanted) = unwanted {
+        let name = "leftover".to_owned();
+        thread::Builder::new()
+            .name(name)
+            .spawn(move || drop(unwanted))
+            .ok();
     }
 }
 

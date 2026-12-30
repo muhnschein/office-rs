@@ -9,8 +9,9 @@ Item {
 
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    property var waiting: ["budget", "talk", "locked"]
+    readonly property var files: ["budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx"]
+    readonly property var checks: [checkBudget, checkTalk, checkLocked, checkHidden, checkValues, checkOld, checkDamaged]
+    property var waiting: [0, 1, 2, 3, 4, 5, 6]
 
     function comesBack(body, page, x, y, what) {
         body.moveTo(page, x, y)
@@ -326,12 +327,50 @@ Item {
         Find.same(page.hint("lost").indexOf("The file is as you last saved it."), 0, "words about the file after changes were lost")
     }
 
+    function checkHidden(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text, "Comments, headers and footers of this file are not shown", "note on a text")
+        Find.same(note.height > note.implicitHeight, true, "room for the note")
+        var end = note.mapToItem(body, 0, note.height).y
+        Find.same(Find.named(body, "touch").mapToItem(body, 0, 0).y, end, "text starts below the note")
+        Find.same(Find.named(body, "paper").mapToItem(body, 0, 0).y, end, "drawing starts below the note")
+    }
+
+    function checkValues(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text.indexOf("Only values"), 0, "note on an ods")
+        Find.same(note.height > note.implicitHeight, true, "room for the note on an ods")
+        var letters = Find.named(body, "letters")
+        Find.same(letters.y >= note.mapToItem(body, 0, note.height).y, true, "sheet starts below the note")
+        var head = note.parent
+        var title = head.children[0]
+        Find.same(title.title, "budget.ods", "title above the note")
+        Find.same(head.height, title.height + note.height, "header with the note below the title")
+        body.turned = true
+        Find.same(head.height, Math.max(title.height, note.height), "header with the note beside the title")
+        Find.same(title.x, note.x + note.width, "title starts after the note")
+        Find.same(title.x + title.width, head.width, "title ends at the edge")
+        Find.same(note.y >= 0 && note.y + note.implicitHeight <= head.height, true, "whole note in the header")
+    }
+
+    function checkOld(page, body) {
+        Find.same(body.count, 2, "slides of an old presentation")
+        var note = Find.named(body, "note")
+        Find.same(note.text + note.height, "0", "note on slides that are shown whole")
+    }
+
+    function checkDamaged(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text, "Some parts of this file can't be shown", "note on slides")
+        Find.same(note.height > note.implicitHeight, true, "room for a note on slides")
+    }
+
     function look() {
-        waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(["budget", "talk", "locked"].indexOf(name)).item
+        waiting = waiting.filter(function(number) {
+            var page = pages.itemAt(number).item
             if (!page || !page.ready && !page.failed)
                 return true
-            return checks[name](page, Find.named(page, "body").item) === false
+            return checks[number](page, Find.named(page, "body").item) === false
         })
         reachedEnd = waiting.length === 0
     }
@@ -339,7 +378,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["budget.xlsx", "talk.pptx", "locked.docx"]
+        model: root.files
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

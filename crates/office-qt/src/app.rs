@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use cpp::cpp;
+use office_core::kind::known_extensions;
 use office_core::reach::is_within_reach;
 use office_core::{DocumentKind, Notices};
 use qmetaobject::prelude::*;
@@ -87,9 +88,8 @@ fn read_notices(file: &QString) -> Notices {
 impl QSingletonInit for App {
     fn init(&mut self) {
         self.version = env!("CARGO_PKG_VERSION").into();
-        self.fileFilters = DocumentKind::ALL
-            .iter()
-            .map(|kind| QString::from(format!("*.{}", kind.extension())))
+        self.fileFilters = known_extensions()
+            .map(|extension| QString::from(format!("*.{extension}")))
             .collect();
     }
 }

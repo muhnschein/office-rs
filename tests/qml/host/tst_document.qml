@@ -7,7 +7,7 @@ QtObject {
     id: root
 
     property bool reachedEnd
-    property int left: 5
+    property int left: 6
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
 
     property Document letter: Document {
@@ -58,6 +58,15 @@ QtObject {
         layoutWidth: 400
         onStatusChanged: if (status === "ready") {
             root.same(kind + pageCount, "slides3", "slides")
+            root.done()
+        }
+    }
+    property Document values: Document {
+        path: root.folder + "budget.ods"
+        layoutWidth: 400
+        onStatusChanged: if (status === "ready") {
+            root.same(note, "values-only", "note on an ods")
+            root.same(root.talk.note, "", "note on slides")
             root.done()
         }
     }
