@@ -6,15 +6,12 @@ use office_engine::{
     finish_owed_work, Accepted, Change, Drafting, Engine, Failure, Job, News, Request, SaveProblem, TextStep,
     View,
 };
-use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
-use zip::write::SimpleFileOptions;
-use zip::{ZipArchive, ZipWriter};
 
 const HANG: Duration = Duration::from_secs(120);
 const MIB: u64 = 1024 * 1024;
@@ -203,7 +200,6 @@ fn another_width_is_no_change_to_keep() {
 
 fn saved_after(name: &str, changes: [&Change; 3], keep: bool) -> Vec<u8> {
     let place = Place::new();
-    add_mixed_runs(&place.path("pictures.docx"));
     let mut desk = place.open(name);
     for change in changes {
         desk.step(change.clone());
@@ -232,33 +228,6 @@ fn a_file_saved_from_a_draft_is_the_same_as_one_saved_at_once() {
             "{name}"
         );
     }
-}
-
-fn add_mixed_runs(path: &Path) {
-    let run = |look: &str, text: &str| {
-        format!("<w:r><w:rPr>{look}<w:lang w:val=\"en-ZW\"/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>")
-    };
-    let hint = "<w:rFonts w:hint=\"cs\"/><w:rtl/>";
-    let runs = [run(hint, "One"), run("", " "), run(hint, "two")].concat();
-    let bytes = fs::read(path).unwrap();
-    let mut from = ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-    let mut to = ZipWriter::new(File::create(path).unwrap());
-    for index in 0..from.len() {
-        let mut part = from.by_index(index).unwrap();
-        let name = part.name().unwrap().to_string();
-        let mut bytes = Vec::new();
-        part.read_to_end(&mut bytes).unwrap();
-        if name == "word/document.xml" {
-            let text = String::from_utf8(bytes).unwrap();
-            let end = text.rfind("<w:sectPr").unwrap();
-            bytes = [&text[..end], "<w:p>", &runs, "</w:p>", &text[end..]]
-                .concat()
-                .into_bytes();
-        }
-        to.start_file(name, SimpleFileOptions::default()).unwrap();
-        to.write_all(&bytes).unwrap();
-    }
-    to.finish().unwrap();
 }
 
 #[test]

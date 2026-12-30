@@ -368,6 +368,7 @@ mod tests {
         let (_, unsaved) = Drafts::load(Some(data.path()));
         assert_eq!(unsaved.len(), 1);
         assert_eq!(names(&folder), ["3", "4"]);
+        assert!(remove(&folder.join("4/edited/inside a file")).is_err());
         draft.write(&source("/a"), b"", b"whole").unwrap();
         assert_eq!(draft.read().unwrap().edited, b"whole");
         assert_eq!(names(&folder.join("4")), [EDITED, ORIGINAL, SOURCE]);

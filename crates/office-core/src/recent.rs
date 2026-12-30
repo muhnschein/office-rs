@@ -585,7 +585,8 @@ mod tests {
         assert!(recent.put_picture("/a", 5, b"picture"));
         let stamp = Some(Stamp { bytes: 3, changed: 4 });
         recent.renew("/a", stamp);
-        recent.renew("/b", stamp);
+        recent.renew("/b", None);
+        assert_eq!(stamp.map(|stamp| stamp.bytes()), Some(3));
         let again = RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!(paths(again.files()), ["/a"]);
         assert_eq!((again.files()[0].stamp, again.files()[0].picture), (stamp, 5));

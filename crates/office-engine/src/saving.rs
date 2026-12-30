@@ -262,6 +262,15 @@ fn kind_name(kind: Kind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drafting::Drafting;
+    use office_core::drafts::{Drafts, Source};
+    use office_core::Limits;
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::path::Path;
+    use std::time::Duration;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
 
     #[test]
     fn known_losses_are_told_and_others_are_asked_about() {
@@ -285,5 +294,61 @@ mod tests {
         ] {
             assert_eq!(may_lose_more_than_told(&kept(how, kinds)), asked, "{how:?}");
         }
+    }
+
+    #[test]
+    fn an_engine_that_settles_a_file_only_in_the_second_round_is_no_change_to_a_draft() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("arabic.docx");
+        let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/pictures.docx");
+        std::fs::copy(sample, &path).unwrap();
+        add_mixed_runs(&path);
+        let original = std::fs::read(&path).unwrap();
+        let once = resave("arabic.docx", &original).unwrap();
+        let settled = resave("arabic.docx", &once).unwrap();
+        assert!(once != settled);
+
+        let draft = Drafts::load(Some(folder.path())).0.place("").unwrap();
+        draft.write(&Source::default(), &original, &settled).unwrap();
+        let request = Request {
+            path,
+            width: 400.0,
+            limits: Limits::for_memory(0),
+            on_start: || {},
+            heap_used: || 0,
+            drafting: Some(Drafting {
+                draft,
+                pause: Duration::ZERO,
+            }),
+        };
+        let (_, mut saver) = Saver::open(&request).unwrap();
+        assert_eq!(saver.keep(settled, 0).how, How::Untouched);
+    }
+
+    fn add_mixed_runs(path: &Path) {
+        let run = |look: &str, text: &str| {
+            format!("<w:r><w:rPr>{look}<w:lang w:val=\"en-ZW\" w:bidi=\"ar-EG\"/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>")
+        };
+        let hint = "<w:rFonts w:hint=\"cs\"/><w:rtl/>";
+        let runs = [run(hint, "واحد"), run("", " "), run(hint, "اثنان")].concat();
+        let bytes = std::fs::read(path).unwrap();
+        let mut from = ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut to = ZipWriter::new(File::create(path).unwrap());
+        for index in 0..from.len() {
+            let mut part = from.by_index(index).unwrap();
+            let name = part.name().unwrap().to_string();
+            let mut bytes = Vec::new();
+            part.read_to_end(&mut bytes).unwrap();
+            if name == "word/document.xml" {
+                let text = String::from_utf8(bytes).unwrap();
+                let end = text.rfind("<w:sectPr").unwrap();
+                bytes = [&text[..end], "<w:p>", &runs, "</w:p>", &text[end..]]
+                    .concat()
+                    .into_bytes();
+            }
+            to.start_file(name, SimpleFileOptions::default()).unwrap();
+            to.write_all(&bytes).unwrap();
+        }
+        to.finish().unwrap();
     }
 }
