@@ -267,7 +267,7 @@ mod tests {
                 );
             }
         }
-        assert!(whole.rgba.chunks_exact(4).any(|pixel| pixel[0] == 0));
+        assert!(whole.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[0] == 0));
     }
 
     fn assert_all_in_sight(name: &str, objects: usize) -> Session {

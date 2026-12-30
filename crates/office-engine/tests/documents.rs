@@ -113,8 +113,10 @@ fn inked(view: &View, page: usize, zoom: f64, tile: Tile) -> usize {
     let raster = view.paint(page, zoom, tile);
     raster
         .rgba
-        .chunks_exact(4)
-        .filter(|pixel| *pixel != WHITE)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| **pixel != WHITE)
         .count()
 }
 
