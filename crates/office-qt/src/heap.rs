@@ -18,6 +18,7 @@ static NEVER: Condvar = Condvar::new();
 thread_local! {
     static UNCOUNTED: Cell<i64> = const { Cell::new(0) };
     static WORK: Cell<Work> = const { Cell::new(Work::App) };
+    static TAKEN_HERE: Cell<i64> = const { Cell::new(0) };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,6 +96,10 @@ pub fn used_bytes() -> u64 {
     u64::try_from(used()).unwrap_or(0)
 }
 
+pub fn taken_here() -> i64 {
+    TAKEN_HERE.with(Cell::get)
+}
+
 pub fn exhausted() -> Exhausted {
     *EXHAUSTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -124,6 +129,7 @@ fn counted(change: i64, allocate: impl FnOnce() -> *mut u8) -> *mut u8 {
 }
 
 fn count(change: i64) -> bool {
+    TAKEN_HERE.with(|taken| taken.set(taken.get() + change));
     let uncounted = UNCOUNTED.with(Cell::get) + change;
     if uncounted.abs() < BATCH {
         UNCOUNTED.with(|cell| cell.set(uncounted));

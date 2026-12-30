@@ -22,6 +22,7 @@ pub struct Request {
     pub locale: Locale,
     pub on_start: fn(),
     pub heap_used: fn() -> u64,
+    pub heap_taken_here: fn() -> i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

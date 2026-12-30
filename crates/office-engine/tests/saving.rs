@@ -67,6 +67,7 @@ impl Desk {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used,
+            heap_taken_here: || 0,
             locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();

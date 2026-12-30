@@ -38,7 +38,12 @@ pub fn save(document: &Document, original: &[u8]) -> Option<Written> {
         Some(Written { bytes, missing })
     };
     let kept = with_kept_markup(document, original).and_then(checked);
-    let mut best = least_missing(kept, || save_bytes(NAME, document).ok().and_then(checked))?;
+    let without_kept_markup = || {
+        let plain = save_bytes(NAME, document).ok().and_then(checked)?;
+        let missing = plain.missing.max(1);
+        Some(Written { missing, ..plain })
+    };
+    let mut best = least_missing(kept, without_kept_markup)?;
     best.missing += lost_on_reading(original).unwrap_or_default();
     Some(best)
 }
@@ -262,6 +267,7 @@ mod tests {
     fn a_save_without_a_usable_original_still_holds_the_words() {
         let document = open_bytes(NAME, NOTES).unwrap();
         let written = save(&document, b"no longer there").unwrap();
+        assert_eq!(written.missing, 1);
         let again = open_bytes(NAME, &written.bytes).unwrap();
         assert_eq!(
             Contents::of(&again).missing_from(&Contents::of(&document)),

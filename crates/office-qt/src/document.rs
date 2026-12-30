@@ -164,6 +164,7 @@ impl Document {
             limits,
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            heap_taken_here: heap::taken_here,
             locale: locale::of_the_phone(),
         };
         self.status = OPENING.into();
@@ -471,10 +472,11 @@ impl Document {
     fn remember(&self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
             let mut spot = view.reading(page, x, y);
+            let path = self.path.to_string();
             if self.isUnsaved() {
-                spot.name.clear();
+                spot.name = recent::find(&path).map_or_else(String::new, |known| known.name);
             }
-            recent::remember(self.path.to_string(), spot, view.stamp);
+            recent::remember(path, spot, view.stamp);
         }
     }
 

@@ -70,6 +70,7 @@ fn request(path: PathBuf, on_start: fn()) -> Request {
         limits: Limits::for_memory(0),
         on_start,
         heap_used: || 0,
+        heap_taken_here: || 0,
         locale: Locale::default(),
     }
 }
