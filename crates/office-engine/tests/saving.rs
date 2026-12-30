@@ -10,7 +10,7 @@ use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -60,6 +60,10 @@ impl Desk {
     }
 
     fn open_with(path: PathBuf, heap_used: fn() -> u64) -> Desk {
+        Desk::open_counting(path, heap_used, || 0)
+    }
+
+    fn open_counting(path: PathBuf, heap_used: fn() -> u64, heap_taken_here: fn() -> i64) -> Desk {
         let (tell, news) = channel();
         let request = Request {
             path,
@@ -67,7 +71,7 @@ impl Desk {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used,
-            heap_taken_here: || 0,
+            heap_taken_here,
             locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
@@ -730,4 +734,18 @@ fn a_file_that_would_change_its_format_takes_no_changes_but_can_be_copied_from()
         assert_eq!(desk.save(), Err(SaveProblem::Refused));
         assert!(fs::read(&path).unwrap() == before, "{name}");
     }
+}
+
+static HEAP_LEFT_BY_OTHERS: AtomicU64 = AtomicU64::new(150 * MIB);
+static HEAP_TAKEN: AtomicI64 = AtomicI64::new(0);
+
+#[test]
+fn memory_freed_by_another_document_does_not_hide_what_this_one_took() {
+    let folder = folder_with(&["letter.docx"]);
+    let used = || HEAP_LEFT_BY_OTHERS.fetch_min(100 * MIB, Ordering::Relaxed);
+    let taken = || HEAP_TAKEN.fetch_add(50 * MIB as i64, Ordering::Relaxed);
+    let mut desk = Desk::open_counting(folder.path().join("letter.docx"), used, taken);
+    write_at_the_top(&mut desk, "Our ");
+    used();
+    assert_eq!(desk.save(), Err(SaveProblem::Memory));
 }
