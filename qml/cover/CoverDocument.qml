@@ -19,19 +19,24 @@ Item {
             return { page: Math.max(0, slide), x: 0, y: 0 }
         return view.position()
     }
-    readonly property var place: document.revision > 0 && document.printedPages >= 0 ? document.whereabouts(at.page, at.x, at.y) : ({})
+    readonly property int pages: document.printedPages
+    readonly property var place: document.revision > 0 && pages >= 0 ? document.whereabouts(at.page, at.x, at.y) : ({})
     readonly property real zoom: sheet ? view.zoom * width / Math.min(Screen.width, Screen.height)
                                        : width / Math.max(1, document.revision > 0 ? document.pageWidth(at.page) : 0)
     readonly property string position: {
         if (slides)
             //% "Slide %1 of %2"
             return qsTrId("office-slide-position").arg(at.page + 1).arg(document.pageCount)
-        if (document.printedPages > 0)
+        if (pages > 0)
             //% "Page %1 of %2"
-            return qsTrId("office-cover-page").arg(place.printed + 1).arg(document.printedPages)
+            return qsTrId("office-cover-page").arg(place.printed + 1).arg(pages)
         return ""
     }
 
+    onPagesChanged: {
+        if (pages === 0)
+            document.countPages()
+    }
     Component.onCompleted: document.countPages()
 
     Item {

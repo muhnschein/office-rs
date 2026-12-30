@@ -37,20 +37,14 @@ CoverBench {
             Find.same(last.mapToItem(cover, 0, last.height).y <= cover.height, true, "last of three lines inside the cover")
             Find.same(paper().height > cover.height / 2, true, "page fills more than half of the cover")
             Find.same(paper().viewY, paper().fullHeight - paper().height, "end of a text")
-            cover.live = false
             page.document.paste(new Array(200).join("Beans\n"))
             return true
         },
         function() {
-            if (page.document.printedPages !== 0)
+            var pages = page.document.printedPages
+            if (!page.document.unsaved || pages === 0 || pages === 4)
                 return false
-            cover.live = true
-            return true
-        },
-        function() {
-            if (!shown() || page.document.printedPages === 0)
-                return false
-            Find.same(page.document.printedPages > 4, true, "pages counted again after a change")
+            Find.same(Find.named(cover, "coverNumber").text.indexOf(" of " + pages) > 0, true, "pages counted again under a cover in sight")
             page.document.undo()
             return true
         },
