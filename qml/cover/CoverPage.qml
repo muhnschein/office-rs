@@ -8,7 +8,7 @@ CoverBackground {
 
     property bool live: status !== Cover.Inactive
     readonly property Item front: typeof pageStack === "undefined" ? null : pageStack.currentPage
-    readonly property Item open: front ? pageStack.find(function(page) { return page.fileName !== undefined }) : null
+    readonly property Item open: front ? pageStack.find(function(page) { return page.ready !== undefined }) : null
     readonly property bool reading: open !== null && open.ready
 
     function draw() {
