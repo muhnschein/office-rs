@@ -113,3 +113,28 @@ fn an_endless_number_of_hits_is_cut_off_and_says_so() {
     let cut = found(&view(MOST_HITS + 1), "a");
     assert_eq!((cut.hits.len(), cut.more), (MOST_HITS, true));
 }
+
+fn grouped(texts: &[&str]) -> String {
+    let drawing = "http://schemas.openxmlformats.org/drawingml/2006";
+    let word = "http://schemas.microsoft.com/office/word/2010";
+    let shape = |(at, words): (usize, &&str)| {
+        let text = paragraph(&run(words));
+        let y = at * 700_000;
+        format!(
+            r#"<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="{y}"/><a:ext cx="2400000" cy="600000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent>{text}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>"#
+        )
+    };
+    let shapes: String = texts.iter().enumerate().map(shape).collect();
+    let height = texts.len() * 700_000;
+    format!(
+        r#"<w:r><w:drawing><wp:inline xmlns:wp="{drawing}/wordprocessingDrawing" xmlns:a="{drawing}/main"><wp:extent cx="2400000" cy="{height}"/><wp:docPr id="1" name="Group"/><a:graphic><a:graphicData uri="{word}/wordprocessingGroup"><wpg:wgp xmlns:wpg="{word}/wordprocessingGroup" xmlns:wps="{word}/wordprocessingShape"><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2400000" cy="{height}"/><a:chOff x="0" y="0"/><a:chExt cx="2400000" cy="{height}"/></a:xfrm></wpg:grpSpPr>{shapes}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+    )
+}
+
+#[test]
+fn text_in_grouped_shapes_is_found() {
+    let view = written(&paragraph(&grouped(&["old deck", "new deck"])), "", &[]);
+    let hits = found(&view, "deck").hits;
+    assert_eq!(hits.len(), 2);
+    assert!(hits[0].areas[0].bottom() < hits[1].areas[0].y);
+}
