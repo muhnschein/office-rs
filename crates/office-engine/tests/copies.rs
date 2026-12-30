@@ -6,7 +6,7 @@ use office_engine::{
     create_blank, finish_owed_work, start_owed_work, Accepted, Change, Drafting, Engine, Job, Loss, News,
     Request, SaveProblem, TextStep, View,
 };
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -144,6 +144,14 @@ impl Desk {
         outcome
     }
 
+    fn is_file_as_read(&mut self) -> bool {
+        assert!(self.engine.send(Job::CheckFile));
+        let News::Checked { as_read } = self.next() else {
+            panic!("expected the check to end");
+        };
+        as_read
+    }
+
     fn save(&mut self) -> Result<(), SaveProblem> {
         assert!(self.engine.send(Job::Save(Accepted::default())));
         let News::Saved(outcome) = self.next() else {
@@ -263,6 +271,49 @@ fn a_file_changed_or_deleted_since_is_copied_as_it_was_opened() {
         assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(()));
         assert_eq!(place.rent_in("copy.xlsx"), "820");
     }
+}
+
+#[test]
+fn a_file_replaced_by_one_of_the_same_size_and_date_is_not_the_one_that_was_read() {
+    let place = Place::with(&["budget.xlsx"]);
+    let path = place.path("budget.xlsx");
+    let mut desk = place.open("budget.xlsx");
+    assert!(desk.is_file_as_read());
+    let ours = place.bytes("budget.xlsx");
+    let date = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut theirs = ours.clone();
+    theirs[40] ^= 1;
+    let write = |to: &Path, bytes: &[u8]| {
+        fs::write(to, bytes).unwrap();
+        let file = OpenOptions::new().write(true).open(to).unwrap();
+        file.set_modified(date).unwrap();
+    };
+
+    write(&path, &theirs);
+    assert!(!desk.is_file_as_read());
+    let copy = place.path("copy.xlsx");
+    assert_eq!(desk.copy_to(&copy), Ok(()));
+    assert!(place.bytes("copy.xlsx") != theirs);
+    write(&path, &ours);
+    assert!(desk.is_file_as_read());
+
+    write(&place.path("new.xlsx"), &theirs);
+    fs::rename(place.path("new.xlsx"), &path).unwrap();
+    assert!(!desk.is_file_as_read());
+    fs::remove_file(&path).unwrap();
+    assert!(!desk.is_file_as_read());
+    fs::create_dir(&path).unwrap();
+    assert!(!desk.is_file_as_read());
+}
+
+#[test]
+fn a_file_saved_by_the_app_is_the_one_that_was_read() {
+    let place = Place::with(&["budget.xlsx"]);
+    let mut desk = place.open("budget.xlsx");
+    desk.step(rent("1000"));
+    assert!(desk.is_file_as_read());
+    assert_eq!(desk.save(), Ok(()));
+    assert!(desk.is_file_as_read());
 }
 
 #[test]

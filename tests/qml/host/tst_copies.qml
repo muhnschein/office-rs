@@ -8,6 +8,7 @@ QtObject {
     property bool reachedEnd
     property var made: []
     property var copies: []
+    property int checks
     readonly property string folder: Qt.resolvedUrl("../../documents").toString().replace("file://", "")
     readonly property string sheet: folder + "/New spreadsheet.xlsx"
 
@@ -16,13 +17,18 @@ QtObject {
         onStatusChanged: {
             if (status !== "ready" || lastStep > 0 || working)
                 return
-            root.same(isOnDisk(), true, "new file is the one on disk")
+            checkFile()
+            root.same(checking, true, "checking after checkFile()")
             root.same(kind + " " + unsaved, "sheet false", "kind of the new file, and unsaved")
             changeCell(0, "A1", "1000")
             saveCopy(root.folder + "/First.xlsx")
             root.same(saving, true, "saving after saveCopy()")
             saveCopy(root.folder + "/Second.xlsx")
             save()
+        }
+        onChecked: {
+            root.checks += 1
+            root.same(asRead + " " + checking, "true false", "new file is the one on disk, and checking after it")
         }
         onCopied: root.copied(path, problem, lost)
         onSaved: console.error("FAILED: a save during a copy was done")
@@ -66,6 +72,7 @@ QtObject {
             copy.path = path
             return
         }
+        same(checks, 1, "answers to one checkFile()")
         same(copies.join(), "First.xlsx 0,Third.xlsx unwritable0", "copies")
         same(Recent.forget([copy.path]), true, "copy taken off the list")
         reachedEnd = true

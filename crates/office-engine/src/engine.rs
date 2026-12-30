@@ -36,6 +36,7 @@ pub enum Job {
     Save(Accepted),
     SaveCopy(PathBuf, Accepted),
     KeepDraft,
+    CheckFile,
 }
 
 impl Job {
@@ -92,6 +93,7 @@ pub enum News {
     Answered(u64, Result<(), Refusal>),
     Saved(Result<(), SaveProblem>),
     Copied(PathBuf, Result<(), SaveProblem>),
+    Checked { as_read: bool },
     Drafted { kept: bool, asked: bool },
     Outdated,
 }
@@ -180,6 +182,10 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.tell(&mut session, tell)?;
                     let kept = drafter.keep(&mut session, &mut saver);
                     tell(News::Drafted { kept, asked: true });
+                }
+                Job::CheckFile => {
+                    let as_read = saver.is_as_read();
+                    tell(News::Checked { as_read });
                 }
             }
             drop(owed);

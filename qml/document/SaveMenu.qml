@@ -8,7 +8,7 @@ PullDownMenu {
 
     property Document document: Document { }
 
-    busy: document.saving
+    busy: document.saving || document.checking
 
     MenuItem {
         objectName: "share"

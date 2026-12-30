@@ -27,8 +27,6 @@ pub struct Spot {
     pub pages: usize,
 }
 
-const COARSEST_DATE_NANOS: u64 = 2_000_000_000;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
     bytes: u64,
@@ -47,10 +45,6 @@ impl Stamp {
 
     pub fn bytes(&self) -> u64 {
         self.bytes
-    }
-
-    pub fn is_about(&self, other: &Stamp) -> bool {
-        self.bytes == other.bytes && self.changed.abs_diff(other.changed) < COARSEST_DATE_NANOS
     }
 }
 
@@ -873,16 +867,5 @@ mod tests {
         ]
         .map(Presence::name);
         assert_eq!(names, ["here", "changed", "gone", "card-out"]);
-    }
-
-    #[test]
-    fn a_card_that_rounds_dates_to_two_seconds_changes_no_file() {
-        let stamp = |bytes, changed| Stamp { bytes, changed };
-        let read = stamp(10, 5_000_000_001);
-        assert!(read.is_about(&stamp(10, 4_000_000_000)));
-        assert!(read.is_about(&stamp(10, 7_000_000_000)));
-        assert!(!read.is_about(&stamp(10, 7_000_000_001)));
-        assert!(!read.is_about(&stamp(10, 3_000_000_001)));
-        assert!(!read.is_about(&stamp(11, 5_000_000_001)));
     }
 }

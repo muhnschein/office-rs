@@ -172,7 +172,7 @@ Known gaps, text and slides:
 - No changes, file as it was read → byte copy. Else original bytes with changes woven in, as a save would; copy would lose something file on disk still has → `lossy`, same question as for save, before anything is written; `saveCopyOver(path)` accepts it. Copy never changes what counts as known for original.
 - Original untouched. Once copy is on disk, engine drops original's draft and writes none until next change: changes live in copy only, also when app is closed at that moment. App then shows copy instead, undo ends there. Reading place goes along.
 - "Save a copy" also answers "Replace the file?".
-- Share gives other app file on disk, nothing else. Unsaved changes → question: save first, or share without them. File on disk no longer one that was read (size, date to 2 s) → not shared, notice.
+- Share gives other app file on disk, nothing else. Unsaved changes → question: save first, or share without them. Engine reads file on disk again first (`checkFile()`), whole: content no longer what was read → not shared, notice. Size and date alone would let same-size replacement with same date through. Other app reads file after that; change in between goes unnoticed.
 
 ### Drafts
 

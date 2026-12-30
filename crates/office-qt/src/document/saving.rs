@@ -2,8 +2,7 @@
 use super::{whole, Document, OUT_OF_MEMORY, READY};
 use crate::{desk, recent};
 use office_core::drafts::Draft;
-use office_core::recent::Stamp;
-use office_engine::{Accepted, Job, Loss, SaveProblem};
+use office_engine::{Accepted, Engine, Job, Loss, SaveProblem};
 use qmetaobject::prelude::*;
 use qttypes::{QVariantList, QVariantMap};
 use std::path::{Path, PathBuf};
@@ -47,11 +46,19 @@ impl Document {
         self.savingChanged();
     }
 
-    pub(super) fn isOnDisk(&self) -> bool {
-        let about = std::fs::metadata(self.path.to_string()).ok();
-        let read = desk::view(self.number).and_then(|view| view.stamp);
-        let now = about.map(|about| Stamp::of(&about));
-        matches!((read, now), (Some(read), Some(now)) if read.is_about(&now))
+    pub(super) fn checkFile(&mut self) {
+        if self.checking {
+            return;
+        }
+        let sent = |engine: &Engine| engine.send(Job::CheckFile);
+        self.checking = self.engine.as_ref().is_some_and(sent);
+        self.savingChanged();
+    }
+
+    pub(super) fn end_checking(&mut self, as_read: bool) {
+        self.checking = false;
+        self.savingChanged();
+        self.checked(as_read);
     }
 
     pub(super) fn keepDraft(&mut self) {
@@ -150,6 +157,7 @@ impl Document {
         self.held_draft = false;
         self.drafts_asked = 0;
         self.drafting = false;
+        self.checking = false;
         self.tell_unsaved();
         self.savingChanged();
         if self.saving {

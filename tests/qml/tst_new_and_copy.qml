@@ -21,7 +21,7 @@ ApplicationWindow {
         openSigned, change, askForCopy, nameCopy, refuseLosses, askForCopy, nameCopy, acceptLosses, seeCopy,
         shareUnsaved, cancelSharing, shareUnsaved, shareWithoutChanges, shareUnsaved, saveAndShare, seeShared, failBeforeSharing,
         meetTakenName, meetChangedFile, copyInstead, copyUnchanged, seeSecondCopy,
-        seePicture, openForSharing, replaceBehind, shareReplaced, backHome,
+        seePicture, openForSharing, replaceBehind, shareReplaced, seeNothingShared, backHome,
         failToMake, backHome
     ]
 
@@ -240,6 +240,8 @@ ApplicationWindow {
                 Find.named(current, "other").clicked(null)
             return false
         }
+        if (current.path !== copy || shares.taken === "")
+            return false
         Find.same(takeShared(), copy, "shared without the changes")
         Find.same(body().document.unsaved, true, "unsaved after sharing without the changes")
         return true
@@ -267,7 +269,7 @@ ApplicationWindow {
         saving.outcome = { problem: "full", lost: [] }
         saving.settle()
         saving.settle()
-        Find.same(current.shown + takeShared(), "true", "sheet in sight, and what is shared after a failed save")
+        Find.same(current.shown + " " + body().document.checking, "true false", "sheet in sight, and sharing after a failed save")
         return true
     }
 
@@ -345,6 +347,13 @@ ApplicationWindow {
             return false
         current.sharer = shares
         Find.named(body(), "share").clicked()
+        Find.same(body().document.checking, true, "file checked before it is shared")
+        return true
+    }
+
+    function seeNothingShared() {
+        if (body().document.checking)
+            return false
         Find.same(takeShared(), "", "shared a file that something else changed")
         Find.same(Notices._currentNotice.text.indexOf("Not shared"), 0, "notice about a changed file")
         pageStack.navigateBack()

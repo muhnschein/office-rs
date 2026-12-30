@@ -121,7 +121,11 @@ Page {
     }
 
     function shareSaved() {
-        if (file.isOnDisk())
+        file.checkFile()
+    }
+
+    function shareChecked(asRead) {
+        if (asRead)
             sharer.share([path])
         else
             //% "Not shared: something else changed, moved or deleted this file. Save a copy and share that."
@@ -190,6 +194,7 @@ Page {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
+        onChecked: documentPage.shareChecked(asRead)
         onOutdated: {
             //% "This file was changed by something else. You see your version, which is not saved yet."
             Notices.show(qsTrId("office-document-outdated"), Notice.Long)

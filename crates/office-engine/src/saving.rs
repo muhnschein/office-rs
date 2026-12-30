@@ -140,7 +140,11 @@ impl Saver {
     }
 
     pub fn copy_file(&self, path: &Path) -> Option<Result<(), SaveProblem>> {
-        (!self.disk.is_changed() && self.disk.exists()).then(|| self.disk.copy_to(path))
+        self.disk.is_as_read().then(|| self.disk.copy_to(path))
+    }
+
+    pub fn is_as_read(&self) -> bool {
+        self.disk.is_as_read_at(Path::new(&self.path))
     }
 
     pub fn save_copy(

@@ -89,7 +89,9 @@ pub struct Document {
     saveCopy: qt_method!(fn(&mut self, path: QString)),
     saveCopyOver: qt_method!(fn(&mut self, path: QString)),
     copied: qt_signal!(path: QString, problem: QString, lost: QVariantList),
-    isOnDisk: qt_method!(fn(&self) -> bool),
+    checkFile: qt_method!(fn(&mut self)),
+    checking: qt_property!(bool; NOTIFY savingChanged),
+    checked: qt_signal!(asRead: bool),
     rememberIn: qt_method!(fn(&self, path: QString, page: i32, x: f64, y: f64)),
     drafting: qt_property!(bool; NOTIFY savingChanged),
     drafted: qt_property!(bool; NOTIFY savingChanged),
@@ -196,6 +198,7 @@ impl Document {
             News::Answered(step, answer) => self.settle(step, answer),
             News::Saved(outcome) => self.end_saving(outcome),
             News::Copied(path, outcome) => self.end_copying(&path, outcome),
+            News::Checked { as_read } => self.end_checking(as_read),
             News::Drafted { kept, asked } => self.end_draft(kept, asked),
             News::Outdated => self.outdated(),
         }

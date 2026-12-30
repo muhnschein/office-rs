@@ -80,10 +80,40 @@ impl Stamp {
     }
 }
 
+struct Print(u64);
+
+impl Print {
+    fn new() -> Print {
+        Print(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Write for Print {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = bytes.iter().fold(self.0, |print, byte| {
+            (print ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub(crate) fn print(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |print, byte| {
-        (print ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
+    let mut print = Print::new();
+    print.write_all(bytes).unwrap_or_default();
+    print.0
+}
+
+fn print_of_file(path: &Path) -> io::Result<u64> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let mut print = Print::new();
+    io::copy(&mut File::open(path)?, &mut print)?;
+    Ok(print.0)
 }
 
 pub(crate) struct OnDisk {
@@ -149,8 +179,12 @@ impl OnDisk {
         })
     }
 
-    pub fn exists(&self) -> bool {
-        self.path.exists()
+    pub fn is_as_read(&self) -> bool {
+        self.is_as_read_at(&self.path)
+    }
+
+    pub fn is_as_read_at(&self, path: &Path) -> bool {
+        print_of_file(path).is_ok_and(|print| print == self.stamp.print)
     }
 
     pub fn is_changed(&self) -> bool {
