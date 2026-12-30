@@ -110,7 +110,7 @@ fn start_picture() {
     let tell = queued_callback(keep_picture);
     let work = move || {
         heap::limit_drawing_thread();
-        let room = heap::has_room(PICTURE_BYTES);
+        let room = heap::has_drawing_room(PICTURE_BYTES);
         let jpeg = catch_unwind(AssertUnwindSafe(|| room.then(paint)?.jpeg()));
         tell(jpeg.unwrap_or_default());
     };

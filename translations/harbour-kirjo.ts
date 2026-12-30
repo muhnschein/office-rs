@@ -87,6 +87,14 @@
         <source>Opening document</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-document-out-of-reach">
+        <source>Kirjo isn&apos;t allowed to open files in this folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-out-of-reach-hint">
+        <source>Move the file to Documents, Downloads or a memory card</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-recent-slide">
         <source>Continue at slide %1, %2</source>
         <translation type="unfinished"></translation>
@@ -198,7 +206,63 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-not-saved">
-        <source>Couldn&apos;t change the list. Is the phone&apos;s storage full?</source>
+        <source>Couldn&apos;t change the list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-tagline">
+        <source>Office suite for Sailfish OS</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint-title">
+        <source>Tip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint">
+        <source>Touch and hold a word, or tap a cell, to open its tools.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts">
+        <source>Third-party software</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts-description">
+        <source>Licences and source code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy">
+        <source>Privacy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy-description">
+        <source>No data is collected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report">
+        <source>Report a problem</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report-description">
+        <source>Copies the app and system version to the clipboard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-part-source">
+        <source>Source code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-notes">
+        <source>Notes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-position">
+        <source>Slide %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-color">
+        <source>Text color</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-color-automatic">
+        <source>Automatic</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-edit-undo">
@@ -355,14 +419,6 @@
     </message>
     <message id="office-text-style">
         <source>Style</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-color">
-        <source>Text color</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-color-automatic">
-        <source>Automatic</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-share">
@@ -805,45 +861,76 @@
         <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-tagline">
-        <source>Office suite for Sailfish OS</source>
+    <message id="office-document-note-values-only">
+        <source>Only values are shown, without formulas and formatting</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-hint-title">
-        <source>Tip</source>
+    <message id="office-document-note-old-sheet">
+        <source>Charts, pictures, comments and conditional formatting of xls files are not shown</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-hint">
-        <source>Touch and hold a word, or tap a cell, to open its tools.</source>
+    <message id="office-document-note-parts-missing">
+        <source>Some parts of this file can&apos;t be shown</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-parts">
-        <source>Third-party software</source>
+    <message id="office-document-note-parts-hidden">
+        <source>Comments, headers and footers of this file are not shown</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-parts-description">
-        <source>Licences and source code</source>
+    <message id="office-document-not-yet">
+        <source>Presentations from LibreOffice can&apos;t be opened yet</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-privacy">
-        <source>Privacy</source>
+    <message id="office-document-empty">
+        <source>This file is empty</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-privacy-description">
-        <source>No data is collected</source>
+    <message id="office-document-too-old">
+        <source>This file is from an Office version older than 1997</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-report">
-        <source>Report a problem</source>
+    <message id="office-document-unknown-hint">
+        <source>Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-report-description">
-        <source>Copies the app and system version to the clipboard</source>
+    <message id="office-document-not-yet-hint">
+        <source>Save it as pptx in LibreOffice to open it here</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-part-source">
-        <source>Source code</source>
+    <message id="office-document-unreadable-hint">
+        <source>You may not have permission to read it</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-empty-hint">
+        <source>If you downloaded it, try the download again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-large-hint">
+        <source>Open it on a computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-locked-hint">
+        <source>Save it without a password to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-old-hint">
+        <source>Save it in a newer format on a computer to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-card-out-hint">
+        <source>Insert the card and open the file again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-other-format">
+        <source>Only docx and odt files can be edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lost-parts" numerus="yes">
+        <source>%n pictures, notes or other parts</source>
+        <translation>
+            <numerusform>%n picture, note or other part</numerusform>
+            <numerusform>%n pictures, notes or other parts</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

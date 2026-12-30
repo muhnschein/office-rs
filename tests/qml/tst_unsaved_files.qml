@@ -1,26 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
-import Sailfish.Silica 1.0
 import Kirjo 1.0
 import "find.js" as Find
 
-ApplicationWindow {
-    id: window
-
-    property bool reachedEnd
-    property int step
-    property var home
-    readonly property Item current: pageStack.currentPage
-    readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var steps: [
-        function() {
-            home = current
-            home.openOnceActive(folder + "clock.xlsx", "clock.xlsx")
-            return true
-        },
-        function() { return change() },
-        function() { return openNext("budget.xlsx") },
-        function() { return change() },
+TwoDrafts {
+    steps: openTwo.concat([
         function() { return openNext("talk.pptx") },
         function() {
             if (!body())
@@ -67,7 +51,10 @@ ApplicationWindow {
             dragTo(tile(0))
             Find.same(Recent.selectedCount, 2, "files after dragging back")
             drag().letGo(latest())
-            latest().clicked(null)
+            Recent.unselect()
+            hold(tile(0))
+            Find.same(Recent.selectedPaths().join(), folder + "budget.xlsx", "file held among the unsaved files")
+            drag().letGo(touch())
             Find.same(acts() + " " + shares(), "true true", "buttons for an unsaved file")
             home.share()
             return true
@@ -83,187 +70,10 @@ ApplicationWindow {
         function() {
             if (!isHome())
                 return false
-            Find.same(home.sharing, false, "shared after saying no")
-            tile(1).clicked(null)
-            home.showMore()
-            return true
-        },
-        function() {
-            if (!Find.named(current, "saveFiles"))
-                return false
-            Find.same(Find.named(current, "remove").visible, false, "removing unsaved files")
-            Find.named(current, "discard").clicked(null)
-            return true
-        },
-        function() {
-            if (current.accept === undefined)
-                return false
-            Find.same(current.title + " " + current.acceptText, "Discard changes? Discard", "question before discarding")
-            current.reject()
-            return true
-        },
-        function() {
-            if (!isHome())
-                return false
-            Find.same(Recent.unsaved.length + " " + Recent.selectedCount, "2 2", "files after keeping the changes")
-            tile(1).clicked(null)
-            home.showMore()
-            return true
-        },
-        function() {
-            if (!Find.named(current, "saveFiles"))
-                return false
-            Find.named(current, "saveFiles").clicked(null)
-            return true
-        },
-        function() {
-            if (!isHome() || Recent.unsaved.length !== 1 || queue().busy)
-                return false
-            Find.same(queue().failed, 0, "files that could not be saved")
-            Find.same(names(), "clock.xlsx", "unsaved files after saving one")
-            Find.same(grid().count, 1, "saved files")
-            tile(0).clicked(null)
-            return true
-        },
-        function() {
-            var sheet = body()
-            if (!sheet)
-                return false
-            Find.same(sheet.document.place(0, 0, 0, 1, 1).input, "7", "change in a draft that was not saved")
-            pageStack.navigateBack()
-            return true
-        },
-        function() {
-            if (!isHome() || Recent.latest.fileName !== "clock.xlsx")
-                return false
-            Find.same(Recent.unsaved.length, 0, "other unsaved files")
-            Find.same(unsaved().visible, false, "heading without other unsaved files")
-            home.discardAll([Recent.latest.path])
-            return true
-        },
-        function() {
-            if (current.accept === undefined)
-                return false
-            current.accept()
-            return true
-        },
-        function() {
-            if (!isHome() || Recent.latest.unsaved)
-                return false
-            queue().start([folder + "nothing.xlsx"])
-            Find.same(queue().busy + " " + grid().enabled, "true false", "tiles while saving")
-            return true
-        },
-        function() {
-            if (queue().busy)
-                return false
-            Find.same(queue().failed, 1, "files that could not be saved, one missing")
-            home.openOnceActive(folder + "budget.xlsx", "budget.xlsx")
-            return true
-        },
-        function() {
-            var sheet = body()
-            if (!sheet)
-                return false
-            Find.same(sheet.document.place(0, 0, 0, 1, 1).input, "7", "change saved from the list")
-            Find.same(sheet.document.unsaved, false, "saved from the list")
+            Find.same(home.sharing, undefined, "shared after saying no")
             Recent.clear()
             reachedEnd = true
             return true
         }
-    ]
-
-    function change() {
-        var sheet = body()
-        if (!sheet)
-            return false
-        if (!sheet.document.unsaved) {
-            sheet.document.changeCell(0, "A1", "7")
-            return false
-        }
-        pageStack.navigateBack()
-        return true
-    }
-
-    function openNext(name) {
-        if (!isHome() || home.document)
-            return false
-        home.openOnceActive(folder + name, name)
-        return true
-    }
-
-    function isHome() {
-        return current === home
-    }
-
-    function body() {
-        var loader = Find.named(current, "body")
-        return loader && loader.item && !loader.item.document.working ? loader.item : null
-    }
-
-    function queue() {
-        return Find.named(home, "saveQueue")
-    }
-
-    function grid() {
-        return Find.named(home, "recent")
-    }
-
-    function latest() {
-        return Find.named(home, "latest")
-    }
-
-    function unsaved() {
-        return Find.named(home, "unsaved")
-    }
-
-    function tile(at) {
-        return Find.named(home, "tiles").children[at]
-    }
-
-    function drag() {
-        return Find.named(home, "drag")
-    }
-
-    function dragTo(item) {
-        var place = item.mapToItem(latest(), item.width / 2, item.height / 2)
-        drag().move(latest(), place.x, place.y)
-    }
-
-    function acts() {
-        return Find.named(home, "more").visible
-    }
-
-    function shares() {
-        return Find.named(home, "share").visible
-    }
-
-    function names() {
-        return Recent.unsaved.map(function(file) { return file.fileName }).join(" ")
-    }
-
-    function text(item, name) {
-        var label = Find.named(item, name)
-        return label.whole || label.text
-    }
-
-    function remorse() {
-        for (var i = 0; i < home.children.length; ++i) {
-            if (home.children[i].trigger && home.children[i].active)
-                return home.children[i]
-        }
-        return null
-    }
-
-    initialPage: Qt.resolvedUrl("../../qml/pages/HomePage.qml")
-
-    Timer {
-        interval: 20
-        repeat: true
-        running: !window.reachedEnd
-        onTriggered: {
-            if (window.current && !pageStack.busy && window.steps[window.step]())
-                ++window.step
-        }
-    }
+    ])
 }

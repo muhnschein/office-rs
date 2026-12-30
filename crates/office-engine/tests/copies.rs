@@ -3,8 +3,8 @@
 use office_core::drafts::{Draft, Drafts};
 use office_core::{DocumentKind, Limits};
 use office_engine::{
-    create_blank, finish_owed_work, start_owed_work, Accepted, Change, Drafting, Engine, Job, Loss, News,
-    Request, SaveProblem, TextStep, View,
+    create_blank, finish_owed_work, start_owed_work, Accepted, Change, Drafting, Engine, Job, Locale, Loss,
+    News, Request, SaveProblem, TextStep, View,
 };
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::Read;
@@ -66,6 +66,8 @@ impl Place {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            heap_taken_here: || 0,
+            locale: Locale::default(),
             drafting: None,
         }
     }
@@ -83,6 +85,11 @@ impl Place {
             drafting: Some(drafting),
             ..self.request(name)
         })
+    }
+
+    fn words_in(&self, name: &str) -> String {
+        let view = self.open(name).shown;
+        view.place(0, (0.0, 0.0), view.page_size(0)).unwrap().text
     }
 
     fn rent_in(&self, name: &str) -> String {
@@ -125,6 +132,12 @@ impl Desk {
     fn step(&mut self, change: Change) {
         assert!(self.engine.send(Job::Step(1, change)));
         assert!(matches!(self.next(), News::Answered(1, Ok(()))));
+    }
+
+    fn write_at_the_top(&mut self, words: &str) {
+        let start = self.shown.spot(0, 0.0, 0.0).unwrap();
+        self.step(Change::Text(TextStep::Caret(start)));
+        self.step(Change::Text(TextStep::Paste(words.to_owned())));
     }
 
     fn copy_to(&mut self, path: &Path) -> Result<(), SaveProblem> {
@@ -182,7 +195,20 @@ fn part(path: &Path, name: &str) -> String {
 
 #[test]
 fn a_copy_of_an_unchanged_document_has_the_same_bytes() {
-    let names = ["budget.xlsx", "letter.docx", "signed.xlsx", "talk.pptx"];
+    let names = [
+        "budget.ods",
+        "budget.xls",
+        "budget.xlsx",
+        "changes.odt",
+        "hives.csv",
+        "hives.txt",
+        "letter.docx",
+        "notes.doc",
+        "notes.rtf",
+        "signed.xlsx",
+        "talk.ppt",
+        "talk.pptx",
+    ];
     let place = Place::with(&names);
     for name in names {
         let copy = place.path("copy");
@@ -339,6 +365,49 @@ fn a_copy_that_loses_something_is_written_only_once_that_is_accepted() {
 }
 
 #[test]
+fn a_file_that_only_opens_is_copied_as_it_was_read_when_it_is_gone() {
+    let names = ["budget.ods", "budget.xls", "hives.csv", "notes.doc", "talk.ppt"];
+    for name in names {
+        let place = Place::with(&[name]);
+        let before = place.bytes(name);
+        let mut desk = place.open(name);
+        fs::remove_file(place.path(name)).unwrap();
+        assert_eq!(desk.copy_to(&place.path("copy")), Ok(()), "{name}");
+        assert!(place.bytes("copy") == before, "{name}");
+    }
+}
+
+#[test]
+fn changes_to_an_odt_go_into_a_copy_that_is_an_odt_too() {
+    let place = Place::with(&["notes.odt"]);
+    let before = place.bytes("notes.odt");
+    let copy = place.path("copy.odt");
+    let mut desk = place.open("notes.odt");
+    desk.write_at_the_top("Our ");
+    assert_eq!(desk.copy_to(&copy), Ok(()));
+    assert!(place.bytes("notes.odt") == before);
+    assert_eq!(part(&copy, "mimetype"), "application/vnd.oasis.opendocument.text");
+    assert!(part(&copy, "content.xml").contains("text:name=\"Harvest\""));
+    assert!(place.words_in("copy.odt").starts_with("Our "));
+}
+
+#[test]
+fn what_an_odt_would_lose_in_a_copy_is_asked_about_first() {
+    let place = Place::with(&["changes.odt"]);
+    let copy = place.path("copy.odt");
+    let mut desk = place.open("changes.odt");
+    desk.write_at_the_top("Our ");
+    let Err(SaveProblem::Lossy(lost)) = desk.copy_to(&copy) else {
+        panic!("expected a question");
+    };
+    assert_eq!(lost.iter().map(|loss| loss.kind).collect::<Vec<_>>(), ["parts"]);
+    assert_eq!(place.names(), ["changes.odt"]);
+    assert_eq!(desk.copy_accepting(&copy, &lost), Ok(()));
+    assert!(place.words_in("copy.odt").starts_with("Our "));
+    assert_eq!(desk.save(), Err(SaveProblem::Lossy(lost)));
+}
+
+#[test]
 fn a_copy_that_could_not_be_compared_is_asked_about() {
     let place = Place::with(&["budget.xlsx"]);
     let mut desk = Desk::open(Request {
@@ -419,7 +488,8 @@ fn a_new_file_has_the_paper_and_the_language_of_the_phone() {
     ] {
         let named = |extension: &str| place.path(&format!("{locale}.{extension}"));
         for kind in DocumentKind::ALL {
-            assert_eq!(create_blank(&named(kind.extension()), kind, locale), Ok(()));
+            let extension = kind.of_new_files().extension();
+            assert_eq!(create_blank(&named(extension), kind, locale), Ok(()));
         }
         let text = named("docx");
         assert!(part(&text, "word/document.xml").contains(page), "{locale}");

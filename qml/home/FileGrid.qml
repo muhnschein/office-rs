@@ -34,6 +34,12 @@ SilicaGridView {
         row = firstRow()
     }
 
+    function show(wanted) {
+        row = wanted
+        if (row >= 0)
+            positionViewAtIndex(row, GridView.Beginning)
+    }
+
     function nameWidth(text) {
         return nameFont.advanceWidth(text)
     }
@@ -44,7 +50,6 @@ SilicaGridView {
     cellHeight: cellWidth + 2 * nameFont.lineSpacing + lineFont.lineSpacing + Theme.paddingLarge
     onMovementEnded: noteRow()
     onQuickScrollAnimatingChanged: if (!quickScrollAnimating) noteRow()
-    onWidthChanged: showRow.restart()
     footer: Item {
         width: 1
         height: grid.room
@@ -60,21 +65,24 @@ SilicaGridView {
         height: grid.cellHeight
         gap: grid.gap
         wide: grid.width / grid.columns
+        row: index
         column: index % grid.columns
         fonts: grid
         file: model
-        place: index + grid.above
         now: grid.now
+        touched: touch.highlighted && touch.row === index
+        onChosen: grid.chosen(file.path, file.fileName)
+    }
+
+    TileTouch {
+        id: touch
+
+        objectName: "touch"
         drag: grid.drag
-        onChosen: grid.chosen(path, fileName)
+        above: grid.above
+        tileAt: function(x, y) { return grid.itemAt(x + grid.contentX, y + grid.contentY) }
     }
 
-    Timer {
-        id: showRow
-
-        interval: 0
-        onTriggered: if (grid.row >= 0) grid.positionViewAtIndex(grid.row, GridView.Beginning)
-    }
     FontMetrics {
         id: nameFont
 

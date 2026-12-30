@@ -15,6 +15,10 @@ BackgroundItem {
 
     signal chosen(string path, string fileName)
 
+    function line(place) {
+        return present ? FileText.longLine(file, now, place) : ""
+    }
+
     objectName: "latest"
     visible: present
     implicitHeight: Math.round(width * 0.36) + band.height
@@ -63,7 +67,7 @@ BackgroundItem {
                 textFormat: Text.PlainText
                 font.pixelSize: Theme.fontSizeSmall
                 highlighted: latest.highlighted || latest.selected
-                text: latest.present ? FileText.longLine(latest.file, latest.now) : ""
+                text: latest.line(place.elidedText)
             }
             Label {
                 objectName: "unsavedLine"
@@ -75,6 +79,21 @@ BackgroundItem {
                 text: qsTrId("office-home-unsaved")
             }
         }
+    }
+    TextMetrics {
+        id: bare
+
+        font.pixelSize: Theme.fontSizeSmall
+        font.family: Theme.fontFamily
+        text: latest.line("")
+    }
+    TextMetrics {
+        id: place
+
+        font: bare.font
+        elide: Text.ElideRight
+        elideWidth: Math.max(0, texts.width - Math.ceil(bare.advanceWidth) - 1)
+        text: latest.file.place || ""
     }
     SelectionFrame {
         anchors.fill: parent

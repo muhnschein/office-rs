@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
+import "../../qml/home"
 import "../../qml/home/FileText.js" as FileText
 import "find.js" as Find
 
@@ -30,7 +31,7 @@ ApplicationWindow {
             checkTimes()
             Find.same(Find.named(current, "empty").enabled, false, "hint of an empty list beside files")
             Find.same(Find.named(current, "clear").wanted, true, "menu entry to clear the list")
-            tile(0).clicked(null)
+            tap(0)
             return true
         },
         function() {
@@ -59,7 +60,8 @@ ApplicationWindow {
             if (!grid() || Recent.count !== 4 || !shownPicture(latest()))
                 return false
             Find.same(text(latest(), "name"), "budget.xlsx", "name of the newest file")
-            Find.same(text(latest(), "description").indexOf("Continue at sheet “Rows”, today "), 0, "line of the newest file")
+            Find.same(text(latest(), "description").indexOf("Continue at sheet “"), 0, "line of the newest file")
+            checkLongPlaces()
             latest().clicked(null)
             return true
         },
@@ -92,17 +94,17 @@ ApplicationWindow {
             Find.same(text(tile(0), "name"), "budget.xlsx", "name of the file before")
             Find.same(Find.named(tile(0), "largeSign").visible, false, "large sign over a picture")
             Find.same(Find.named(tile(0), "smallSign").visible, true, "small sign on a picture")
-            drag().begin(tile(0), 1, 5, 5)
+            hold(0)
             Find.same(title(), "1 selected", "title after holding a file")
             Find.same(shares(), true, "share button for a file that is there")
-            var over = latest().mapToItem(tile(0), 9, 9)
-            drag().move(tile(0), over.x, over.y)
+            var over = latest().mapToItem(touch(), 9, 9)
+            drag().move(touch(), over.x, over.y)
             Find.same(Recent.selectedPaths().map(nameOf).join(" "), "talk.pptx budget.xlsx", "files after dragging up")
-            over = tile(1).mapToItem(tile(0), 9, 9)
-            drag().move(tile(0), over.x, over.y)
+            over = tile(1).mapToItem(touch(), 9, 9)
+            drag().move(touch(), over.x, over.y)
             Find.same(Recent.selectedPaths().map(nameOf).join(" "), "budget.xlsx Old letter.docx", "files after dragging on")
             Find.same(shares(), false, "share button with a file that is gone")
-            drag().letGo(tile(0))
+            drag().letGo(touch())
             current.share()
             return true
         },
@@ -110,9 +112,26 @@ ApplicationWindow {
             if (current.sharing)
                 return false
             Find.same(Recent.selectedCount, 2, "files still selected when one can't be shared")
-            tile(1).clicked(null)
-            tile(0).clicked(null)
+            var first = tile(0).mapToItem(touch(), 5, 5)
+            var other = tile(1).mapToItem(touch(), 5, 5)
+            touch().press(first.x, first.y)
+            touch().tap(other.x, other.y)
+            Find.same(Recent.selectedCount, 2, "files still selected when the finger lets go on another one")
+            tap(1)
+            current.share()
+            tap(0)
             Find.same(title(), "Kirjo", "title with nothing selected")
+            hold(0)
+            drag().letGo(touch())
+            latest().clicked(null)
+            tap(0)
+            return true
+        },
+        function() {
+            if (current.sharing)
+                return false
+            Find.same(Recent.selectedPaths().map(nameOf).join(" "), "talk.pptx", "files still selected when they were chosen after the tap on share")
+            Recent.unselect()
             latest().clicked(null)
             return true
         },
@@ -132,7 +151,7 @@ ApplicationWindow {
             drag().begin(latest(), 0, 5, 5)
             drag().letGo(latest())
             Find.same(Find.named(current, "panel").open, true, "bar after selecting again")
-            tile(0).clicked(null)
+            tap(0)
             Find.same(Recent.selectedCount, 2, "selected files after holding one and tapping one")
             Find.named(current, "more").clicked(null)
             return true
@@ -174,11 +193,11 @@ ApplicationWindow {
             Find.same(right.y + " " + right.height, half.y + " " + half.height, "top and height of both halves")
             Find.same(right.columns, 3, "files in a row")
             Find.same(right.indexAt(right.cellWidth * 1.5, tile(1).y + 5), 1, "second file in the row")
-            drag().begin(tile(0), 1, 5, 5)
-            var over = half.mapToItem(tile(0), 9, 9)
-            drag().move(tile(0), over.x, over.y)
+            hold(0)
+            var over = half.mapToItem(touch(), 9, 9)
+            drag().move(touch(), over.x, over.y)
             Find.same(Recent.selectedCount, 2, "files after dragging to the left half")
-            drag().letGo(tile(0))
+            drag().letGo(touch())
             drag().begin(half, 0, 5, half.height - 1)
             drag().move(half, 60, half.height - 1)
             Find.same(drag().moved + " " + drag().speed, "true 0", "scrolling the right half from the left one")
@@ -209,23 +228,39 @@ ApplicationWindow {
         }
     ]
 
+    function checkLongPlaces() {
+        var now = new Date()
+        var end = "”, " + FileText.longTime(now.getTime() / 1000, now)
+        var line = Find.named(longest, "description")
+        for (var letters = 1; letters < 80; ++letters) {
+            var place = new Array(letters + 1).join("w")
+            longest.file = { presence: "here", kind: "text", fileName: "a", place: place, seen: now.getTime() / 1000 }
+            Find.same(line.text.slice(-end.length), end, "end of the line for a heading of " + letters + " letters")
+            Find.same(line.implicitWidth <= line.width, true, "line fits for a heading of " + letters + " letters")
+        }
+        var shown = line.text.split("w").length - 1
+        Find.same(shown > 5 && shown < 79, true, "long heading cut short, " + line.text)
+        longest.file = { presence: "here", kind: "sheet", fileName: "a", place: "Rows", seen: now.getTime() / 1000 }
+        Find.same(line.text.indexOf("Continue at sheet “Rows”, "), 0, "short sheet name shown whole")
+    }
+
     function checkTimes() {
         var now = new Date(2027, 2, 1, 0, 30)
         var line = function(year, month, day, hour) {
             var seen = new Date(year, month, day, hour, 15).getTime() / 1000
             var file = { presence: "here", kind: "text", place: "100 %2", seen: seen }
-            return FileText.shortLine(file, now) + " / " + FileText.longLine(file, now)
+            return FileText.shortLine(file, now) + " / " + FileText.longLine(file, now, file.place)
         }
         var today = line(2027, 2, 1, 0).split(" / ")
         Find.same(today[1], "Continue at “100 %2”, today " + today[0], "line of a file seen today")
         Find.same(line(2027, 1, 28, 23), "Yesterday / Continue at “100 %2”, yesterday", "line of a file seen an hour ago, before midnight")
         var changed = { presence: "changed", kind: "text", place: "", seen: 0 }
-        Find.same(FileText.shortLine(changed, now) + " / " + FileText.longLine(changed, now), "Changed / Changed since you opened it", "line of a replaced file")
+        Find.same(FileText.shortLine(changed, now) + " / " + FileText.longLine(changed, now, ""), "Changed / Changed since you opened it", "line of a replaced file")
         Find.same(FileText.isMissing(changed), false, "replaced file counts as missing")
         var older = line(2027, 1, 27, 12)
         Find.same(older.indexOf("esterday") < 0 && older.indexOf("2027") < 0, true, "line of a file seen this year, " + older)
         Find.same(line(2026, 11, 31, 12).split("2026").length, 3, "years in the line of a file seen last year")
-        Find.same(FileText.longLine({ presence: "here", kind: "text", place: "", seen: now.getTime() / 1000 }, now).indexOf("Continue reading, today "), 0, "line of a text without a heading")
+        Find.same(FileText.longLine({ presence: "here", kind: "text", place: "", seen: now.getTime() / 1000 }, now, "").indexOf("Continue reading, today "), 0, "line of a text without a heading")
     }
 
     function grid() {
@@ -240,6 +275,21 @@ ApplicationWindow {
     function tile(at) {
         grid().currentIndex = at
         return grid().currentItem
+    }
+
+    function touch() {
+        return Find.named(current, "touch")
+    }
+
+    function tap(at) {
+        var under = tile(at).mapToItem(touch(), 5, 5)
+        touch().press(under.x, under.y)
+        touch().tap(under.x, under.y)
+    }
+
+    function hold(at) {
+        var from = tile(at).mapToItem(touch(), 5, 5)
+        drag().begin(touch(), at + 1, from.x, from.y)
     }
 
     function body() {
@@ -278,6 +328,12 @@ ApplicationWindow {
                 return current.children[i]
         }
         return null
+    }
+
+    LatestFile {
+        id: longest
+
+        width: 1080
     }
 
     initialPage: Qt.resolvedUrl("../../qml/pages/HomePage.qml")

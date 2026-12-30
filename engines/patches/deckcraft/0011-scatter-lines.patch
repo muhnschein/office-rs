@@ -1,0 +1,1035 @@
+diff --git a/crates/model/src/chart.rs b/crates/model/src/chart.rs
+index 975d697d..f19547bd 100644
+--- a/crates/model/src/chart.rs
++++ b/crates/model/src/chart.rs
+@@ -217,6 +217,68 @@ impl Default for Trendline {
+     }
+ }
+ 
++/// How a scatter chart joins its points (`c:scatterStyle`): with straight or smooth lines,
++/// with markers, or both. A series' own `c:spPr/a:ln/a:noFill` still removes its line and its
++/// `c:marker/c:symbol none` its markers.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub enum ScatterStyle {
++    None,
++    Line,
++    LineMarker,
++    /// Markers only: PowerPoint's plain "Scatter", and what a new DeckCraft scatter starts as.
++    #[default]
++    Marker,
++    Smooth,
++    SmoothMarker,
++}
++
++impl ScatterStyle {
++    /// The style a `c:scatterStyle` value names (`ST_ScatterStyle`).
++    pub fn parse(v: &str) -> Option<Self> {
++        Some(match v {
++            "none" => Self::None,
++            "line" => Self::Line,
++            "lineMarker" => Self::LineMarker,
++            "marker" => Self::Marker,
++            "smooth" => Self::Smooth,
++            "smoothMarker" => Self::SmoothMarker,
++            _ => return None,
++        })
++    }
++
++    /// The `c:scatterStyle` value.
++    pub fn as_str(self) -> &'static str {
++        match self {
++            Self::None => "none",
++            Self::Line => "line",
++            Self::LineMarker => "lineMarker",
++            Self::Marker => "marker",
++            Self::Smooth => "smooth",
++            Self::SmoothMarker => "smoothMarker",
++        }
++    }
++
++    /// Does the style join the points with a line?
++    pub fn lines(self) -> bool {
++        matches!(self, Self::Line | Self::LineMarker | Self::Smooth | Self::SmoothMarker)
++    }
++
++    /// Is that line smooth?
++    pub fn smooth(self) -> bool {
++        matches!(self, Self::Smooth | Self::SmoothMarker)
++    }
++
++    /// Does the style put a marker on each point?
++    pub fn markers(self) -> bool {
++        matches!(self, Self::LineMarker | Self::Marker | Self::SmoothMarker)
++    }
++
++    fn is_default(&self) -> bool {
++        *self == Self::default()
++    }
++}
++
+ #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+ #[serde(default, rename_all = "camelCase")]
+ pub struct Series {
+@@ -231,7 +293,11 @@ pub struct Series {
+     pub point_fills: Vec<(usize, Fill)>,
+     pub data_labels: Option<bool>,
+     pub smooth: bool,
++    /// The point symbol (`c:marker/c:symbol`): `none` for no marker, `None` for the automatic one.
+     pub marker: Option<String>,
++    /// The marker's size in points (`c:marker/c:size`; PowerPoint's default is 5).
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub marker_size: Option<f64>,
+     /// Combo charts: this series' own type.
+     pub kind: Option<ChartType>,
+     pub secondary_axis: bool,
+@@ -451,6 +517,21 @@ pub struct Chart {
+     pub y2_major: Option<f64>,
+     pub y2_format: Option<String>,
+     pub y2_hidden: bool,
++    /// How a scatter chart joins its points (`c:scatterStyle`). A file without the element
++    /// means `lineMarker`; a new chart starts with markers only.
++    #[serde(skip_serializing_if = "ScatterStyle::is_default")]
++    pub scatter_style: ScatterStyle,
++    /// A scatter or bubble chart's horizontal value axis: its bounds and major unit when the
++    /// chart fixes them (`c:scaling/c:min|max`, `c:majorUnit`), else automatic from the data.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub x_min: Option<f64>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub x_max: Option<f64>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub x_major: Option<f64>,
++    /// That axis' own number format (`c:numFmt` not linked to the source), else `General`.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub x_format: Option<String>,
+     /// The chart's language (`c:lang`, e.g. `ru-RU`): digit grouping and decimal mark.
+     pub lang: Option<String>,
+     /// A waterfall's total points (`cx:subtotals`): bars that stand on the axis and restart
+@@ -583,6 +664,11 @@ impl Default for Chart {
+             y2_major: None,
+             y2_format: None,
+             y2_hidden: false,
++            scatter_style: ScatterStyle::default(),
++            x_min: None,
++            x_max: None,
++            x_major: None,
++            x_format: None,
+             lang: None,
+             subtotals: vec![],
+             category_levels: vec![],
+@@ -901,6 +987,29 @@ impl Chart {
+         Some(parts.join(sep))
+     }
+ 
++    /// Does scatter series `s` draw a line through its points? The chart's style decides, unless
++    /// the series' own line is `a:noFill`.
++    pub fn scatter_series_line(&self, s: &Series) -> bool {
++        self.scatter_style.lines() && !matches!(s.line.as_ref().and_then(|l| l.fill.as_ref()), Some(crate::style::Fill::None))
++    }
++
++    /// Is that line smooth: the chart's style says so, or the series' own `c:smooth`.
++    pub fn scatter_series_smooth(&self, s: &Series) -> bool {
++        self.scatter_style.smooth() || s.smooth
++    }
++
++    /// Does scatter series `s` mark its points? The chart's style decides, unless the series'
++    /// own symbol is `none`.
++    pub fn scatter_series_markers(&self, s: &Series) -> bool {
++        self.scatter_style.markers() && s.marker.as_deref() != Some("none")
++    }
++
++    /// A horizontal value axis label in the axis' own number format and the chart's language;
++    /// `None` when the axis has no format of its own.
++    pub fn x_axis_label(&self, v: f64) -> Option<String> {
++        self.x_format.as_deref().filter(|f| !f.is_empty()).map(|f| crate::numfmt::format(f, v, self.lang.as_deref()))
++    }
++
+     fn waterfall_value_range(&self) -> (f64, f64) {
+         let mut lo: f64 = 0.0;
+         let mut hi: f64 = 0.0;
+diff --git a/crates/pptx/src/chart_scatter.rs b/crates/pptx/src/chart_scatter.rs
+new file mode 100644
+index 00000000..3932887d
+--- /dev/null
++++ b/crates/pptx/src/chart_scatter.rs
+@@ -0,0 +1,315 @@
++//! Scatter charts' lines, markers and horizontal value axis (#2829): the group's
++//! `c:scatterStyle`, each series' `c:marker` (a `c:symbol` of `none`, its `c:size`) and the
++//! horizontal `c:valAx` bounds, major unit and number format. The shared chart reader
++//! (`craft_drawingml::chart`) reads a `none` symbol as no symbol and treats the horizontal value
++//! axis as the category axis, so these are read here from the chart part's raw XML on import,
++//! as `apply_series_dlbls_delete` reads `c:delete`, and written back into the chart part on
++//! export, where the shared writer puts `lineMarker`, no marker size and no bounds.
++
++use craft_xml::{El, Local, Node};
++use deckcraft_model::chart::{Chart, ChartType, ScatterStyle};
++
++/// A `val` attribute as a finite number.
++fn num(e: Option<&El>) -> Option<f64> {
++    e.and_then(|e| e.attr_local("val")).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite())
++}
++
++/// The element `local` with the chart namespace prefix `like` uses (`c:` in PowerPoint's files).
++fn qn(like: &El, local: &str) -> String {
++    let p = like.prefix();
++    if p.is_empty() { local.to_string() } else { format!("{p}:{local}") }
++}
++
++/// Where the horizontal value axis of the scatter group `g` sits among `pa`'s children: among
++/// the axes the group's `c:axId`s name, the one at the bottom or top (`c:axPos`), else the one
++/// the first id names; else any value axis at the bottom or top.
++fn x_axis_index(pa: &El, g: &El) -> Option<usize> {
++    fn id_of(a: &El) -> Option<&str> {
++        a.child(Local("axId")).and_then(|c| c.attr_local("val"))
++    }
++    let ids: Vec<&str> = g.children(Local("axId")).filter_map(|a| a.attr_local("val")).collect();
++    let horizontal = |a: &El| matches!(a.child(Local("axPos")).and_then(|p| p.attr_local("val")), Some("b" | "t"));
++    let axes: Vec<(usize, &El)> = pa
++        .children
++        .iter()
++        .enumerate()
++        .filter_map(|(i, n)| match n {
++            Node::El(e) if e.is(Local("valAx")) => Some((i, e)),
++            _ => None,
++        })
++        .collect();
++    let listed = |(_, a): &&(usize, &El)| id_of(a).is_some_and(|id| ids.contains(&id));
++    axes.iter()
++        .filter(listed)
++        .find(|(_, a)| horizontal(a))
++        .or_else(|| ids.first().and_then(|id| axes.iter().find(|(_, a)| id_of(a) == Some(id))))
++        .or_else(|| axes.iter().find(|(_, a)| horizontal(a)))
++        .map(|(i, _)| *i)
++}
++
++/// What a horizontal value axis fixes: bounds, major unit and its own number format.
++#[derive(Default, PartialEq)]
++struct AxisFacts {
++    min: Option<f64>,
++    max: Option<f64>,
++    major: Option<f64>,
++    format: Option<String>,
++}
++
++fn axis_facts(ax: &El) -> AxisFacts {
++    let sc = ax.child(Local("scaling"));
++    AxisFacts {
++        min: num(sc.and_then(|s| s.child(Local("min")))),
++        max: num(sc.and_then(|s| s.child(Local("max")))),
++        major: num(ax.child(Local("majorUnit"))).filter(|v| *v > 0.0),
++        format: ax
++            .child(Local("numFmt"))
++            .filter(|n| n.attr_local("sourceLinked") != Some("1"))
++            .and_then(|n| n.attr_local("formatCode"))
++            .filter(|f| !f.is_empty() && *f != "General")
++            .map(str::to_string),
++    }
++}
++
++/// Read a scatter chart's style, its series' markers and its horizontal axis out of the chart
++/// part's XML into `c` (series in file order, as `apply_series_dlbls_delete` pairs them).
++pub(crate) fn apply_scatter(raw: &str, c: &mut Chart) {
++    if c.kind != ChartType::Scatter {
++        return;
++    }
++    let Ok(root) = craft_drawingml::xmlx::parse(raw.as_bytes()) else {
++        return;
++    };
++    let Some(pa) = root.path(&[Local("chart"), Local("plotArea")]) else {
++        return;
++    };
++    let Some(g) = pa.child(Local("scatterChart")) else {
++        return;
++    };
++    // The schema's default when the element is missing.
++    c.scatter_style =
++        g.child(Local("scatterStyle")).and_then(|s| s.attr_local("val")).and_then(ScatterStyle::parse).unwrap_or(ScatterStyle::LineMarker);
++    let sers = pa.elements().flat_map(|g| g.children(Local("ser")).map(move |s| (g, s)));
++    for ((group, ser), dst) in sers.zip(&mut c.series) {
++        if !group.is(Local("scatterChart")) {
++            continue;
++        }
++        let marker = ser.child(Local("marker"));
++        if marker.and_then(|m| m.child(Local("symbol"))).and_then(|s| s.attr_local("val")) == Some("none") {
++            dst.marker = Some("none".into());
++        }
++        dst.marker_size = num(marker.and_then(|m| m.child(Local("size")))).filter(|v| *v > 0.0);
++    }
++    if let Some(ax) = x_axis_index(pa, g).and_then(|i| pa.children.get(i)).and_then(|n| match n {
++        Node::El(e) => Some(e),
++        _ => None,
++    }) {
++        let f = axis_facts(ax);
++        c.x_min = f.min;
++        c.x_max = f.max;
++        c.x_major = f.major;
++        c.x_format = f.format;
++    }
++}
++
++// ---------------------------------------------------------------------------------------------
++// Export
++
++/// Does the chart carry scatter settings the shared writer does not write (so its part needs
++/// patching)?
++pub(crate) fn needs_patch(c: &Chart) -> bool {
++    c.kind == ChartType::Scatter
++        && !c.verbatim
++        && (c.scatter_style != ScatterStyle::LineMarker
++            || c.x_min.is_some()
++            || c.x_max.is_some()
++            || c.x_major.is_some()
++            || c.x_format.is_some()
++            || c.series.iter().any(|s| s.marker_size.is_some()))
++}
++
++/// The schema's child order of `c:valAx` (CT_ValAx), `c:scaling`, a scatter series and `c:marker`.
++const AXIS_ORDER: &[&str] = &[
++    "axId",
++    "scaling",
++    "delete",
++    "axPos",
++    "majorGridlines",
++    "minorGridlines",
++    "title",
++    "numFmt",
++    "majorTickMark",
++    "minorTickMark",
++    "tickLblPos",
++    "spPr",
++    "txPr",
++    "crossAx",
++    "crosses",
++    "crossesAt",
++    "crossBetween",
++    "majorUnit",
++    "minorUnit",
++    "dispUnits",
++    "extLst",
++];
++const SCALING_ORDER: &[&str] = &["logBase", "orientation", "max", "min", "extLst"];
++const SERIES_ORDER: &[&str] = &["idx", "order", "tx", "spPr", "marker", "dPt", "dLbls", "trendline", "errBars", "xVal", "yVal", "smooth", "extLst"];
++const MARKER_ORDER: &[&str] = &["symbol", "size", "spPr", "extLst"];
++
++/// Put `new` among `el`'s children: in place of the child of the same name, else where `order`
++/// (the schema's sequence) places it, so PowerPoint opens the part without repair.
++fn put(el: &mut El, new: El, order: &[&str]) {
++    let local = new.local().to_string();
++    if let Some(slot) = el.children.iter_mut().find(|n| matches!(n, Node::El(e) if e.is(Local(local.as_str())))) {
++        *slot = Node::El(new);
++        return;
++    }
++    let rank = |n: &str| order.iter().position(|o| *o == n).unwrap_or(usize::MAX);
++    let mine = rank(&local);
++    match el.children.iter().position(|n| matches!(n, Node::El(e) if rank(e.local()) > mine)) {
++        Some(i) => el.children.insert(i, Node::El(new)),
++        None => el.children.push(Node::El(new)),
++    }
++}
++
++/// Drop every child element named `local`; whether there was one.
++fn remove(el: &mut El, local: &str) -> bool {
++    let before = el.children.len();
++    el.children.retain(|n| !matches!(n, Node::El(e) if e.is(Local(local))));
++    el.children.len() != before
++}
++
++/// Set child `local`'s `val` to `value` (removed when `None`); whether the part changed.
++fn set_val(el: &mut El, local: &str, value: Option<f64>, order: &[&str]) -> bool {
++    match value.filter(|v| v.is_finite()) {
++        Some(v) => {
++            if num(el.child(Local(local))) == Some(v) {
++                return false;
++            }
++            let new = El::new(qn(el, local)).with_attr("val", v);
++            put(el, new, order);
++            true
++        }
++        None => remove(el, local),
++    }
++}
++
++/// The series' `c:marker/c:size`, when the model gives one.
++fn set_marker_size(ser: &mut El, size: Option<f64>) -> bool {
++    let Some(size) = size.filter(|v| v.is_finite() && *v > 0.0) else {
++        return false;
++    };
++    if ser.child(Local("marker")).is_none() {
++        let m = El::new(qn(ser, "marker"));
++        put(ser, m, SERIES_ORDER);
++    }
++    let Some(m) = ser.child_mut(Local("marker")) else {
++        return false;
++    };
++    set_val(m, "size", Some(size), MARKER_ORDER)
++}
++
++/// The horizontal value axis' bounds, major unit and number format from `c`.
++fn patch_axis(ax: &mut El, c: &Chart) -> bool {
++    let mut changed = false;
++    if ax.child(Local("scaling")).is_none() {
++        let sc = El::new(qn(ax, "scaling"));
++        put(ax, sc, AXIS_ORDER);
++    }
++    if let Some(sc) = ax.child_mut(Local("scaling")) {
++        changed |= set_val(sc, "max", c.x_max, SCALING_ORDER);
++        changed |= set_val(sc, "min", c.x_min, SCALING_ORDER);
++    }
++    changed |= set_val(ax, "majorUnit", c.x_major.filter(|v| *v > 0.0), AXIS_ORDER);
++    if let Some(f) = c.x_format.as_deref().filter(|f| !f.is_empty()) {
++        let same = ax.child(Local("numFmt")).is_some_and(|n| n.attr_local("formatCode") == Some(f) && n.attr_local("sourceLinked") != Some("1"));
++        if !same {
++            let new = El::new(qn(ax, "numFmt")).with_attr("formatCode", f).with_attr("sourceLinked", 0);
++            put(ax, new, AXIS_ORDER);
++            changed = true;
++        }
++    }
++    changed
++}
++
++/// Rewrite the scatter settings of the chart part `xml` from `c`; `None` when the part isn't a
++/// chart or nothing changed.
++pub(crate) fn patch_chart_part(xml: &[u8], c: &Chart) -> Option<Vec<u8>> {
++    let mut root = craft_drawingml::xmlx::parse(xml).ok()?;
++    if !root.is(Local("chartSpace")) {
++        return None;
++    }
++    let pa = root.child_mut(Local("chart"))?.child_mut(Local("plotArea"))?;
++    let ax_at = pa.child(Local("scatterChart")).and_then(|g| x_axis_index(pa, g));
++    let mut changed = false;
++    let mut series = c.series.iter();
++    for g in pa.elements_mut() {
++        let scatter = g.is(Local("scatterChart"));
++        if scatter {
++            let want = c.scatter_style.as_str();
++            let name = qn(g, "scatterStyle");
++            match g.child_mut(Local("scatterStyle")) {
++                Some(st) => {
++                    if st.attr_local("val") != Some(want) {
++                        st.set_attr("val", want);
++                        changed = true;
++                    }
++                }
++                None => {
++                    g.children.insert(0, Node::El(El::new(name).with_attr("val", want)));
++                    changed = true;
++                }
++            }
++        }
++        for ser in g.elements_mut().filter(|e| e.is(Local("ser"))) {
++            let Some(s) = series.next() else { break };
++            if scatter {
++                changed |= set_marker_size(ser, s.marker_size);
++            }
++        }
++    }
++    if let Some(Node::El(ax)) = ax_at.and_then(|i| pa.children.get_mut(i)) {
++        changed |= patch_axis(ax, c);
++    }
++    if !changed {
++        return None;
++    }
++    let mut w = craft_xml::Writer::document();
++    w.raw(&root.to_xml());
++    Some(w.into_bytes())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const NS: &str = r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart""#;
++
++    /// New axis children land where the schema's sequence puts them: `c:max` before `c:min`
++    /// inside `c:scaling`, `c:majorUnit` after `c:crossBetween`, `c:numFmt` before the tick
++    /// marks. PowerPoint repairs a part that orders them otherwise.
++    #[test]
++    fn patched_axis_children_keep_the_schemas_order() {
++        let xml = format!(
++            r#"<c:chartSpace {NS}><c:chart><c:plotArea><c:scatterChart><c:scatterStyle val="lineMarker"/><c:axId val="1"/><c:axId val="2"/></c:scatterChart><c:valAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:majorTickMark val="out"/><c:crossAx val="2"/><c:crossBetween val="midCat"/></c:valAx><c:valAx><c:axId val="2"/><c:axPos val="l"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#
++        );
++        let c = Chart {
++            kind: ChartType::Scatter,
++            x_min: Some(250.0),
++            x_max: Some(550.0),
++            x_major: Some(50.0),
++            x_format: Some("0.0".into()),
++            ..Default::default()
++        };
++        let out = String::from_utf8(patch_chart_part(xml.as_bytes(), &c).expect("patched")).expect("utf8");
++        let at = |s: &str| out.find(s).unwrap_or_else(|| panic!("{s} in {out}"));
++        assert!(at(r#"<c:orientation val="minMax"/>"#) < at(r#"<c:max val="550"/>"#) && at(r#"<c:max val="550"/>"#) < at(r#"<c:min val="250"/>"#));
++        assert!(at(r#"<c:crossBetween val="midCat"/>"#) < at(r#"<c:majorUnit val="50"/>"#));
++        assert!(at(r#"<c:axPos val="b"/>"#) < at(r#"<c:numFmt formatCode="0.0" sourceLinked="0"/>"#) && at("<c:numFmt") < at("<c:majorTickMark"));
++        assert!(out.contains(r#"<c:scatterStyle val="marker"/>"#), "the model's style replaces the writer's: {out}");
++        // The vertical axis is left alone.
++        assert_eq!(out.matches("<c:min ").count(), 1);
++        // A part that already says so is kept as it was.
++        assert!(patch_chart_part(out.as_bytes(), &c).is_none());
++    }
++}
+diff --git a/crates/pptx/src/convert.rs b/crates/pptx/src/convert.rs
+index 223c7905..c7f6545c 100644
+--- a/crates/pptx/src/convert.rs
++++ b/crates/pptx/src/convert.rs
+@@ -1210,6 +1210,7 @@ fn series_from(s: cd_chart::Series) -> dm_chart::Series {
+         data_labels: s.data_labels,
+         smooth: s.smooth,
+         marker: s.marker,
++        marker_size: None,
+         kind: s.kind.map(chart_type_from),
+         secondary_axis: s.secondary_axis,
+         number_format: s.number_format,
+@@ -1436,6 +1437,11 @@ fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
+         y2_major: c.y2_major,
+         y2_format: c.y2_format,
+         y2_hidden: c.y2_hidden,
++        scatter_style: Default::default(),
++        x_min: None,
++        x_max: None,
++        x_major: None,
++        x_format: None,
+         lang: c.lang,
+         subtotals: c.subtotals,
+         category_levels: c.category_levels,
+@@ -1447,10 +1453,11 @@ fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
+         verbatim: c.verbatim,
+         kept: chart_kept_from(c.kept),
+     };
+-    if let Some(raw) = &out.raw {
+-        apply_series_dlbls_delete(raw, out.series.iter_mut().map(|s| &mut s.data_labels));
+-        out.chart_line = read_chart_line(raw);
+-        crate::chart_labels::apply_pie_labels(raw, &mut out.series);
++    if let Some(raw) = out.raw.clone() {
++        apply_series_dlbls_delete(&raw, out.series.iter_mut().map(|s| &mut s.data_labels));
++        out.chart_line = read_chart_line(&raw);
++        crate::chart_labels::apply_pie_labels(&raw, &mut out.series);
++        crate::chart_scatter::apply_scatter(&raw, &mut out);
+     }
+     out
+ }
+diff --git a/crates/pptx/src/lib.rs b/crates/pptx/src/lib.rs
+index 00979ae3..d6e4d11e 100644
+--- a/crates/pptx/src/lib.rs
++++ b/crates/pptx/src/lib.rs
+@@ -10,6 +10,7 @@
+ mod audio;
+ mod cfb;
+ mod chart_labels;
++mod chart_scatter;
+ mod convert;
+ mod xml;
+ 
+@@ -1065,13 +1066,13 @@ fn patch_large_geom_adjs(xml_bytes: &[u8], adjs: &[(u32, &[f64])]) -> Vec<u8> {
+     xml.into_bytes()
+ }
+ 
+-/// The pie charts whose data labels the shared chart writer does not write (#1366), by the
++/// The charts whose pie labels (#1366) or scatter settings (#2829) the shared chart writer does not write, by the
+ /// `cNvPr` id their graphic frame gets.
+-fn collect_pie_label_charts(shapes: &[Shape]) -> Vec<(u32, &deckcraft_model::chart::Chart)> {
++fn collect_patched_charts(shapes: &[Shape]) -> Vec<(u32, &deckcraft_model::chart::Chart)> {
+     let mut out = Vec::new();
+     assign_spids(shapes, |spid, s| {
+         if let ShapeKind::Chart(c) = &s.kind
+-            && chart_labels::needs_patch(c)
++            && (chart_labels::needs_patch(c) || chart_scatter::needs_patch(c))
+         {
+             out.push((spid, c.as_ref()));
+         }
+@@ -1117,7 +1118,7 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
+     let slide_media: Vec<Vec<(u32, &deckcraft_model::MediaClip)>> = p.slides.iter().map(|s| collect_export_media(&s.shapes)).collect();
+     let slide_grp_pics: Vec<std::collections::HashSet<u32>> = p.slides.iter().map(|s| collect_grp_fill_pic_spids(&s.shapes)).collect();
+     let slide_adjs: Vec<Vec<(u32, &[f64])>> = p.slides.iter().map(|s| collect_large_geom_adjs(&s.shapes)).collect();
+-    let slide_charts: Vec<Vec<(u32, &deckcraft_model::chart::Chart)>> = p.slides.iter().map(|s| collect_pie_label_charts(&s.shapes)).collect();
++    let slide_charts: Vec<Vec<(u32, &deckcraft_model::chart::Chart)>> = p.slides.iter().map(|s| collect_patched_charts(&s.shapes)).collect();
+     if slide_media.iter().all(Vec::is_empty)
+         && slide_grp_pics.iter().all(std::collections::HashSet::is_empty)
+         && slide_adjs.iter().all(Vec::is_empty)
+@@ -1150,8 +1151,10 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
+                     && let Ok(slide_el) = craft_drawingml::xmlx::parse(sb)
+                 {
+                     for (part, ci) in chart_parts_of(&slide_el, &pkg.rels(target), charts) {
+-                        if let Some(xml) = pkg.get(&part)
+-                            && let Some(patched) = chart_labels::patch_chart_part(xml, charts[ci].1)
++                        if let Some((_, chart)) = charts.get(ci)
++                            && let Some(xml) = pkg.get(&part)
++                            && let Some(patched) =
++                                chart_labels::patch_chart_part(xml, chart).or_else(|| chart_scatter::patch_chart_part(xml, chart))
+                         {
+                             patches.insert(part, patched);
+                         }
+diff --git a/crates/pptx/tests/scatter_lines.rs b/crates/pptx/tests/scatter_lines.rs
+new file mode 100644
+index 00000000..cd16905d
+--- /dev/null
++++ b/crates/pptx/tests/scatter_lines.rs
+@@ -0,0 +1,169 @@
++//! Scatter charts drawn as lines (#2829): `c:scatterStyle`, each series' `c:marker` (a `none`
++//! symbol, its `c:size`) and the horizontal value axis' bounds, major unit and number format are
++//! read from the chart part and survive a save and load.
++
++use std::io::{Cursor, Read, Write};
++use std::sync::Arc;
++
++use deckcraft_geom::Xfrm;
++use deckcraft_model::chart::{Chart, ChartType, ScatterStyle};
++use deckcraft_model::style::{ColorRef, Fill, Line};
++use deckcraft_model::{LayoutType, Presentation, Shape, ShapeId, ShapeKind, defaults};
++
++/// A one-slide deck holding `chart`, saved as a `.pptx`.
++fn deck_pptx(chart: Chart) -> Vec<u8> {
++    let mut p = defaults::new_presentation(None);
++    p.slides.clear();
++    let layout = defaults::layout_of_kind(&p, LayoutType::Blank).unwrap_or_default();
++    let mut slide = defaults::new_slide(&mut p, layout).expect("slide");
++    let mut shape = Shape {
++        id: ShapeId(p.alloc_id().expect("id")),
++        name: "Scatter".into(),
++        xfrm: Some(Xfrm::new(40.0, 40.0, 400.0, 300.0)),
++        ..Default::default()
++    };
++    shape.kind = ShapeKind::Chart(Box::new(chart));
++    slide.shapes.push(shape);
++    p.slides.push(Arc::new(slide));
++    deckcraft_pptx::export(&p).expect("export")
++}
++
++/// The sample scatter (three series, x 1…4) as DeckCraft saves it: markers only.
++fn scatter_pptx() -> Vec<u8> {
++    deck_pptx(Chart::sample(ChartType::Scatter))
++}
++
++/// Rewrite the chart part's XML through `f` and re-import the deck.
++fn reimport(bytes: &[u8], f: impl Fn(&str) -> String) -> Presentation {
++    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
++    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
++    let opts = zip::write::SimpleFileOptions::default();
++    for i in 0..zip.len() {
++        let mut entry = zip.by_index(i).expect("entry");
++        let name = entry.name().to_string();
++        let mut data = vec![];
++        entry.read_to_end(&mut data).expect("read");
++        if name.starts_with("ppt/charts/chart") && name.ends_with(".xml") && !name.contains("_rels") {
++            let xml = String::from_utf8(data).expect("chart xml");
++            data = f(&xml).into_bytes();
++        }
++        out.start_file(&name, opts).expect("start");
++        out.write_all(&data).expect("write");
++    }
++    let patched = out.finish().expect("finish").into_inner();
++    deckcraft_pptx::import(&patched).expect("import")
++}
++
++fn chart_of(p: &Presentation) -> &Chart {
++    let s = p.slides.first().expect("slide");
++    for sh in &s.shapes {
++        if let ShapeKind::Chart(c) = &sh.kind {
++            return c;
++        }
++    }
++    panic!("no chart in the deck");
++}
++
++/// Replace the `n`th occurrence of `from` in `s`.
++fn replace_nth(s: &str, from: &str, to: &str, n: usize) -> String {
++    let mut at = 0;
++    for _ in 0..n {
++        at = s[at..].find(from).map(|i| at + i + from.len()).unwrap_or_else(|| panic!("{from} #{n} in {s}"));
++    }
++    let i = s[at..].find(from).map(|i| at + i).unwrap_or_else(|| panic!("{from} #{n} in {s}"));
++    format!("{}{to}{}", &s[..i], &s[i + from.len()..])
++}
++
++/// The issue's chart: `lineMarker` with every series' own line and `symbol none`, one series
++/// with a sized square, and the horizontal value axis fixed to 1.5…3.5 by 0.5 in `0.0`.
++#[test]
++fn scatter_style_markers_and_x_axis_are_read() {
++    let p = reimport(&scatter_pptx(), |xml| {
++        // A series' name is the `c:tx` right before its `c:xVal` (the title has one too); each
++        // patched series no longer matches, so the next untouched one is always the first.
++        let own = |colour: &str, marker: &str| {
++            format!(
++                r#"</c:tx><c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="{colour}"/></a:solidFill></a:ln></c:spPr><c:marker>{marker}</c:marker><c:xVal>"#
++            )
++        };
++        let xml = replace_nth(xml, "</c:tx><c:xVal>", &own("00FFFF", r#"<c:symbol val="none"/>"#), 0);
++        let xml = replace_nth(&xml, "</c:tx><c:xVal>", &own("6600FF", r#"<c:symbol val="square"/><c:size val="9"/>"#), 0);
++        let xml = replace_nth(&xml, "</c:tx><c:xVal>", &own("FF0000", r#"<c:symbol val="none"/>"#), 0);
++        assert!(xml.contains(r#"<c:scatterStyle val="marker"/>"#), "the sample saves as markers only: {xml}");
++        let xml = xml.replace(r#"<c:scatterStyle val="marker"/>"#, r#"<c:scatterStyle val="lineMarker"/>"#);
++        // The horizontal axis is the first value axis the writer puts out (axId 50001).
++        let xml = replace_nth(
++            &xml,
++            r#"<c:scaling><c:orientation val="minMax"/></c:scaling>"#,
++            r#"<c:scaling><c:orientation val="minMax"/><c:max val="3.5"/><c:min val="1.5"/></c:scaling>"#,
++            0,
++        );
++        let xml = replace_nth(&xml, r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#, r#"<c:numFmt formatCode="0.0" sourceLinked="0"/>"#, 0);
++        replace_nth(&xml, "</c:valAx>", r#"<c:majorUnit val="0.5"/></c:valAx>"#, 0)
++    });
++    let c = chart_of(&p);
++    assert_eq!(c.scatter_style, ScatterStyle::LineMarker);
++    assert_eq!(c.series[0].marker.as_deref(), Some("none"), "a `none` symbol is kept apart from no symbol");
++    assert_eq!(c.series[0].marker_size, None);
++    assert_eq!((c.series[1].marker.as_deref(), c.series[1].marker_size), (Some("square"), Some(9.0)));
++    assert_eq!(c.series[2].marker.as_deref(), Some("none"));
++    assert!(matches!(c.series[0].line.as_ref().and_then(|l| l.fill.as_ref()), Some(Fill::Solid { .. })), "the series' own line is read");
++    assert!(c.scatter_series_line(&c.series[0]) && !c.scatter_series_markers(&c.series[0]), "lines, no markers");
++    assert!(c.scatter_series_markers(&c.series[1]));
++    assert_eq!((c.x_min, c.x_max, c.x_major), (Some(1.5), Some(3.5), Some(0.5)));
++    assert_eq!(c.x_format.as_deref(), Some("0.0"));
++    assert_eq!((c.y_min, c.y_max), (None, None), "the vertical axis keeps its automatic bounds");
++}
++
++/// Without a `c:scatterStyle` the schema's default, `lineMarker`, applies; a series without a
++/// `c:marker` gets the automatic one; bounds on the vertical axis are not the x axis'.
++#[test]
++fn a_missing_scatter_style_means_line_marker_and_y_bounds_stay_on_y() {
++    let p = reimport(&scatter_pptx(), |xml| {
++        let xml = xml.replace(r#"<c:scatterStyle val="marker"/>"#, "");
++        // The second value axis (axId 50002) is the vertical one.
++        replace_nth(
++            &xml,
++            r#"<c:scaling><c:orientation val="minMax"/></c:scaling>"#,
++            r#"<c:scaling><c:orientation val="minMax"/><c:max val="9"/><c:min val="1"/></c:scaling>"#,
++            1,
++        )
++    });
++    let c = chart_of(&p);
++    assert_eq!(c.scatter_style, ScatterStyle::LineMarker);
++    for s in &c.series {
++        assert_eq!((s.marker.as_deref(), s.marker_size), (None, None));
++        assert!(c.scatter_series_line(s) && c.scatter_series_markers(s));
++    }
++    assert_eq!((c.x_min, c.x_max), (None, None));
++    assert_eq!((c.y_min, c.y_max), (Some(1.0), Some(9.0)));
++}
++
++/// The style, markers and x axis survive a save and load, and a second save of the unchanged
++/// chart (which keeps the part as it was read).
++#[test]
++fn scatter_settings_round_trip() {
++    let mut chart = Chart::sample(ChartType::Scatter);
++    chart.scatter_style = ScatterStyle::SmoothMarker;
++    chart.series[0].marker = Some("none".into());
++    chart.series[0].line = Some(Line::solid(ColorRef::rgb(deckcraft_color::Rgba::rgb(0, 255, 255)), 2.25));
++    chart.series[1].marker = Some("circle".into());
++    chart.series[1].marker_size = Some(9.0);
++    chart.series[2].line = Some(Line { fill: Some(Fill::None), ..Default::default() });
++    chart.x_min = Some(0.5);
++    chart.x_max = Some(4.5);
++    chart.x_major = Some(0.5);
++    chart.x_format = Some("0.0".into());
++    let same = |c: &Chart| {
++        assert_eq!(c.scatter_style, ScatterStyle::SmoothMarker);
++        assert_eq!((c.series[0].marker.as_deref(), c.series[0].marker_size), (Some("none"), None));
++        assert_eq!((c.series[1].marker.as_deref(), c.series[1].marker_size), (Some("circle"), Some(9.0)));
++        assert!(c.scatter_series_line(&c.series[0]) && !c.scatter_series_line(&c.series[2]), "the series' own lines survive");
++        assert_eq!((c.x_min, c.x_max, c.x_major), (Some(0.5), Some(4.5), Some(0.5)));
++        assert_eq!(c.x_format.as_deref(), Some("0.0"));
++    };
++    let once = deckcraft_pptx::import(&deck_pptx(chart)).expect("import");
++    same(chart_of(&once));
++    let twice = deckcraft_pptx::import(&deckcraft_pptx::export(&once).expect("export")).expect("import");
++    same(chart_of(&twice));
++}
+diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
+index a6dbd530..538d6e01 100644
+--- a/crates/render/src/chart.rs
++++ b/crates/render/src/chart.rs
+@@ -245,15 +245,48 @@ fn fmt_num(v: f64) -> String {
+     if (v - v.round()).abs() < 1e-9 { format!("{}", v.round() as i64) } else { format!("{v:.1}") }
+ }
+ 
+-/// A scatter or bubble chart's value x axis (min, max, major unit): one scale over every series'
+-/// x values, from zero when they're all positive. `None` for other charts and when there are no x values.
++/// A scatter or bubble chart's value x axis (min, max, major unit): the bounds and unit the
++/// chart fixes (`x_min`, `x_max`, `x_major`), else one scale over every series' x values, from
++/// zero when they're all positive. `None` for other charts and when there are no x values.
+ fn value_x_scale(c: &Chart, max_intervals: usize) -> Option<(f64, f64, f64)> {
+     if c.series.is_empty() || !c.series.iter().all(|s| matches!(c.series_kind(s), ChartType::Scatter | ChartType::Bubble)) {
+         return None;
+     }
+     let xs = c.series.iter().flat_map(|s| s.x_values.iter().flatten().copied()).filter(|v| v.is_finite());
+     let (lo, hi) = xs.fold(None, |r: Option<(f64, f64)>, v| Some(r.map_or((v, v), |(a, b)| (a.min(v), b.max(v)))))?;
+-    Some(axis_scale(lo.min(0.0), hi, None, None, None, max_intervals, false))
++    // An automatic minimum starts at zero; a fixed one is what the file says.
++    let lo = if c.x_min.is_some() { lo } else { lo.min(0.0) };
++    Some(axis_scale(lo, hi, c.x_min, c.x_max, c.x_major, max_intervals, false))
++}
++
++/// The parts of `path` inside `r`, as straight runs (curves are flattened first): what a scatter
++/// series shows of its line when the axes cut it off.
++fn clip_path(path: &BezPath, r: Rect) -> BezPath {
++    let mut out = BezPath::new();
++    let mut cur: Option<Point> = None;
++    let mut end: Option<Point> = None;
++    kurbo::flatten(path.elements().iter().copied(), 0.25, |el| match el {
++        kurbo::PathEl::MoveTo(p) => {
++            cur = Some(p);
++            end = None;
++        }
++        kurbo::PathEl::LineTo(p) => {
++            if let Some((a, b)) = cur.and_then(|a| clip_seg(a, p, r)) {
++                if end.is_some_and(|e| (e.x - a.x).abs() < 0.6 && (e.y - a.y).abs() < 0.6) {
++                    out.line_to(b);
++                } else {
++                    out.move_to(a);
++                    out.line_to(b);
++                }
++                end = Some(b);
++            } else {
++                end = None;
++            }
++            cur = Some(p);
++        }
++        _ => {}
++    });
++    out
+ }
+ 
+ /// Where the legend goes for `c:legendPos`, and the plot area left over.
+@@ -476,6 +509,11 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+         let v = to_e(v).max(min).min(max);
+         if horiz { plot.x0 + (v - min) / span * plot.width() } else { plot.y1 - (v - min) / span * plot.height() }
+     };
++    // The same, past the limits: a scatter line is clipped at the plot's edge, not bent along it.
++    let to_v_free = |v: f64| {
++        let v = to_e(v);
++        if horiz { plot.x0 + (v - min) / span * plot.width() } else { plot.y1 - (v - min) / span * plot.height() }
++    };
+     // A series' value as a position on its own axis.
+     let to_axis = |sec: bool, v: f64| match (sec, second) {
+         (true, Some((min2, max2, _))) => plot.y1 - (v.max(min2).min(max2) - min2) / positive_span(max2 - min2) * plot.height(),
+@@ -568,6 +606,7 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+             slot: &slot,
+             to_x: &to_x,
+             to_axis: &to_axis,
++            to_v_free: &to_v_free,
+             zero,
+             base,
+             text_color: text_col,
+@@ -876,7 +915,7 @@ fn draw_category_labels(ctx: &mut RenderContext, draw: &CategoryLabelDrawing<'_,
+                 ctx,
+                 rctx,
+                 m,
+-                &fmt_num(v),
++                &c.x_axis_label(v).unwrap_or_else(|| fmt_num(v)),
+                 Rect::new(pos - 30.0, plot.y1 + 3.0, pos + 30.0, plot.y1 + base * 1.6),
+                 LabelStyle { size: base, align: Align::Center, anchor: Anchor::Top, col: text_col, bold: false },
+             );
+@@ -977,6 +1016,8 @@ struct LineDrawing<'a, 'ctx> {
+     slot: &'a dyn Fn(usize) -> f64,
+     to_x: &'a dyn Fn(f64) -> Option<f64>,
+     to_axis: &'a dyn Fn(bool, f64) -> f64,
++    /// A primary-axis value's position without the clamp to the axis limits.
++    to_v_free: &'a dyn Fn(f64) -> f64,
+     zero: f64,
+     base: f64,
+     text_color: Rgba,
+@@ -1038,12 +1079,37 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+             if let Some((lo, hi)) = s.error_bars.as_ref().and_then(|e| series_stats.as_ref().and_then(|st| e.range_in(st, i, v))) {
+                 err_marks.push((x, to_axis(sec, lo), to_axis(sec, hi), base * 0.4, s.error_bars.as_ref().is_some_and(|e| e.end_cap)));
+             }
+-            pts.push(Point::new(x, to_axis(sec, v)));
++            // A scatter point keeps its true place, so its line can be cut at the plot's edge.
++            let y = if kind == ChartType::Scatter && !sec { (draw.to_v_free)(v) } else { to_axis(sec, v) };
++            pts.push(Point::new(x, y));
+             values.push(own);
+         }
+         if pts.is_empty() {
+             continue;
+         }
++        if kind == ChartType::Scatter {
++            // Lines as the chart's `c:scatterStyle` says, unless the series' own line is off;
++            // markers only when the style has them and the series' symbol isn't `none`. Both
++            // stop at the plot's edge: the x axis' bounds (#2829) and the y axis' cut them off.
++            ctx.set_transform(m);
++            if c.scatter_series_line(s) && pts.len() > 1 {
++                let p = if c.scatter_series_smooth(s) && pts.len() > 2 { smooth_path(&pts) } else { polyline(&pts) };
++                let lw = s.line.as_ref().and_then(|l| l.width).filter(|w| w.is_finite() && *w > 0.0).unwrap_or(2.25).clamp(0.25, 20.0);
++                ctx.set_paint(color(col, 1.0));
++                ctx.set_stroke(kurbo::Stroke::new(lw).with_join(kurbo::Join::Round).with_caps(kurbo::Cap::Round));
++                ctx.stroke_path(&clip_path(&p, plot));
++            }
++            if c.scatter_series_markers(s) {
++                let r = s.marker_size.filter(|v| v.is_finite()).unwrap_or(5.0).clamp(2.0, 72.0) / 2.0;
++                ctx.set_paint(color(col, 1.0));
++                // On the axes' bounds counts as inside: a point at the axis maximum keeps its marker.
++                let inside = |q: &Point| q.x >= plot.x0 - 1e-6 && q.x <= plot.x1 + 1e-6 && q.y >= plot.y0 - 1e-6 && q.y <= plot.y1 + 1e-6;
++                for q in pts.iter().filter(|q| inside(q)) {
++                    ctx.fill_path(&kurbo::Circle::new(*q, r).to_path(0.1));
++                }
++            }
++            continue;
++        }
+         let p = if s.smooth && !area_kind && pts.len() > 2 { smooth_path(&pts) } else { polyline(&pts) };
+         ctx.set_transform(m);
+         if area_kind {
+@@ -1055,13 +1121,13 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+             }
+             ctx.set_paint(color(col, 0.85));
+             ctx.fill_path(&a);
+-        } else if kind != ChartType::Scatter {
++        } else {
+             let lw = s.line.as_ref().and_then(|l| l.width).filter(|w| w.is_finite() && *w > 0.0).unwrap_or(2.25).clamp(0.25, 20.0);
+             ctx.set_paint(color(col, 1.0));
+             ctx.set_stroke(kurbo::Stroke::new(lw).with_join(kurbo::Join::Round).with_caps(kurbo::Cap::Round));
+             ctx.stroke_path(&p);
+         }
+-        if matches!(kind, ChartType::LineMarkers | ChartType::Scatter | ChartType::Bubble) {
++        if matches!(kind, ChartType::LineMarkers | ChartType::Bubble) {
+             ctx.set_paint(color(col, 1.0));
+             for q in &pts {
+                 ctx.fill_path(&kurbo::Circle::new(*q, 3.5).to_path(0.1));
+@@ -1694,6 +1760,24 @@ mod tests {
+         assert_eq!(value_x_scale(&Chart::sample(ChartType::Column), 8), None);
+     }
+ 
++    /// #2829: the horizontal value axis keeps the bounds and major unit the file fixes, and a
++    /// fixed minimum alone stops the scale from starting at zero.
++    #[test]
++    fn scatter_x_scale_honours_the_axis_bounds() {
++        let mut c = Chart::sample(ChartType::Scatter);
++        for s in &mut c.series {
++            s.x_values = (2..=7).map(|x| Some(x as f64 * 100.0)).collect();
++        }
++        c.x_min = Some(250.0);
++        c.x_max = Some(550.0);
++        c.x_major = Some(50.0);
++        assert_eq!(value_x_scale(&c, 8), Some((250.0, 550.0, 50.0)));
++        c.x_max = None;
++        c.x_major = None;
++        let (lo, hi, _) = value_x_scale(&c, 8).expect("scale");
++        assert!(lo == 250.0 && hi >= 700.0, "{lo} {hi}");
++    }
++
+     #[test]
+     fn right_legend_is_a_centred_column_and_narrows_the_plot() {
+         let (o, plot) = legend_layout("r", (60.0, 100.0), AREA, 10.0, false);
+diff --git a/crates/render/src/tests.rs b/crates/render/src/tests.rs
+index d50a0fc7..09e2c336 100644
+--- a/crates/render/src/tests.rs
++++ b/crates/render/src/tests.rs
+@@ -3,8 +3,8 @@ use super::{
+     crop_dest, dpi_for_scale, gif_frame, image_dpi, images, morph_path, morph_text, needs_filters, parse_path, pasteboard_region, place_slide,
+     place_slide_with, render_blend, render_shapes, render_slide, render_slide_drawn, slide_extent, text_transform,
+ };
+-use deckcraft_model::chart::{ChartType, Trendline, TrendlineType};
+-use deckcraft_model::style::ColorRef;
++use deckcraft_model::chart::{ChartType, ScatterStyle, Trendline, TrendlineType};
++use deckcraft_model::style::{ColorRef, Line};
+ use deckcraft_model::text::TextBody;
+ use deckcraft_model::{Chart, Geom, PhType, Placeholder, Presentation, Shape, ShapeId, ShapeKind, ShapeStyle, Table, Xfrm};
+ 
+@@ -4041,3 +4041,109 @@ fn chart_outer_border_strokes_inside_frame_and_respects_no_fill() {
+     let img = render_slide(&deck_with(vec![sh]), 0, &RenderOpts { scale: 1.0, ..Default::default() });
+     assert_eq!(img.pixel(42, 140), [255, 255, 255, 255], "noFill border must not draw");
+ }
++
++/// A one-series scatter in a 400 × 300 frame with no title, legend or gridlines: four points
++/// at x 1…4, all at y 2 (a level line), the series red in fill and line (`line_off`: its line
++/// is `a:noFill`), so every red pixel is the series' own ink.
++struct ScatterInk {
++    style: ScatterStyle,
++    marker: Option<&'static str>,
++    marker_size: Option<f64>,
++    line_off: bool,
++    x_bounds: Option<(f64, f64)>,
++    y_bounds: Option<(f64, f64)>,
++}
++
++fn scatter_ink(s: ScatterInk) -> Image {
++    let red = ColorRef::rgb(deckcraft_color::Rgba::rgb(255, 0, 0));
++    let mut c = Chart::sample(ChartType::Scatter);
++    c.title = None;
++    c.legend = None;
++    c.gridlines = false;
++    c.scatter_style = s.style;
++    (c.x_min, c.x_max) = s.x_bounds.map_or((None, None), |(a, b)| (Some(a), Some(b)));
++    (c.y_min, c.y_max) = s.y_bounds.map_or((None, None), |(a, b)| (Some(a), Some(b)));
++    c.series.truncate(1);
++    let ser = &mut c.series[0];
++    ser.values = vec![Some(2.0); 4];
++    ser.x_values = (1..=4).map(|x| Some(x as f64)).collect();
++    ser.fill = Some(Fill::solid(red.clone()));
++    ser.line = Some(if s.line_off { Line { fill: Some(Fill::None), ..Default::default() } } else { Line::solid(red, 2.25) });
++    ser.marker = s.marker.map(String::from);
++    ser.marker_size = s.marker_size;
++    let sh = Shape { id: ShapeId(640), xfrm: Some(Xfrm::new(0.0, 0.0, 400.0, 300.0)), kind: ShapeKind::Chart(Box::new(c)), ..Default::default() };
++    render_slide(&deck_with(vec![sh]), 0, &RenderOpts { scale: 1.0, ..Default::default() })
++}
++
++/// The columns with red ink: (x, top row, bottom row).
++fn red_columns(img: &Image) -> Vec<(u32, u32, u32)> {
++    let is_red = |p: [u8; 4]| p[0] > 200 && p[1] < 60 && p[2] < 60;
++    (0..img.width)
++        .filter_map(|x| {
++            let rows: Vec<u32> = (0..img.height).filter(|y| is_red(img.pixel(x, *y))).collect();
++            Some((x, *rows.first()?, *rows.last()?))
++        })
++        .collect()
++}
++
++/// Separate stretches of inked columns (a gap of three or more columns ends one).
++fn column_runs(cols: &[(u32, u32, u32)]) -> usize {
++    let mut runs = 0;
++    let mut last: Option<u32> = None;
++    for &(x, _, _) in cols {
++        if last.is_none_or(|l| x >= l + 3) {
++            runs += 1;
++        }
++        last = Some(x);
++    }
++    runs
++}
++
++/// The most red rows one column holds: a line's width, or a marker's height.
++fn max_thickness(cols: &[(u32, u32, u32)]) -> u32 {
++    cols.iter().map(|&(_, t, b)| b - t + 1).max().unwrap_or(0)
++}
++
++/// #2829: a `lineMarker` scatter whose series says `symbol none` draws one continuous line and
++/// no markers; the automatic marker adds a blob at each point; `marker` draws the four points
++/// and no line; `line` draws no markers even when a symbol is given; a series with `a:noFill`
++/// on its line draws no line whatever the style; `none` draws nothing.
++#[test]
++fn scatter_style_decides_lines_and_markers() {
++    let ink = |style, marker, line_off| {
++        red_columns(&scatter_ink(ScatterInk { style, marker, marker_size: Some(12.0), line_off, x_bounds: None, y_bounds: None }))
++    };
++    let line_only = ink(ScatterStyle::LineMarker, Some("none"), false);
++    assert_eq!(column_runs(&line_only), 1, "one continuous line");
++    assert!(max_thickness(&line_only) <= 5, "no markers on it: {}", max_thickness(&line_only));
++    let with_markers = ink(ScatterStyle::LineMarker, None, false);
++    assert_eq!(column_runs(&with_markers), 1);
++    assert!(max_thickness(&with_markers) >= 10, "the automatic marker is drawn: {}", max_thickness(&with_markers));
++    let markers_only = ink(ScatterStyle::Marker, None, false);
++    assert_eq!(column_runs(&markers_only), 4, "four points, no line between them");
++    let line_style = ink(ScatterStyle::Line, Some("circle"), false);
++    assert_eq!(column_runs(&line_style), 1);
++    assert!(max_thickness(&line_style) <= 5, "`line` has no markers: {}", max_thickness(&line_style));
++    let no_line = ink(ScatterStyle::LineMarker, None, true);
++    assert_eq!(column_runs(&no_line), 4, "a `noFill` line is not drawn");
++    assert!(ink(ScatterStyle::None, Some("circle"), false).is_empty(), "`none` draws nothing");
++}
++
++/// #2829: the x axis' fixed bounds set the scale (the line of a series running 1…4 fills the
++/// plot's width when the axis is 1.5…3.5, where the automatic 0…4 axis leaves room), and what
++/// lies beyond them is cut off: the two outer points go, and a line whose y is below the
++/// y axis' fixed minimum is not pinned to the plot's edge but gone.
++#[test]
++fn scatter_x_axis_bounds_scale_and_clip() {
++    let ink = |style, x_bounds, y_bounds| {
++        red_columns(&scatter_ink(ScatterInk { style, marker: None, marker_size: Some(12.0), line_off: false, x_bounds, y_bounds }))
++    };
++    let auto = ink(ScatterStyle::Line, None, None);
++    let fixed = ink(ScatterStyle::Line, Some((1.5, 3.5)), None);
++    let span = |cols: &[(u32, u32, u32)]| cols.last().map_or(0, |l| l.0) - cols.first().map_or(0, |f| f.0);
++    assert!(fixed.first().map_or(0, |f| f.0) < auto.first().map_or(0, |f| f.0), "the line reaches the left edge of the plot");
++    assert!(span(&fixed) > span(&auto), "and spans more of it: {} vs {}", span(&fixed), span(&auto));
++    let clipped = ink(ScatterStyle::Marker, Some((1.5, 3.5)), None);
++    assert_eq!(column_runs(&clipped), 2, "the points at x 1 and 4 are beyond the bounds");
++    assert!(ink(ScatterStyle::Line, None, Some((3.0, 5.0))).is_empty(), "a line below the y axis' minimum is not drawn");
++}

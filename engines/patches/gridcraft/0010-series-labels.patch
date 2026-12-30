@@ -1,0 +1,971 @@
+diff --git a/crates/chart/src/lib.rs b/crates/chart/src/lib.rs
+index d78e6b56..49ed4cdc 100644
+--- a/crates/chart/src/lib.rs
++++ b/crates/chart/src/lib.rs
+@@ -170,6 +170,9 @@ pub struct SeriesData {
+     pub trendlines: Vec<TrendlineData>,
+     /// Number format code of the source values ("General" by default).
+     pub number_format: String,
++    /// The series' own data labels; `None` follows the chart's.
++    #[serde(default)]
++    pub labels: Option<gridcraft_model::SeriesLabels>,
+ }
+ 
+ /// A trendline to draw: the model settings with the line colour resolved against the theme.
+@@ -192,6 +195,7 @@ impl Default for SeriesData {
+             smooth: false,
+             trendlines: vec![],
+             number_format: "General".into(),
++            labels: None,
+         }
+     }
+ }
+diff --git a/crates/chart/src/render.rs b/crates/chart/src/render.rs
+index 7358cdac..5d284487 100644
+--- a/crates/chart/src/render.rs
++++ b/crates/chart/src/render.rs
+@@ -160,6 +160,7 @@ pub(crate) fn sanitize(d: &ChartData) -> ChartData {
+                 smooth: s.smooth,
+                 trendlines: s.trendlines.iter().take(MAX_TRENDLINES).cloned().collect(),
+                 number_format: s.number_format.clone(),
++                labels: s.labels,
+             })
+             .collect(),
+     }
+diff --git a/crates/chart/src/render/cartesian.rs b/crates/chart/src/render/cartesian.rs
+index 4d59ba0a..4b6b6c90 100644
+--- a/crates/chart/src/render/cartesian.rs
++++ b/crates/chart/src/render/cartesian.rs
+@@ -1,10 +1,12 @@
+ use super::frame::{Bx, CatAxis, Labels, ValAxis, frame, on, value_range};
++use super::legend::cat_label;
+ use super::lines::{decimate_area, draw_markers, draw_runs};
+ use super::trend::{draw_trend_labels, draw_trendlines, max_backward, max_forward, max_forward_slots, supports_trendline};
+ use super::{
+     Chart, ChartData, ChartKind, Ctx, Fmt, HAlign, LABEL_SIZE, MAX_LABELS, MAX_LINE_PTS, MAX_MARKERS, MAX_POINTS, MIN_BAR_PX, Prim, Rgba, Scale,
+     SeriesData, TEXT, VAlign, WHITE, clean, nice_scale,
+ };
++use gridcraft_model::{LabelPosition, SeriesLabels};
+ 
+ // ---------------------------------------------------------------- cartesian (column/bar/line/area/combo)
+ 
+@@ -357,7 +359,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+ 
+     let (slot_of, nslots) = column_slots(&fams, &sec);
+     let bw = cw / (nslots + 1.5);
+-    let labels_on = chart.data_labels && ncat <= MAX_LABELS;
++    let labels_on = ncat <= MAX_LABELS;
+     // Area labels wait until every area is filled, so a later (stacked) area can't paint over them.
+     let mut area_labels = Vec::new();
+ 
+@@ -379,6 +381,8 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+                 Some(r) => r,
+                 None => continue,
+             };
++            let sl = series_labels(chart, s).filter(|_| labels_on);
++            let label = |j: usize, v: f64| sl.map(|l| label_text(&l, s, &cat_label(data, j), &fmt.format(v, None)));
+             match pass {
+                 0 => {
+                     let mut top = Vec::with_capacity(ncat * 2);
+@@ -389,11 +393,11 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+                         top.push([c, vpos(t, &sc)]);
+                         base.push([c, vpos(b, &sc)]);
+                         // Source values (not stack totals), just above the top edge like the line labels.
+-                        if labels_on
+-                            && sp.is_some()
++                        if sp.is_some()
+                             && let Some(v) = s.values.get(j).copied().flatten()
++                            && let Some(text) = label(j, v)
+                         {
+-                            area_labels.push((c, vpos(t, &sc) - 5.0, fmt.format(v, None)));
++                            area_labels.push((c, vpos(t, &sc) - 5.0, text));
+                         }
+                     }
+                     if top.len() == 1 {
+@@ -411,7 +415,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+                 1 => {
+                     let k = slot_of.get(i).copied().unwrap_or(0) as f32;
+                     // Hairline bars are merged per pixel column (their envelope is what shows).
+-                    let cull = merge_hairlines(bw, labels_on);
++                    let cull = merge_hairlines(bw, sl.is_some());
+                     let stroke = (chart.style == 9).then_some((WHITE, 1.0));
+                     let mut sink = BarSink::new(bw, horizontal, s.color, stroke, nslots, k);
+                     for (j, sp) in row.iter().enumerate() {
+@@ -421,29 +425,18 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+                         let lo = pb.min(pt);
+                         let len = (pb - pt).abs();
+                         sink.bar(ctx, cull, c, lo, len);
+-                        if labels_on && let Some(v) = s.values.get(j).copied().flatten() {
+-                            let t = fmt.format(v, None);
++                        if let (Some(v), Some(l)) = (s.values.get(j).copied().flatten(), sl)
++                            && let Some(t) = label(j, v)
++                        {
+                             let stacked = fam != Fam::Col;
+-                            let mid = (pb + pt) / 2.0;
+-                            if horizontal {
+-                                let y = c + nslots * bw / 2.0 - (k + 0.5) * bw;
+-                                if stacked {
+-                                    ctx.text(mid, y, &t, LABEL_SIZE, on(s.color), (HAlign::Center, VAlign::Middle));
+-                                } else if v >= 0.0 {
+-                                    ctx.text(pb.max(pt) + 3.0, y, &t, LABEL_SIZE, TEXT, (HAlign::Left, VAlign::Middle));
+-                                } else {
+-                                    ctx.text(lo - 3.0, y, &t, LABEL_SIZE, TEXT, (HAlign::Right, VAlign::Middle));
+-                                }
+-                            } else {
+-                                let x = c - nslots * bw / 2.0 + (k + 0.5) * bw;
+-                                if stacked {
+-                                    ctx.text(x, mid, &t, LABEL_SIZE, on(s.color), (HAlign::Center, VAlign::Middle));
+-                                } else if v >= 0.0 {
+-                                    ctx.text(x, lo - 2.0, &t, LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom));
+-                                } else {
+-                                    ctx.text(x, lo + len + 2.0, &t, LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Top));
+-                                }
+-                            }
++                            let default = if stacked { LabelPosition::Center } else { LabelPosition::OutsideEnd };
++                            let at = BarLabel {
++                                base: pb,
++                                end: pt,
++                                across: if horizontal { c + nslots * bw / 2.0 - (k + 0.5) * bw } else { c - nslots * bw / 2.0 + (k + 0.5) * bw },
++                            };
++                            let color = if stacked && l.position.is_none() { on(s.color) } else { TEXT };
++                            draw_bar_label(ctx, &t, &at, l.position.unwrap_or(default), l.rotation, horizontal, color);
+                         }
+                     }
+                     sink.finish(ctx);
+@@ -455,10 +448,12 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+                     if has_markers(k) && cw >= 3.0 {
+                         draw_markers(ctx, pts.iter().flatten().copied(), 3.5, s.color);
+                     }
+-                    if labels_on {
++                    if let Some(l) = sl {
+                         for (j, p) in pts.iter().enumerate() {
+-                            if let (Some(p), Some(v)) = (p, s.values.get(j).copied().flatten()) {
+-                                ctx.text(p[0], p[1] - 5.0, &fmt.format(v, None), LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom));
++                            if let (Some(p), Some(v)) = (p, s.values.get(j).copied().flatten())
++                                && let Some(t) = label(j, v)
++                            {
++                                draw_point_label(ctx, &t, *p, l.position, l.rotation);
+                             }
+                         }
+                     }
+@@ -564,10 +559,11 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+                 draw_markers(ctx, px.iter().flatten().copied(), 3.5, s.color);
+             }
+         }
+-        if chart.data_labels && pts.len() <= MAX_LABELS {
+-            for (p, raw) in px.iter().zip(pts) {
++        if let Some(l) = series_labels(chart, s).filter(|_| pts.len() <= MAX_LABELS) {
++            for (j, (p, raw)) in px.iter().zip(pts).enumerate() {
+                 if let (Some(p), Some((_, y))) = (p, raw) {
+-                    ctx.text(p[0], p[1] - 6.0, &fy.format(*y, None), LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom));
++                    let t = label_text(&l, s, &cat_label(data, j), &fy.format(*y, None));
++                    draw_point_label(ctx, &t, [p[0], p[1] - 1.0], l.position, l.rotation);
+                 }
+             }
+         }
+@@ -585,6 +581,77 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+     draw_trend_labels(ctx, plot, &trend_labels);
+ }
+ 
++/// What a series' labels show: its own setting, else the chart's (values only). `None` when they
++/// show nothing.
++fn series_labels(chart: &Chart, s: &SeriesData) -> Option<SeriesLabels> {
++    let l = s.labels.unwrap_or(SeriesLabels { value: chart.data_labels, ..SeriesLabels::default() });
++    l.shows_anything().then_some(l)
++}
++
++/// A label's text: series name, category name and value, as Excel orders them, comma-separated.
++fn label_text(l: &SeriesLabels, s: &SeriesData, category: &str, value: &str) -> String {
++    let parts = [(l.series_name, s.name.as_str()), (l.category_name, category), (l.value, value)];
++    parts.iter().filter(|(on, t)| *on && !t.is_empty()).map(|(_, t)| *t).collect::<Vec<_>>().join(", ")
++}
++
++/// A bar's label anchors: where the bar starts and ends along the value axis, and its centre across.
++struct BarLabel {
++    base: f32,
++    end: f32,
++    across: f32,
++}
++
++/// A label at its place on a bar: outside or inside its end, at its centre, or inside its base.
++/// A rotated label (counter-clockwise degrees) runs along the bar from that place.
++fn draw_bar_label(ctx: &mut Ctx, t: &str, at: &BarLabel, pos: LabelPosition, rotation: f32, horizontal: bool, color: Rgba) {
++    let rot = -rotation.to_radians();
++    // +1 where the bar grows: up the screen for columns (y falls), right for bars.
++    let dir = if horizontal { (at.end - at.base).signum() } else { (at.base - at.end).signum() };
++    let dir = if dir == 0.0 { 1.0 } else { dir };
++    let (along, gap) = match pos {
++        LabelPosition::InsideBase => (at.base, 1.0),
++        LabelPosition::InsideEnd => (at.end, -1.0),
++        LabelPosition::Center | LabelPosition::BestFit => ((at.base + at.end) / 2.0, 0.0),
++        _ => (at.end, 1.0),
++    };
++    let off = if horizontal { gap * dir * 3.0 } else { -gap * dir * 3.0 };
++    let (x, y) = if horizontal { (along + off, at.across) } else { (at.across, along + off) };
++    // Where the text sits against its anchor: away from the bar's base or end, or centred. Text
++    // rotated clockwise (negative) reads down the screen, so it starts on the other side.
++    let leading = gap > 0.0;
++    let reads_up = rotation.to_radians().sin() >= 0.0;
++    let align = match (horizontal, rotation != 0.0, gap == 0.0) {
++        (_, _, true) => (HAlign::Center, VAlign::Middle),
++        (true, _, false) => (if leading == (dir > 0.0) { HAlign::Left } else { HAlign::Right }, VAlign::Middle),
++        (false, true, false) => (if (leading == (dir > 0.0)) == reads_up { HAlign::Left } else { HAlign::Right }, VAlign::Middle),
++        (false, false, false) => (HAlign::Center, if leading == (dir > 0.0) { VAlign::Bottom } else { VAlign::Top }),
++    };
++    let rot = if horizontal { 0.0 } else { rot };
++    ctx.out.push(Prim::Text { x, y, text: t.to_string(), size: LABEL_SIZE, color, bold: false, align: align.0, valign: align.1, rotation: rot });
++}
++
++/// A label beside a point: above it unless the series places it below, left, right or on it.
++fn draw_point_label(ctx: &mut Ctx, t: &str, p: [f32; 2], pos: Option<LabelPosition>, rotation: f32) {
++    let ((x, y), align) = match pos {
++        Some(LabelPosition::Below) => ((p[0], p[1] + 5.0), (HAlign::Center, VAlign::Top)),
++        Some(LabelPosition::Left) => ((p[0] - 5.0, p[1]), (HAlign::Right, VAlign::Middle)),
++        Some(LabelPosition::Right) => ((p[0] + 5.0, p[1]), (HAlign::Left, VAlign::Middle)),
++        Some(LabelPosition::Center) => ((p[0], p[1]), (HAlign::Center, VAlign::Middle)),
++        _ => ((p[0], p[1] - 5.0), (HAlign::Center, VAlign::Bottom)),
++    };
++    ctx.out.push(Prim::Text {
++        x,
++        y,
++        text: t.to_string(),
++        size: LABEL_SIZE,
++        color: TEXT,
++        bold: false,
++        align: align.0,
++        valign: align.1,
++        rotation: -rotation.to_radians(),
++    });
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/chart/src/render/kinds.rs b/crates/chart/src/render/kinds.rs
+index c26d68ae..f2d291b7 100644
+--- a/crates/chart/src/render/kinds.rs
++++ b/crates/chart/src/render/kinds.rs
+@@ -180,7 +180,7 @@ pub(super) fn histogram(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+         let top = plot.bottom() - ys.frac(*c as f64) * plot.h;
+         let x = plot.x + b as f32 * cw;
+         ctx.rect(x, top, cw, plot.bottom() - top, s.color, Some((WHITE, 0.75)));
+-        if chart.data_labels {
++        if values_labelled(chart, s) {
+             ctx.text(x + cw / 2.0, top - 2.0, &c.to_string(), LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom));
+         }
+     }
+@@ -354,7 +354,7 @@ pub(super) fn waterfall(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+         if j + 1 < bars.len() && ncat <= 500 && cw >= 1.0 {
+             ctx.out.push(Prim::Line { pts: vec![[x + bw, yt], [x + cw, yt]], color: AXIS, width: 0.75, dash: true });
+         }
+-        if chart.data_labels && ncat <= MAX_LABELS {
++        if values_labelled(chart, s) && ncat <= MAX_LABELS {
+             let v = if *kind == 0 { *t } else { t - b };
+             runs.label(ctx, (x + bw / 2.0, yb.min(yt) - 2.0), f.format(v, None), VAlign::Bottom);
+         }
+@@ -397,7 +397,7 @@ pub(super) fn funnel(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+         }
+         if show {
+             let yc = y + bh / 2.0;
+-            if chart.data_labels {
++            if values_labelled(chart, s) {
+                 let t = f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None);
+                 let color = if ctx.tw(&t, LABEL_SIZE) + 4.0 <= bw { on(s.color) } else { TEXT };
+                 ctx.text(plot.cx(), yc, &t, LABEL_SIZE, color, (HAlign::Center, VAlign::Middle));
+@@ -519,8 +519,9 @@ pub(super) fn pie(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx, inne
+             draw_thin(ctx, thin.take());
+             let fill = point_color(data, j);
+             wedge(ctx, &ring, a as f32, sweep as f32, fill);
+-            if (chart.data_labels || names) && vals.len() <= MAX_LABELS {
+-                let t = if names { cat_label(data, j).into_owned() } else { f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None) };
++            let value = || f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None);
++            let text = if names { Some(cat_label(data, j).into_owned()) } else { point_label(chart, s, &cat_label(data, j), &value()) };
++            if let Some(t) = text.filter(|_| vals.len() <= MAX_LABELS) {
+                 let mid = (a + sweep / 2.0) as f32;
+                 let rr = if ri > 0.0 { (r + ri) / 2.0 } else { r * 0.65 };
+                 let room = sweep as f32 * rr;
+@@ -596,8 +597,8 @@ pub(super) fn doughnut(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+             if sweep > MIN_SLICE_SWEEP {
+                 let fill = point_color(data, j);
+                 wedge(ctx, &ring, a, sweep, fill);
+-                if chart.data_labels && n <= MAX_LABELS {
+-                    let t = f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None);
++                let value = f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None);
++                if let Some(t) = point_label(chart, s, &cat_label(data, j), &value).filter(|_| n <= MAX_LABELS) {
+                     let mid = a + sweep / 2.0;
+                     let rr = (outer + inner) / 2.0;
+                     if ctx.tw(&t, LABEL_SIZE) <= (sweep * rr).max(outer - inner) && sweep * rr >= LABEL_SIZE {
+@@ -700,7 +701,7 @@ pub(super) fn treemap(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+         if b.w > 24.0 && b.h > LABEL_SIZE * 1.6 {
+             let name = ctx.fit(&cat_label(data, j), LABEL_SIZE, b.w - 8.0);
+             ctx.text(b.x + 4.0, b.y + 4.0, &name, LABEL_SIZE, on(fill), (HAlign::Left, VAlign::Top));
+-            if chart.data_labels && b.h > LABEL_SIZE * 3.2 {
++            if values_labelled(chart, s) && b.h > LABEL_SIZE * 3.2 {
+                 let t = ctx.fit(&f.format(v, None), LABEL_SIZE, b.w - 8.0);
+                 ctx.text(b.x + 4.0, b.y + 4.0 + LABEL_SIZE * 1.4, &t, LABEL_SIZE, on(fill), (HAlign::Left, VAlign::Top));
+             }
+@@ -924,6 +925,25 @@ pub(super) fn stock(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+     runs.finish(ctx, &draw);
+ }
+ 
++/// A pie slice's or ring segment's label: what its series' own labels show (series name, category
++/// name, value, comma-separated as Excel orders them), else the value when the chart shows values.
++fn point_label(chart: &Chart, s: &SeriesData, category: &str, value: &str) -> Option<String> {
++    match s.labels {
++        Some(l) => {
++            let parts = [(l.series_name, s.name.as_str()), (l.category_name, category), (l.value, value)];
++            let t = parts.iter().filter(|(on, t)| *on && !t.is_empty()).map(|(_, t)| *t).collect::<Vec<_>>().join(", ");
++            (!t.is_empty()).then_some(t)
++        }
++        None => chart.data_labels.then(|| value.to_string()),
++    }
++}
++
++/// Whether this series labels its values: its own setting (Excel often keeps a pie's labels on its
++/// series, or deletes them there), else the chart's.
++fn values_labelled(chart: &Chart, s: &SeriesData) -> bool {
++    s.labels.map_or(chart.data_labels, |l| l.value)
++}
++
+ #[cfg(test)]
+ mod quartile_tests {
+     use super::*;
+diff --git a/crates/chart/src/resolve.rs b/crates/chart/src/resolve.rs
+index 5d45facb..87041c9d 100644
+--- a/crates/chart/src/resolve.rs
++++ b/crates/chart/src/resolve.rs
+@@ -654,6 +654,7 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
+                 Some(code) if s.values.trim_start().starts_with('{') => code.clone(),
+                 _ => ref_format(wb, sheet, &s.values),
+             },
++            labels: s.labels,
+         });
+     }
+     let n = series.iter().map(|s| s.values.len()).max().unwrap_or(0);
+diff --git a/crates/chart/src/tests.rs b/crates/chart/src/tests.rs
+index 0d02146a..577df56c 100644
+--- a/crates/chart/src/tests.rs
++++ b/crates/chart/src/tests.rs
+@@ -66,6 +66,7 @@ fn chart(kind: ChartKind) -> Chart {
+ 
+ fn series(name: &str, values: &[f64], color: Rgba, kind: ChartKind) -> SeriesData {
+     SeriesData {
++        labels: None,
+         name: name.into(),
+         values: values.iter().map(|v| Some(*v)).collect(),
+         x: Some(values.iter().enumerate().map(|(i, _)| Some(i as f64 * 1.5 + 2.0)).collect()),
+@@ -737,6 +738,7 @@ fn resolve_from_workbook() {
+     let mut c = chart(ChartKind::ColumnClustered);
+     c.series = vec![
+         Series {
++            labels: None,
+             name: Some("Sales!$B$1".into()),
+             categories: Some("Sales!$A$2:$A$4".into()),
+             values: "Sales!$B$2:$B$4".into(),
+@@ -752,6 +754,7 @@ fn resolve_from_workbook() {
+             innermost_categories: false,
+         },
+         Series {
++            labels: None,
+             name: None,
+             categories: None,
+             values: "=Sales!$C$2:$C$4".into(),
+@@ -766,6 +769,7 @@ fn resolve_from_workbook() {
+             innermost_categories: false,
+         },
+         Series {
++            labels: None,
+             name: Some("Literal".into()),
+             categories: None,
+             values: "{1,2,3,4}".into(),
+@@ -808,6 +812,7 @@ fn resolve_from_workbook() {
+     let mut c = chart(ChartKind::Combo);
+     c.series = vec![
+         Series {
++            labels: None,
+             name: None,
+             categories: None,
+             values: "Sales!B2:B4".into(),
+@@ -822,6 +827,7 @@ fn resolve_from_workbook() {
+             innermost_categories: false,
+         },
+         Series {
++            labels: None,
+             name: None,
+             categories: None,
+             values: "Sales!B2:B4".into(),
+@@ -841,6 +847,7 @@ fn resolve_from_workbook() {
+     assert_eq!(d.series[1].kind, ChartKind::Line);
+     let mut c = chart(ChartKind::Bubble);
+     c.series = vec![Series {
++        labels: None,
+         name: None,
+         categories: Some("Sales!B2:B4".into()),
+         values: "Sales!B2:B4".into(),
+@@ -861,6 +868,7 @@ fn resolve_from_workbook() {
+     // Bad formulas never panic.
+     let mut c = chart(ChartKind::Line);
+     c.series = vec![Series {
++        labels: None,
+         name: Some("=Nope!A1".into()),
+         categories: Some("((".into()),
+         values: "Missing!A1:A3".into(),
+@@ -1156,6 +1164,7 @@ fn fuzz_random_data_and_sizes() {
+         };
+         let series: Vec<SeriesData> = (0..nser)
+             .map(|i| SeriesData {
++                labels: None,
+                 name: format!("S{i}"),
+                 values: (0..npts).map(|_| val(&mut r)).collect(),
+                 x: if r.next().is_multiple_of(2) { Some((0..npts).map(|_| val(&mut r)).collect()) } else { None },
+@@ -1796,6 +1805,7 @@ fn pie_points_follow_workbook_theme() {
+     wb.theme.colors[5] = 0x8AA1B8;
+     let mut c = chart(ChartKind::Pie);
+     c.series = vec![Series {
++        labels: None,
+         name: None,
+         categories: None,
+         values: "{5,3}".into(),
+@@ -2220,6 +2230,7 @@ fn a_series_named_by_a_name_on_a_sheet_with_an_apostrophe_resolves() {
+     });
+     let mut c = chart(ChartKind::ColumnClustered);
+     c.series = vec![Series {
++        labels: None,
+         name: Some("'Bob''s'!Title".into()),
+         categories: None,
+         values: "'Bob''s'!$A$2:$A$3".into(),
+@@ -2258,6 +2269,7 @@ fn a_series_named_by_a_name_on_a_sheet_with_a_bang_resolves() {
+     });
+     let mut c = chart(ChartKind::ColumnClustered);
+     c.series = vec![Series {
++        labels: None,
+         name: Some("'a!b'!Title".into()),
+         categories: None,
+         values: "'a!b'!$A$2:$A$3".into(),
+@@ -2274,6 +2286,108 @@ fn a_series_named_by_a_name_on_a_sheet_with_a_bang_resolves() {
+     assert_eq!(d.series.first().map(|s| s.name.as_str()), Some("Takings"));
+ }
+ 
++/// A series' own labels over the chart's: deleted, they hide the chart's values; showing the
++/// series name inside the base of each column, rotated to read bottom to top, as a workbook from
++/// Excel draws them.
++#[test]
++fn series_labels_override_the_charts() {
++    use gridcraft_model::{LabelPosition, SeriesLabels};
++    let texts = |c: &Chart, d: &ChartData| -> Vec<(String, f32, f32, f32)> {
++        render(c, d, 640.0, 400.0, &ApproxMeasure)
++            .into_iter()
++            .filter_map(|p| match p {
++                Prim::Text { text, x, y, rotation, .. } => Some((text, x, y, rotation)),
++                _ => None,
++            })
++            .collect()
++    };
++    let mut c = chart(ChartKind::ColumnClustered);
++    c.legend = LegendPos::None;
++    c.data_labels = true;
++    let mut d = sample(ChartKind::ColumnClustered);
++    let unlabelled = texts(&Chart { data_labels: false, ..c.clone() }, &d).len();
++    assert!(texts(&c, &d).len() > unlabelled, "the chart's value labels");
++    for s in &mut d.series {
++        s.labels = Some(SeriesLabels::default());
++    }
++    assert_eq!(texts(&c, &d).len(), unlabelled, "every series deletes its labels");
++    // The first series' name inside each column's base, rotated.
++    d.series[0].labels = Some(SeriesLabels { series_name: true, position: Some(LabelPosition::InsideBase), rotation: 90.0, ..Default::default() });
++    let name = d.series[0].name.clone();
++    let named: Vec<_> = texts(&c, &d).into_iter().filter(|t| t.0 == name).collect();
++    assert_eq!(named.len(), d.categories.len(), "{named:?}");
++    assert!(named.iter().all(|t| (t.3 + std::f32::consts::FRAC_PI_2).abs() < 1e-4), "reads bottom to top");
++    // Anchored near the base: below the axis labels' midline, in the plot's lower part.
++    assert!(named.iter().all(|t| t.2 > 200.0), "{named:?}");
++}
++
++/// A column label rotated to read top to bottom (-90°) runs into the bar from its base and out of
++/// its end, as one reading bottom to top (90°) does: its alignment flips with the direction.
++#[test]
++fn rotated_column_labels_run_the_right_way_in_either_direction() {
++    use gridcraft_model::{LabelPosition, SeriesLabels};
++    let mut c = chart(ChartKind::ColumnClustered);
++    c.legend = LegendPos::None;
++    let mut d = sample(ChartKind::ColumnClustered);
++    d.series.truncate(1);
++    // Columns growing up from the axis.
++    for v in d.series[0].values.iter_mut().flatten() {
++        *v = v.abs().max(1.0);
++    }
++    let name = d.series[0].name.clone();
++    for (rotation, pos, want) in [
++        (90.0, LabelPosition::InsideBase, HAlign::Left),
++        (-90.0, LabelPosition::InsideBase, HAlign::Right),
++        (90.0, LabelPosition::InsideEnd, HAlign::Right),
++        (-90.0, LabelPosition::InsideEnd, HAlign::Left),
++        (90.0, LabelPosition::OutsideEnd, HAlign::Left),
++        (-90.0, LabelPosition::OutsideEnd, HAlign::Right),
++    ] {
++        d.series[0].labels = Some(SeriesLabels { series_name: true, position: Some(pos), rotation, ..Default::default() });
++        let aligns: Vec<HAlign> = render(&c, &d, 640.0, 400.0, &ApproxMeasure)
++            .into_iter()
++            .filter_map(|p| match p {
++                Prim::Text { text, align, .. } if text == name => Some(align),
++                _ => None,
++            })
++            .collect();
++        assert!(!aligns.is_empty() && aligns.iter().all(|a| *a == want), "{rotation} {pos:?}: {aligns:?}");
++    }
++}
++
++/// A pie labels its values as its series says: shown there though the chart's are off, hidden
++/// there though the chart's are on.
++#[test]
++fn a_pie_follows_its_series_labels() {
++    use gridcraft_model::SeriesLabels;
++    let count = |chart_labels: bool, series: Option<SeriesLabels>| {
++        let mut c = chart(ChartKind::Pie);
++        c.legend = LegendPos::None;
++        c.title = None;
++        c.data_labels = chart_labels;
++        let mut d = sample(ChartKind::Pie);
++        d.series[0].labels = series;
++        render(&c, &d, 640.0, 400.0, &ApproxMeasure).iter().filter(|p| matches!(p, Prim::Text { .. })).count()
++    };
++    let none = count(false, None);
++    assert!(count(false, Some(SeriesLabels { value: true, ..Default::default() })) > none);
++    assert_eq!(count(true, Some(SeriesLabels::default())), none);
++    // Category names when the series asks for them, not values.
++    let mut c = chart(ChartKind::Pie);
++    c.legend = LegendPos::None;
++    c.title = None;
++    let mut d = sample(ChartKind::Pie);
++    d.series[0].labels = Some(SeriesLabels { category_name: true, ..Default::default() });
++    let texts: Vec<String> = render(&c, &d, 640.0, 400.0, &ApproxMeasure)
++        .into_iter()
++        .filter_map(|p| match p {
++            Prim::Text { text, .. } => Some(text),
++            _ => None,
++        })
++        .collect();
++    assert!(texts.iter().any(|t| d.categories.contains(t)), "{texts:?}");
++}
++
+ /// Volatile functions in series values or names mark the chart as volatile.
+ #[test]
+ fn volatile_series_formulas_are_detected() {
+@@ -2291,6 +2405,7 @@ fn volatile_series_formulas_are_detected() {
+             smooth: false,
+             quartiles: Default::default(),
+             trendlines: vec![],
++            labels: None,
+             innermost_categories: false,
+             number_format: None,
+         });
+@@ -2323,6 +2438,7 @@ fn volatile_defined_names_are_followed() {
+             smooth: false,
+             quartiles: Default::default(),
+             trendlines: vec![],
++            labels: None,
+             innermost_categories: false,
+             number_format: None,
+         });
+diff --git a/crates/engine/src/cmd/forecast.rs b/crates/engine/src/cmd/forecast.rs
+index 97ca58d7..43ae26ed 100644
+--- a/crates/engine/src/cmd/forecast.rs
++++ b/crates/engine/src/cmd/forecast.rs
+@@ -442,6 +442,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
+         let col_ref = |c: u32| format!("{q}!${0}$2:${0}${end_row}", col_letters(c));
+         let series = (1..width)
+             .map(|c| Series {
++                labels: None,
+                 name: Some(format!("{q}!${}$1", col_letters(c))),
+                 categories: Some(col_ref(0)),
+                 values: col_ref(c),
+diff --git a/crates/engine/src/cmd/insert/chart.rs b/crates/engine/src/cmd/insert/chart.rs
+index bb53c8ae..07266657 100644
+--- a/crates/engine/src/cmd/insert/chart.rs
++++ b/crates/engine/src/cmd/insert/chart.rs
+@@ -109,6 +109,7 @@ pub fn series_from_range(sh: &Sheet, r: RangeRef, by_rows: bool) -> Vec<Series>
+                 quartiles: Default::default(),
+                 smooth: false,
+                 trendlines: Vec::new(),
++                labels: None,
+                 number_format: None,
+                 innermost_categories: false,
+             });
+@@ -127,6 +128,7 @@ pub fn series_from_range(sh: &Sheet, r: RangeRef, by_rows: bool) -> Vec<Series>
+                 quartiles: Default::default(),
+                 smooth: false,
+                 trendlines: Vec::new(),
++                labels: None,
+                 number_format: None,
+                 innermost_categories: false,
+             });
+diff --git a/crates/engine/src/pivot/charts.rs b/crates/engine/src/pivot/charts.rs
+index eabf3fed..bc8ff539 100644
+--- a/crates/engine/src/pivot/charts.rs
++++ b/crates/engine/src/pivot/charts.rs
+@@ -71,6 +71,7 @@ pub fn chart_series(sheet: &str, origin: CellRef, out: &Output) -> Vec<Series> {
+         .take(MAX_CHART_SERIES)
+         .filter_map(|(c, name)| {
+             Some(Series {
++                labels: None,
+                 name: Some(format!("\"{}\"", name.replace('"', "\"\""))),
+                 categories: categories.clone(),
+                 values: rows_ref(sheet, origin, *c, &rows)?,
+diff --git a/crates/engine/src/sample.rs b/crates/engine/src/sample.rs
+index 82d7838a..07acd69b 100644
+--- a/crates/engine/src/sample.rs
++++ b/crates/engine/src/sample.rs
+@@ -101,6 +101,7 @@ fn sales(s: &mut Session) -> bool {
+             && let Some(c) = sh.charts.last_mut()
+         {
+             c.series = vec![gridcraft_model::Series {
++                labels: None,
+                 name: Some("Sales!$G$4".into()),
+                 categories: Some("Sales!$B$5:$B$10".into()),
+                 values: "Sales!$G$5:$G$10".into(),
+diff --git a/crates/model/src/features.rs b/crates/model/src/features.rs
+index cd608a9b..3901f612 100644
+--- a/crates/model/src/features.rs
++++ b/crates/model/src/features.rs
+@@ -635,6 +635,63 @@ pub struct Series {
+     /// cache of every level; a PivotChart reads that back with this flag set again.
+     #[serde(default)]
+     pub innermost_categories: bool,
++    /// This series' own data labels (`c:ser/c:dLbls`), over the chart's; `None` follows the chart.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub labels: Option<SeriesLabels>,
++}
++
++/// A series' data labels: what each shows, where, and at what angle. All flags off is a series
++/// whose labels are deleted.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
++#[serde(default)]
++pub struct SeriesLabels {
++    pub value: bool,
++    pub series_name: bool,
++    pub category_name: bool,
++    /// `None` is the chart kind's default place.
++    pub position: Option<LabelPosition>,
++    /// Text angle in degrees, counter-clockwise; 90 reads bottom to top.
++    pub rotation: f32,
++}
++
++impl SeriesLabels {
++    pub fn shows_anything(&self) -> bool {
++        self.value || self.series_name || self.category_name
++    }
++}
++
++/// Where a data label sits (`c:dLblPos`).
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++pub enum LabelPosition {
++    Center,
++    InsideEnd,
++    InsideBase,
++    OutsideEnd,
++    Above,
++    Below,
++    Left,
++    Right,
++    BestFit,
++}
++
++impl LabelPosition {
++    pub const ALL: [(LabelPosition, &'static str); 9] = [
++        (LabelPosition::Center, "ctr"),
++        (LabelPosition::InsideEnd, "inEnd"),
++        (LabelPosition::InsideBase, "inBase"),
++        (LabelPosition::OutsideEnd, "outEnd"),
++        (LabelPosition::Above, "t"),
++        (LabelPosition::Below, "b"),
++        (LabelPosition::Left, "l"),
++        (LabelPosition::Right, "r"),
++        (LabelPosition::BestFit, "bestFit"),
++    ];
++    pub fn parse(s: &str) -> Option<LabelPosition> {
++        Self::ALL.iter().find(|(_, n)| *n == s).map(|(p, _)| *p)
++    }
++    pub fn as_str(self) -> &'static str {
++        Self::ALL.iter().find(|(p, _)| *p == self).map_or("ctr", |(_, n)| n)
++    }
+ }
+ 
+ /// Regression a trendline fits (`c:trendlineType`).
+diff --git a/crates/xlsx/src/chart.rs b/crates/xlsx/src/chart.rs
+index c0060a5d..35e8159f 100644
+--- a/crates/xlsx/src/chart.rs
++++ b/crates/xlsx/src/chart.rs
+@@ -9,7 +9,9 @@ use craft_drawingml::color::SchemeSlot;
+ use craft_drawingml::style::{ColorBase, ColorRef as DmlColor, Fill as DmlFill};
+ use gridcraft_core::{CellRef, RangeRef, Value, category_levels};
+ use gridcraft_formula::Expr;
+-use gridcraft_model::{Chart, ChartDataTable, ChartKind, Color, LegendPos, LineDash, Series, Trendline, TrendlineKind, Workbook};
++use gridcraft_model::{
++    Chart, ChartDataTable, ChartKind, Color, LabelPosition, LegendPos, LineDash, Series, SeriesLabels, Trendline, TrendlineKind, Workbook,
++};
+ 
+ use crate::drawing::{dml_color, srgb};
+ use crate::xml::{El, esc, num};
+@@ -362,6 +364,57 @@ pub(crate) fn chart_ref_from_file(text: &str) -> String {
+     text.strip_prefix('=').unwrap_or(text).to_string()
+ }
+ 
++/// A `CT_Boolean` child (`val` defaults to true).
++fn bool_val(e: &El, tag: &str) -> bool {
++    e.child(tag).is_some_and(|c| c.flag("val", true))
++}
++
++/// A series' `c:dLbls`: deleted, or what its labels show, where and at what angle (`a:bodyPr rot`,
++/// in 60000ths of a degree clockwise).
++fn read_series_labels(d: &El) -> SeriesLabels {
++    if bool_val(d, "delete") {
++        return SeriesLabels::default();
++    }
++    let rot = d
++        .path(&["txPr", "bodyPr"])
++        .and_then(|b| b.attr_f64("rot"))
++        .filter(|r| r.is_finite())
++        .map_or(0.0, |r| (-r / 60000.0).clamp(-90.0, 90.0) as f32);
++    SeriesLabels {
++        value: bool_val(d, "showVal"),
++        series_name: bool_val(d, "showSerName"),
++        category_name: bool_val(d, "showCatName"),
++        position: d.child_val("dLblPos").and_then(LabelPosition::parse),
++        rotation: rot,
++    }
++}
++
++/// A series' own `c:dLbls`.
++fn series_labels_xml(l: &SeriesLabels) -> String {
++    if !l.shows_anything() {
++        return "<c:dLbls><c:delete val=\"1\"/></c:dLbls>".into();
++    }
++    let mut x = String::from("<c:dLbls>");
++    if l.rotation != 0.0 && l.rotation.is_finite() {
++        let rot = (-f64::from(l.rotation.clamp(-90.0, 90.0)) * 60000.0).round() as i64;
++        let _ = write!(
++            x,
++            "<c:txPr><a:bodyPr rot=\"{rot}\" vert=\"horz\"/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>"
++        );
++    }
++    if let Some(p) = l.position {
++        let _ = write!(x, "<c:dLblPos val=\"{}\"/>", p.as_str());
++    }
++    let _ = write!(
++        x,
++        "<c:showLegendKey val=\"0\"/><c:showVal val=\"{}\"/><c:showCatName val=\"{}\"/><c:showSerName val=\"{}\"/><c:showPercent val=\"0\"/><c:showBubbleSize val=\"0\"/></c:dLbls>",
++        u8::from(l.value),
++        u8::from(l.category_name),
++        u8::from(l.series_name)
++    );
++    x
++}
++
+ const DASHES: [(LineDash, &str); 11] = [
+     (LineDash::Solid, "solid"),
+     (LineDash::Dot, "dot"),
+@@ -552,7 +605,6 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
+             g.kids("ser").map(move |s| (s, sec, k.map_or(first_kind, |k| series_kind_in(g, k, s))))
+         })
+         .collect();
+-    let series_labels = dc.series.iter().any(|s| s.data_labels == Some(true));
+     let pivot = dc.pivot_source.as_deref().map(strip_book).filter(|n| !n.is_empty()).map(str::to_string);
+     let series = dc
+         .series
+@@ -603,6 +655,7 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
+                 quartiles: Default::default(),
+                 smooth: sel.map_or(s.smooth, |e| e.child("smooth").is_some_and(|c| c.flag("val", true))),
+                 trendlines: s.trendlines.iter().map(|t| map_trendline(t, trendline_els.next())).collect(),
++                labels: sel.and_then(|e| e.child("dLbls")).map(read_series_labels),
+                 number_format: values_el
+                     .filter(|v| v.child("numRef").is_none())
+                     .and_then(|v| v.path(&["numLit", "formatCode"]))
+@@ -657,7 +710,8 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
+         title,
+         series,
+         legend,
+-        data_labels: dc.data_labels || series_labels,
++        // The chart's own labels are the groups'; a series' dLbls (kept on the series) overrides them.
++        data_labels: dc.data_labels,
+         data_table: dc.data_table.map(|t| ChartDataTable {
+             show_keys: t.show_keys,
+             horizontal_border: t.horizontal_border,
+@@ -1048,6 +1102,10 @@ fn series_xml(s: &Series, idx: usize, g: G, own: ChartKind, wb: &Workbook, si: u
+         G::Bubble => x.push_str("<c:invertIfNegative val=\"0\"/>"),
+         _ => {}
+     }
++    // A series' own labels come after its markers and before its trendlines.
++    if let Some(l) = &s.labels {
++        x.push_str(&series_labels_xml(l));
++    }
+     // Trendlines sit between dLbls and the data in CT_LineSer, CT_BarSer, CT_AreaSer,
+     // CT_ScatterSer and CT_BubbleSer; pie and radar series have none.
+     if !matches!(g, G::Pie | G::Doughnut | G::Radar) {
+diff --git a/crates/xlsx/src/tests.rs b/crates/xlsx/src/tests.rs
+index 2940e4b7..9c439327 100644
+--- a/crates/xlsx/src/tests.rs
++++ b/crates/xlsx/src/tests.rs
+@@ -32,6 +32,7 @@ mod pivot_model_tests;
+ mod pivot_tests;
+ mod richdata_tests;
+ mod roundtrip;
++mod series_labels;
+ mod shape_outline;
+ mod shape_text_rtl;
+ mod shared_media;
+diff --git a/crates/xlsx/src/tests/chart_book_names.rs b/crates/xlsx/src/tests/chart_book_names.rs
+index a7c8ef15..47f66477 100644
+--- a/crates/xlsx/src/tests/chart_book_names.rs
++++ b/crates/xlsx/src/tests/chart_book_names.rs
+@@ -36,6 +36,7 @@ fn file_chart_references_keep_their_scope() {
+ 
+ fn series(name: &str, values: &str) -> Series {
+     Series {
++        labels: None,
+         name: Some(name.into()),
+         categories: Some("Items".into()),
+         values: values.into(),
+diff --git a/crates/xlsx/src/tests/chart_bool_default.rs b/crates/xlsx/src/tests/chart_bool_default.rs
+index f4845448..7d307786 100644
+--- a/crates/xlsx/src/tests/chart_bool_default.rs
++++ b/crates/xlsx/src/tests/chart_bool_default.rs
+@@ -14,7 +14,8 @@ fn flags(ser: &str, group: &str) -> (bool, bool) {
+     );
+     let root = parse(xml.as_bytes()).unwrap();
+     let (ch, _) = read_chart(&root).unwrap();
+-    (ch.series[0].smooth, ch.data_labels)
++    // Value labels on the chart's group, or on the series itself (kept on the series).
++    (ch.series[0].smooth, ch.data_labels || ch.series[0].labels.is_some_and(|l| l.value))
+ }
+ 
+ #[test]
+diff --git a/crates/xlsx/src/tests/literal_category_roundtrip.rs b/crates/xlsx/src/tests/literal_category_roundtrip.rs
+index eb0b719e..e65a9aaf 100644
+--- a/crates/xlsx/src/tests/literal_category_roundtrip.rs
++++ b/crates/xlsx/src/tests/literal_category_roundtrip.rs
+@@ -21,6 +21,7 @@ fn literal_category_with_separators_survives_save() {
+     let series: Vec<Series> = cats
+         .iter()
+         .map(|(c, _)| Series {
++            labels: None,
+             name: Some("North, South".into()),
+             categories: Some((*c).into()),
+             values: "{1,2,3}".into(),
+diff --git a/crates/xlsx/src/tests/multilevel_category_roundtrip.rs b/crates/xlsx/src/tests/multilevel_category_roundtrip.rs
+index 07534eea..b42e4a31 100644
+--- a/crates/xlsx/src/tests/multilevel_category_roundtrip.rs
++++ b/crates/xlsx/src/tests/multilevel_category_roundtrip.rs
+@@ -28,6 +28,7 @@ fn workbook(categories: &str, values: &str) -> Workbook {
+         anchor: Anchor { cell: CellRef::new(0, 4), width: 480.0, height: 300.0, ..Anchor::default() },
+         title: None,
+         series: vec![Series {
++            labels: None,
+             name: None,
+             categories: Some(categories.into()),
+             values: values.into(),
+diff --git a/crates/xlsx/src/tests/roundtrip.rs b/crates/xlsx/src/tests/roundtrip.rs
+index d8ef11fc..0de34459 100644
+--- a/crates/xlsx/src/tests/roundtrip.rs
++++ b/crates/xlsx/src/tests/roundtrip.rs
+@@ -466,6 +466,7 @@ fn sample() -> Workbook {
+         anchor: Anchor { cell: at("J5"), dx: 0.0, dy: 0.0, width: 480.0, height: 288.0, ..Default::default() },
+         title: Some("Sales".into()),
+         series: vec![Series {
++            labels: None,
+             name: Some("'Data & Stuff'!$B$1".into()),
+             categories: Some("'Data & Stuff'!$A$2:$A$3".into()),
+             values: "'Data & Stuff'!$B$2:$B$3".into(),
+diff --git a/crates/xlsx/src/tests/series_labels.rs b/crates/xlsx/src/tests/series_labels.rs
+new file mode 100644
+index 00000000..1731030a
+--- /dev/null
++++ b/crates/xlsx/src/tests/series_labels.rs
+@@ -0,0 +1,64 @@
++//! Synthetic DrawingML only: a series' own data labels (`c:ser/c:dLbls`), over the chart's.
++
++use crate::{chart::read_chart, read_xlsx, write_xlsx, xml::parse};
++use gridcraft_model::{LabelPosition, SeriesLabels};
++
++fn chart(ser_labels: &str, group_labels: &str) -> gridcraft_model::Chart {
++    let ser = |i: u32| {
++        format!(
++            "<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{ser_labels}<c:val><c:numLit><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>"
++        )
++    };
++    let xml = format!(
++        "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><c:chart><c:plotArea>\
++        <c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/>{}{}{group_labels}<c:axId val=\"1\"/><c:axId val=\"2\"/></c:barChart><c:catAx><c:axId val=\"1\"/></c:catAx><c:valAx><c:axId val=\"2\"/></c:valAx></c:plotArea></c:chart></c:chartSpace>",
++        ser(0),
++        ser(1)
++    );
++    read_chart(&parse(xml.as_bytes()).unwrap()).unwrap().0
++}
++
++const GROUP_VALUES: &str =
++    "<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"1\"/><c:showCatName val=\"0\"/><c:showSerName val=\"0\"/></c:dLbls>";
++
++/// As in a workbook saved by Excel: the group shows values, but every series deletes its labels,
++/// and Excel draws none.
++#[test]
++fn a_series_deleting_its_labels_overrides_the_group() {
++    let c = chart("<c:dLbls><c:delete val=\"1\"/></c:dLbls>", GROUP_VALUES);
++    assert!(c.data_labels, "the group's setting");
++    assert!(c.series.iter().all(|s| s.labels == Some(SeriesLabels::default())), "each series shows nothing");
++    assert!(!c.series[0].labels.unwrap().shows_anything());
++}
++
++/// Series names inside the base of each column, reading bottom to top (`rot="-5400000"`).
++#[test]
++fn a_series_label_reads_its_content_place_and_angle() {
++    let c = chart(
++        "<c:dLbls><c:txPr><a:bodyPr rot=\"-5400000\" vert=\"horz\"/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr></a:p></c:txPr><c:dLblPos val=\"inBase\"/><c:showLegendKey val=\"0\"/><c:showVal val=\"0\"/><c:showCatName val=\"0\"/><c:showSerName val=\"1\"/></c:dLbls>",
++        "",
++    );
++    let l = c.series[0].labels.unwrap();
++    assert_eq!(l, SeriesLabels { value: false, series_name: true, category_name: false, position: Some(LabelPosition::InsideBase), rotation: 90.0 });
++    assert!(!c.data_labels);
++}
++
++#[test]
++fn series_labels_are_written_back() {
++    let mut c = chart("", GROUP_VALUES);
++    c.series[0].values = "Sheet1!$A$1:$A$2".into();
++    c.series[1].values = "Sheet1!$B$1:$B$2".into();
++    let named = SeriesLabels { series_name: true, position: Some(LabelPosition::InsideBase), rotation: 90.0, ..Default::default() };
++    c.series[0].labels = Some(named);
++    c.series[1].labels = Some(SeriesLabels::default());
++    let mut wb = gridcraft_model::Workbook::new();
++    std::sync::Arc::make_mut(&mut wb.sheets[0]).charts.push(c);
++    let bytes = write_xlsx(&wb).unwrap();
++    let back = read_xlsx(&bytes).unwrap().0.sheets[0].charts[0].clone();
++    assert_eq!(back.series[0].labels, Some(named));
++    assert_eq!(back.series[1].labels, Some(SeriesLabels::default()));
++    assert!(back.data_labels);
++    // Out-of-range angles are kept within a quarter turn.
++    let c = chart("<c:dLbls><c:txPr><a:bodyPr rot=\"-99999999\"/></c:txPr><c:showVal val=\"1\"/></c:dLbls>", "");
++    assert_eq!(c.series[0].labels.unwrap().rotation, 90.0);
++}
+diff --git a/crates/xlsx/src/tests/smooth_roundtrip.rs b/crates/xlsx/src/tests/smooth_roundtrip.rs
+index 44ab7925..f6f77de9 100644
+--- a/crates/xlsx/src/tests/smooth_roundtrip.rs
++++ b/crates/xlsx/src/tests/smooth_roundtrip.rs
+@@ -10,6 +10,7 @@ fn smooth_line_setting_round_trips() {
+     let mut wb = Workbook::default();
+     let mut s = Sheet::new("Data");
+     let base_series = Series {
++        labels: None,
+         name: Some("Data!$A$1".into()),
+         categories: Some("Data!$A$2:$A$5".into()),
+         values: "Data!$B$2:$B$5".into(),
+diff --git a/crates/xlsx/src/tests/trendline_roundtrip.rs b/crates/xlsx/src/tests/trendline_roundtrip.rs
+index d87796e3..16a3f1ce 100644
+--- a/crates/xlsx/src/tests/trendline_roundtrip.rs
++++ b/crates/xlsx/src/tests/trendline_roundtrip.rs
+@@ -40,6 +40,7 @@ fn chart(id: u32, kind: ChartKind, trendlines: Vec<Trendline>) -> Chart {
+         anchor: Anchor { cell: CellRef::new(id * 16, 3), width: 480.0, height: 300.0, ..Anchor::default() },
+         title: None,
+         series: vec![Series {
++            labels: None,
+             name: Some("Data!$B$1".into()),
+             categories: Some("Data!$A$2:$A$6".into()),
+             values: "Data!$B$2:$B$6".into(),

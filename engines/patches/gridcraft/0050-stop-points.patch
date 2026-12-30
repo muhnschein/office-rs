@@ -66,6 +66,18 @@ index 6cb3174..ced4b72 100644
  gridcraft-core = { workspace = true }
  gridcraft-formula = { workspace = true }
  gridcraft-math = { workspace = true }
+diff --git a/crates/xlsx/src/csv.rs b/crates/xlsx/src/csv.rs
+index 1665fb3..10848f1 100644
+--- a/crates/xlsx/src/csv.rs
++++ b/crates/xlsx/src/csv.rs
+@@ -354,6 +354,7 @@ pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook
+     let mut too_many = false;
+     let mut widest = 0;
+     parse_records(body, delim, quote, |rec| {
++        stop::point();
+         if row >= MAX_ROWS {
+             report.truncated = true;
+             return false;
 diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
 index 0fb447b..b74ab72 100644
 --- a/crates/xlsx/src/sheet_read.rs

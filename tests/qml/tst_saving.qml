@@ -4,11 +4,10 @@ import Sailfish.Silica 1.0
 import Kirjo 1.0
 import "find.js" as Find
 
-SignedSheet {
+EditedSheet {
     stages: [
-        openSigned, changeAndLeave, backHome, checkListed,
-        openSigned, checkDraftAndLeave, saveOnLeaving, keepSignature, leaveUnsaved, saveOnLeaving, loseSignature, backHome,
-        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion, checkKept
+        openSheet, changeAndLeave, saveOnLeaving, keepSignature, leaveUnsaved, saveOnLeaving, loseSignature, backHome, checkListed,
+        openSheet, checkSaved
     ]
 
     function changeAndLeave() {
@@ -24,24 +23,6 @@ SignedSheet {
         }
         Find.same(rent(body), "1000", "rent after the change")
         Find.same(Find.named(body, "save").enabled, true, "Save in the menu after a change")
-        pageStack.navigateBack()
-        return true
-    }
-
-    function checkListed() {
-        if (!Recent.latest.unsaved)
-            return false
-        Find.same(Recent.latest.path, signed, "unsaved file on top of the list")
-        return true
-    }
-
-    function checkDraftAndLeave() {
-        var body = sheet()
-        if (!body)
-            return false
-        Find.same(rent(body), "1000", "rent in the draft")
-        Find.same(body.document.unsaved, true, "a draft counts as unsaved")
-        change("1001")
         leaveWithoutDraft(body)
         return true
     }
@@ -87,65 +68,23 @@ SignedSheet {
         if (!body)
             return false
         Find.same(current.shown, true, "sheet back in sight after keeping the signature")
-        Find.same(rent(body) + " " + body.document.unsaved, "1001 true", "rent and unsaved after keeping the signature")
+        Find.same(rent(body) + " " + body.document.unsaved, "1000 true", "rent and unsaved after keeping the signature")
         leaveWithoutDraft(body)
         return true
     }
 
-    function checkSavedAndChange() {
+    function checkListed() {
+        if (Recent.latest.presence !== "here" || !Recent.latest.picture)
+            return false
+        Find.same(Recent.latest.fileName + " " + Recent.latest.unsaved, "signed.xlsx false", "newest file after saving on leaving")
+        return true
+    }
+
+    function checkSaved() {
         var body = sheet()
         if (!body)
             return false
-        Find.same(rent(body), "1001", "rent after saving on leaving")
-        Find.same(Recent.latest.unsaved, false, "a saved file is listed as unsaved")
-        countFinished()
-        change("2000")
-        return true
-    }
-
-    function saveByMenu() {
-        var body = sheet()
-        if (!body || !body.document.unsaved)
-            return false
-        Find.named(body, "save").clicked()
-        Find.same(current.backNavigation, false, "way back during a save")
-        return true
-    }
-
-    function failAndMeetAnotherVersion() {
-        var body = sheet()
-        if (!body || body.document.saving)
-            return false
-        var saving = Find.named(current, "saving")
-        if (body.document.unsaved || saving.outcome)
-            return false
-        Find.same(current.backNavigation, true, "way back after a save")
-        Find.same(finished, 1, "times a save was told")
-        Find.same(Notices._currentNotice.text, "Saved", "words after a save")
-        change("3000")
-        saving.leaving = true
-        Find.same(current.shown, false, "sheet in sight while leaving")
-        saving.outcome = { problem: "full", lost: [] }
-        saving.settle()
-        Find.same(current.shown, true, "sheet back in sight after a failed save")
-        saving.outcome = { problem: "changed", lost: [] }
-        saving.settle()
-        return true
-    }
-
-    function keepAnotherVersion() {
-        if (current.accept === undefined)
-            return false
-        Find.same(current.title, "Replace the file?", "question about a changed file")
-        current.reject()
-        return true
-    }
-
-    function checkKept() {
-        var body = sheet()
-        if (!body)
-            return false
-        Find.same(rent(body), "3000", "rent after keeping another version")
+        Find.same(rent(body), "1000", "rent after saving on leaving")
         reachedEnd = true
         return true
     }

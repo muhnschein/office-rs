@@ -5,8 +5,20 @@ Icon=harbour-kirjo
 Exec=harbour-kirjo
 Name=Kirjo
 Comment=An office suite for Sailfish OS
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/msword;application/rtf;text/plain;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;text/csv;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;
+X-DBusActivatable=true
+X-Maemo-Service=io.github.muhnschein.kirjo
+X-Maemo-Object-Path=/io/github/muhnschein/kirjo
+X-Maemo-Method=io.github.muhnschein.kirjo.openFiles
+X-Share-Methods=files
+
+[X-Share Method files]
+Description=Open in Kirjo
+Capabilities=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/msword;application/rtf;text/plain;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;text/csv;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;
+SupportsMultipleFiles=no
 
 [X-Sailjail]
 OrganizationName=io.github.muhnschein
 ApplicationName=kirjo
 Permissions=Documents;Downloads;RemovableMedia
+ExecDBus=harbour-kirjo -prestart

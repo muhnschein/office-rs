@@ -34,7 +34,8 @@ ApplicationWindow {
         { until: wider, check: oldPictureStaysAfterTurning },
         { until: gapShut, check: openToolsAtCaret },
         { until: toolsOpen, check: stretchWithToolsAtCaret },
-        { until: wrapped, check: toolsFollowCaret }
+        { until: wrapped, check: toolsFollowCaret },
+        { until: wider, check: toolsStayInSightAfterTurning }
     ]
 
     function near(found, wanted, what) {
@@ -234,6 +235,15 @@ ApplicationWindow {
     function toolsFollowCaret() {
         Find.same(body.waiting, true, "marks wait after a pinch with the tools at the caret")
         near(motion.at, (file.caret.y + file.caret.height) * body.zoom, "tools right below the caret's line after a pinch")
+        Find.named(body, "view").whole(body.revision)
+        flick.contentY = Math.max(0, motion.at + motion.size - flick.height)
+        widthBefore = body.pageWidth
+        page.height = 500
+        page.width = 900
+    }
+
+    function toolsStayInSightAfterTurning() {
+        Find.same(flick.contentY <= motion.at && motion.at + motion.size <= flick.contentY + flick.height, true, "tools in sight after turning")
     }
 
     function look() {

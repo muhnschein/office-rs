@@ -1,0 +1,13 @@
+diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
+index 9decfc0a..66a9f2a3 100644
+--- a/crates/render/src/chart.rs
++++ b/crates/render/src/chart.rs
+@@ -1350,7 +1350,7 @@ fn draw_axis_titles(ctx: &mut RenderContext, rctx: &Ctx, draw: &AxisTitleDrawing
+         && let Some(t) = c.y2_title.as_deref().filter(|t| !t.is_empty())
+     {
+         let (cx, cy) = (area.x1 - band_h / 2.0, (area.y0 + area.y1) / 2.0);
+-        let turned = m * Affine::translate((cx, cy)) * Affine::rotate(std::f64::consts::FRAC_PI_2);
++        let turned = m * Affine::translate((cx, cy)) * Affine::rotate(-std::f64::consts::FRAC_PI_2);
+         let half = area.height() / 2.0;
+         label(
+             ctx,

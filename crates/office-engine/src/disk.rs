@@ -143,11 +143,12 @@ impl OnDisk {
         }
     }
 
-    pub fn source(&self, path: String) -> Source {
+    pub fn source(&self, path: String, missing: usize) -> Source {
         Source {
             path,
             stamp: self.stamp.listed,
             print: self.stamp.print,
+            missing,
         }
     }
 

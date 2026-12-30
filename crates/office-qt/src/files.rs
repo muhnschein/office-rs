@@ -2,7 +2,7 @@
 use crate::recent;
 use cpp::cpp;
 use office_core::names::{self, NameProblem};
-use office_core::DocumentKind;
+use office_core::{DocumentKind, Format};
 use office_engine::{create_blank, start_owed_work, SaveProblem};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer, QSingletonInit};
@@ -31,7 +31,7 @@ impl Files {
     fn extensionOf(&self, kind: QString) -> QString {
         let kind = kind.to_string();
         let known = DocumentKind::ALL.into_iter().find(|known| known.name() == kind);
-        known.map_or("", DocumentKind::extension).into()
+        known.map_or("", |known| known.of_new_files().extension()).into()
     }
 
     fn folderOf(&self, path: QString) -> QString {
@@ -81,8 +81,12 @@ impl Files {
         let work = {
             let tell = tell.clone();
             move || {
-                let kind = DocumentKind::of_file_name(&path).ok_or(SaveProblem::Name);
-                let made = kind.and_then(|kind| create_blank(Path::new(&path), kind, &locale));
+                let format = Format::of_file_name(&path);
+                let mut kinds = DocumentKind::ALL.into_iter();
+                let kind = kinds.find(|kind| Some(kind.of_new_files()) == format);
+                let made = kind
+                    .ok_or(SaveProblem::Name)
+                    .and_then(|kind| create_blank(Path::new(&path), kind, &locale));
                 tell((path, made));
             }
         };

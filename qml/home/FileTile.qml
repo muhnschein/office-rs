@@ -1,32 +1,23 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
-import QtQml.Models 2.2
 import Sailfish.Silica 1.0
 import "FileText.js" as FileText
 import "GridName.js" as GridName
 
-BackgroundItem {
+Item {
     id: tile
 
     property var file: ({ path: "", fileName: "", kind: "", seen: 0, presence: "here", picture: "", selected: false })
-    property int place
     property date now: new Date()
-    property Item drag
+    property bool touched
     property real gap
     property real wide: width
+    property int row
     property int column
     property Item fonts
-    readonly property bool lit: highlighted || file.selected
-    readonly property bool held: !!drag && drag.holder === tile
+    readonly property bool lit: touched || file.selected
 
-    signal chosen(string path, string fileName)
-
-    onClicked: chosen(file.path, file.fileName)
-    onPressAndHold: drag.begin(tile, place, mouse.x, mouse.y)
-    onPositionChanged: drag.move(tile, mouse.x, mouse.y)
-    onReleased: drag.letGo(tile)
-    onCanceled: drag.letGo(tile)
-    onHeldChanged: DelegateModel.inPersistedItems = held
+    signal chosen
 
     FilePicture {
         id: picture
@@ -74,7 +65,7 @@ BackgroundItem {
         horizontalAlignment: Text.AlignHCenter
         truncationMode: TruncationMode.Elide
         font.pixelSize: Theme.fontSizeTiny
-        color: tile.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
+        color: tile.touched ? Theme.secondaryHighlightColor : Theme.secondaryColor
         text: FileText.shortLine(tile.file, tile.now)
     }
 }

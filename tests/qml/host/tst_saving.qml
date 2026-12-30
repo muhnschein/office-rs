@@ -36,7 +36,7 @@ QtObject {
             root.same(saving, false, "saving after save " + root.rounds)
             if (root.rounds === 1) {
                 root.same(lost.length + " " + lost[0].kind + " " + lost[0].count, "1 signatures 1", "losses asked about")
-                root.same(place(0, 0, 0, 150, 45).text, "1,000.00 €", "rent in the save")
+                root.same(place(0, 0, 0, 150, 45).text, "1\u00a0000,00 €", "rent in the save")
                 saveOver()
                 changeCell(0, "B3", "2500")
             } else {
@@ -62,7 +62,7 @@ QtObject {
     property Document again: Document {
         layoutWidth: 400
         onStatusChanged: if (status === "ready" && lastStep === 0 && !working) {
-            root.same(place(0, 0, 0, 150, 45).text, "2,000.00 €", "rent in the file")
+            root.same(place(0, 0, 0, 150, 45).text, "2\u00a0000,00 €", "rent in the file")
             root.same(root.told.join(), "1,2,3", "answered steps")
             root.same(root.rounds, 2, "saves, one of three asked for during another")
             changeCell(0, "B3", "3000")

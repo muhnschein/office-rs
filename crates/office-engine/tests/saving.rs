@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
+use office_core::recent::Stamp;
+use office_core::typing::Edit;
 use office_core::Limits;
-use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep, View};
+use office_engine::{
+    Accepted, Change, Engine, Job, Locale, Loss, News, Refusal, Request, SaveProblem, TextStep, View,
+};
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -56,6 +60,10 @@ impl Desk {
     }
 
     fn open_with(path: PathBuf, heap_used: fn() -> u64) -> Desk {
+        Desk::open_counting(path, heap_used, || 0)
+    }
+
+    fn open_counting(path: PathBuf, heap_used: fn() -> u64, heap_taken_here: fn() -> i64) -> Desk {
         let (tell, news) = channel();
         let request = Request {
             path,
@@ -64,6 +72,8 @@ impl Desk {
             on_start: || {},
             heap_used,
             drafting: None,
+            heap_taken_here,
+            locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let shown = view_of(news.recv_timeout(HANG).unwrap());
@@ -134,6 +144,21 @@ fn a_saved_change_is_there_when_the_file_is_opened_again() {
     assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1001");
     assert_eq!(names_in(&folder), ["budget.xlsx"]);
+}
+
+#[test]
+fn the_view_after_a_save_knows_the_file_as_it_is_now() {
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("budget.xlsx");
+    let on_disk = || Some(Stamp::of(&fs::metadata(&path).unwrap()));
+    let mut desk = Desk::open(path.clone());
+    let first = on_disk();
+    assert_eq!(desk.shown.stamp, first);
+    desk.set_rent("1000000");
+    assert_eq!(desk.shown.stamp, first);
+    assert_eq!(desk.save(), Ok(()));
+    assert_ne!(on_disk(), first);
+    assert_eq!(desk.shown.stamp, on_disk());
 }
 
 #[test]
@@ -486,4 +511,123 @@ fn a_file_in_the_strict_dialect_loses_nothing_either() {
     desk.set_rent("1000");
     assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1000");
+}
+
+fn write_at_the_top(desk: &mut Desk, words: &str) {
+    let start = desk.shown.spot(0, 0.0, 0.0).unwrap();
+    desk.step(Change::Text(TextStep::Caret(start)));
+    desk.step(Change::Text(TextStep::Paste(words.to_owned())));
+}
+
+fn words_in(view: &View) -> String {
+    view.place(0, (0.0, 0.0), view.page_size(0)).unwrap().text
+}
+
+fn xml_in(path: &Path) -> u64 {
+    let mut file = ZipArchive::new(File::open(path).unwrap()).unwrap();
+    let sizes = (0..file.len()).map(|at| {
+        let part = file.by_index(at).unwrap();
+        let xml = part.name().unwrap().ends_with(".xml");
+        if xml {
+            part.size()
+        } else {
+            0
+        }
+    });
+    sizes.sum()
+}
+
+#[test]
+fn an_odt_stays_an_odt_and_keeps_its_markup() {
+    let folder = folder_with(&["notes.odt"]);
+    let path = folder.path().join("notes.odt");
+    let mut desk = Desk::open(path.clone());
+    for words in ["Our ", "Old "] {
+        write_at_the_top(&mut desk, words);
+        assert_eq!(desk.save(), Ok(()));
+        assert!(!desk.shown.unsaved);
+    }
+    assert!(words_in(&Desk::open(path.clone()).shown).starts_with("Old Our Beekeeping"));
+    let mut file = ZipArchive::new(File::open(path).unwrap()).unwrap();
+    let mut part = |name: &str| {
+        let mut text = String::new();
+        file.by_name(name).unwrap().read_to_string(&mut text).unwrap();
+        text
+    };
+    assert_eq!(part("mimetype"), "application/vnd.oasis.opendocument.text");
+    assert!(part("content.xml").contains("text:name=\"Harvest\""));
+}
+
+#[test]
+fn what_an_odt_would_lose_is_asked_about_first_and_once() {
+    let folder = folder_with(&["changes.odt"]);
+    let path = folder.path().join("changes.odt");
+    let before = fs::read(&path).unwrap();
+    let mut desk = Desk::open(path.clone());
+    write_at_the_top(&mut desk, "Our ");
+    assert_eq!(desk.save(), Err(losing(&["parts"])));
+    assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
+    let accepted = Accepted::default().and(losing(&["parts"]));
+    assert_eq!(desk.save_with(accepted), Ok(()));
+    write_at_the_top(&mut desk, "Old ");
+    assert_eq!(desk.save(), Ok(()));
+    assert!(words_in(&Desk::open(path).shown).starts_with("Old Our "));
+}
+
+static HEAP_BESIDE_ODT: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn an_odt_is_written_only_with_room_to_open_it_again() {
+    let folder = folder_with(&["notes.odt"]);
+    let path = folder.path().join("notes.odt");
+    let mut desk = Desk::open_with(path.clone(), || HEAP_BESIDE_ODT.load(Ordering::Relaxed));
+    write_at_the_top(&mut desk, "Our ");
+    let nearly_full = 192 * MIB - 8 * xml_in(&path);
+    HEAP_BESIDE_ODT.store(nearly_full, Ordering::Relaxed);
+    assert_eq!(desk.save(), Err(SaveProblem::Memory));
+    HEAP_BESIDE_ODT.store(0, Ordering::Relaxed);
+    assert_eq!(desk.save(), Ok(()));
+}
+
+#[test]
+fn a_file_that_would_change_its_format_takes_no_changes_but_can_be_copied_from() {
+    for name in ["notes.doc", "notes.rtf", "hives.txt"] {
+        let folder = folder_with(&[name]);
+        let path = folder.path().join(name);
+        let before = fs::read(&path).unwrap();
+        let mut desk = Desk::open(path.clone());
+        let start = desk.shown.spot(0, 0.0, 0.0).unwrap();
+        desk.step(Change::Text(TextStep::Word(start)));
+        assert_eq!(desk.shown.writing().map(|writing| writing.selecting), Some(true));
+        desk.step(Change::Text(TextStep::Copy("Beekeeping".to_owned())));
+        for change in [
+            TextStep::Paste("Our ".to_owned()),
+            TextStep::Cut(String::new()),
+            TextStep::Edit(Edit::Backspace),
+        ] {
+            assert!(desk.engine.send(Job::Step(2, Change::Text(change))));
+            desk.shown = view_of(desk.news.recv_timeout(HANG).unwrap());
+            let News::Answered(2, answer) = desk.news.recv_timeout(HANG).unwrap() else {
+                panic!("expected an answer");
+            };
+            assert_eq!(answer, Err(Refusal("other format".to_owned())), "{name}");
+        }
+        assert!(!desk.shown.unsaved);
+        assert_eq!(desk.save(), Err(SaveProblem::Refused));
+        assert!(fs::read(&path).unwrap() == before, "{name}");
+    }
+}
+
+static HEAP_LEFT_BY_OTHERS: AtomicU64 = AtomicU64::new(150 * MIB);
+static HEAP_TAKEN: AtomicI64 = AtomicI64::new(0);
+
+#[test]
+fn memory_freed_by_another_document_does_not_hide_what_this_one_took() {
+    let folder = folder_with(&["letter.docx"]);
+    let used = || HEAP_LEFT_BY_OTHERS.fetch_min(100 * MIB, Ordering::Relaxed);
+    let taken = || HEAP_TAKEN.fetch_add(50 * MIB as i64, Ordering::Relaxed);
+    let mut desk = Desk::open_counting(folder.path().join("letter.docx"), used, taken);
+    write_at_the_top(&mut desk, "Our ");
+    used();
+    assert_eq!(desk.save(), Err(SaveProblem::Memory));
 }

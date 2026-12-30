@@ -3,14 +3,14 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import "find.js" as Find
 
-SignedSheet {
+EditedSheet {
     id: window
 
     property string rentBefore
 
     stages: [
-        openSigned, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
-        openSigned, checkDiscarded, meetSlowDraft, seeItClosed
+        openSheet, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
+        openAnother, leaveAnother, checkPictures, openSheet, checkDiscarded, meetSlowDraft, seeItClosed
     ]
 
     function changeOnce() {
@@ -60,6 +60,25 @@ SignedSheet {
         return true
     }
 
+    function openAnother() {
+        home.choose(folder + "budget.xlsx", "budget.xlsx")
+        return true
+    }
+
+    function leaveAnother() {
+        if (current === home || !sheet())
+            return false
+        pageStack.navigateBack()
+        return true
+    }
+
+    function checkPictures() {
+        if (!picturesOf("budget.xlsx"))
+            return false
+        Find.same(picturesOf("signed.xlsx"), "", "picture of a file with changes that were discarded")
+        return true
+    }
+
     function checkDiscarded() {
         var body = sheet()
         if (!body)
@@ -93,8 +112,8 @@ SignedSheet {
         id: leftDocument
 
         Item {
-            property string path: window.signed
-            property string fileName: "signed.xlsx"
+            property string path: window.folder + window.fileName
+            property string fileName: window.fileName
             property bool unsaved: true
             property bool drafting: true
             property bool drafted

@@ -13,6 +13,7 @@ Item {
     property bool sharing
     property bool copying
     readonly property bool away: leaving || sharing || copying
+    readonly property bool busy: document.saving || outcome !== undefined
     property var outcome
 
     signal saved()
@@ -83,7 +84,9 @@ Item {
         else if (sharing && !document.saving) {
             sharing = false
             saved()
-        } else if (ended && !document.unsaved)
+        } else if (leaving && !document.saving)
+            leaving = false
+        else if (ended && !document.unsaved)
             finished()
     }
 

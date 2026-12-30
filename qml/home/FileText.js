@@ -73,7 +73,7 @@ function shortLine(file, now) {
     }
 }
 
-function longLine(file, now) {
+function longLine(file, now, place) {
     if (file.presence === "gone")
         return qsTrId("office-recent-gone")
     if (file.presence === "card-out")
@@ -88,10 +88,10 @@ function longLine(file, now) {
         return fill(qsTrId("office-recent-slide"), file.page + 1, time)
     if (file.kind === "sheet")
         //% "Continue at sheet “%1”, %2"
-        return fill(qsTrId("office-recent-sheet"), file.place, time)
+        return fill(qsTrId("office-recent-sheet"), place, time)
     if (file.place)
         //% "Continue at “%1”, %2"
-        return fill(qsTrId("office-recent-heading"), file.place, time)
+        return fill(qsTrId("office-recent-heading"), place, time)
     //% "Continue reading, %1"
     return fill(qsTrId("office-recent-text"), time)
 }

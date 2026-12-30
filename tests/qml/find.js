@@ -25,3 +25,10 @@ function helper(item, name) {
     }
     return null
 }
+
+function missDrafts(file) {
+    file.savingChanged.connect(function() {
+        if (!file.drafting && file.drafted)
+            file.drafted = false
+    })
+}

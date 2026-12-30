@@ -37,6 +37,7 @@ SilicaFlickable {
     }
 
     clip: true
+    quickScroll: true
     flickableDirection: atFirstColumn && !moving && !leftwards ? Flickable.VerticalFlick : locked
     pixelAligned: true
     onContentXChanged: lock(contentX, contentY)
