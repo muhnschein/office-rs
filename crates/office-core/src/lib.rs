@@ -5,10 +5,12 @@ pub mod formula;
 pub mod kind;
 pub mod layers;
 pub mod limits;
+pub mod notices;
 pub mod room;
 pub mod tiles;
 pub mod typing;
 
 pub use kind::DocumentKind;
 pub use limits::Limits;
+pub use notices::Notices;
 pub use room::{Parts, Room, LEAST_FOR_COMPARING};

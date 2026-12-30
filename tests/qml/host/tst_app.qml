@@ -16,6 +16,17 @@ QtObject {
         same(App.kindOf("talk.pptx"), "slides", "kind of a pptx")
         same(App.kindOf("photo.jpg"), "", "kind of a photo")
         same(App.fileFilters.join(" "), "*.docx *.xlsx *.pptx", "file filter")
+        same(/^\S.*\d/.test(App.osName()), true, "the system's name and version")
+
+        var notices = Qt.resolvedUrl("notices.txt")
+        var parts = App.parts(notices)
+        same(parts.length, 2, "number of parts")
+        same([parts[0].name, parts[0].version, parts[0].licence, parts[0].source].join("; "),
+             "atom; 1.2.0; MIT OR Apache-2.0; https://example.org/atom", "first part")
+        same(parts[1].source, "", "source of a part without an address")
+        same(App.partText(notices, 0).join("|"), "Second text.|First text.", "text of the first part")
+        same(App.partText(notices, -1).length, 0, "text of no part")
+        same(App.parts(Qt.resolvedUrl("missing.txt")).length, 0, "parts in a missing file")
         reachedEnd = true
     }
 }
