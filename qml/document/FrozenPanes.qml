@@ -14,8 +14,8 @@ Item {
     property real leastZoom
     property real roomAcross
     property real roomDown
-    readonly property Document document: paper.document
-    readonly property var size: paper.revision > 0 ? document.frozen(paper.page) : ({})
+    readonly property Document document: paper ? paper.document : null
+    readonly property var size: document && paper.revision > 0 ? document.frozen(paper.page) : ({})
     readonly property bool there: size.width !== undefined
     readonly property bool live: there && (wanted || rows.covering || columns.covering)
     readonly property real rowsTaken: rows.taken
@@ -116,8 +116,8 @@ Item {
         along: panes.viewX
         full: panes.fullWidth
         room: panes.roomDown
-        namesSize: panes.numbers.width
-        linesBetween: panes.numbers.linesBetween
+        namesSize: panes.numbers ? panes.numbers.width : 0
+        linesBetween: panes.numbers ? panes.numbers.linesBetween : null
     }
     FrozenSide {
         id: columns
@@ -132,7 +132,7 @@ Item {
         along: panes.viewY
         full: panes.fullHeight
         room: panes.roomAcross
-        namesSize: panes.letters.height
-        linesBetween: panes.letters.linesBetween
+        namesSize: panes.letters ? panes.letters.height : 0
+        linesBetween: panes.letters ? panes.letters.linesBetween : null
     }
 }
