@@ -30,7 +30,7 @@ ApplicationWindow {
             checkTimes()
             Find.same(Find.named(current, "empty").enabled, false, "hint of an empty list beside files")
             Find.same(Find.named(current, "clear").wanted, true, "menu entry to clear the list")
-            tile(0).clicked(null)
+            tap(0)
             return true
         },
         function() {
@@ -92,17 +92,17 @@ ApplicationWindow {
             Find.same(text(tile(0), "name"), "budget.xlsx", "name of the file before")
             Find.same(Find.named(tile(0), "largeSign").visible, false, "large sign over a picture")
             Find.same(Find.named(tile(0), "smallSign").visible, true, "small sign on a picture")
-            drag().begin(tile(0), 1, 5, 5)
+            hold(0)
             Find.same(title(), "1 selected", "title after holding a file")
             Find.same(shares(), true, "share button for a file that is there")
-            var over = latest().mapToItem(tile(0), 9, 9)
-            drag().move(tile(0), over.x, over.y)
+            var over = latest().mapToItem(touch(), 9, 9)
+            drag().move(touch(), over.x, over.y)
             Find.same(Recent.selectedPaths().map(nameOf).join(" "), "talk.pptx budget.xlsx", "files after dragging up")
-            over = tile(1).mapToItem(tile(0), 9, 9)
-            drag().move(tile(0), over.x, over.y)
+            over = tile(1).mapToItem(touch(), 9, 9)
+            drag().move(touch(), over.x, over.y)
             Find.same(Recent.selectedPaths().map(nameOf).join(" "), "budget.xlsx Old letter.docx", "files after dragging on")
             Find.same(shares(), false, "share button with a file that is gone")
-            drag().letGo(tile(0))
+            drag().letGo(touch())
             current.share()
             return true
         },
@@ -110,8 +110,13 @@ ApplicationWindow {
             if (current.sharing)
                 return false
             Find.same(Recent.selectedCount, 2, "files still selected when one can't be shared")
-            tile(1).clicked(null)
-            tile(0).clicked(null)
+            var first = tile(0).mapToItem(touch(), 5, 5)
+            var other = tile(1).mapToItem(touch(), 5, 5)
+            touch().press(first.x, first.y)
+            touch().tap(other.x, other.y)
+            Find.same(Recent.selectedCount, 2, "files still selected when the finger lets go on another one")
+            tap(1)
+            tap(0)
             Find.same(title(), "Kirjo", "title with nothing selected")
             latest().clicked(null)
             return true
@@ -132,7 +137,7 @@ ApplicationWindow {
             drag().begin(latest(), 0, 5, 5)
             drag().letGo(latest())
             Find.same(Find.named(current, "panel").open, true, "bar after selecting again")
-            tile(0).clicked(null)
+            tap(0)
             Find.same(Recent.selectedCount, 2, "selected files after holding one and tapping one")
             Find.named(current, "more").clicked(null)
             return true
@@ -174,11 +179,11 @@ ApplicationWindow {
             Find.same(right.y + " " + right.height, half.y + " " + half.height, "top and height of both halves")
             Find.same(right.columns, 3, "files in a row")
             Find.same(right.indexAt(right.cellWidth * 1.5, tile(1).y + 5), 1, "second file in the row")
-            drag().begin(tile(0), 1, 5, 5)
-            var over = half.mapToItem(tile(0), 9, 9)
-            drag().move(tile(0), over.x, over.y)
+            hold(0)
+            var over = half.mapToItem(touch(), 9, 9)
+            drag().move(touch(), over.x, over.y)
             Find.same(Recent.selectedCount, 2, "files after dragging to the left half")
-            drag().letGo(tile(0))
+            drag().letGo(touch())
             drag().begin(half, 0, 5, half.height - 1)
             drag().move(half, 60, half.height - 1)
             Find.same(drag().moved + " " + drag().speed, "true 0", "scrolling the right half from the left one")
@@ -240,6 +245,21 @@ ApplicationWindow {
     function tile(at) {
         grid().currentIndex = at
         return grid().currentItem
+    }
+
+    function touch() {
+        return Find.named(current, "touch")
+    }
+
+    function tap(at) {
+        var under = tile(at).mapToItem(touch(), 5, 5)
+        touch().press(under.x, under.y)
+        touch().tap(under.x, under.y)
+    }
+
+    function hold(at) {
+        var from = tile(at).mapToItem(touch(), 5, 5)
+        drag().begin(touch(), at + 1, from.x, from.y)
     }
 
     function body() {

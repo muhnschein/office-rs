@@ -11,6 +11,7 @@ ApplicationWindow {
 
     property bool reachedEnd
     property int step
+    property bool turning
     readonly property Item current: pageStack.currentPage
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property var icons: [Qt.resolvedUrl("../../qml/icons/more.svg"), Qt.resolvedUrl("../../qml/icons/list-remove.svg")]
@@ -49,20 +50,36 @@ ApplicationWindow {
             Find.same(Math.round(word.mapToItem(current, word.width, 0).x), Math.round(current.width - Theme.horizontalPageMargin), "end of the heading over the right half")
             Find.same(edges().split(" ")[1], String(current.width), "right edge of the right half")
             scrollTo(6)
+            turning = true
             current.allowedOrientations = Orientation.Portrait
             return true
         },
         function() {
-            if (current.orientation !== Orientation.Portrait || grid().width < current.width || !shows(6))
-                return false
+            return current.orientation === Orientation.Portrait && grid().width > current.width && !!grid().pullDownMenu
+        },
+        function() {
+            Find.same(current.orientationTransitionRunning + " " + shows(6), "true true", "row on top while the page still turns")
+            turning = false
+            current.orientationTransitionRunning = false
+            return true
+        },
+        function() {
             var drag = Find.named(current, "drag")
-            grid().positionViewAtIndex(3, GridView.Beginning)
-            grid().currentIndex = 3
-            drag.begin(grid().currentItem, 4, 5, 5)
-            drag.move(grid().currentItem, 5, 6 + 2 * Theme.startDragDistance)
-            drag.letGo(grid().currentItem)
+            var touch = Find.named(current, "touch")
+            grid().positionViewAtBeginning()
+            drag.begin(touch, 1, 5, 5)
+            drag.move(touch, 5, 6 + 2 * Theme.startDragDistance)
+            grid().positionViewAtIndex(6, GridView.Beginning)
+            Find.same(drag.holder === touch, true, "still held after scrolling")
+            var edge = touch.mapFromItem(grid(), grid().width - 1, grid().height - 1)
+            Find.same(touch.contains(edge) && touch.contains(touch.mapFromItem(grid(), 1, 1)), true, "whole grid takes touches after scrolling")
+            grid().currentIndex = 7
+            var under = grid().currentItem.mapToItem(touch, 5, 5)
+            touch.press(under.x, under.y)
+            Find.same(touch.row, 7, "file pressed after scrolling")
+            drag.letGo(touch)
             Recent.unselect()
-            Find.same(grid().row, 3, "row on top after dragging")
+            Find.same(grid().row, 6, "row on top after dragging")
             picture.source = icons[0]
             return true
         },
@@ -113,6 +130,13 @@ ApplicationWindow {
 
     initialPage: Qt.resolvedUrl("../../qml/pages/HomePage.qml")
 
+    Connections {
+        target: window.current
+        onOrientationTransitionRunningChanged: {
+            if (window.turning && !target.orientationTransitionRunning)
+                target.orientationTransitionRunning = true
+        }
+    }
     FilePicture {
         id: picture
 

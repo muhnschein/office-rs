@@ -197,7 +197,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-not-saved">
-        <source>Couldn&apos;t change the list. Is the phone&apos;s storage full?</source>
+        <source>Couldn&apos;t change the list</source>
+        <oldsource>Couldn&apos;t change the list. Is the phone&apos;s storage full?</oldsource>
         <translation type="unfinished"></translation>
     </message>
 </context>

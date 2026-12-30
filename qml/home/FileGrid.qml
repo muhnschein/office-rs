@@ -15,6 +15,7 @@ SilicaGridView {
     readonly property real gap: Theme.paddingSmall
 
     signal chosen(string path, string fileName)
+    signal laid
 
     function placeAt(x, y) {
         if (latest && latest.present && latest.contains(latest.mapFromItem(grid, x, y)))
@@ -57,20 +58,56 @@ SilicaGridView {
         height: grid.cellHeight
         gap: grid.gap
         wide: grid.width / grid.columns
+        row: index
         column: index % grid.columns
         fonts: grid
         file: model
-        place: index + 1
         now: grid.now
-        drag: grid.drag
-        onChosen: grid.chosen(path, fileName)
+        touched: touch.highlighted && touch.row === index
+        onChosen: grid.chosen(file.path, file.fileName)
+    }
+
+    BackgroundItem {
+        id: touch
+
+        property int row: -1
+
+        function tileAt(x, y) {
+            return grid.itemAt(x + grid.contentX, y + grid.contentY)
+        }
+
+        function press(x, y) {
+            var tile = tileAt(x, y)
+            row = tile ? tile.row : -1
+        }
+
+        function tap(x, y) {
+            var tile = tileAt(x, y)
+            if (tile && tile.row === row)
+                tile.chosen()
+        }
+
+        objectName: "touch"
+        anchors.fill: parent
+        z: -1
+        highlightedColor: "transparent"
+        onPressed: press(mouse.x, mouse.y)
+        onClicked: tap(mouse.x, mouse.y)
+        onPressAndHold: if (row >= 0) grid.drag.begin(touch, row + 1, mouse.x, mouse.y)
+        onPositionChanged: grid.drag.move(touch, mouse.x, mouse.y)
+        onReleased: grid.drag.letGo(touch)
+        onCanceled: grid.drag.letGo(touch)
     }
 
     Timer {
         id: showRow
 
         interval: 0
-        onTriggered: if (grid.row >= 0) grid.positionViewAtIndex(grid.row, GridView.Beginning)
+        onTriggered: {
+            if (grid.row >= 0)
+                grid.positionViewAtIndex(grid.row, GridView.Beginning)
+            grid.laid()
+        }
     }
     FontMetrics {
         id: nameFont

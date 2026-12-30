@@ -136,7 +136,7 @@ Page {
     Notice {
         id: notSaved
 
-        //% "Couldn't change the list. Is the phone's storage full?"
+        //% "Couldn't change the list"
         text: qsTrId("office-home-not-saved")
         duration: Notice.Long
     }
@@ -182,6 +182,7 @@ Page {
                 drag: dragSelect
                 now: homePage.now
                 room: panel.visibleSize
+                onLaid: if (!pullDownMenu) menu.createObject(contentItem)
                 onChosen: homePage.choose(path, fileName)
                 header: Item {
                     property alias latest: latestFile
@@ -218,11 +219,16 @@ Page {
                     }
                 }
 
-                HomeMenu {
-                    owner: homePage
-                }
                 EmptyHint { }
             }
+        }
+    }
+
+    Component {
+        id: menu
+
+        HomeMenu {
+            owner: homePage
         }
     }
 
