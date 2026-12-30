@@ -42,7 +42,7 @@ impl Clock {
                 News::Shown(view) => return view,
                 News::Answered(_, outcome) => outcome.unwrap(),
                 News::Failed(failure) => panic!("{failure:?}"),
-                News::Saved(_) => panic!("nothing was to be saved"),
+                News::Saved(_) | News::Counted(_) => panic!("nothing was to be saved or counted"),
             }
         }
     }

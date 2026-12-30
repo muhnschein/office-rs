@@ -50,7 +50,7 @@ fn view_of(news: News) -> Arc<View> {
     match news {
         News::Shown(view) => view,
         News::Failed(failure) => panic!("{failure:?}"),
-        News::Answered(..) | News::Saved(_) => panic!("expected a view"),
+        News::Answered(..) | News::Saved(_) | News::Counted(_) => panic!("expected a view"),
     }
 }
 
@@ -98,7 +98,7 @@ impl Desk {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.shown = view,
                 News::Saved(outcome) => return outcome,
-                News::Failed(_) | News::Answered(..) => panic!("expected the save to end"),
+                News::Failed(_) | News::Answered(..) | News::Counted(_) => panic!("expected the save to end"),
             }
         }
     }
@@ -231,6 +231,7 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
                 told.push("saved".to_owned());
             }
             News::Failed(failure) => panic!("{failure:?}"),
+            News::Counted(_) => panic!("nothing was counted"),
         }
     }
     let wanted = [

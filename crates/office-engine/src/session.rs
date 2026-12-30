@@ -4,6 +4,7 @@ use crate::disk::SaveProblem;
 use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
+use crate::printed::PrintedPages;
 use crate::region::{offered, typed_into, Locale};
 use crate::saving::{quietly, Accepted, Loss, Saver};
 use crate::sheet::BookView;
@@ -370,6 +371,7 @@ pub(crate) struct Session {
     revision: u64,
     last_step: u64,
     stamp: Option<Stamp>,
+    printed: Option<(u64, Arc<PrintedPages>)>,
 }
 
 enum Mark {
@@ -438,6 +440,7 @@ impl Session {
             revision: 0,
             last_step: 0,
             stamp: None,
+            printed: None,
         })
     }
 
@@ -484,11 +487,28 @@ impl Session {
             can_undo,
             can_redo,
             unsaved: !self.saved.is_of(&self.open),
+            counted: self.counted().is_some(),
             stamp: self.stamp,
             note: self.note,
             laid_out_for: self.open.laid_out_for(),
             content,
             passage,
+        })
+    }
+
+    fn counted(&self) -> Option<Arc<PrintedPages>> {
+        let (edits, pages) = self.printed.as_ref()?;
+        matches!(&self.open, Open::Text(session) if session.rev() == *edits).then(|| Arc::clone(pages))
+    }
+
+    pub fn printed_pages(&mut self) -> Option<Arc<PrintedPages>> {
+        let Open::Text(session) = &self.open else {
+            return None;
+        };
+        self.counted().or_else(|| {
+            let pages = Arc::new(quietly(|| PrintedPages::of(&session.doc)).unwrap_or_default());
+            self.printed = Some((session.rev(), Arc::clone(&pages)));
+            Some(pages)
         })
     }
 
