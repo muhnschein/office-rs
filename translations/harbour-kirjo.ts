@@ -508,5 +508,81 @@
         <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-link-back-to">
+        <source>Back to “%1”</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-back">
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-note-open">
+        <source>Open link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-copy-address">
+        <source>Copy address</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-copy">
+        <source>Copy link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-lost">
+        <source>This link leads to a place that isn&apos;t in the document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-contents">
+        <source>Contents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-contents-none">
+        <source>No headings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-contents-none-hint">
+        <source>When a document has headings, they are listed here and a tap takes you there</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-refused">
+        <source>Kirjo can&apos;t open this link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-ask-mail">
+        <source>Do you want to write to this address?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-ask-web">
+        <source>Do you want to open this link?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-subject">
+        <source>Subject: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-other-words">
+        <source>The words in the text name another address: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-hidden">
+        <source>It only looks like %1. The real site comes after the @: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-hidden-plain">
+        <source>The real site comes after the @: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-write">
+        <source>Write</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-open">
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-kinds">
+        <source>Kirjo only opens web and mail links.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

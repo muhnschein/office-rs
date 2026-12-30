@@ -176,6 +176,32 @@ fn a_word_under_the_finger_is_found_and_grows_to_a_passage() {
 }
 
 #[test]
+fn words_in_many_narrow_columns_stay_whole_in_smaller_letters() {
+    let desk = Desk::open(sample("guide.docx"));
+    let _ = desk.view();
+    let word_in = |view: &View, word: &str| {
+        let (width, height) = view.page_size(0);
+        let steps = |to: f64, by: f64| (1..(to / by) as usize).map(move |step| step as f64 * by);
+        let lower = steps(height, 7.0).filter(|y| *y > height / 2.0);
+        let mut points = lower.flat_map(|y| steps(width, 7.0).map(move |x| (x, y)));
+        let found = points.find_map(|at| view.place(0, at, at).filter(|place| place.text == word));
+        found.unwrap().areas
+    };
+    let sizes = [900.0, 300.0].map(|width| {
+        assert!(desk.engine.send(Job::Width(width)));
+        let view = desk.view();
+        for word in ["September", "January", "1390", "1836"] {
+            assert_eq!(word_in(&view, word).len(), 1, "{word} at {width}");
+        }
+        word_in(&view, "September")[0].height
+    });
+    assert!(
+        sizes[1] < sizes[0] * 0.8 && sizes[1] > sizes[0] * 0.5,
+        "{sizes:?}"
+    );
+}
+
+#[test]
 fn a_workbook_lists_its_visible_sheets() {
     let desk = Desk::open(sample("budget.xlsx"));
     let view = desk.view();

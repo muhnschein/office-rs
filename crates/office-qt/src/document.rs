@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod finding;
 mod saving;
 
 use crate::heap::{self, Exhausted};
@@ -87,6 +88,11 @@ pub struct Document {
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
     marked: qt_method!(fn(&self, name: i32) -> QVariantMap),
+    target: qt_method!(fn(&mut self, name: i32, x: f64, y: f64, reach: f64) -> QVariantMap),
+    bookmark: qt_method!(fn(&mut self, name: i32, bookmark: QString) -> bool),
+    shownAt: qt_method!(fn(&self, name: i32) -> QVariantList),
+    titles: qt_method!(fn(&self) -> QVariantList),
+    titleAbove: qt_method!(fn(&self, name: i32) -> QString),
     places: BTreeMap<i32, Mark>,
     engine: Option<Engine>,
     sent: Cell<u64>,

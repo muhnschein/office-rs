@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod headings;
 mod passage;
 mod shift;
 mod step;
+mod target;
 mod writer;
 
 pub use passage::Passage;
 pub use step::{Align, Format, Look, Row, Spot, TextStep, Writing};
+pub use target::{Piece, Target, Title};
 pub use writer::Writer;
 
 use crate::pictures::Pictures;
 use crate::raster::Raster;
+use crate::text::headings::Heading;
 use crate::view::Place;
 use office_core::tiles::Area;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use wordcraft_engine::doc::para::OBJ;
 use wordcraft_engine::doc::props::TextDirection;
 use wordcraft_engine::doc::styles::{Style, StyleKind};
@@ -30,9 +34,16 @@ pub struct Mark {
     below: f64,
 }
 
+impl Mark {
+    fn exactly(at: Pos) -> Mark {
+        Mark { at, below: 0.0 }
+    }
+}
+
 pub struct TextView {
     document: Arc<Document>,
     layout: Arc<DocLayout>,
+    headings: OnceLock<Vec<Heading>>,
     _pictures: Option<Arc<Pictures>>,
 }
 
@@ -41,6 +52,7 @@ impl TextView {
         TextView {
             document: Arc::new(document),
             layout,
+            headings: OnceLock::new(),
             _pictures: pictures,
         }
     }

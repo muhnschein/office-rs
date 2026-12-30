@@ -15,6 +15,7 @@ Page {
     readonly property bool failed: file.status === "failed"
     readonly property real leastTextWidth: 144
     property real textZoom: Theme.fontSizeSmall / 11
+    property Page contents
 
     function problem(name) {
         switch (name) {
@@ -58,12 +59,24 @@ Page {
         }
     }
 
+    function attachContents() {
+        if (contents || status !== PageStatus.Active || !shown || file.kind !== "text")
+            return
+        contents = pageStack.pushAttached(Qt.resolvedUrl("ContentsPage.qml"), { fileName: fileName, text: body.item })
+        contents.chosen.connect(function(index) {
+            body.item.goToTitle(index)
+            pageStack.navigateBack()
+        })
+    }
+
     function saveAndLeave() {
         saving.saveAndLeave()
     }
 
     allowedOrientations: Orientation.All
     backNavigation: !(body.item && body.item.dragging) && !file.saving
+    onStatusChanged: attachContents()
+    onShownChanged: attachContents()
 
     Document {
         id: file
@@ -133,6 +146,12 @@ Page {
         }
     }
 
+    Binding {
+        target: documentPage
+        property: "forwardNavigation"
+        value: false
+        when: !!body.item && body.item.dragging || !documentPage.shown
+    }
     Loader {
         id: body
 
@@ -140,6 +159,7 @@ Page {
         anchors.fill: parent
         active: documentPage.ready
         visible: documentPage.shown
+        onLoaded: documentPage.attachContents()
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
     }
 }

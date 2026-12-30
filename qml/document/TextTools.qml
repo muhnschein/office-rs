@@ -109,7 +109,7 @@ Item {
         page.chosen.connect(function(name, value) { tools.apply(name, value, home) })
     }
 
-    height: (editing ? 3 : 1) * Theme.itemSizeSmall
+    implicitHeight: (editing ? 3 : 1) * Theme.itemSizeSmall
 
     Row {
         objectName: "readingTools"

@@ -40,6 +40,14 @@ Item {
     property bool unfolding
     property bool seeking
     property string seen
+    property var tale: null
+    property var shownTale: null
+    readonly property var told: shownTale || ({})
+    property int talePlace
+    property int origin
+    property real originInset
+    readonly property real tapReach: Theme.itemSizeExtraSmall / 2
+    readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
 
     signal zoomed(real to)
 
@@ -52,9 +60,101 @@ Item {
     }
 
     function tap(px, py) {
-        if (waiting || motion.covers(py))
+        if (waiting || motion.covers(py) || pageStack.busy)
             return
-        write(spot(px, py))
+        var at = spot(px, py)
+        if (!writing && !selecting && follows(at))
+            return
+        if (tale) {
+            forget()
+            return
+        }
+        write(at)
+    }
+
+    function follows(at) {
+        var name = spareMark()
+        var found = document.target(name, at.x, at.y, tapReach / zoom)
+        if (!found.kind)
+            return false
+        if (found.kind !== "note")
+            open(found, name)
+        else if (tale && tale.kind === "note" && isSame(document.shownAt(name)[0], taleAreas[0]))
+            forget()
+        else
+            tell(found, name)
+        return true
+    }
+
+    function spareMark() {
+        return [2, 3, 4].filter(function(name) { return name !== talePlace && name !== origin })[0]
+    }
+
+    function open(link, from) {
+        if (link.kind !== "place") {
+            pageStack.push(Qt.resolvedUrl("../pages/LinkDialog.qml"), { link: link })
+            return
+        }
+        var start = document.shownAt(from)[0]
+        var name = [2, 3, 4].filter(function(name) { return name !== from && name !== talePlace })[0]
+        if (!document.bookmark(name, link.place)) {
+            //% "This link leads to a place that isn't in the document"
+            Notices.show(qsTrId("office-link-lost"), Notice.Long)
+            return
+        }
+        origin = from
+        originInset = start ? motion.toView(start.y * zoom) - flick.contentY : 0
+        forgetAtOnce()
+        show(name, motion.inset)
+        tell({ kind: "back", title: document.titleAbove(from) }, name)
+    }
+
+    function goBack() {
+        forgetAtOnce()
+        show(origin, originInset)
+    }
+
+    function show(name, inset) {
+        var place = document.shownAt(name)[0]
+        if (place)
+            scrollTo(place.y * zoom - inset)
+    }
+
+    function goToTitle(index) {
+        var title = titles()[index]
+        rest()
+        forgetAtOnce()
+        if (title)
+            scrollTo(title.y * zoom - Theme.paddingLarge)
+    }
+
+    function titles() {
+        return document.titles()
+    }
+
+    function titleInView(titles) {
+        var top = motion.toPaper(flick.contentY + motion.inset + Theme.paddingLarge) / zoom
+        return titles.filter(function(title) { return title.y <= top }).length - 1
+    }
+
+    function tell(wanted, name) {
+        tale = wanted
+        talePlace = name
+        var cut = gapPlace()
+        if (motion.size === 0 || Math.abs(cut - motion.at) < 1)
+            shownTale = tale
+        motion.openAt(cut)
+    }
+
+    function forget() {
+        tale = null
+        motion.close()
+    }
+
+    function forgetAtOnce() {
+        tale = null
+        motion.reset()
+        shownTale = null
     }
 
     function write(at) {
@@ -70,6 +170,7 @@ Item {
         var at = spot(px, py)
         rest()
         tools.editing = editing
+        tale = null
         motion.close(py > motion.at)
         pullFrom(py)
         document.holdWord(at.x, at.y)
@@ -120,7 +221,7 @@ Item {
     }
 
     function type() {
-        motion.close()
+        forget()
         keys.forceActiveFocus()
         Qt.inputMethod.show()
     }
@@ -151,11 +252,15 @@ Item {
         return selecting && !/^\s+$/.test(document.selectedText())
     }
 
+    function bottomOf(areas) {
+        return areas.reduce(function(lowest, area) { return Math.max(lowest, area.y + area.height) }, 0)
+    }
+
     function lowest() {
+        if (tale)
+            return bottomOf(taleAreas)
         var bottom = document.end.y + document.end.height
-        return document.marks(document.end.y, bottom).reduce(function(lowest, area) {
-            return Math.max(lowest, area.y + area.height)
-        }, bottom)
+        return Math.max(bottom, bottomOf(document.marks(document.end.y, bottom)))
     }
 
     function gapPlace() {
@@ -174,7 +279,9 @@ Item {
             write(held)
             return
         }
-        if (!selecting) {
+        if (tale && (selecting || taleAreas.length === 0))
+            forget()
+        if (!selecting && !tale) {
             motion.close()
             return
         }
@@ -217,7 +324,7 @@ Item {
         waiting = !undrawn
         if (!stretching)
             return
-        if (selecting)
+        if (selecting || taleAreas.length > 0)
             motion.cut = gapPlace() / zoom
         if (seen === stamp(before))
             seen = stamp(revision)
@@ -367,6 +474,14 @@ Item {
                     color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
                 }
                 Areas {
+                    objectName: "taleMarks"
+                    shown: !body.waiting
+                    list: body.taleAreas
+                    zoom: body.zoom
+                    motion: motion
+                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+                }
+                Areas {
                     objectName: "composed"
                     shown: !body.waiting
                     list: body.document.composed || []
@@ -413,8 +528,15 @@ Item {
 
                         objectName: "tools"
                         width: parent.width
+                        height: visible ? implicitHeight : 0
+                        visible: !body.shownTale
                         document: body.document
                         onWrite: body.type()
+                    }
+                    Loader {
+                        objectName: "tale"
+                        width: parent.width
+                        sourceComponent: ({ note: noteTools, back: backTools })[body.told.kind] || null
                     }
                 }
                 Handle {
@@ -517,6 +639,28 @@ Item {
         room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
         onMovingChanged: body.reveal()
+        onSizeChanged: {
+            if (size === 0)
+                body.shownTale = body.tale
+        }
+    }
+    Component {
+        id: noteTools
+
+        NoteTools {
+            label: body.told.label || ""
+            paragraphs: body.told.paragraphs || []
+            links: body.told.links || []
+            onOpened: body.open(link, body.talePlace)
+        }
+    }
+    Component {
+        id: backTools
+
+        BackTools {
+            title: body.told.title || ""
+            onClicked: body.goBack()
+        }
     }
     Timer {
         id: scroller

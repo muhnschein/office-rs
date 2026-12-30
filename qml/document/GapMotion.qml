@@ -48,11 +48,11 @@ Item {
         cut = place / zoom
         reserved = fullSize
         open = true
-        run(fullSize, Math.max(flick.contentY, lowestView()))
+        run(fullSize, Math.max(0, flick.contentY, lowestView()))
     }
 
     function lowestView() {
-        return at + fullSize + Theme.paddingLarge - room
+        return Math.min(at - inset, at + fullSize + Theme.paddingLarge - room)
     }
 
     function moveTo(place) {
@@ -100,6 +100,13 @@ Item {
         sizeAnimation.to = sizeTo
         contentAnimation.to = contentTo
         animation.start()
+    }
+
+    onFullSizeChanged: {
+        if (!open)
+            return
+        reserved = fullSize
+        run(fullSize, Math.max(0, flick.contentY, lowestView()))
     }
 
     ParallelAnimation {

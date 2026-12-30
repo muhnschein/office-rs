@@ -2,7 +2,7 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::{Mark, Passage, Spot, TextView, Writing};
+use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
 
@@ -101,6 +101,34 @@ impl View {
     pub fn point(&self, mark: &Mark) -> Option<(f64, f64)> {
         match self.content.as_ref() {
             Content::Text(text) => text.point(mark),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn target(&self, page: usize, at: (f64, f64), reach: f64) -> Option<(Target, Mark)> {
+        self.wrapped_text()?.target(page, at, reach)
+    }
+
+    pub fn bookmark(&self, name: &str) -> Option<Mark> {
+        self.wrapped_text()?.bookmark(name)
+    }
+
+    pub fn shown_at(&self, mark: &Mark) -> Vec<Area> {
+        self.wrapped_text()
+            .map_or_else(Vec::new, |text| text.shown_at(mark))
+    }
+
+    pub fn titles(&self) -> Vec<Title> {
+        self.wrapped_text().map_or_else(Vec::new, TextView::titles)
+    }
+
+    pub fn title_above(&self, mark: &Mark) -> &str {
+        self.wrapped_text().map_or("", |text| text.title_above(mark))
+    }
+
+    fn wrapped_text(&self) -> Option<&TextView> {
+        match self.content.as_ref() {
+            Content::Text(text) => Some(text),
             Content::Book(_) | Content::Slides(_) => None,
         }
     }

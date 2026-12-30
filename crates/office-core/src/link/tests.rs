@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use super::*;
+
+fn web(target: &str, words: &str) -> (String, String, Option<String>) {
+    match Link::read(target, words) {
+        Link::Web { address, host, named } => (address, host, named),
+        other => panic!("{target}: {other:?}"),
+    }
+}
+
+fn named(target: &str, words: &str) -> Option<String> {
+    match Link::read(target, words) {
+        Link::Web { named, .. } | Link::Mail { named, .. } => named,
+        other => panic!("{target}: {other:?}"),
+    }
+}
+
+fn unknown(target: &str) -> String {
+    match Link::read(target, "") {
+        Link::Unknown { address } => address,
+        other => panic!("{target}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_web_link_shows_the_site_it_opens() {
+    for (target, address, host) in [
+        (
+            "https://www.saha.example/larch?lang=en#top",
+            "https://www.saha.example/larch?lang=en#top",
+            "www.saha.example",
+        ),
+        (" HTTP://SAHA.example ", "http://saha.example/", "saha.example"),
+        (
+            "https:\\\\saha.example\\a",
+            "https://saha.example/a",
+            "saha.example",
+        ),
+        ("https:////saha.example/", "https://saha.example/", "saha.example"),
+        (
+            "https://saha.example\t.evil.example/",
+            "https://saha.example.evil.example/",
+            "saha.example.evil.example",
+        ),
+        (
+            "https://p\u{430}ypal.com/",
+            "https://xn--pypal-4ve.com/",
+            "xn--pypal-4ve.com",
+        ),
+        (
+            "https://saha.example:8080/",
+            "https://saha.example:8080/",
+            "saha.example",
+        ),
+        ("http://0x7f.1/", "http://127.0.0.1/", "127.0.0.1"),
+        (
+            "https://saha.example/\u{202e}cod",
+            "https://saha.example/%E2%80%AEcod",
+            "saha.example",
+        ),
+        ("https://@saha.example/", "https://saha.example/", "saha.example"),
+    ] {
+        assert_eq!(
+            web(target, ""),
+            (address.to_owned(), host.to_owned(), None),
+            "{target}"
+        );
+    }
+}
+
+#[test]
+fn an_address_that_hides_its_site_is_told_apart() {
+    let hidden = |address: &str, seems: Option<&str>| Link::Hidden {
+        address: address.to_owned(),
+        host: "evil.example".to_owned(),
+        seems: seems.map(str::to_owned),
+    };
+    for (target, seems) in [
+        ("https://www.bank.example@evil.example/", Some("www.bank.example")),
+        (
+            "https://www%2Ebank.example:1@evil.example/",
+            Some("www.bank.example"),
+        ),
+        ("https://user:password@evil.example/", None),
+        ("https://:password@evil.example/", None),
+        (
+            "https://bank.example%0A@evil.example/",
+            Some("bank.example\u{fffd}"),
+        ),
+    ] {
+        assert_eq!(Link::read(target, ""), hidden(target, seems), "{target}");
+    }
+}
+
+#[test]
+fn only_web_and_mail_links_are_known() {
+    for target in [
+        "file:///C:/Users/Jonas/prices.xlsx",
+        "javascript:alert(1)",
+        "tel:123",
+        "sailfish://x",
+        "prices.xlsx",
+        "//evil.example/x",
+        "https://",
+        "https://exa mple.com/",
+        "https://saha.example:99999/",
+        "mailto:",
+        "mailto:?subject=Hello",
+        "mailto:a@b.example%0ABcc:c@d.example",
+        "mailto:a@b.example?subject=Hi%0D%0ABcc:c@d.example",
+        "",
+    ] {
+        assert_eq!(unknown(target), target);
+    }
+    assert_eq!(unknown("file:///a\u{202e}b\n"), "file:///a\u{fffd}b");
+    let long = format!("https://saha.example/{}", "a".repeat(LONGEST_ADDRESS));
+    assert_eq!(unknown(&long), long[..LONGEST_WORDS]);
+    let fits = &long[..LONGEST_ADDRESS];
+    assert_eq!(web(fits, "").0, fits);
+}
+
+#[test]
+fn a_place_in_the_document_is_its_name() {
+    assert_eq!(Link::read(" #_Toc12", "Costs"), Link::Place("_Toc12".to_owned()));
+}
+
+#[test]
+fn a_mail_link_shows_everyone_it_goes_to_and_leaves_out_what_is_not_asked() {
+    let link = Link::read(
+        "MAILTO:aino@lake.example,%20b%2Cc@d.example?Subject=East%20berths+1&cc=eve@evil.example&bcc=x@y.example&to=z@y.example&body=a%0Ab&attach=/etc/passwd&x",
+        "",
+    );
+    let recipients = [
+        "aino@lake.example",
+        "b,c@d.example",
+        "eve@evil.example",
+        "x@y.example",
+        "z@y.example",
+    ];
+    assert_eq!(
+        link,
+        Link::Mail {
+            address: "mailto:aino@lake.example,%20b%2Cc@d.example?subject=East%20berths+1&cc=eve@evil.example&bcc=x@y.example&to=z@y.example&body=a%0Ab".to_owned(),
+            recipients: recipients.map(str::to_owned).to_vec(),
+            subject: "East berths+1".to_owned(),
+            named: None,
+        }
+    );
+    let Link::Mail { address, subject, .. } = Link::read("mailto:a@b.example?attach=x", "") else {
+        panic!("not a mail link");
+    };
+    assert_eq!((address.as_str(), subject.as_str()), ("mailto:a@b.example", ""));
+}
+
+#[test]
+fn words_that_name_another_site_are_told() {
+    let target = "https://offers.example/saha";
+    for (words, name) in [
+        ("www.saha.example", "www.saha.example"),
+        ("see https://Saha.example/prices.", "saha.example"),
+        ("HTTP://saha.fi", "saha.fi"),
+        ("(saha.example)", "saha.example"),
+        ("saha.example/prices:1", "saha.example"),
+        ("saha.fi", "saha.fi"),
+        ("sa\u{200b}ha\u{ad}.example", "saha.example"),
+        ("saha．example", "saha.example"),
+        ("info@saha.example", "info@saha.example"),
+        ("offers.example or saha.example", "saha.example"),
+        ("shop.offers.example", "shop.offers.example"),
+        ("p\u{430}ypal.com", "xn--pypal-4ve.com"),
+        ("пример.рф", "xn--e1afmkfd.xn--p1ai"),
+        ("www.saha.museum", "www.saha.museum"),
+    ] {
+        assert_eq!(named(target, words).as_deref(), Some(name), "{words}");
+    }
+}
+
+#[test]
+fn other_words_are_no_reason_to_warn() {
+    let target = "https://www.offers.example/saha";
+    for words in [
+        "",
+        "price list",
+        "offers.example",
+        "WWW.Offers.Example.",
+        "https://offers.example/other",
+        "info@offers.example",
+        "prices.xlsx",
+        "Node.js",
+        "version 1.25",
+        "e.g. this",
+        "Dr.Smith",
+        "...",
+        "a@b",
+        "3.50",
+        "www",
+        "www.",
+    ] {
+        assert_eq!(named(target, words), None, "{words}");
+    }
+}
+
+#[test]
+fn words_that_name_another_mail_address_are_told() {
+    let target = "mailto:Eve@evil.example?cc=aino@lake.example";
+    for words in [
+        "eve@evil.example",
+        "aino@LAKE.example",
+        "www.evil.example",
+        "lake.example",
+        "Write to us",
+    ] {
+        assert_eq!(named(target, words), None, "{words}");
+    }
+    for words in ["anna@evil.example", "bank.example"] {
+        assert_eq!(named(target, words).as_deref(), Some(words));
+    }
+}

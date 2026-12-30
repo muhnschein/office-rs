@@ -2711,6 +2711,10 @@ dependencies = [
 [[package]]
 name = "office-core"
 version = "0.1.0"
+dependencies = [
+ "percent-encoding",
+ "url",
+]
 
 [[package]]
 name = "office-engine"
