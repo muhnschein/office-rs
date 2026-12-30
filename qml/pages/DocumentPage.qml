@@ -69,7 +69,7 @@ Page {
     }
 
     function attachContents() {
-        if (contents || status !== PageStatus.Active || !shown || file.kind !== "text")
+        if (contents || status !== PageStatus.Active || !shown || !body.item || file.kind !== "text")
             return
         contents = pageStack.pushAttached(Qt.resolvedUrl("ContentsPage.qml"), { fileName: fileName, text: body.item })
         contents.chosen.connect(function(index) {

@@ -6,7 +6,7 @@ IconButton {
     property string name
 
     width: Theme.itemSizeSmall
-    height: parent.height
+    height: parent ? parent.height : width
     Accessible.role: Accessible.Button
     Accessible.name: name
 }
