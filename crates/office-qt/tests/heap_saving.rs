@@ -216,6 +216,7 @@ fn strictness(outcomes: &[Outcome]) -> usize {
 fn strictness_with_less_and_less(name: &str, made: Made, edits: Edits, heaps_mib: &[usize]) -> Vec<usize> {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(name);
+    heap::set_budget(u64::MAX);
     std::fs::write(&path, made()).unwrap();
     let save = |heap_mib: &usize| strictness(&saved_within(&path, heap_mib * MIB, edits));
     heaps_mib.iter().map(save).collect()
