@@ -2,7 +2,7 @@
 use crate::{desk, heap, locale, recent};
 use office_core::recent::{Spot as Reading, Stamp};
 use office_core::DocumentKind;
-use office_engine::{Engine, Job, Line, News, Note, Place, Request, Spot, View};
+use office_engine::{Engine, Job, Line, News, Note, Place, PrintedPages, Request, Spot, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
@@ -35,7 +35,9 @@ pub struct Document {
     revision: qt_property!(i32; NOTIFY changed),
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
+    printedPages: qt_property!(i32; NOTIFY counted),
     changed: qt_signal!(),
+    counted: qt_signal!(),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -46,6 +48,8 @@ pub struct Document {
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
     picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
+    countPages: qt_method!(fn(&self)),
+    whereabouts: qt_method!(fn(&self, page: i32, x: f64, y: f64) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&mut self) -> QVariantMap),
     hasNotes: qt_method!(fn(&self, page: i32) -> bool),
@@ -56,6 +60,7 @@ pub struct Document {
     marks: BTreeMap<i32, Spot>,
     engine: Option<Engine>,
     held: Option<Reading>,
+    printed: Option<Arc<PrintedPages>>,
 }
 
 impl Document {
@@ -122,6 +127,11 @@ impl Document {
         match news {
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
+            News::Counted(pages) => {
+                self.printedPages = whole(pages.count());
+                self.printed = Some(pages);
+                self.counted();
+            }
             News::Changed(..) | News::Saved(_) => {}
         }
     }
@@ -195,6 +205,24 @@ impl Document {
 
     fn recall(&self) -> QVariantMap {
         recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn countPages(&self) {
+        let room = heap::has_room(heap::used());
+        if let Some(engine) = self.engine.as_ref().filter(|_| room) {
+            engine.send(Job::CountPages);
+        }
+    }
+
+    fn whereabouts(&self, page: i32, x: f64, y: f64) -> QVariantMap {
+        self.on_page(page, |view, page| {
+            let spot = view.reading(page, x, y);
+            let printed = self.printed.as_ref().map_or(0, |pages| pages.page_of(&spot));
+            QVariantMap::from([
+                ("name", QString::from(spot.name).into()),
+                ("printed", QVariant::from(whole(printed))),
+            ])
+        })
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {

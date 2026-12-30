@@ -51,7 +51,7 @@ impl Desk {
         match self.next() {
             News::Shown(view) => view,
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Changed(..) | News::Saved(_) => panic!("expected a view"),
+            News::Changed(..) | News::Saved(_) | News::Counted(_) => panic!("expected a view"),
         }
     }
 
@@ -575,12 +575,29 @@ fn a_pipe_does_not_keep_the_reader_waiting() {
 }
 
 #[test]
+fn printed_pages_are_counted_for_texts_only() {
+    let letter = Desk::open(sample("letter.docx"));
+    let end = letter.view().reading(0, 0.0, 1e6);
+    assert!(letter.engine.send(Job::CountPages));
+    let News::Counted(pages) = letter.next() else {
+        panic!("expected the printed pages");
+    };
+    assert_eq!(pages.count(), 4);
+    assert_eq!(pages.page_of(&end), 3);
+    let talk = Desk::open(sample("talk.pptx"));
+    talk.view();
+    assert!(talk.engine.send(Job::CountPages));
+    assert!(talk.engine.send(Job::Save));
+    assert!(matches!(talk.next(), News::Saved(_)));
+}
+
+#[test]
 fn a_crash_while_working_is_told_as_a_damaged_document() {
     let (tell, news) = channel();
     let crash = move |event| match event {
         News::Shown(_) => panic!("made up"),
         News::Failed(failure) => tell.send(failure).unwrap(),
-        News::Changed(..) | News::Saved(_) => {}
+        News::Changed(..) | News::Saved(_) | News::Counted(_) => {}
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));
