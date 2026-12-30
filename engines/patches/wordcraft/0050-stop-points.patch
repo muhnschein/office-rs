@@ -1,0 +1,116 @@
+diff --git a/crates/doc/Cargo.toml b/crates/doc/Cargo.toml
+index 448a968..1d98752 100644
+--- a/crates/doc/Cargo.toml
++++ b/crates/doc/Cargo.toml
+@@ -17,6 +17,7 @@ workspace = true
+ test-support = ["craft-zip/test-support"]
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ craft-codepage = { workspace = true }
+ wordcraft-geom = { workspace = true }
+ craft-zip = { workspace = true }
+diff --git a/crates/doc/src/para.rs b/crates/doc/src/para.rs
+index e6f1e92..cf123be 100644
+--- a/crates/doc/src/para.rs
++++ b/crates/doc/src/para.rs
+@@ -261,6 +261,7 @@ impl Paragraph {
+ 
+     /// Number of objects in `text[..off]`.
+     fn objects_before(&self, off: usize) -> usize {
++        stop::point();
+         self.text.get(..off).map(|t| t.chars().inspect(|_| crate::work::steps(1)).filter(|c| *c == OBJ).count()).unwrap_or(0)
+     }
+ 
+@@ -280,6 +281,7 @@ impl Paragraph {
+     }
+     /// Byte offsets of all objects, in order.
+     pub fn object_offsets(&self) -> Vec<usize> {
++        stop::point();
+         self.text.char_indices().inspect(|_| crate::work::steps(1)).filter(|(_, c)| *c == OBJ).map(|(i, _)| i).collect()
+     }
+     /// (byte offset, object) for every object, in text order, in one pass. Prefer it to
+diff --git a/crates/layout/Cargo.toml b/crates/layout/Cargo.toml
+index 96cf7bd..feb422a 100644
+--- a/crates/layout/Cargo.toml
++++ b/crates/layout/Cargo.toml
+@@ -10,6 +10,7 @@ description = "WordCraft layout: shaping, line breaking, tabs, lists, tables, pa
+ workspace = true
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ wordcraft-geom = { workspace = true, features = ["image"] }
+ wordcraft-doc = { workspace = true }
+ wordcraft-fonts = { workspace = true }
+diff --git a/crates/layout/src/display/lines.rs b/crates/layout/src/display/lines.rs
+index 6d4b2dd..8273b03 100644
+--- a/crates/layout/src/display/lines.rs
++++ b/crates/layout/src/display/lines.rs
+@@ -69,6 +69,7 @@ pub(super) fn lines(input: LineRender<'_, '_, '_>, out: &mut Vec<Draw>) {
+         StoryRef::Body => None,
+     };
+     for li in l0..l1 {
++        stop::point();
+         let Some(line) = pl.lines.get(li) else { continue };
+         let top = y + (line.top - first.top);
+         let base = top + (line.baseline - line.top);
+diff --git a/crates/layout/src/para/builder.rs b/crates/layout/src/para/builder.rs
+index 8b2405e..ce3bf87 100644
+--- a/crates/layout/src/para/builder.rs
++++ b/crates/layout/src/para/builder.rs
+@@ -551,6 +551,7 @@ impl<'a> Builder<'a> {
+         .active();
+         let no_kern = [wordcraft_fonts::feature_value(b"kern", 0)];
+         for (a, b, key) in segs {
++            stop::point();
+             let Some(sub) = text.get(a..b) else { continue };
+             let rc = match (&rc_cs, key.complex) {
+                 (Some(cs), true) => cs.clone(),
+diff --git a/crates/layout/src/para/lines.rs b/crates/layout/src/para/lines.rs
+index c71f19c..1539250 100644
+--- a/crates/layout/src/para/lines.rs
++++ b/crates/layout/src/para/lines.rs
+@@ -198,6 +198,7 @@ pub(super) fn break_lines(pl: &mut ParaLayout, env: &ParaEnv, mark_style: u32, l
+     let exclusions = mirrored.as_deref().unwrap_or(env.exclusions);
+     let mut bk = Breaker::new(pl, (env, exclusions), mark_style, level, text);
+     loop {
++        stop::point();
+         let mut sc = bk.begin_line(pl);
+         sc.scan(&mut bk, pl);
+         if sc.skip {
+diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
+index de710e9..0183bb4 100644
+--- a/crates/layout/src/para/paragraph.rs
++++ b/crates/layout/src/para/paragraph.rs
+@@ -750,6 +750,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
+ 
+ /// Lay out one paragraph against `db`.
+ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts::FontDb) -> ParaLayout {
++    stop::point();
+     let doc = env.doc;
+     let rp = paragraph_props(p, env);
+     let res = Resolver { doc, style: p.props.style.as_deref(), table: env.table.map(|t| &t.chr) };
+diff --git a/crates/render/Cargo.toml b/crates/render/Cargo.toml
+index f0c29fd..936e97c 100644
+--- a/crates/render/Cargo.toml
++++ b/crates/render/Cargo.toml
+@@ -10,6 +10,7 @@ description = "WordCraft rasteriser: pages and thumbnails from the layout displa
+ workspace = true
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ wordcraft-geom = { workspace = true, features = ["image"] }
+ wordcraft-doc = { workspace = true }
+ wordcraft-fonts = { workspace = true }
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index b769ac2..32e0aa4 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -396,6 +396,7 @@ fn raster_page(doc: &Document, page: &Page, size: (u16, u16), view: Affine, opts
+             ctx.push_opacity_layer(alpha);
+         }
+         for it in &items {
++            stop::point();
+             draw(&mut ctx, doc, it, view, &visible, opts, pass);
+         }
+         if faded {
