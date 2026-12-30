@@ -130,6 +130,7 @@ impl Desk {
             },
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            drafting: None,
             heap_taken_here: heap::taken_here,
             locale: Locale::default(),
         };

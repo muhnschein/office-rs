@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::saving::Loss;
 use crate::session::Failure;
+use office_core::drafts::{Loss, Source};
 use office_core::recent::{self, Presence};
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata, OpenOptions, Permissions};
-use std::hash::{DefaultHasher, Hasher};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -76,10 +75,10 @@ impl Stamp {
     }
 }
 
-fn print(bytes: &[u8]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    hasher.write(bytes);
-    hasher.finish()
+pub(crate) fn print(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |print, byte| {
+        (print ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 pub(crate) struct OnDisk {
@@ -93,6 +92,28 @@ impl OnDisk {
         let (about, bytes) = read(&path, most)?;
         let stamp = Stamp::new(&about, &bytes);
         Ok((OnDisk { path, stamp }, bytes))
+    }
+
+    pub fn of_draft(source: &Source) -> OnDisk {
+        let path = PathBuf::from(&source.path);
+        OnDisk {
+            path: path.canonicalize().unwrap_or(path),
+            stamp: Stamp {
+                inode: 0,
+                modified: None,
+                length: source.stamp.bytes(),
+                print: source.print,
+                listed: source.stamp,
+            },
+        }
+    }
+
+    pub fn source(&self, path: String) -> Source {
+        Source {
+            path,
+            stamp: self.stamp.listed,
+            print: self.stamp.print,
+        }
     }
 
     pub fn stamp(&self) -> recent::Stamp {
@@ -118,7 +139,7 @@ impl OnDisk {
         Ok(())
     }
 
-    fn is_changed(&self) -> bool {
+    pub fn is_changed(&self) -> bool {
         match fs::metadata(&self.path) {
             Ok(about) if self.stamp.fits(&about) => false,
             Ok(about) if self.stamp.length != about.len() => true,

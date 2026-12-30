@@ -272,44 +272,64 @@
         <source>Redo</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-align-left">
-        <source>Left</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-align-center">
-        <source>Center</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-align-right">
-        <source>Right</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-align-justify">
-        <source>Justified</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-cut">
-        <source>Cut</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-paste">
-        <source>Paste</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-style">
-        <source>Style</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-size">
-        <source>Size</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-text-font">
         <source>Font</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-text-font-document">
+        <source>In this document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-others">
+        <source>Other fonts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-missing">
+        <source>Not on this phone, shown in another font</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight">
+        <source>Highlight</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-clear">
+        <source>Clear formatting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-paragraph">
+        <source>Paragraph</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-text-align">
         <source>Alignment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-table">
+        <source>Table</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-above">
+        <source>Add row above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-below">
+        <source>Add row below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-delete">
+        <source>Delete row</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-save">
@@ -328,6 +348,10 @@
         <source>Not saved: the file can&apos;t be written</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-save-memory">
+        <source>Not saved: this document is too large to be saved on this phone</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-save-refused">
         <source>Not saved: something went wrong</source>
         <translation type="unfinished"></translation>
@@ -344,8 +368,92 @@
         <source>Replace</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-lossy-title">
+        <source>Lose parts of the document?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-text">
+        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-accept">
+        <source>Save anyway</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-replace-cancel">
         <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-undrawn">
+        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size">
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-any">
+        <source>Any size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-limits">
+        <source>From 1 to 1638, in halves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-left">
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-center">
+        <source>Center</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-right">
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-justify">
+        <source>Justified</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-style">
+        <source>Style</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-share">
+        <source>Share</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-cut">
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-paste">
+        <source>Paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bold">
+        <source>Bold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-italic">
+        <source>Italic</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-underline">
+        <source>Underline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bullets">
+        <source>Bullets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost">
+        <source>The changes since you last saved are lost</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost-hint">
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saving">
@@ -558,116 +666,73 @@
         <source>Possibly some formatting, pictures or notes</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-font-document">
-        <source>In this document</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-font-others">
-        <source>Other fonts</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-font-missing">
-        <source>Not on this phone, shown in another font</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more">
-        <source>More</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more-text">
-        <source>Text</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-highlight">
-        <source>Highlight</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-highlight-none">
-        <source>None</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-clear">
-        <source>Clear formatting</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more-paragraph">
-        <source>Paragraph</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more-table">
-        <source>Table</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-row-above">
-        <source>Add row above</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-row-below">
-        <source>Add row below</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-row-delete">
-        <source>Delete row</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-size-any">
-        <source>Any size</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-size-limits">
-        <source>From 1 to 1638, in halves</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-text-protected">
         <source>This document is protected</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-share">
-        <source>Share</source>
+    <message id="office-home-unsaved">
+        <source>Not saved yet</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-bold">
-        <source>Bold</source>
+    <message id="office-document-kept">
+        <source>Kirjo had to close this document</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-italic">
-        <source>Italic</source>
+    <message id="office-document-draft">
+        <source>Your unsaved changes to this file can&apos;t be opened</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-underline">
-        <source>Underline</source>
+    <message id="office-document-kept-hint">
+        <source>Your unsaved changes are kept as they were a moment ago. Close Kirjo, then open the file again.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-bullets">
-        <source>Bullets</source>
+    <message id="office-document-draft-hint">
+        <source>To open the file as you last saved it, hold it in the list and discard the changes.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-save-memory">
-        <source>Not saved: this document is too large to be saved on this phone</source>
+    <message id="office-document-outdated">
+        <source>This file was changed by something else. You see your version, which is not saved yet.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-lossy-title">
-        <source>Lose parts of the document?</source>
+    <message id="office-share-title">
+        <source>Share without the latest changes?</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-lossy-text">
-        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
+    <message id="office-share-text" numerus="yes">
+        <source>%n of the selected files have changes that are not saved yet. What you share are the files as you last saved them.</source>
+        <translation type="unfinished">
+            <numerusform>%n of the selected files has changes that are not saved yet. What you share is the file as you last saved it.</numerusform>
+            <numerusform>%n of the selected files have changes that are not saved yet. What you share are the files as you last saved them.</numerusform>
+        </translation>
+    </message>
+    <message id="office-discard-title">
+        <source>Discard changes?</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-lossy-accept">
-        <source>Save anyway</source>
+    <message id="office-discard-text" numerus="yes">
+        <source>The unsaved changes in %n files will be gone for good. The files stay as you last saved them.</source>
+        <translation type="unfinished">
+            <numerusform>The unsaved changes in %n file will be gone for good. The file stays as you last saved it.</numerusform>
+            <numerusform>The unsaved changes in %n files will be gone for good. The files stay as you last saved them.</numerusform>
+        </translation>
+    </message>
+    <message id="office-discard-accept">
+        <source>Discard</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-document-undrawn">
-        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
+    <message id="office-home-save-failed" numerus="yes">
+        <source>%n files are not saved. Open them and save there to see why.</source>
+        <translation type="unfinished">
+            <numerusform>%n file is not saved. Open it and save there to see why.</numerusform>
+            <numerusform>%n files are not saved. Open them and save there to see why.</numerusform>
+        </translation>
+    </message>
+    <message id="office-document-undrafted">
+        <source>Kirjo can&apos;t keep your changes for now. Save them before you close it.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-document-lost">
-        <source>The changes since you last saved are lost</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-document-lost-hint">
-        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
+    <message id="office-home-not-discarded">
+        <source>Couldn&apos;t discard the changes. Is the phone&apos;s storage full?</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saved">

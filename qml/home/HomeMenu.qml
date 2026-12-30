@@ -29,7 +29,8 @@ PullDownMenu {
     }
     MenuItem {
         objectName: "clear"
-        readonly property bool wanted: !menu.selecting && Recent.count > 0
+        readonly property int unsaved: Recent.unsaved.length + (Recent.latest.unsaved ? 1 : 0)
+        readonly property bool wanted: !menu.selecting && Recent.count > unsaved
 
         visible: wanted
         //% "Clear list"

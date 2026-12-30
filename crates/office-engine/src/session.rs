@@ -6,13 +6,14 @@ use crate::opendocument;
 use crate::pictures::Pictures;
 use crate::printed::PrintedPages;
 use crate::region::{offered, typed_into, Locale};
-use crate::saving::{quietly, Accepted, Loss, Saver};
+use crate::saving::{quietly, Accepted, Saver};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
 use gridcraft_engine::core::CellRef;
 use gridcraft_engine::model::Workbook;
+use office_core::drafts::Loss;
 use office_core::kind::is_not_yet_readable;
 use office_core::recent::Stamp;
 use office_core::{DocumentKind, Format, Limits};
@@ -55,6 +56,7 @@ pub enum Failure {
     Locked,
     TooOld,
     Damaged,
+    Draft,
     Refused,
 }
 
@@ -71,6 +73,7 @@ impl Failure {
             Failure::Locked => "locked",
             Failure::TooOld => "too-old",
             Failure::Damaged => "damaged",
+            Failure::Draft => "draft",
             Failure::Refused => "refused",
         }
     }
@@ -374,7 +377,7 @@ pub(crate) struct Session {
     printed: Option<(u64, Arc<PrintedPages>)>,
 }
 
-enum Mark {
+pub(crate) enum Mark {
     Text { edits: u64, width: f32 },
     Book(Arc<Workbook>),
     Slides,
@@ -388,12 +391,20 @@ impl Mark {
             _ => matches!((self, other), (Mark::Slides, Mark::Slides)),
         }
     }
+
+    pub fn same_edit(&self, other: &Mark) -> bool {
+        match (self, other) {
+            (Mark::Text { edits, .. }, Mark::Text { edits: other, .. }) => edits == other,
+            _ => self.same(other),
+        }
+    }
 }
 
 enum Version {
     Text(u64, Box<Document>),
     Book(Arc<Workbook>),
     Slides,
+    Elsewhere,
 }
 
 impl Version {
@@ -409,6 +420,7 @@ impl Version {
             (Version::Book(saved), Open::Book(session)) => session
                 .doc()
                 .is_ok_and(|document| Arc::ptr_eq(saved, &document.wb)),
+            (Version::Elsewhere, _) => false,
             _ => true,
         }
     }
@@ -449,6 +461,17 @@ impl Session {
             stamp: Some(stamp),
             ..self
         }
+    }
+
+    pub fn with_changes(self) -> Session {
+        Session {
+            saved: Version::Elsewhere,
+            ..self
+        }
+    }
+
+    pub fn mark(&self) -> Option<Mark> {
+        self.open.mark().ok()
     }
 
     pub fn set_width(&mut self, points: f64) -> bool {
@@ -554,12 +577,23 @@ impl Session {
         if !saver.can_write(self.format, grown) {
             return Err(SaveProblem::Memory);
         }
-        let edited = quietly(|| Some((self.written(saver.original()).ok()?, self.open.version().ok()?)));
+        let edited = quietly(|| Some((self.written(saver.base()).ok()?, self.open.version().ok()?)));
         let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
         saver.save(edited, grown, accepted)?;
         self.saved = version;
         self.stamp = Some(saver.stamp());
         Ok(())
+    }
+
+    pub fn keep_draft(&mut self, saver: &mut Saver) -> bool {
+        if self.saved.is_of(&self.open) {
+            return saver.drop_draft();
+        }
+        let grown = self.open.weight().saturating_sub(self.first_weight);
+        let edited = saver
+            .can_write(self.format, grown)
+            .then(|| quietly(|| self.written(saver.base()).ok()).flatten());
+        edited.flatten().is_some_and(|edited| saver.write_draft(&edited))
     }
 }
 

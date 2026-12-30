@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::heap;
+use office_core::drafts::{self, Draft};
 use office_core::recent::{data_folder, Difference, Found, Presence, RecentFile, RecentFiles, Spot, Stamp};
 use office_core::requests::Requests;
 use office_core::DocumentKind;
@@ -8,18 +9,20 @@ use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QByteArray, QModelIndex, QPointer, QSingletonInit, USER_ROLE};
 use qttypes::{QVariantList, QVariantMap};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const ROLES: [&str; 10] = [
+const ROLES: [&str; 11] = [
     "path", "fileName", "kind", "seen", "place", "page", "pages", "presence", "picture", "selected",
+    "unsaved",
 ];
 
 const PICTURE_BYTES: i64 = 64 * 1024 * 1024;
 
-type Paint = Box<dyn FnOnce() -> Raster + Send>;
+pub type Paint = Box<dyn FnOnce() -> Raster + Send>;
 
 thread_local! {
     static PICTURES: RefCell<Requests<Paint>> = RefCell::default();
@@ -27,11 +30,16 @@ thread_local! {
     static SHOWN: RefCell<QPointer<Recent>> = RefCell::default();
 }
 
+fn folder() -> Option<PathBuf> {
+    let variable = |name| std::env::var_os(name).map(PathBuf::from);
+    data_folder(variable("XDG_DATA_HOME"), variable("HOME"))
+}
+
+pub fn wait_for_the_app_before(within: Duration) -> Option<File> {
+    drafts::wait_for_the_app_before(&folder()?, within)
+}
+
 fn with_files<T>(work: impl FnOnce(&mut RecentFiles) -> T) -> T {
-    let folder = || {
-        let variable = |name| std::env::var_os(name).map(PathBuf::from);
-        data_folder(variable("XDG_DATA_HOME"), variable("HOME"))
-    };
     FILES.with(|files| {
         work(
             files
@@ -52,6 +60,26 @@ pub fn find(path: &str) -> Option<Spot> {
     with_files(|files| files.find(path).map(|file| file.spot.clone()))
 }
 
+pub fn draft_place(path: &str) -> Option<Draft> {
+    with_files(|files| files.draft_place(path))
+}
+
+pub fn note_draft(path: &str, draft: &Draft) {
+    if with_files(|files| files.note_draft(path, draft)) {
+        show_soon();
+    }
+}
+
+pub fn renew(path: &str, stamp: Option<Stamp>) {
+    with_files(|files| files.renew(path, stamp));
+    queued_callback(|path: String| {
+        shown(|model| {
+            model.found.remove(&path);
+        });
+    })(path.to_owned());
+    show_soon();
+}
+
 pub fn remember(path: String, spot: Spot, stamp: Option<Stamp>) {
     let seen = now().as_secs();
     with_files(|files| {
@@ -66,9 +94,14 @@ pub fn remember(path: String, spot: Spot, stamp: Option<Stamp>) {
     show_soon();
 }
 
-pub fn take_picture(path: String, paint: impl FnOnce() -> Raster + Send + 'static) {
-    PICTURES.with(|pictures| pictures.borrow_mut().ask(path, Box::new(paint)));
+pub fn take_picture(path: String, paint: Paint) {
+    PICTURES.with(|pictures| pictures.borrow_mut().ask(path, paint));
     start_picture();
+}
+
+#[cfg(test)]
+pub fn picture_under_way() -> Option<String> {
+    PICTURES.with(|pictures| pictures.borrow_mut().finished())
 }
 
 fn start_picture() {
@@ -110,9 +143,39 @@ fn now() -> Duration {
 
 fn show_soon() {
     queued_callback(|()| {
-        let files = with_files(|files| files.files().to_vec());
-        shown(|model| model.show(files));
+        let arranged = with_files(|files| Arranged::from(&*files));
+        shown(|model| model.show(arranged));
     })(());
+}
+
+#[derive(Default)]
+struct Arranged {
+    files: Vec<RecentFile>,
+    unsaved: HashSet<String>,
+    above: usize,
+}
+
+impl From<&RecentFiles> for Arranged {
+    fn from(recent: &RecentFiles) -> Arranged {
+        let is_unsaved = |file: &RecentFile| recent.is_unsaved(&file.path);
+        let mut files = recent.files().to_vec();
+        if let Some(others) = files.get_mut(1..) {
+            others.sort_by_key(|file| !is_unsaved(file));
+        }
+        let unsaved = files.iter().filter(|file| is_unsaved(file));
+        let below = files.iter().skip(1).filter(|file| is_unsaved(file)).count();
+        Arranged {
+            above: files.len().min(1) + below,
+            unsaved: unsaved.map(|file| file.path.clone()).collect(),
+            files,
+        }
+    }
+}
+
+impl Arranged {
+    fn grid(&self) -> &[RecentFile] {
+        self.files.get(self.above..).unwrap_or_default()
+    }
 }
 
 #[derive(QObject, Default)]
@@ -120,7 +183,9 @@ pub struct Recent {
     base: qt_base_class!(trait QAbstractListModel),
     count: qt_property!(i32; NOTIFY changed),
     latest: qt_property!(QVariantMap; NOTIFY changed),
+    unsaved: qt_property!(QVariantList; NOTIFY changed),
     selectedCount: qt_property!(i32; NOTIFY changed),
+    selectedUnsaved: qt_property!(i32; NOTIFY changed),
     shareable: qt_property!(bool; NOTIFY changed),
     changed: qt_signal!(),
     checked: qt_signal!(),
@@ -131,8 +196,9 @@ pub struct Recent {
     unselect: qt_method!(fn(&mut self)),
     forget: qt_method!(fn(&self, paths: QVariantList) -> bool),
     clear: qt_method!(fn(&self) -> bool),
+    discard: qt_method!(fn(&self, paths: QVariantList) -> bool),
     check: qt_method!(fn(&mut self)),
-    files: Vec<RecentFile>,
+    arranged: Arranged,
     selected: Vec<String>,
     found: HashMap<String, Found>,
     checking: bool,
@@ -143,42 +209,55 @@ impl Recent {
         self
     }
 
-    fn show(&mut self, files: Vec<RecentFile>) {
-        match Difference::between(below_latest(&self.files), below_latest(&files)) {
+    fn show(&mut self, new: Arranged) {
+        match Difference::between(self.arranged.grid(), new.grid()) {
             Difference::Removed(rows) => {
                 for row in rows.into_iter().rev() {
                     self.model().begin_remove_rows(whole(row), whole(row));
-                    self.files.remove(row + 1);
+                    let place = row + self.arranged.above;
+                    self.arranged.files.remove(place);
                     self.model().end_remove_rows();
                 }
-                self.files = files;
+                self.arranged = new;
             }
             Difference::Other => {
                 self.model().begin_reset_model();
-                self.files = files;
+                self.arranged = new;
                 self.model().end_reset_model();
             }
         }
-        let files = &self.files;
+        let files = &self.arranged.files;
         self.selected
             .retain(|path| files.iter().any(|file| file.path == *path));
         self.tell_changed();
     }
 
     fn tell_changed(&mut self) {
-        self.count = whole(self.files.len());
-        self.latest = self.files.first().map_or_else(QVariantMap::default, |file| {
-            ROLES.map(|role| (role, self.value(file, role))).into()
-        });
-        self.selectedCount = whole(self.selected.len());
-        let mut selected = self.files.iter().filter(|file| self.is_selected(file));
-        self.shareable =
+        let files = &self.arranged.files;
+        let map =
+            |file: &RecentFile| -> QVariantMap { ROLES.map(|role| (role, self.value(file, role))).into() };
+        let latest = files.first().map_or_else(QVariantMap::default, map);
+        let below = files.iter().take(self.arranged.above).skip(1);
+        let unsaved = below.map(|file| QVariant::from(map(file))).collect();
+        let mut selected = files.iter().filter(|file| self.is_selected(file));
+        let shareable =
             !self.selected.is_empty() && selected.all(|file| self.presence(file) == Presence::Here);
-        if let Some(last) = below_latest(&self.files).len().checked_sub(1) {
+        let selected_unsaved = self.selected.iter().filter(|path| self.is_unsaved(path)).count();
+        self.count = whole(files.len());
+        self.latest = latest;
+        self.unsaved = unsaved;
+        self.selectedCount = whole(self.selected.len());
+        self.selectedUnsaved = whole(selected_unsaved);
+        self.shareable = shareable;
+        if let Some(last) = self.arranged.grid().len().checked_sub(1) {
             let ends = (self.model().row_index(0), self.model().row_index(whole(last)));
             self.model().data_changed(ends.0, ends.1);
         }
         self.changed();
+    }
+
+    fn is_unsaved(&self, path: &str) -> bool {
+        self.arranged.unsaved.contains(path)
     }
 
     fn presence(&self, file: &RecentFile) -> Presence {
@@ -201,21 +280,24 @@ impl Recent {
             "pages" => whole(file.spot.pages).into(),
             "presence" => text(self.presence(file).name()),
             "picture" => {
-                let same = self.presence(file) != Presence::Changed;
+                let same = self.presence(file) != Presence::Changed || self.is_unsaved(&file.path);
                 let picture = with_files(|files| files.picture(file)).filter(|_| same);
                 text(&picture.map_or_else(String::new, |path| format!("file://{}", path.display())))
             }
+            "unsaved" => self.is_unsaved(&file.path).into(),
             _ => self.is_selected(file).into(),
         }
     }
 
     fn pathAt(&self, place: i32) -> QString {
-        let file = usize::try_from(place).ok().and_then(|at| self.files.get(at));
+        let file = usize::try_from(place)
+            .ok()
+            .and_then(|at| self.arranged.files.get(at));
         file.map_or_else(QString::default, |file| file.path.as_str().into())
     }
 
     fn selectedPaths(&self) -> QVariantList {
-        let paths = self.files.iter().filter(|file| self.is_selected(file));
+        let paths = self.arranged.files.iter().filter(|file| self.is_selected(file));
         paths
             .map(|file| QVariant::from(QString::from(file.path.as_str())))
             .collect()
@@ -225,14 +307,14 @@ impl Recent {
         let path = path.to_string();
         if let Some(at) = self.selected.iter().position(|other| *other == path) {
             self.selected.remove(at);
-        } else if self.files.iter().any(|file| file.path == path) {
+        } else if self.arranged.files.iter().any(|file| file.path == path) {
             self.selected.push(path);
         }
         self.tell_changed();
     }
 
     fn selectAll(&mut self) {
-        self.selected = self.files.iter().map(|file| file.path.clone()).collect();
+        self.selected = self.arranged.files.iter().map(|file| file.path.clone()).collect();
         self.tell_changed();
     }
 
@@ -242,32 +324,35 @@ impl Recent {
     }
 
     fn forget(&self, paths: QVariantList) -> bool {
-        let paths: Vec<String> = paths
-            .into_iter()
-            .map(|path| path.to_qstring().to_string())
-            .collect();
-        PICTURES.with(|pictures| {
-            pictures
-                .borrow_mut()
-                .cancel(|path| paths.iter().any(|gone| gone == path))
-        });
+        let paths = texts(paths);
+        cancel_pictures(&paths);
         let done = with_files(|files| files.forget(&paths));
         show_soon();
         done
     }
 
+    fn discard(&self, paths: QVariantList) -> bool {
+        let paths = texts(paths);
+        cancel_pictures(&paths);
+        let discard =
+            |files: &mut RecentFiles| paths.iter().filter(|path| !files.discard_draft(path)).count();
+        let left = with_files(discard);
+        show_soon();
+        left == 0
+    }
+
     fn clear(&self) -> bool {
-        PICTURES.with(|pictures| pictures.borrow_mut().cancel(|_| true));
+        PICTURES.with(|pictures| pictures.borrow_mut().cancel(|path| !self.is_unsaved(path)));
         let done = with_files(RecentFiles::clear);
         show_soon();
         done
     }
 
     fn check(&mut self) {
-        if self.checking || self.files.is_empty() {
+        if self.checking || self.arranged.files.is_empty() {
             return;
         }
-        let paths: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let paths: Vec<String> = self.arranged.files.iter().map(|file| file.path.clone()).collect();
         let tell = queued_callback(|found| shown(|model| model.mark(found)));
         let look = move || {
             let look = |path: String| (Found::at(Path::new(&path)), path);
@@ -288,8 +373,18 @@ impl Recent {
     }
 }
 
-fn below_latest(files: &[RecentFile]) -> &[RecentFile] {
-    files.get(1..).unwrap_or_default()
+fn texts(list: QVariantList) -> Vec<String> {
+    list.into_iter()
+        .map(|text| text.to_qstring().to_string())
+        .collect()
+}
+
+fn cancel_pictures(paths: &[String]) {
+    PICTURES.with(|pictures| {
+        pictures
+            .borrow_mut()
+            .cancel(|path| paths.iter().any(|gone| gone == path))
+    });
 }
 
 fn whole(number: usize) -> i32 {
@@ -299,20 +394,20 @@ fn whole(number: usize) -> i32 {
 impl QSingletonInit for Recent {
     fn init(&mut self) {
         SHOWN.with(|shown| *shown.borrow_mut() = QPointer::from(&*self));
-        self.files = with_files(|files| files.files().to_vec());
+        self.arranged = with_files(|files| Arranged::from(&*files));
         self.tell_changed();
     }
 }
 
 impl QAbstractListModel for Recent {
     fn row_count(&self) -> i32 {
-        whole(below_latest(&self.files).len())
+        whole(self.arranged.grid().len())
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
         let row = usize::try_from(index.row()).ok();
         let role = usize::try_from(role - USER_ROLE).ok();
-        let file = row.and_then(|row| below_latest(&self.files).get(row));
+        let file = row.and_then(|row| self.arranged.grid().get(row));
         match (file, role.and_then(|at| ROLES.get(at))) {
             (Some(file), Some(role)) => self.value(file, role),
             _ => QVariant::default(),

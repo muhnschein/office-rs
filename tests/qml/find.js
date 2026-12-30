@@ -16,3 +16,10 @@ function same(found, wanted, what) {
     if (found !== wanted)
         console.error("FAILED: " + what + ": \"" + found + "\", not \"" + wanted + "\"")
 }
+
+function missDrafts(file) {
+    file.savingChanged.connect(function() {
+        if (!file.drafting && file.drafted)
+            file.drafted = false
+    })
+}
