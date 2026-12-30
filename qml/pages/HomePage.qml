@@ -11,7 +11,7 @@ Page {
 
     property var waiting
     property var remorse
-    property bool sharing
+    property var sharing
     property date now: new Date()
     readonly property bool settled: width !== height && isPortrait === width < height
     readonly property bool selecting: Recent.selectedCount > 0
@@ -85,16 +85,17 @@ Page {
     }
 
     function share() {
-        sharing = true
+        sharing = Recent.selectedPaths()
         Recent.check()
     }
 
     function shareChecked() {
-        var wanted = sharing && Recent.shareable && status === PageStatus.Active
-        sharing = false
-        if (!wanted)
+        var asked = sharing
+        var paths = Recent.selectedPaths()
+        sharing = undefined
+        if (!asked || asked.join("\0") !== paths.join("\0") || !Recent.shareable || status !== PageStatus.Active)
             return
-        shareAction.resources = Recent.selectedPaths().map(urlOf)
+        shareAction.resources = paths.map(urlOf)
         Recent.unselect()
         shareAction.trigger()
     }

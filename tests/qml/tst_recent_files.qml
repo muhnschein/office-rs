@@ -116,8 +116,20 @@ ApplicationWindow {
             touch().tap(other.x, other.y)
             Find.same(Recent.selectedCount, 2, "files still selected when the finger lets go on another one")
             tap(1)
+            current.share()
             tap(0)
             Find.same(title(), "Kirjo", "title with nothing selected")
+            hold(0)
+            drag().letGo(touch())
+            latest().clicked(null)
+            tap(0)
+            return true
+        },
+        function() {
+            if (current.sharing)
+                return false
+            Find.same(Recent.selectedPaths().map(nameOf).join(" "), "talk.pptx", "files still selected when they were chosen after the tap on share")
+            Recent.unselect()
             latest().clicked(null)
             return true
         },
