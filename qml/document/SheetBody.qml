@@ -176,7 +176,7 @@ Item {
     }
 
     function openTools() {
-        if (!block.area)
+        if (!block.area || dragging)
             return
         var bottom = (block.area.y + block.area.height) * zoom
         var last = grid.contentY + motion.room - tools.fullHeight - Theme.itemSizeSmall
@@ -303,7 +303,7 @@ Item {
         id: released
 
         interval: 1
-        onTriggered: if (body.selecting && !body.dragging) body.openTools()
+        onTriggered: if (body.selecting) body.openTools()
     }
     Timer {
         function moved(place, way, last) {
@@ -469,8 +469,10 @@ Item {
         TextMetrics {
             id: widest
 
-            readonly property real end: body.revision > 0 ? body.document.pageHeight(body.page) - 1 : 0
-            readonly property var last: body.revision > 0 ? body.document.rows(body.page, end, end)[0] : undefined
+            readonly property var last: {
+                var end = body.revision > 0 ? body.document.pageHeight(body.page) - 1 : -1
+                return end > 0 ? body.document.rows(body.page, end, end)[0] : undefined
+            }
 
             font.pixelSize: Theme.fontSizeExtraSmall
             text: last ? last.name : ""
