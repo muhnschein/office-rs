@@ -218,6 +218,16 @@ impl BookView {
         })
     }
 
+    pub fn frozen(&self, page: usize) -> Option<(f64, f64)> {
+        let (page, sheet) = self.page(page)?;
+        let (rows, columns) = sheet.freeze?;
+        let axes = &page.axes;
+        Some((
+            axes.columns.start(columns.min(axes.column_count)),
+            axes.rows.start(rows.min(axes.row_count)),
+        ))
+    }
+
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
         self.page(page).map_or_else(Vec::new, |(page, _)| {
             let last = page.axes.column_count - 1;
@@ -651,6 +661,8 @@ fn turned(shape: &Shape, rect: Rect) -> Rect {
 mod drawn_tests;
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod frozen_tests;
 #[cfg(test)]
 mod select_tests;
 #[cfg(test)]

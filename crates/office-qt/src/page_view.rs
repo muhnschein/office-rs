@@ -35,6 +35,8 @@ pub struct PageView {
     viewY: qt_property!(f64; WRITE setViewY),
     gapAt: qt_property!(f64; WRITE setGapAt),
     gapHeight: qt_property!(f64; WRITE setGapHeight),
+    stillAcross: qt_property!(bool; WRITE setStillAcross),
+    stillDown: qt_property!(bool; WRITE setStillDown),
     whole: qt_signal!(revision: i32),
     told: u64,
     tell: Option<Box<dyn Fn(u64)>>,
@@ -88,6 +90,16 @@ impl PageView {
         self.redraw();
     }
 
+    fn setStillAcross(&mut self, still: bool) {
+        self.stillAcross = still;
+        self.redraw();
+    }
+
+    fn setStillDown(&mut self, still: bool) {
+        self.stillDown = still;
+        self.redraw();
+    }
+
     fn redraw(&self) {
         (self as &dyn QQuickItem).update();
     }
@@ -122,7 +134,10 @@ impl PageView {
         };
         let sight = self.sight(view.page_size(page));
         self.layers.show(view.revision, page, sight, self.zooming);
-        let wanted = self.layers.wanted(f64::from(TILE));
+        let ahead = |still: bool| if still { 0.0 } else { f64::from(TILE) };
+        let wanted = self
+            .layers
+            .wanted_around(ahead(self.stillAcross), ahead(self.stillDown));
         self.layers.keep(&wanted);
         let stamp = self.layers.stamp();
         painter.wish(self.viewer, stamp, view, self.layers.missing(&wanted));

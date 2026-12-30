@@ -51,9 +51,19 @@ Item {
     }
 
     function nameAt(px, py) {
-        var x = px / zoom
-        var y = motion.toPaper(py) / zoom
+        var at = panes.toPaper(px, py)
+        var x = at.x / zoom
+        var y = (at.y === py ? motion.toPaper(py) : at.y) / zoom
         return document.place(page, x, y, x, y).name || ""
+    }
+
+    function keepInPlace(name) {
+        var area = areaOf(name, revision)
+        var row = panes.holdsRow(area)
+        if (panes.holdsColumn(area))
+            grid.contentX = 0
+        if (row)
+            grid.contentY = 0
     }
 
     function inputOf(name) {
@@ -92,6 +102,7 @@ Item {
             drop()
             return
         }
+        keepInPlace(name)
         mode = "typing"
         plain = document.keepsText(page, name)
         tools.wanted = false
@@ -161,6 +172,7 @@ Item {
 
     function select(name) {
         field.finish()
+        keepInPlace(name)
         mode = "selecting"
         held = name
         from = name
@@ -225,12 +237,14 @@ Item {
             copying = step
         if (/^(paste|insert|delete|sort)/.test(name))
             wait(step)
+        else if (/freeze/i.test(name))
+            drop()
     }
 
     function openMore() {
         var start = document.block(page, block.name, held).name === block.name ? held : block.first
         var more = pageStack.push(Qt.resolvedUrl("SheetMorePage.qml"), {
-            bold: block.bold, rows: block.rows, column: start.replace(/[0-9]/g, "")
+            bold: block.bold, rows: block.rows, column: start.replace(/[0-9]/g, ""), cell: start, frozen: panes.there
         })
         more.picked.connect(tools.pick)
     }
@@ -437,13 +451,14 @@ Item {
         objectName: "letters"
         anchors {
             left: numbers.right
+            leftMargin: panes.columnsTaken
             right: grid.right
         }
         y: body.headHeight
         height: Theme.itemSizeExtraSmall * 0.6
         zoom: body.zoom
         leastZoom: pinch.least
-        view: grid.contentX
+        view: grid.contentX + panes.columnsTaken
         current: body.current.replace(/[0-9]/g, "")
         linesBetween: function(from, to) { return body.revision > 0 ? body.document.columns(body.page, from, to) : [] }
     }
@@ -454,13 +469,14 @@ Item {
         objectName: "numbers"
         anchors {
             top: letters.bottom
+            topMargin: panes.rowsTaken
             bottom: grid.bottom
         }
         width: widest.width + 2 * Theme.paddingMedium
         upright: true
         zoom: body.zoom
         leastZoom: pinch.least
-        view: grid.contentY
+        view: grid.contentY + panes.rowsTaken
         cut: motion.cut
         gapSize: motion.size
         current: body.current.replace(/[A-Z]/g, "")
@@ -491,6 +507,20 @@ Item {
         viewY: grid.contentY
         gapAt: motion.at
         gapSize: motion.size
+    }
+
+    FrozenPanes {
+        id: panes
+
+        objectName: "panes"
+        anchors.fill: grid
+        paper: paper
+        letters: letters
+        numbers: numbers
+        wanted: body.mode === ""
+        leastZoom: pinch.least
+        roomAcross: body.width - numbers.width
+        roomDown: body.height - head.height - letters.height
     }
 
     WideFlick {

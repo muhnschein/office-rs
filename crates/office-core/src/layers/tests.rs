@@ -353,3 +353,16 @@ fn tiles_out_of_reach_are_dropped_from_the_front() {
     layers.keep(&[kept]);
     assert_eq!(layers.held(), [(layers.number(), kept)]);
 }
+
+#[test]
+fn a_view_that_moves_only_down_looks_ahead_only_there() {
+    let mut layers: Layers<&str> = Layers::default();
+    layers.show(1, 0, sight(4.0, 1024.0, 1024.0), false);
+    let (columns, rows): (Vec<u32>, Vec<u32>) = layers
+        .wanted_around(0.0, MARGIN)
+        .iter()
+        .map(|tile| (tile.column, tile.row))
+        .unzip();
+    assert_eq!((columns.iter().min(), columns.iter().max()), (Some(&2), Some(&3)));
+    assert_eq!((rows.iter().min(), rows.iter().max()), (Some(&1), Some(&4)));
+}

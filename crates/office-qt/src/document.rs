@@ -94,6 +94,7 @@ pub struct Document {
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
+    frozen: qt_method!(fn(&self, page: i32) -> QVariantMap),
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
@@ -451,6 +452,15 @@ impl Document {
 
     fn pageName(&self, page: i32) -> QString {
         self.on_page(page, |view, page| view.page_name(page).into())
+    }
+
+    fn frozen(&self, page: i32) -> QVariantMap {
+        self.on_page(page, |view, page| view.frozen(page)).map_or_else(
+            QVariantMap::default,
+            |(width, height)| {
+                QVariantMap::from([("width", QVariant::from(width)), ("height", height.into())])
+            },
+        )
     }
 
     fn columns(&self, page: i32, from: f64, to: f64) -> QVariantList {

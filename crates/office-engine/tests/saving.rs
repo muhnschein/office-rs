@@ -143,6 +143,33 @@ fn a_saved_change_is_there_when_the_file_is_opened_again() {
 }
 
 #[test]
+fn frozen_panes_stay_in_the_file_until_they_are_unfrozen() {
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("budget.xlsx");
+    let on_disk = || Desk::open(path.clone()).shown.frozen(0);
+    let panes = |tool: &str| Change::Area {
+        page: 0,
+        area: "B3".to_owned(),
+        tool: tool.to_owned(),
+        value: "B3".to_owned(),
+    };
+    let mut desk = Desk::open(path.clone());
+    let cell = desk.shown.block(0, "B3", "B3").unwrap().area;
+    assert_eq!(on_disk(), None);
+    desk.step(panes("freezePanes"));
+    assert!(desk.shown.unsaved);
+    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(on_disk(), Some((cell.x, cell.y)));
+    let mut desk = Desk::open(path.clone());
+    desk.set_rent("1000");
+    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(on_disk(), Some((cell.x, cell.y)));
+    desk.step(panes("unfreezePanes"));
+    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(on_disk(), None);
+}
+
+#[test]
 fn an_unchanged_document_keeps_its_bytes_however_often_it_is_saved() {
     let names = ["budget.xlsx", "letter.docx", "talk.pptx"];
     let folder = folder_with(&names);

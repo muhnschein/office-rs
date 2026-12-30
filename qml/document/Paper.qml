@@ -12,6 +12,8 @@ Item {
     property bool wide
     property real viewX
     property real viewY
+    property bool stillAcross
+    property bool stillDown
     property real gapAt
     property real gapSize
     property real shownGapAt: gapAt
@@ -47,6 +49,8 @@ Item {
         zooming: paper.zooming
         viewX: paper.viewX
         viewY: paper.viewY
+        stillAcross: paper.stillAcross
+        stillDown: paper.stillDown
         gapAt: paper.gapAt
         gapHeight: paper.gapSize
         onWhole: paper.whole(revision)

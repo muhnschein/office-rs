@@ -91,6 +91,10 @@ impl View {
         }
     }
 
+    pub fn frozen(&self, page: usize) -> Option<(f64, f64)> {
+        self.book()?.frozen(page)
+    }
+
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
         match self.content.as_ref() {
             Content::Book(book) => book.columns(page, from, to),

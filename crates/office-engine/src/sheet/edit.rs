@@ -24,6 +24,8 @@ const BETWEEN_CELLS: [char; 3] = ['\t', '\n', '\r'];
 const NO_PYTHON: &str = "no Python here";
 const ROWS_BELOW: &str = "insertRowsBelow";
 const COLUMN_WIDTH: &str = "columnWidth";
+const FREEZE: &str = "freezePanes";
+const UNFREEZE: &str = "unfreezePanes";
 
 pub fn sheet_index(book: &Workbook, page: usize) -> Option<usize> {
     let visible = |index: &usize| book.sheets[*index].visibility == Visibility::Visible;
@@ -79,6 +81,7 @@ fn given(
 ) -> Result<Option<Json>, String> {
     Ok(Some(match tool {
         ROWS_BELOW => rows_below(book(session)?, page, area)?.into(),
+        FREEZE => corner_to_freeze(value)?.into(),
         _ if value.is_empty() => return Ok(None),
         PASTE_OWN if session.clipboard.is_some() => return Ok(None),
         PASTE | PASTE_OWN => without_region(book(session)?, page, area, value)?.into(),
@@ -93,6 +96,11 @@ fn rows_below(book: &Workbook, page: usize, area: &str) -> Result<String, String
     let range = whole_merges(sheet, RangeRef::parse(area).ok_or(NO_CELL)?);
     let last = range.end.row + 1;
     Ok(format!("{}:{}", last + 1, last + range.height()))
+}
+
+fn corner_to_freeze(cell: &str) -> Result<String, String> {
+    let at = CellRef::parse(cell).filter(|at| at.row > 0 || at.col > 0);
+    at.map(|at| at.a1()).ok_or_else(|| NO_CELL.to_owned())
 }
 
 fn without_region(book: &Workbook, page: usize, area: &str, text: &str) -> Result<String, String> {
@@ -215,6 +223,8 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
         "deleteRows" => ("home.deleteRows", None),
         "deleteColumns" => ("home.deleteColumns", None),
         COLUMN_WIDTH => ("home.columnWidth", Some("chars")),
+        FREEZE => ("view.freezePanes", Some("cell")),
+        UNFREEZE => ("view.unfreezePanes", None),
         "sortUp" => ("data.sortAscending", Some("column")),
         "sortDown" => ("data.sortDescending", Some("column")),
         _ => return None,
@@ -233,6 +243,8 @@ pub fn keeps_places(tool: &str) -> bool {
             | "border"
             | "bold"
             | COLUMN_WIDTH
+            | FREEZE
+            | UNFREEZE
     )
 }
 

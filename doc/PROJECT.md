@@ -24,11 +24,12 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and 
 - Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Until `PageView` says `whole`, marks and handles stay hidden and open gap stays where old picture has it. Picture as wide as screen can't grow. Largest size also bound by wordcraft: no page narrower than 144 points.
 - Sheets 0.4 to 3 times plain size, slides screen width to 5 times.
 - Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales those in sight. Making texts during pinch, or moving ones out of sight, costs frames.
+- Frozen panes: up to three more `Paper`s (rows, columns, corner; `FrozenPanes.qml`) over the grid, own `LineNames`; none loaded while sheet has none. They don't look ahead the way they never scroll (`stillAcross`, `stillDown`). Gone while a cell is open or selected, so gap, frames, handles know one paper only; cell tapped in them → grid goes back to its start that way, cell stays where it was. Direction that takes over 60 % of the room isn't frozen until zoomed out. Count from row 1, column A: file frozen while scrolled (rows above can't be reached in Excel) shows its first rows instead.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
 Row without saved height grows with its cells' font size, but not for merged cells or larger letters inside a string (gridcraft's rule): large title there can be cut off. Excel saves heights; files made by other programs often don't.
 
-Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
+Sheets don't show yet: right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
 
 ## Editing
 

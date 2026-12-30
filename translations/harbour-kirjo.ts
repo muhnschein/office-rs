@@ -690,5 +690,13 @@
         <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-sheet-unfreeze">
+        <source>Unfreeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-freeze">
+        <source>Freeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

@@ -8,6 +8,8 @@ Page {
     property bool bold
     property int rows: 1
     property string column
+    property string cell
+    property bool frozen
     readonly property var sections: [
         {
             //% "Cells"
@@ -68,6 +70,15 @@ Page {
                     //% "Column width"
                     text: qsTrId("office-sheet-column-width"),
                     path: "M4 4v16M20 4v16M7 12h10M9.5 9.5L7 12l2.5 2.5M14.5 9.5L17 12l-2.5 2.5"
+                },
+                {
+                    name: page.frozen ? "unfreezePanes" : "freezePanes",
+                    //% "Unfreeze panes"
+                    text: page.frozen ? qsTrId("office-sheet-unfreeze")
+                                      //% "Freeze panes"
+                                      : qsTrId("office-sheet-freeze"),
+                    given: page.cell,
+                    path: "M4 4h16v16H4zM4 9h16M9 4v16M13 13l3 3M16 13l-3 3"
                 }
             ]
         }
@@ -120,7 +131,7 @@ Page {
                                 if (choices.length > 0)
                                     openMenu()
                                 else
-                                    page.pick(modelData.name, "")
+                                    page.pick(modelData.name, modelData.given || "")
                             }
 
                             StrokeIcon {

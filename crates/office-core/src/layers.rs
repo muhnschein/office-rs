@@ -175,7 +175,11 @@ impl<T> Layers<T> {
     }
 
     pub fn wanted(&self, margin: f64) -> Vec<Tile> {
-        self.front.scene(&self.sight).wanted(margin)
+        self.wanted_around(margin, margin)
+    }
+
+    pub fn wanted_around(&self, across: f64, down: f64) -> Vec<Tile> {
+        self.front.scene(&self.sight).wanted_around(across, down)
     }
 
     pub fn keep(&mut self, wanted: &[Tile]) {
