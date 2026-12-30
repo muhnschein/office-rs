@@ -11,14 +11,20 @@ Page {
     property string fileName
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
-    readonly property real textZoom: Theme.fontSizeSmall / 11
-    readonly property real sheetZoom: Theme.fontSizeMedium / (11 * 96 / 72)
+    readonly property real leastTextWidth: 144
+    property real textZoom: Theme.fontSizeSmall / 11
 
     function problem(name) {
         switch (name) {
         case "unknown":
             //% "This is not a document Kirjo knows"
             return qsTrId("office-document-unknown")
+        case "missing":
+            //% "This file is gone"
+            return qsTrId("office-document-missing")
+        case "card-out":
+            //% "This file is on a memory card that isn't inserted"
+            return qsTrId("office-document-card-out")
         case "unreadable":
             //% "This file can't be read"
             return qsTrId("office-document-unreadable")
@@ -39,6 +45,9 @@ Page {
 
     function hint(name) {
         switch (name) {
+        case "missing":
+            //% "It was moved, renamed or deleted"
+            return qsTrId("office-document-missing-hint")
         case "memory":
             //% "Close Kirjo before you open another document"
             return qsTrId("office-document-memory-hint")
@@ -50,13 +59,52 @@ Page {
         }
     }
 
+    function remember() {
+        if (!body.item)
+            return
+        var at = body.item.position()
+        file.remember(at.page, at.x, at.y)
+    }
+
+    function leave() {
+        remember()
+        if (!body.item)
+            return
+        var at = body.item.position()
+        file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
+    }
+
+    function recall() {
+        var at = file.recall()
+        if (at.page !== undefined)
+            body.item.moveTo(at.page, at.x, at.y)
+        remember()
+    }
+
     allowedOrientations: Orientation.All
     backNavigation: !(body.item && body.item.dragging)
+
+    onOrientationTransitionRunningChanged: {
+        if (orientationTransitionRunning && file.kind === "text" && body.item)
+            body.item.turning()
+    }
+    onStatusChanged: {
+        if (status === PageStatus.Deactivating)
+            leave()
+    }
+
+    Connections {
+        target: Qt.application
+        onActiveChanged: {
+            if (!Qt.application.active)
+                documentPage.leave()
+        }
+    }
 
     Document {
         id: file
 
-        layoutWidth: documentPage.width / documentPage.textZoom
+        layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
     }
 
     SilicaFlickable {
@@ -86,7 +134,9 @@ Page {
         TextBody {
             document: file
             title: documentPage.fileName
-            zoom: documentPage.textZoom
+            leastPageWidth: documentPage.leastTextWidth
+            textZoom: documentPage.textZoom
+            onZoomed: documentPage.textZoom = to
         }
     }
     Component {
@@ -95,7 +145,6 @@ Page {
         SheetBody {
             document: file
             title: documentPage.fileName
-            zoom: documentPage.sheetZoom
         }
     }
     Component {
@@ -114,5 +163,6 @@ Page {
         anchors.fill: parent
         active: documentPage.ready
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
+        onLoaded: documentPage.recall()
     }
 }

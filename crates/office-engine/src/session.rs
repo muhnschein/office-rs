@@ -4,6 +4,7 @@ use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
+use office_core::recent::{Presence, Stamp};
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -15,6 +16,8 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unknown,
+    Missing,
+    CardOut,
     Unreadable,
     TooLarge,
     Locked,
@@ -26,6 +29,8 @@ impl Failure {
     pub fn name(self) -> &'static str {
         match self {
             Failure::Unknown => "unknown",
+            Failure::Missing => "missing",
+            Failure::CardOut => "card-out",
             Failure::Unreadable => "unreadable",
             Failure::TooLarge => "too-large",
             Failure::Locked => "locked",
@@ -119,10 +124,15 @@ pub(crate) struct Session {
     limits: Limits,
     pictures: Option<Arc<Pictures>>,
     revision: u64,
+    stamp: Option<Stamp>,
 }
 
-pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
-    let about = std::fs::metadata(path).map_err(|_| Failure::Unreadable)?;
+pub(crate) fn read(path: &Path, most: u64) -> Result<(Vec<u8>, Stamp), Failure> {
+    let about = std::fs::metadata(path).map_err(|_| match Presence::of(path) {
+        Presence::Here | Presence::Changed => Failure::Unreadable,
+        Presence::Gone => Failure::Missing,
+        Presence::CardOut => Failure::CardOut,
+    })?;
     if !about.is_file() {
         return Err(Failure::Unreadable);
     }
@@ -137,7 +147,7 @@ pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
     if bytes.len() as u64 > most {
         return Err(Failure::TooLarge);
     }
-    Ok(bytes)
+    Ok((bytes, Stamp::of(&about)))
 }
 
 impl Session {
@@ -147,7 +157,11 @@ impl Session {
             .map(std::ffi::OsStr::to_string_lossy)
             .unwrap_or_default();
         DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
-        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)
+        let (bytes, stamp) = read(path, limits.file_bytes)?;
+        Ok(Session {
+            stamp: Some(stamp),
+            ..Session::from_bytes(&name, bytes, limits)?
+        })
     }
 
     pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
@@ -163,6 +177,7 @@ impl Session {
             limits,
             pictures: pictures.map(Arc::new),
             revision: 0,
+            stamp: None,
         })
     }
 
@@ -198,7 +213,11 @@ impl Session {
                 Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
             }
         };
-        Ok(View::new(self.revision, content))
+        let laid_out_for = match &self.open {
+            Open::Text(session) => Some(f64::from(session.view.web_width)),
+            Open::Book(_) | Open::Slides(_) => None,
+        };
+        Ok(View::new(self.revision, self.stamp, laid_out_for, content))
     }
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
@@ -230,11 +249,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
+        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
+        let mut session = Session::from_bytes("budget.xlsx", bytes.to_vec(), Limits::for_memory(0)).unwrap();
+        let mut points = |cell: &str| {
+            let change = Change::Cell {
+                page: 1,
+                cell: cell.to_owned(),
+                input: "7".to_owned(),
+            };
+            stop::testing::points(|| session.change(&change).unwrap())
+        };
+        assert_eq!(points("H40"), 0);
+        assert!(points("A2") > 0);
+    }
+
+    #[test]
     fn a_file_is_read_up_to_the_limit() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("five");
         std::fs::write(&path, b"12345").unwrap();
-        assert_eq!(read(&path, 5).as_deref(), Ok(&b"12345"[..]));
+        let stamp = Stamp::of(&std::fs::metadata(&path).unwrap());
+        assert_eq!(read(&path, 5), Ok((b"12345".to_vec(), stamp)));
         assert_eq!(read(&path, 4), Err(Failure::TooLarge));
     }
 
@@ -243,7 +279,7 @@ mod tests {
         let path = Path::new("/proc/self/status");
         assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
         assert_eq!(read(path, 10), Err(Failure::TooLarge));
-        assert!(read(path, 1 << 20).unwrap().len() > 10);
+        assert!(read(path, 1 << 20).unwrap().0.len() > 10);
     }
 
     #[test]
@@ -251,6 +287,8 @@ mod tests {
         let page = include_str!("../../../qml/pages/DocumentPage.qml");
         for failure in [
             Failure::Unknown,
+            Failure::Missing,
+            Failure::CardOut,
             Failure::Unreadable,
             Failure::TooLarge,
             Failure::Locked,

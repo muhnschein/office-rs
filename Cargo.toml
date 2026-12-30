@@ -3,7 +3,9 @@ resolver = "2"
 members = [
     "crates/office-core",
     "crates/office-engine",
+    "crates/keep",
     "crates/office-qt",
+    "crates/stop",
     "crates/harbour-kirjo",
     "crates/realfiles",
     "fuzz",

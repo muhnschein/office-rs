@@ -8,6 +8,8 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 const HANG: Duration = Duration::from_secs(120);
+const CALIBRI: usize = 749;
+const CAMBRIA: usize = 791;
 const DOCUMENTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents");
 const CHILD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/child.sh");
 
@@ -82,6 +84,36 @@ fn documents_are_opened_and_painted_like_in_the_app() {
     assert!(!work.path().join("locked.xlsx.png").exists());
 }
 
+fn line_widths(picture: &Path) -> Vec<usize> {
+    let file = std::io::BufReader::new(std::fs::File::open(picture).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let frame = reader.next_frame(&mut pixels).unwrap();
+    let depth = frame.color_type.samples();
+    let ink = |row: &[u8]| {
+        let mut inked = row.chunks(depth).enumerate().filter(|(_, pixel)| pixel[0] < 128);
+        let first = inked.next()?.0;
+        Some((first, inked.next_back().map_or(first, |(last, _)| last)))
+    };
+    let rows: Vec<_> = pixels.chunks(frame.line_size).map(ink).collect();
+    let lines = rows.split(Option::is_none).filter(|line| !line.is_empty());
+    let width = |line: &[Option<(usize, usize)>]| {
+        let left = line.iter().flatten().map(|ink| ink.0).min().unwrap();
+        line.iter().flatten().map(|ink| ink.1).max().unwrap() - left
+    };
+    lines.map(width).collect()
+}
+
+#[test]
+fn letters_are_as_wide_as_in_the_app() {
+    let work = TempDir::new().unwrap();
+    let output = tool(Path::new(DOCUMENTS), work.path(), &[("fonts.docx", "shown")]);
+    assert!(output.status.success());
+    let widths = line_widths(&work.path().join("fonts.docx.png"));
+    let near = |line: usize, wanted: usize| widths[line].abs_diff(wanted) <= 2;
+    assert!(near(0, CALIBRI) && near(1, CAMBRIA), "{widths:?}");
+}
+
 #[test]
 fn files_that_do_not_open_as_expected_fail_the_run() {
     let work = TempDir::new().unwrap();
@@ -95,7 +127,7 @@ fn files_that_do_not_open_as_expected_fail_the_run() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(1), "{text}");
     assert!(text.contains("ok\tdamaged\tdamaged\t"), "{text}");
-    assert!(text.contains("WRONG\tshown\tunreadable\t"), "{text}");
+    assert!(text.contains("WRONG\tshown\tmissing\t"), "{text}");
     assert!(text.ends_with("3 files, 2 not as expected\n"), "{text}");
 }
 
