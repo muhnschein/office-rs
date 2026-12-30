@@ -69,7 +69,7 @@ GuideWindow {
     }
 
     function scrollAndTurnBack() {
-        flick.contentY = Math.floor(flick.contentHeight - flick.height) - 400
+        flick.contentY = Math.floor(flick.contentHeight - flick.height) - 900
         markTop()
         page.height = 960
         page.width = 540

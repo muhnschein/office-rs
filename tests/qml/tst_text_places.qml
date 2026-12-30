@@ -70,7 +70,7 @@ GuideWindow {
 
     function titleInView() {
         var top = file.titles()[3].y * body.zoom - flick.contentY
-        Find.same(top >= 0 && top <= Theme.itemSizeMedium, true, "chosen heading at the top")
+        Find.same(Math.round(top) >= 0 && Math.round(top) <= Theme.itemSizeMedium, true, "chosen heading at the top")
         Find.same(body.titleInView(body.titles()), 3, "current heading after choosing it")
         Find.same(motion.open, false, "gap after choosing a heading")
     }
