@@ -23,14 +23,11 @@ check() {
     return 0
 }
 
-usage_for() {
-    local got code
-    got=$(sh "$script" "$@" 2>&1 > /dev/null)
-    code=$?
-    [[ $code -eq 2 && "$got" == "Usage: memory-cap.sh <most memory, as systemd MemoryMax> <command> [<argument>...]" ]]
-}
-check "no arguments print the usage" usage_for
-check "a cap without a command prints the usage" usage_for 1G
+usage="Usage: memory-cap.sh <most memory, as systemd MemoryMax> <command> [<argument>...]"
+got=$(sh "$script" 2>&1 > /dev/null)
+check "no arguments print the usage" test "$? $got" = "2 $usage"
+got=$(sh "$script" 1G 2>&1 > /dev/null)
+check "a cap without a command prints the usage" test "$? $got" = "2 $usage"
 
 if [[ ! -d /run/systemd/system ]] || ! command -v systemd-run >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
     if [[ -n "${CI:-}" ]]; then
