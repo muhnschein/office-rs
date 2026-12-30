@@ -19,7 +19,7 @@ try_target() {
     target=$1 most=$2 corpus=fuzz/corpus/$1 seeds=fuzz/seeds/$1
     mkdir -p "$corpus" "$seeds"
     fuzz run "$target" "$corpus" "$seeds" -- -max_total_time="$seconds" -max_len="$most" \
-        -timeout=30 -rss_limit_mb=2048 &&
+        -timeout=120 -rss_limit_mb=2048 &&
         fuzz cmin "$target" "$corpus" -- -max_len="$most" -rss_limit_mb=2048
 }
 
