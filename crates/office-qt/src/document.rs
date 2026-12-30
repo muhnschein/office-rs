@@ -2,12 +2,14 @@
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, slide, text};
+use crate::{desk, locale, recent, slide, text};
+use office_core::recent::{Spot as Reading, Stamp};
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Change, Engine, Job, Line, Mark, News, Place, Refusal, Request, Spot, TextStep, View, Writing,
+    Accepted, Change, Engine, Job, Line, Mark, News, Note, Place, Refusal, Request, Spot, TextStep, View,
+    Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -16,7 +18,9 @@ use std::cell::{Cell, Ref, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 
+const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
@@ -36,6 +40,7 @@ pub struct Document {
     kind: qt_property!(QString; NOTIFY changed),
     status: qt_property!(QString; NOTIFY changed),
     problem: qt_property!(QString; NOTIFY changed),
+    note: qt_property!(QString; NOTIFY changed),
     revision: qt_property!(i32; NOTIFY changed),
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
@@ -88,6 +93,12 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    replaced: qt_method!(fn(&self) -> bool),
+    remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
+    picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
+    recall: qt_method!(fn(&self) -> QVariantMap),
+    keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
+    kept: qt_method!(fn(&mut self) -> QVariantMap),
     hasNotes: qt_method!(fn(&self, page: i32) -> bool),
     isHidden: qt_method!(fn(&self, page: i32) -> bool),
     notes: qt_method!(fn(&self, page: i32) -> QVariantList),
@@ -104,6 +115,7 @@ pub struct Document {
     accepted: Accepted,
     held_save: bool,
     told_unsaved: Cell<bool>,
+    held: Option<Reading>,
 }
 
 impl Document {
@@ -152,9 +164,14 @@ impl Document {
             limits,
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            locale: locale::of_the_phone(),
         };
         self.status = OPENING.into();
-        self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
+        self.engine = Engine::open(
+            request,
+            queued_callback(move |news| let_go(deliver(number, news))),
+        )
+        .ok();
         if self.engine.is_none() {
             self.fail(OUT_OF_MEMORY);
         } else {
@@ -196,7 +213,7 @@ impl Document {
     }
 
     fn stretch(&self, x: f64, y: f64) {
-        self.touch(x, y, TextStep::Stretch);
+        self.reach(x, y, TextStep::Stretch);
     }
 
     fn grab(&self, end: bool) {
@@ -204,7 +221,7 @@ impl Document {
     }
 
     fn drag(&self, x: f64, y: f64) {
-        self.touch(x, y, TextStep::Drag);
+        self.reach(x, y, TextStep::Drag);
     }
 
     fn letGo(&self) {
@@ -242,7 +259,14 @@ impl Document {
     }
 
     fn touch(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
-        let spot = self.on_page(self.touchedPage, |view, page| view.spot(page, x, y));
+        self.send_spot(self.on_page(self.touchedPage, |view, page| view.spot(page, x, y)), step);
+    }
+
+    fn reach(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
+        self.send_spot(self.on_page(self.touchedPage, |view, page| view.reach(page, x, y)), step);
+    }
+
+    fn send_spot(&self, spot: Option<Spot>, step: fn(Spot) -> TextStep) {
         if let Some(spot) = spot {
             self.send(Change::Text(step(spot)));
         }
@@ -337,12 +361,10 @@ impl Document {
     }
 
     fn show(&mut self, view: Arc<View>) {
-        if self.status.to_string() == FAILED {
-            return;
-        }
         let revision = whole(view.revision);
         let new = revision != self.revision;
         self.status = READY.into();
+        self.note = view.note.map_or("", Note::name).into();
         self.revision = revision;
         self.pageCount = whole(view.page_count());
         self.firstPage = whole(view.first_page());
@@ -410,6 +432,15 @@ impl Document {
         }
     }
 
+    fn replaced(&self) -> bool {
+        let opened = desk::view(self.number).and_then(|view| view.stamp);
+        let now = std::fs::metadata(self.path.to_string())
+            .ok()
+            .as_ref()
+            .map(Stamp::of);
+        opened.is_some() && now.is_some() && now != opened
+    }
+
     fn pageWidth(&self, page: i32) -> f64 {
         self.on_page(page, |view, page| view.page_size(page).0)
     }
@@ -435,6 +466,63 @@ impl Document {
             view.place(page, (fromX, fromY), (toX, toY))
                 .map_or_else(QVariantMap::default, found)
         })
+    }
+
+    fn remember(&self, page: i32, x: f64, y: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            let mut spot = view.reading(page, x, y);
+            if self.isUnsaved() {
+                spot.name.clear();
+            }
+            recent::remember(self.path.to_string(), spot, view.stamp);
+        }
+    }
+
+    fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::take_picture(self.path.to_string(), move || view.picture(page, x, y, width));
+        }
+    }
+
+    fn recall(&self) -> QVariantMap {
+        recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn keep(&mut self, page: i32, x: f64, y: f64) {
+        if self.awaits_layout() {
+            self.held = desk::view(self.number)
+                .zip(usize::try_from(page).ok())
+                .map(|(view, page)| view.reading(page, x, y));
+        }
+    }
+
+    fn kept(&mut self) -> QVariantMap {
+        let Some(spot) = self.held.take() else {
+            return QVariantMap::default();
+        };
+        let place = self.find(&spot);
+        if self.awaits_layout() {
+            self.held = Some(spot);
+        }
+        place
+    }
+
+    fn awaits_layout(&self) -> bool {
+        desk::view(self.number)
+            .and_then(|view| view.laid_out_for)
+            .is_some_and(|width| (width - self.layoutWidth).abs() > SAME_WIDTH)
+    }
+
+    fn find(&self, spot: &Reading) -> QVariantMap {
+        desk::view(self.number)
+            .and_then(|view| view.find(spot))
+            .map_or_else(QVariantMap::default, |(page, x, y)| {
+                QVariantMap::from([
+                    ("page", QVariant::from(whole(page))),
+                    ("x", x.into()),
+                    ("y", y.into()),
+                ])
+            })
     }
 
     fn hasNotes(&self, page: i32) -> bool {
@@ -544,10 +632,24 @@ fn found(place: Place) -> QVariantMap {
     ])
 }
 
-fn deliver(number: i32, news: News) {
+fn deliver(number: i32, news: News) -> Option<News> {
     let document = OPEN.with(|open| open.borrow().get(&number).cloned());
-    if let Some(document) = document.as_ref().and_then(QPointer::as_pinned) {
-        document.borrow_mut().hear(news);
+    match document.as_ref().and_then(QPointer::as_pinned) {
+        Some(document) if document.borrow().status.to_string() != FAILED => {
+            document.borrow_mut().hear(news);
+            None
+        }
+        _ => Some(news),
+    }
+}
+
+fn let_go<T: Send + 'static>(unwanted: Option<T>) {
+    if let Some(unwanted) = unwanted {
+        let name = "leftover".to_owned();
+        thread::Builder::new()
+            .name(name)
+            .spawn(move || drop(unwanted))
+            .ok();
     }
 }
 

@@ -8,7 +8,7 @@ use office_core::tiles::Area;
 use office_core::typing::Edit;
 use office_core::Limits;
 use office_engine::{
-    Accepted, Align, Change, Engine, Format, Job, Look, News, OnSlide, Refusal, Request, SaveProblem,
+    Accepted, Align, Change, Engine, Format, Job, Locale, Look, News, OnSlide, Refusal, Request, SaveProblem,
     SlideStep, TextStep, View, Writing,
 };
 use serde_json::{json, Value};
@@ -89,8 +89,12 @@ impl Desk {
     }
 
     fn with(bytes: &[u8], limits: Limits) -> Desk {
+        Desk::named("deck.pptx", bytes, limits)
+    }
+
+    fn named(name: &str, bytes: &[u8], limits: Limits) -> Desk {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("deck.pptx");
+        let path = folder.path().join(name);
         std::fs::write(&path, bytes).unwrap();
         let (tell, news) = channel();
         let request = Request {
@@ -99,6 +103,7 @@ impl Desk {
             limits,
             on_start: || {},
             heap_used: || 0,
+            locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
@@ -1289,4 +1294,36 @@ fn moving_slides_that_look_alike_loses_nothing() {
     desk.hold(1, NOWHERE);
     desk.change(SlideStep::Move(0));
     assert_eq!(desk.save().slides.len(), pages);
+}
+
+#[test]
+fn a_deck_that_would_change_its_format_takes_no_changes_but_can_be_copied_from() {
+    let mut desk = Desk::named("talk.ppt", &sample("talk.ppt"), Limits::for_memory(0));
+    let (page, words) = (0..desk.view.page_count())
+        .flat_map(|page| (0..50).map(move |row| (page, (300.0, f64::from(row) * 10.0))))
+        .find(|(page, at)| {
+            desk.hold(*page, *at);
+            desk.writing().selecting
+        })
+        .unwrap();
+    assert!(!desk.view.selected_text().is_empty());
+    desk.step(TextStep::Copy(desk.view.selected_text()));
+    let other_format = || Err(Refusal("other format".to_owned()));
+    let count = desk.view.page_count();
+    for step in [
+        SlideStep::New,
+        SlideStep::Duplicate,
+        SlideStep::Hide,
+        SlideStep::Delete,
+        SlideStep::Move(1),
+        SlideStep::Background("ff0000".to_owned()),
+    ] {
+        assert_eq!(desk.ask(Change::Slide(step.clone())), other_format(), "{step:?}");
+    }
+    desk.change(SlideStep::Type);
+    assert_eq!(desk.ask(Change::Text(typed("x"))), other_format());
+    desk.tap(page, words);
+    desk.change(SlideStep::Leave);
+    assert!(!desk.slide().held);
+    assert_eq!((desk.view.page_count(), desk.view.unsaved), (count, false));
 }

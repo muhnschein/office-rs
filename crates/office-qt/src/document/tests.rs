@@ -2,7 +2,9 @@
 use super::*;
 use office_core::Limits;
 use office_engine::{view_of, Failure};
-use qmetaobject::QObjectBox;
+use qmetaobject::{QObjectBox, QObjectPinned};
+use std::sync::mpsc::{channel, Sender};
+use std::thread::ThreadId;
 
 fn open_letter() -> QObjectBox<Document> {
     let document = QObjectBox::new(Document::default());
@@ -86,4 +88,32 @@ fn a_view_older_than_the_newest_key_does_not_answer_the_keyboard() {
     document.write(Input::Typed("a".to_owned()));
     letter.borrow_mut().hear(News::Shown(shown));
     assert_eq!(document.typing().text(), format!("a{before}"));
+}
+
+struct Heavy(Sender<ThreadId>);
+
+impl Drop for Heavy {
+    fn drop(&mut self) {
+        self.0.send(thread::current().id()).unwrap();
+    }
+}
+
+#[test]
+fn what_nobody_wants_is_freed_on_another_thread() {
+    let (freed, on) = channel();
+    let_go(Some(Heavy(freed)));
+    assert_ne!(on.recv().unwrap(), thread::current().id());
+}
+
+#[test]
+fn news_for_a_document_that_is_gone_or_has_failed_comes_back() {
+    assert!(deliver(-1, News::Failed(Failure::Damaged)).is_some());
+    let document = RefCell::new(Document::default());
+    let pinned = unsafe { QObjectPinned::new(&document) };
+    pinned.get_or_create_cpp_object();
+    OPEN.with(|open| open.borrow_mut().insert(-2, QPointer::from(&*document.borrow())));
+    assert!(deliver(-2, News::Failed(Failure::Damaged)).is_none());
+    assert_eq!(document.borrow().problem.to_string(), "damaged");
+    assert!(deliver(-2, News::Failed(Failure::Empty)).is_some());
+    assert_eq!(document.borrow().problem.to_string(), "damaged");
 }

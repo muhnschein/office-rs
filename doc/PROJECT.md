@@ -8,7 +8,28 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx and .pptx. No cell editing in UI yet; engine side already takes cell changes and saves.
+Today: opens files below, shows them, copies words and cells; edits and saves .docx, .odt, .pptx. No cell editing in UI yet; engine side already takes cell changes and saves.
+
+## File formats
+
+| Opens | Saves as | Limits |
+|---|---|---|
+| .docx, .xlsx, .pptx | itself | what engines don't know is lost |
+| .odt | .odt | see below |
+| .ods | not at all | gridcraft reads values only: no formulas, formatting, hidden state. View only, page says so |
+| .doc, .rtf, .txt | .docx | |
+| .xls | .xlsx | charts, pictures, comments, conditional formatting not read; page says so |
+| .csv | .xlsx | every field stays text as written: gridcraft reads dates and numbers the American way until a region is set |
+| .ppt | .pptx | |
+| .odp | not opened | deckcraft can't read it; page says so |
+
+- `Format::saved_as` decides: file never saved in another format unasked. So only files saved as themselves can be changed; in others a change is refused (`other format`), page says so with first letter or slide tool. Selecting and copying work in all.
+- No own OpenDocument converter: engines are getting theirs. Check their newest code before adding here.
+- .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again: body words lost → wordcraft's plain save; lost there too → save refused. Lost pictures, notes, text boxes, headers, or things the engine never read are counted, page asks before it writes (loss kind `parts`). `keep` knows only docx, xlsx, pptx, so .odt goes around it. Room to open the file once more is checked before saving.
+- Failure reason comes from engine's error text, file name taken out first.
+- Content beats extension in engines: .ods named .xlsx opens as values only, so it is never saved.
+- .ods, .csv hold no column widths we can read: columns widened to content of first 1000 rows, up to 240 units.
+- `Note`: one line under page header when file holds something not shown.
 
 ## How a file gets on screen
 
@@ -16,19 +37,33 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and 
 - After each job it publishes a `View`: finished layout or workbook, never changed again, rising `revision`. Interface asks the last `View` for sizes, words, cells; never waits for the engine.
 - `PageView` (QML item, as large as the visible part) cuts the page into 512 px tiles. Two drawing threads (`Painter`) paint wanted tiles from the `View`, nearest first. Old tile stays until its replacement arrives.
 - Gap (tools open in the page): `PageView` moves tiles below `gapAt` down by `gapHeight` itself; nothing is painted again.
-- Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
+- Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it. Indents take at most half the column, tab stops are drawn together into it, a table row of exact height grows to its text, drop cap in the margin moves into the text, footnotes then endnotes stand below the last line. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none; shapes and pictures on them: deckcraft's; text squeezed up to 7 % before it counts as too wide, because Excel's letters are that much narrower. Slides: deckcraft's.
+- Sheets show numbers, dates, month names in phone's region (`Locale`, read from `QLocale::system()`; engine's own region when it knows tag, else built from Qt's values). Input: `region::typed_into` turns what was typed into American form `cell.set` wants. File keeps canonical values and codes.
+- Opening a sheet trusts results saved in file, as Excel does. Calculated on opening: formulas without saved result, clock and other volatile ones, what reads either; everything when file asks (`fullCalcOnLoad`). Formula needing another workbook or a macro keeps saved result.
 - Title above slides stays put; only slides scroll.
 - Slide on the full screen (`SlidePage`, opened by a tap): one `Paper` per slide, `zoom` that fits it, neighbours painted ahead by `PagedView`. Upright it shows the speaker's notes below, turned only the slide. Hidden slides are left out, unless tapped themselves; numbers stay those of the file. Display stays on while it is in front (`Nemo.KeepAlive`). Notes come from deckcraft as plain paragraphs: no bullets, numbering, bold or links; equations in linear form, as `1/2`.
 - Zoom: `zoom` changes with fingers; tiles stay at zoom they were drawn at, stretched, until drawn anew (`office_core::layers`). Drawn anew once fingers lift, or earlier when pinch went far. Old layer goes when new one covers window: never white between.
 - Pinch: `Fingers` watches window's touches. Second finger down → takes both from everything below, so no tap, hold, scroll or back swipe. QML's own `PinchArea` doesn't start once a Flickable has first finger. `PinchZoom.qml` keeps point under fingers in place.
 - Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Until `PageView` says `whole`, marks and handles stay hidden and open gap stays where old picture has it. Picture as wide as screen can't grow. Largest size also bound by wordcraft: no page narrower than 144 points.
 - Sheets 0.4 to 3 times plain size, slides screen width to 5 times.
-- Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales those in sight. Making texts during pinch, or moving ones out of sight, costs frames.
+- Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales those in sight. `PinchZoom.stepping`: size and place change one after the other, so names look only once both are set; else far rows are made for a wrong place twice per step. Making texts during pinch, or moving ones out of sight, costs frames.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
-Row without saved height grows with its text's size, but not for merged cells (gridcraft's rule): large title in a merged cell can be cut off. Excel saves heights; files made by other programs often don't.
+Row without saved height grows with its cells' font size, but not for merged cells or larger letters inside a string (gridcraft's rule): large title there can be cut off. Excel saves heights; files made by other programs often don't.
 
-Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
+Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
+
+## Opening from other apps
+
+- Desktop file: `MimeType` = exactly the kinds we open (test in `kind.rs`); `X-DBusActivatable=true` = Lipstick calls our service instead of starting the program; `ExecDBus` = Sailjail writes the D-Bus service file, so that call also starts the app. Files on the command line are not read.
+- `-prestart` in `ExecDBus`: started by a call → window stays hidden until call says what to show, else empty start page flashes before the document. Started from command line → shown at once.
+- `X-Maemo-*`: `xdg-open` and `Qt.openUrlExternally` in other apps go through libcontentaction, which knows neither `X-DBusActivatable` nor our `Open`; with these keys it calls `openFiles` of same service. Lipstick prefers them too: file and icon tap both arrive as `openFiles`, icon with an empty list (seen on 5.2.0.22). `Open` and `Activate` stay for callers that follow the standard.
+- `qml/AppService.qml` owns `io.github.muhnschein.kirjo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it; test in `reach.rs`).
+- Share sheet of other apps: `X-Share-Methods=files`, offered for the same kinds (same test); `ShareProvider` in the window takes the file, then same way as `Open`. It must be on the bus before the name is, else a share that starts Kirjo finds nobody: so `AppService` is created last.
+- Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept; one that failed, or whose size or time changed since it was read, is opened again. Several files at once: first one.
+- Page stack busy → file waits until it is not; a later file replaces a waiting one.
+- Open document has unsaved changes → same question as on leaving it; file waits for the answer. Save, Discard → file opens. Back to the document → file is forgotten, else it would open whenever the document is left. Save under way → file waits until it ended, else "Discard" would come after the write.
+- Sandbox shows only Documents, Downloads (also Android's), memory cards. Lautta and others can hand over a file from elsewhere: page says why it can't be opened (`office-core/src/reach.rs`, same list as `Permissions`).
 
 ## Editing
 
@@ -44,7 +79,7 @@ Text:
 - `KeyTarget` (QML item, `office-qt/src/keyboard.rs`) = input method's partner. Keyboard asks for text around caret synchronously, engine is on another thread: so `office_core::typing::Typing` keeps copy of caret's paragraph, applies keys to it at once, sends them on. UTF-16 units toward keyboard, code points toward engine.
 - After tap or command, copy is old: keys wait there until engine answered. Composed word that lost its place → `lostWord`, keyboard starts anew.
 - Word being composed is in the engine's text already, underlined in page.
-- Selection's tools open in gap below last selected line; keyboard and gap never together. Gap = right at line's lower end, else tips of next line show. Handles: move only once finger moved `startDragDistance`, so touch or pinch starting there leaves tools open; finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down.
+- Selection's tools open in gap below last selected line; keyboard and gap never together. Gap = right at line's lower end, else tips of next line show. Handles: move only once finger moved `startDragDistance`, so touch or pinch starting there leaves tools open; finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down. Passage stays in the text it began in (`View.reach`): past a note's edge it reaches as far as that text goes.
 - Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy and Share only. Hold while writing keeps all tools. Hold on empty line = tap. Tap on caret's handle = all tools at caret (Paste, format of next letters, empty table row), caret stays in sight without keyboard; second tap = keyboard again. Handle's touch area is larger than its knob: tap beside knob goes to text below.
 - Tools without words carry name for screen readers. Rarer ones on page "More"; any choice there goes straight back to text, gap still open.
 - Own signs: `qml/icons`, 32 units wide, outline 1 unit, so as thick as Sailfish's at medium size (needs Qt's SVG plugin, in RPM's `Requires`). Theme's sign where one fits; its clipboard already means Copy, so Paste has its own.
@@ -69,6 +104,21 @@ Slides:
 - Undo history: 1/16 of heap limit, oldest steps go first, newest always stays. Engine's own count misses tables, charts, list styles: `slides/cost.rs` adds them.
 - A tap or drag carries slides as finger saw them (`SlideSpot.seen`), is moved to the place in newest text.
 - Only changed slide is drawn again: `View.page_revision`.
+
+## Recent files
+
+- `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
+- Place in text = paragraph and letter in the middle of the top line (a big first letter at the margin spans many lines), so it holds at another width. Sheets, slides: page number plus distance in page units. Sheet is looked up by name first: tabs may have been added or hidden. File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns. Place is noted when the turn starts: page then changes height and width one after the other, and Flickable may cut the scroll place in between. At the very top nothing but "top" is kept, so the title stays in sight.
+- `RecentFiles` (`office-core`) keeps newest 50 in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
+- Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once; when that fails, entries stay in sight and page says so.
+- Page picture and heading per file, none while it has unsaved changes (discarded words must not stay in the list): `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
+- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; model rows = the others, shown as grid. Also holds the selection.
+- Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, grid row N as place N + 1. Bar shows only what works for all selected files: no "Share" with a missing one.
+- Touches of the grid go to one area behind all tiles, fixed to the view. A tile can't take them: `GridView` culls it once scrolled out, and Qt 5.6 delivers no touch to a culled item, so a drag that scrolls would never end.
+- `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Save renews the stamp, in the view and in the entry.
+- Phone turned: large file and grid are two halves below the title, only the grid scrolls; pull-down menu belongs to a Flickable around both. Grid must stay `StopAtBounds` for that, which Silica sets by itself on a view without a pull-down menu. Layout is swapped in the very moment the page has both its new sides (`settled`; sides change one after the other, and beside a camera cutout landscape is narrower than the screen is high): earlier, the grid places its rows by the old width until the next frame; later, the old layout shows while the page fades back in. Turned back: grid first goes to its row, then gets its menu, since Silica's menu sends a list that leaves its top during the turn back there.
+- `qml/icons/*.svg`: need Qt's SVG plugin, so RPM requires `qt5-qtsvg-plugin-imageformat-svg`.
+- Files are looked for when start page comes into sight, on a thread of its own: slow card or server can't hold up the interface. Missing under `/run/media/USER/CARD` with no such folder = card is out.
 
 ## Fonts
 

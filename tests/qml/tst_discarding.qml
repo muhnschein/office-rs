@@ -3,12 +3,12 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import "find.js" as Find
 
-SignedSheet {
+EditedSheet {
     property string rentBefore
 
     stages: [
-        openSigned, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
-        openSigned, checkDiscarded
+        openSheet, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
+        openAnother, leaveAnother, checkPictures, openSheet, checkDiscarded
     ]
 
     function changeOnce() {
@@ -55,6 +55,25 @@ SignedSheet {
             return false
         Find.same(current.title, "Save changes?", "question on leaving again")
         Find.named(current, "other").clicked(null)
+        return true
+    }
+
+    function openAnother() {
+        home.choose(folder + "budget.xlsx", "budget.xlsx")
+        return true
+    }
+
+    function leaveAnother() {
+        if (current === home || !sheet())
+            return false
+        pageStack.navigateBack()
+        return true
+    }
+
+    function checkPictures() {
+        if (!picturesOf("budget.xlsx"))
+            return false
+        Find.same(picturesOf("signed.xlsx"), "", "picture of a file with changes that were discarded")
         return true
     }
 

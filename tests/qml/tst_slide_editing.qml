@@ -191,7 +191,16 @@ ApplicationWindow {
         })
     }
 
+    function placeInTheGap() {
+        var before = flick.contentY
+        flick.contentY = body.top(body.held + 1) - 20
+        var at = body.position()
+        Find.same(at.page + " " + Math.round(at.y), (body.held + 1) + " 0", "place to remember while the tools are on top")
+        flick.contentY = before
+    }
+
     function wordHeld() {
+        placeInTheGap()
         Find.same(file.selectedText(), "Built", "held word")
         gapUnder(1, "after a hold")
         Find.same(motion.size, motion.fullSize, "height of the open gap")

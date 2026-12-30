@@ -1,0 +1,778 @@
+diff --git a/crates/calc/src/eval.rs b/crates/calc/src/eval.rs
+index 8376b22..932578e 100644
+--- a/crates/calc/src/eval.rs
++++ b/crates/calc/src/eval.rs
+@@ -433,8 +433,8 @@ impl<'h> Evaluator<'h> {
+         }
+     }
+ 
+-    /// The error for a function, name or report the workbook doesn't have: `missing`, unless a
+-    /// saved result may stand in for it.
++    /// The error for a function, name, table or report the workbook doesn't have: `missing`, unless
++    /// a saved result may stand in for it.
+     pub(crate) fn unavailable(&self, missing: CellError) -> CellError {
+         if self.track_unavailable { CellError::UnavailableFunction } else { missing }
+     }
+@@ -736,7 +736,7 @@ impl<'h> Evaluator<'h> {
+             if !self.spend(text_len as u64) {
+                 return err(CellError::Calc);
+             }
+-            let Some(expr) = self.host.name_expr(position) else { return err(CellError::Name) };
++            let Some(expr) = self.host.name_expr(position) else { return err(self.unavailable(CellError::Name)) };
+             // Relative references in a name are relative to A1: used here, they move by this
+             // cell's offset from it. Only then is the shared parse copied.
+             let shifted;
+@@ -782,8 +782,10 @@ impl<'h> Evaluator<'h> {
+     }
+ 
+     fn structured(&mut self, s: &StructRef) -> Ev {
+-        match resolve_struct(self.host.workbook(), self.sheet, self.at, s) {
++        let wb = self.host.workbook();
++        match resolve_struct(wb, self.sheet, self.at, s) {
+             Ok(a) => Ev::R(vec![a]),
++            Err(e) if !s.table.is_empty() && wb.table(&s.table).is_none() => err(self.unavailable(e)),
+             Err(e) => err(e),
+         }
+     }
+diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
+index 4fd028a..1e97b93 100644
+--- a/crates/calc/src/recalc.rs
++++ b/crates/calc/src/recalc.rs
+@@ -11,12 +11,13 @@
+ //! (`PassHost::iterate_loops`).
+ 
+ use std::collections::{BTreeMap, BTreeSet, VecDeque};
++use std::sync::Arc;
+ 
+ use gridcraft_core::{Array, CellError, CellRef, RangeRef, Value};
+ use gridcraft_formula::Expr;
+ use gridcraft_model::{CalcMode, Cell, Formula, Workbook};
+ 
+-use crate::eval::{Area, Evaluator, Host, NameCache, NameLookup, calls_volatile, precedents_with, stack_position};
++use crate::eval::{Area, Evaluator, Host, NameCache, calls_volatile, precedents_with, stack_position};
+ use crate::spill_index::{SpillIndex, indexing_pays};
+ 
+ /// Changed cells (in one `cells_changed`) from which a sheet's spill areas may be indexed.
+@@ -39,7 +40,7 @@ pub use graph::{FxHasher, Graph, Key};
+ use graph::{HashMap, HashSet, Node, Taken};
+ use pass_host::{PassHost, spills_as_before};
+ pub use saved_formulas::SavedFormulaReason;
+-use saved_formulas::{MAX_SAVED_ARRAYS, SavedFormula, is_saved_whole};
++use saved_formulas::{MAX_SAVED_ARRAYS, Names, calculable, capture, fall_back, is_saved_whole};
+ 
+ /// Calculation state kept beside a workbook.
+ #[derive(Clone, Debug)]
+@@ -67,7 +68,6 @@ pub struct Calc {
+     /// formula holding a name is dynamic (see `precedents`). [`Calc::cells_changed`] and
+     /// [`Calc::resolve_again`] build the graph again first when the workbook's setting differs.
+     iterative: bool,
+-    saved_formulas: HashMap<Key, SavedFormula>,
+ }
+ 
+ /// Who gets the cells when two arrays want the same ones. Excel (measured by a reviewer on
+@@ -179,7 +179,6 @@ impl Default for Calc {
+             name_areas: 0,
+             name_charges: HashMap::default(),
+             iterative: false,
+-            saved_formulas: HashMap::default(),
+         }
+     }
+ }
+@@ -256,11 +255,13 @@ impl Calc {
+     /// Recalculates a loaded workbook while keeping saved results for cells that
+     /// need an unavailable external workbook or function. Call before normal calculation
+     /// can overwrite the saved results. Returns each retained cell and the reason.
+-    /// A saved result remains an alternative for the original formula at its original
+-    /// cell until that formula is replaced. A reachable unavailable error can select it
+-    /// again after a successful calculation. An array keeps the values of its whole area.
++    /// A saved result remains an alternative for the original formula, wherever edits move it,
++    /// until that formula is replaced (see [`Formula::saved`]). A reachable unavailable error
++    /// can select it again after a successful calculation. An array keeps the values of its
++    /// whole area.
+     pub fn recalc_all_with_saved_unavailable(&mut self, wb: &mut Workbook) -> Vec<(Key, SavedFormulaReason)> {
+-        let mut retained = self.capture_saved_formulas(wb);
++        Self::capture_saved_formulas(wb);
++        let mut retained = HashMap::default();
+         self.recalc_all_recording(wb, Some(&mut retained));
+         let mut retained: Vec<_> = retained.into_iter().collect();
+         retained.sort_by_key(|&((sheet, at), _)| (sheet, at.row, at.col));
+@@ -270,15 +271,18 @@ impl Calc {
+     /// Takes over a workbook as its file saved it, trusting the saved results as Excel does. Only
+     /// formulas saved without a result (or an array without part of it), volatile ones (INDIRECT and
+     /// OFFSET only when any other formula is calculated) and what reads either are calculated (in
+-    /// manual mode, only those without a result); a file that asks for it is calculated in full.
+-    /// Saved results of formulas needing an unavailable workbook or function are kept as in
+-    /// [`Calc::recalc_all_with_saved_unavailable`].
++    /// manual mode, only those without a result). Saved results of formulas needing an unavailable
++    /// workbook or function are kept as in [`Calc::recalc_all_with_saved_unavailable`]. A file that
++    /// asks for it is calculated in full and none of its results are kept: its program may have
++    /// saved 0 for every formula (XlsxWriter does).
+     pub fn open_saved(&mut self, wb: &mut Workbook) {
+         if std::mem::take(&mut wb.calc.full_on_load) {
+-            self.recalc_all_with_saved_unavailable(wb);
++            Self::mark_unparsed(wb, true);
++            self.recalc_all(wb);
+             return;
+         }
+-        self.capture_saved_formulas(wb);
++        Self::capture_saved_formulas(wb);
++        Self::mark_unparsed(wb, false);
+         self.rebuild(wb);
+         // A file saves an array's `#SPILL!` and `#CALC!`, which its format lacks, as `#VALUE!`.
+         let blocked = |c: &Cell| c.value == Value::Error(CellError::Value) && c.formula.as_ref().is_some_and(|f| f.dynamic);
+@@ -314,23 +318,47 @@ impl Calc {
+         self.graph.dynamic.iter().filter(|k| through_names || formula(k).is_some_and(volatile)).copied().collect()
+     }
+ 
+-    /// Remembers the saved results of formulas needing an unavailable workbook or function, and
+-    /// returns the cells whose formula can't even be parsed because of its workbook reference.
+-    fn capture_saved_formulas(&mut self, wb: &Workbook) -> HashMap<Key, SavedFormulaReason> {
+-        self.saved_formulas.clear();
+-        let mut retained = HashMap::default();
+-        let (mut names, mut room) = (NameLookup::default(), MAX_SAVED_ARRAYS);
+-        for (sheet, sh) in wb.sheets.iter().enumerate() {
+-            for (at, cell) in sh.cells.iter() {
+-                if let Some(saved) = SavedFormula::capture(wb, &mut names, &mut room, (sheet, at), cell) {
+-                    if saved.unparsed_external {
+-                        retained.insert((sheet, at), SavedFormulaReason::ExternalWorkbook);
+-                    }
+-                    self.saved_formulas.insert((sheet, at), saved);
++    /// Remembers the saved results of formulas needing an unavailable workbook or function.
++    fn capture_saved_formulas(wb: &mut Workbook) {
++        let (mut names, mut room) = (Names::default(), MAX_SAVED_ARRAYS);
++        for sheet in 0..wb.sheets.len() {
++            let mut kept = Vec::new();
++            for (at, cell) in wb.sheet(sheet).into_iter().flat_map(|sh| sh.cells.iter()) {
++                let saved = capture(wb, &mut names, &mut room, (sheet, at), cell).map(Arc::new);
++                if saved.is_some() || cell.formula.as_ref().is_some_and(|f| f.saved.is_some()) {
++                    kept.push((at, saved));
++                }
++            }
++            if kept.is_empty() {
++                continue;
++            }
++            let Some(sh) = wb.sheet_mut(sheet) else { continue };
++            for (at, saved) in kept {
++                if let Some(formula) = sh.cells.get_mut(at).and_then(|cell| cell.formula.as_mut()) {
++                    Arc::make_mut(formula).saved = saved;
++                }
++            }
++        }
++    }
++
++    /// Shows `#NAME?` in the cells whose formula doesn't parse and has no saved result, those with
++    /// a value only when `all`: the graph leaves them out. One left empty would make the next save
++    /// ask for a full calculation, which drops the saved results of every formula.
++    fn mark_unparsed(wb: &mut Workbook, all: bool) {
++        for i in 0..wb.sheets.len() {
++            let unparsed = |cell: &Cell| cell.formula.as_ref().is_some_and(|f| f.saved.is_none() && f.expr.is_none() && f.expr_arc().is_none());
++            let cells = wb.sheet(i).into_iter().flat_map(|sh| sh.cells.iter());
++            let marked: Vec<CellRef> = cells.filter(|(_, cell)| (all || cell.value.is_empty()) && unparsed(cell)).map(|(at, _)| at).collect();
++            if marked.is_empty() {
++                continue;
++            }
++            let Some(sh) = wb.sheet_mut(i) else { continue };
++            for at in marked {
++                if let Some(cell) = sh.cells.get_mut(at) {
++                    cell.value = Value::Error(CellError::Name);
+                 }
+             }
+         }
+-        retained
+     }
+ 
+     fn now(&self) -> f64 {
+@@ -342,7 +370,6 @@ impl Calc {
+ 
+     /// Rebuilds the graph from scratch.
+     pub fn rebuild(&mut self, wb: &Workbook) {
+-        self.saved_formulas.retain(|&key, saved| saved.same_formula(wb, key));
+         self.graph = Graph::default();
+         self.iterative = wb.calc.iterative;
+         let mut circ = Vec::new();
+@@ -397,7 +424,9 @@ impl Calc {
+             names.give_back(old);
+         }
+         let before = names.stored();
+-        let resolved = formula.and_then(|f| f.with_expr(|e| precedents_with(wb, k.0, e, names)))?;
++        // A formula that doesn't parse reads nothing here; it is calculated to lay out its saved result.
++        let unparsed = |f: &Formula| f.saved.is_some().then(|| (Vec::new(), false));
++        let resolved = formula.and_then(|f| f.with_expr(|e| precedents_with(wb, k.0, e, names)).or_else(|| unparsed(f)))?;
+         let charge = names.stored().saturating_sub(before);
+         if charge > 0 {
+             self.name_charges.insert(k, charge);
+@@ -581,13 +610,6 @@ impl Calc {
+         let mut names = NameCache::with_stored(self.name_areas);
+         self.give_back_charges(&mut names, changed);
+         for &k in changed {
+-            if let Some(saved) = self.saved_formulas.get(&k) {
+-                if !saved.same_formula(wb, k) {
+-                    self.saved_formulas.remove(&k);
+-                } else if saved.unparsed_external {
+-                    continue;
+-                }
+-            }
+             if wb.sheet(k.0).and_then(|s| s.cell(k.1)).is_some_and(|c| c.value == Value::Error(CellError::Spill)) {
+                 self.spill_errors.insert(k);
+             } else {
+@@ -817,7 +839,7 @@ impl Calc {
+             dirty.sort_by_key(|(s, c)| (*s, c.row, c.col));
+             let mut exprs: HashMap<Key, std::sync::Arc<Expr>> = HashMap::with_capacity_and_hasher(dirty.len(), Default::default());
+             for k in &dirty {
+-                if let Some(e) = wb.sheet(k.0).and_then(|s| s.cell(k.1)).and_then(|c| c.formula.as_ref()).and_then(|f| f.expr_arc()) {
++                if let Some(e) = wb.sheet(k.0).and_then(|s| s.cell(k.1)).and_then(|c| c.formula.as_ref()).and_then(|f| calculable(f)) {
+                     exprs.insert(*k, e);
+                 }
+             }
+@@ -830,10 +852,7 @@ impl Calc {
+             let tp = prof_now();
+             let (results, spills, cycles) = {
+                 let mut host = PassHost::new(wb, &exprs, &mut rng, now).with_python(python);
+-                if !self.saved_formulas.is_empty() {
+-                    host.saved_formulas = Some(&self.saved_formulas);
+-                    host.retained = retained.as_deref_mut();
+-                }
++                host.retained = retained.as_deref_mut();
+                 host.standing = Some(&self.standing);
+                 host.iterate = wb.calc.iterative;
+                 for k in &dirty {
+diff --git a/crates/calc/src/recalc/pass_host.rs b/crates/calc/src/recalc/pass_host.rs
+index d69e1b9..fbcb64e 100644
+--- a/crates/calc/src/recalc/pass_host.rs
++++ b/crates/calc/src/recalc/pass_host.rs
+@@ -1,5 +1,5 @@
+ use super::graph::{HashMap, HashSet, Key};
+-use super::{Evaluator, Host, SavedFormula, SavedFormulaReason, Workbook, stack_position};
++use super::{Evaluator, Host, SavedFormulaReason, Workbook, fall_back, stack_position};
+ use crate::eval::NameLookup;
+ use crate::spill_index::{Cover, SpillIndex};
+ use gridcraft_core::{Array, CellError, CellRef, RangeRef, Value};
+@@ -21,7 +21,6 @@ pub(super) struct PassHost<'a> {
+     wb: &'a Workbook,
+     exprs: &'a HashMap<Key, std::sync::Arc<Expr>>,
+     pub(super) results: HashMap<Key, Value>,
+-    pub(super) saved_formulas: Option<&'a HashMap<Key, SavedFormula>>,
+     pub(super) retained: Option<&'a mut HashMap<Key, SavedFormulaReason>>,
+     pending: HashSet<Key>,
+     in_progress: HashSet<Key>,
+@@ -109,7 +108,6 @@ impl<'a> PassHost<'a> {
+             wb,
+             exprs,
+             results: HashMap::with_capacity_and_hasher(exprs.len(), Default::default()),
+-            saved_formulas: None,
+             retained: None,
+             pending: exprs.keys().copied().collect(),
+             in_progress: HashSet::default(),
+@@ -369,7 +367,9 @@ impl PassHost<'_> {
+         }
+         let expr = std::sync::Arc::clone(expr);
+         let outer_out_of_stack = std::mem::replace(&mut self.out_of_stack, false);
+-        let saved = self.saved_formulas.and_then(|formulas| formulas.get(&k));
++        let wb = self.wb;
++        let formula = wb.sheet(k.0).and_then(|s| s.cell(k.1)).and_then(|c| c.formula.as_ref());
++        let saved = formula.and_then(|f| f.saved.as_deref());
+         let v = {
+             let mut ev = Evaluator::new(self, k.0, k.1);
+             if saved.is_some() {
+@@ -404,7 +404,7 @@ impl PassHost<'_> {
+         // Resolve the fallback before storing the value or letting dependents read it.
+         let mut from_file = false;
+         let v = if let Some(saved) = saved {
+-            let (value, reason) = saved.resolve(v);
++            let (value, reason) = fall_back(saved, v);
+             from_file = reason.is_some();
+             if let Some(retained) = &mut self.retained {
+                 if let Some(reason) = reason {
+@@ -418,8 +418,7 @@ impl PassHost<'_> {
+             v
+         };
+         // A legacy array formula fills the range it was entered in.
+-        let legacy = self.wb.sheet(k.0).and_then(|s| s.cell(k.1)).and_then(|c| c.formula.as_ref()).and_then(|f| f.array);
+-        let v = match legacy {
++        let v = match formula.and_then(|f| f.array) {
+             Some(range) => fit_to_range(v, range),
+             None => v,
+         };
+diff --git a/crates/calc/src/recalc/saved_formulas.rs b/crates/calc/src/recalc/saved_formulas.rs
+index 0146d1a..b3f9bc7 100644
+--- a/crates/calc/src/recalc/saved_formulas.rs
++++ b/crates/calc/src/recalc/saved_formulas.rs
+@@ -7,6 +7,7 @@ use gridcraft_formula::{Expr, WORKBOOK_NAME_PREFIX, same_name, workbook_referenc
+ use gridcraft_model::{Cell, Formula, Sheet, Workbook};
+ 
+ use super::Key;
++use super::graph::HashMap;
+ use crate::eval::NameLookup;
+ use crate::is_known_function;
+ 
+@@ -14,40 +15,39 @@ use crate::is_known_function;
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum SavedFormulaReason {
+     ExternalWorkbook,
+-    /// A function or name nothing here defines, or GETPIVOTDATA without its report.
++    /// A function, name or table nothing here defines, a formula that doesn't parse, or
++    /// GETPIVOTDATA without its report.
+     UnknownFunction,
+ }
+ 
+-#[derive(Clone, Debug)]
+-pub(super) struct SavedFormula {
+-    formula: Arc<Formula>,
+-    value: Value,
+-    pub(super) unparsed_external: bool,
++/// `value`, a formula's new result, or `saved` in its place when that needs something unavailable,
++/// with the reason.
++pub(super) fn fall_back(saved: &Value, value: Value) -> (Value, Option<SavedFormulaReason>) {
++    let reason = unavailable_error(&value);
++    if reason.is_some() { (saved.clone(), reason) } else { (value, None) }
+ }
+ 
+-impl SavedFormula {
+-    /// `names` finds the workbook's names, and `room` is how many array cells may still be kept.
+-    pub(super) fn capture(wb: &Workbook, names: &mut NameLookup, room: &mut u64, (sheet, at): Key, cell: &Cell) -> Option<Self> {
+-        let formula = cell.formula.as_ref()?;
+-        if !matches!(cell.value, Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_)) {
+-            return None;
+-        }
+-        let external = workbook_reference_ordinals(&formula.text).any(|(_, ordinal)| ordinal > 0);
+-        let has_candidate = formula.with_expr(|e| external || may_be_unavailable(wb, names, sheet, e));
+-        if !external && has_candidate != Some(true) {
+-            return None;
+-        }
+-        Some(Self { formula: Arc::clone(formula), value: saved_result(wb, room, sheet, at, cell)?, unparsed_external: has_candidate.is_none() })
+-    }
++/// The tree to calculate `formula` by: its own, or for one with a saved result that doesn't parse
++/// (`[1]Sheet1!A1` without quotes) the error that falls back to it.
++pub(super) fn calculable(formula: &Formula) -> Option<Arc<Expr>> {
++    let unavailable = || if names_a_workbook(&formula.text) { CellError::UnavailableWorkbook } else { CellError::UnavailableFunction };
++    formula.expr_arc().or_else(|| formula.saved.is_some().then(|| Arc::new(Expr::Error(unavailable()))))
++}
+ 
+-    pub(super) fn same_formula(&self, wb: &Workbook, (sheet, at): Key) -> bool {
+-        wb.sheet(sheet).and_then(|sh| sh.cell(at)).and_then(|cell| cell.formula.as_ref()).is_some_and(|f| Arc::ptr_eq(f, &self.formula))
++/// The result to keep for the formula of `cell` as [`Formula::saved`], when it may need something
++/// unavailable or doesn't parse. `room` is how many array cells may still be kept.
++pub(super) fn capture(wb: &Workbook, names: &mut Names, room: &mut u64, (sheet, at): Key, cell: &Cell) -> Option<Value> {
++    let formula = cell.formula.as_ref()?;
++    if !matches!(cell.value, Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_)) {
++        return None;
+     }
++    let needed = names_a_workbook(&formula.text) || formula.with_expr(|e| names.may_be_unavailable(wb, sheet, e)).unwrap_or(true);
++    if needed { saved_result(wb, room, sheet, at, cell) } else { None }
++}
+ 
+-    pub(super) fn resolve(&self, value: Value) -> (Value, Option<SavedFormulaReason>) {
+-        let reason = unavailable_error(&value);
+-        if reason.is_some() { (self.value.clone(), reason) } else { (value, None) }
+-    }
++/// Whether `formula` refers to another workbook.
++fn names_a_workbook(formula: &str) -> bool {
++    workbook_reference_ordinals(formula).any(|(_, ordinal)| ordinal > 0)
+ }
+ 
+ /// Most cells of saved arrays kept for their formulas, in one workbook.
+@@ -92,22 +92,95 @@ fn unavailable_error(value: &Value) -> Option<SavedFormulaReason> {
+     }
+ }
+ 
+-/// Whether the workbook defines `name`, as written on `sheet`: as a name or a table.
+-fn is_defined(wb: &Workbook, names: &mut NameLookup, sheet: usize, name: &str) -> bool {
++/// A defined name by its place among the workbook's, and the sheet its unqualified names and
++/// references resolve against.
++type NameKey = (usize, usize);
++
++/// What a name written in a formula stands for.
++enum Meaning {
++    Name(NameKey),
++    Table,
++    Nothing,
++}
++
++/// The workbook's names, and which of them need something unavailable, worked out once for each.
++#[derive(Default)]
++pub(super) struct Names {
++    lookup: NameLookup,
++    unavailable: HashMap<NameKey, bool>,
++}
++
++impl Names {
++    /// Whether calculating `e`, a formula on `sheet`, may need something unavailable, directly or
++    /// through the names it uses.
++    fn may_be_unavailable(&mut self, wb: &Workbook, sheet: usize, e: &Expr) -> bool {
++        let mut used = Vec::new();
++        holds_unavailable(wb, &mut self.lookup, sheet, e, &mut used) || self.any_unavailable(wb, &used)
++    }
++
++    /// Whether the definition of one of `names` needs something unavailable, itself or through
++    /// the names it uses. Each definition is looked into once, so names that use each other end.
++    fn any_unavailable(&mut self, wb: &Workbook, names: &[NameKey]) -> bool {
++        let mut users: HashMap<NameKey, Vec<NameKey>> = HashMap::default();
++        let mut found = Vec::new();
++        let mut pending = names.to_vec();
++        while let Some(name) = pending.pop() {
++            match self.unavailable.get(&name) {
++                Some(true) => found.push(name),
++                Some(false) => {}
++                None => {
++                    let mut used = Vec::new();
++                    let direct = self.definition_holds_unavailable(wb, name, &mut used);
++                    self.unavailable.insert(name, direct);
++                    if direct {
++                        found.push(name);
++                    }
++                    for &other in &used {
++                        users.entry(other).or_default().push(name);
++                    }
++                    pending.extend(used);
++                }
++            }
++        }
++        while let Some(name) = found.pop() {
++            for user in users.remove(&name).unwrap_or_default() {
++                self.unavailable.insert(user, true);
++                found.push(user);
++            }
++        }
++        names.iter().any(|name| self.unavailable.get(name) == Some(&true))
++    }
++
++    fn definition_holds_unavailable(&mut self, wb: &Workbook, (position, sheet): NameKey, used: &mut Vec<NameKey>) -> bool {
++        let Some(name) = wb.names.get(position) else { return true };
++        // A definition that doesn't parse can't be calculated either.
++        let Some(e) = wb.names.parsed(position) else { return true };
++        names_a_workbook(&name.formula) || holds_unavailable(wb, &mut self.lookup, name.scope.unwrap_or(sheet), e, used)
++    }
++}
++
++/// What `name`, as written on `sheet`, stands for.
++fn meaning(wb: &Workbook, names: &mut NameLookup, sheet: usize, name: &str) -> Meaning {
+     if let Some(bare) = name.strip_prefix(WORKBOOK_NAME_PREFIX) {
+-        return names.find_workbook(wb, bare).is_some();
++        return names.find_workbook(wb, bare).map_or(Meaning::Nothing, |position| Meaning::Name((position, sheet)));
+     }
+     let (home, bare) = match name.rsplit_once('!') {
+         Some((qualifier, bare)) => (wb.sheet_index(qualifier), bare),
+         None => (Some(sheet), name),
+     };
+-    home.is_some_and(|home| names.find(wb, bare, home).is_some() || wb.table(bare).is_some())
++    let Some(home) = home else { return Meaning::Nothing };
++    match names.find(wb, bare, home) {
++        Some(position) => Meaning::Name((position, sheet)),
++        None if wb.table(bare).is_some() => Meaning::Table,
++        None => Meaning::Nothing,
++    }
+ }
+ 
+-/// Whether `root` holds a call or a name nothing here defines, or a call of GETPIVOTDATA, whose
+-/// report the file may not have. Walk in evaluation scope order. A LET value can use only earlier bindings; a LAMBDA's
++/// Whether `root` holds a call, a name or a table nothing here defines, or a call of GETPIVOTDATA,
++/// whose report the file may not have; until it does, the names it uses go to `used`, whose
++/// definitions the caller looks into. Walk in evaluation scope order. A LET value can use only earlier bindings; a LAMBDA's
+ /// parameters apply only to its body. An explicit stack handles long flat operator chains.
+-fn may_be_unavailable(wb: &Workbook, names: &mut NameLookup, sheet: usize, root: &Expr) -> bool {
++fn holds_unavailable(wb: &Workbook, names: &mut NameLookup, sheet: usize, root: &Expr, used: &mut Vec<NameKey>) -> bool {
+     enum Visit<'a> {
+         Expr(&'a Expr),
+         Bind(&'a str),
+@@ -157,10 +230,15 @@ fn may_be_unavailable(wb: &Workbook, names: &mut NameLookup, sheet: usize, root:
+                 }
+             }
+             Expr::Name(name) => {
+-                if !locals.iter().any(|local| same_name(local, name)) && !is_defined(wb, names, sheet, name) {
+-                    return true;
++                if !locals.iter().any(|local| same_name(local, name)) {
++                    match meaning(wb, names, sheet, name) {
++                        Meaning::Name(key) => used.push(key),
++                        Meaning::Table => {}
++                        Meaning::Nothing => return true,
++                    }
+                 }
+             }
++            Expr::Struct(s) if !s.table.is_empty() && wb.table(&s.table).is_none() => return true,
+             Expr::Call(name, _) if name == "GETPIVOTDATA" => return true,
+             Expr::Call(name, args) => {
+                 // A literal Boolean condition always takes the scalar IF path. Conditions
+@@ -175,10 +253,8 @@ fn may_be_unavailable(wb: &Workbook, names: &mut NameLookup, sheet: usize, root:
+                     continue;
+                 }
+                 if !is_known_function(name) && !locals.iter().any(|local| same_name(local, name)) {
+-                    let visible_name = wb.parsed_name_reference(sheet, name).and_then(|(_, _, definition)| definition);
+-                    if visible_name.is_none() {
+-                        return true;
+-                    }
++                    let Meaning::Name(key) = meaning(wb, names, sheet, name) else { return true };
++                    used.push(key);
+                 }
+                 pending.extend(args.iter().rev().map(Visit::Expr));
+             }
+diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
+index 785fd70..db5ac5e 100644
+--- a/crates/engine/src/cmd.rs
++++ b/crates/engine/src/cmd.rs
+@@ -454,6 +454,7 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
+     }
+     if !structural {
+         check_arrays(&d.wb, &wb)?;
++        keep_saved_results(&d.wb, &mut wb, &changed);
+     }
+     if wb.calc.precision_as_displayed {
+         round_edited_as_displayed(&d.wb, &mut wb, &mut changed, structural);
+@@ -709,6 +710,21 @@ pub(crate) fn locked_cell_error(sh: &gridcraft_model::Sheet, c: CellRef, unlocke
+     })
+ }
+ 
++/// A formula entered where the same one stood is still that formula, so a result its file saved
++/// for it stays (see [`gridcraft_model::Formula::saved`]). Structural commits, which may have moved
++/// the data it reads, are left out.
++fn keep_saved_results(old: &Workbook, new: &mut Workbook, changed: &[gridcraft_calc::Key]) {
++    let formula = |wb: &Workbook, si: usize, c: CellRef| wb.sheet(si).and_then(|sh| sh.cell(c)).and_then(|cell| cell.formula.clone());
++    for &(si, c) in changed {
++        let Some(before) = formula(old, si, c).filter(|f| f.saved.is_some()) else { continue };
++        if formula(new, si, c).is_some_and(|f| f.saved.is_none() && f.text == before.text && f.array == before.array)
++            && let Some(cell) = new.sheet_mut(si).and_then(|sh| sh.cells.get_mut(c))
++        {
++            cell.formula = Some(before);
++        }
++    }
++}
++
+ /// Refuses an edit that put something into a cell of a multi-cell legacy array other than its
+ /// formula cell, while the array stays (Excel: "You can't change part of an array."). The array
+ /// would show its value there while the file kept the new content. Cells shifted by row and
+diff --git a/crates/engine/src/cmd/data/sort.rs b/crates/engine/src/cmd/data/sort.rs
+index 6a303e2..f255650 100644
+--- a/crates/engine/src/cmd/data/sort.rs
++++ b/crates/engine/src/cmd/data/sort.rs
+@@ -43,6 +43,24 @@ pub fn sort_context(s: &Session, p: &Json) -> Result<(usize, RangeRef, bool)> {
+     Ok((sheet, r, bool_param(p, "header").unwrap_or_else(|| guess_header(&d.wb, sh, r))))
+ }
+ 
++/// Whether a formula on `sheet` reads the same data once a sort moved it `by` rows and columns with
++/// the cells of `own`, its line: each reference stays where it is, or points into that line.
++fn reads_the_same(e: &gridcraft_formula::Expr, by: (i64, i64), sheet: &str, own: RangeRef) -> bool {
++    use gridcraft_formula::{Expr, SheetSel, adjust::shift_relative};
++    let mut same = true;
++    e.walk(&mut |x| {
++        if let Expr::Ref(r) = x {
++            let here = match &r.sheet {
++                SheetSel::Current => true,
++                SheetSel::Named(name) => name.eq_ignore_ascii_case(sheet),
++                SheetSel::Span(..) => false,
++            };
++            same &= (here && own.contains_range(&r.range())) || shift_relative(x.clone(), by.0, by.1) == *x;
++        }
++    });
++    same
++}
++
+ pub(super) fn quick_sort(s: &mut Session, p: &Json, asc: bool) -> Result<Json> {
+     let (sheet, r) = sort_target(s, p)?;
+     let col = col_param(p.get("column"), r.start.col).unwrap_or(s.doc()?.selection.active.col).clamp(r.start.col, r.end.col);
+@@ -199,8 +217,12 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
+                     && let Some(f) = &c.formula
+                     && let Some(e) = f.expr()
+                 {
+-                    let shifted = gridcraft_formula::adjust::shift_relative(e, dst.row as i64 - src.row as i64, dst.col as i64 - src.col as i64);
+-                    c.formula = Some(Arc::new(Formula::from_expr(shifted)));
++                    let by = (dst.row as i64 - src.row as i64, dst.col as i64 - src.col as i64);
++                    let ends = lanes.first().zip(lanes.last()).map(|(&a, &b)| RangeRef::new(line(src_i, a), line(src_i, b)));
++                    let same = f.saved.is_some() && ends.is_some_and(|own| reads_the_same(&e, by, &sh.name, own));
++                    let saved = f.saved.clone().filter(|_| same);
++                    let shifted = gridcraft_formula::adjust::shift_relative(e, by.0, by.1);
++                    c.formula = Some(Arc::new(Formula { saved, ..Formula::from_expr(shifted) }));
+                 }
+                 if let Some(picture) = sh.cell_pictures.get(&src) {
+                     pictures.push((dst, picture.clone()));
+diff --git a/crates/engine/src/cmd/edit/paste_special.rs b/crates/engine/src/cmd/edit/paste_special.rs
+index 8a0ba4d..2ba20bc 100644
+--- a/crates/engine/src/cmd/edit/paste_special.rs
++++ b/crates/engine/src/cmd/edit/paste_special.rs
+@@ -244,28 +244,27 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+                     let mut new = old.clone();
+                     let shift = |cell: &Cell| -> Option<std::sync::Arc<Formula>> {
+                         let f = cell.formula.as_ref()?;
+-                        let e = f.expr()?;
+                         if cut_move {
+                             // A moved formula still reads cells on its original sheet. Qualify
+                             // those references before the workbook-wide move adjustment below.
+-                            let e = if dest_sheet != src_index {
+-                                e.map(&mut |x| match x {
++                            // One that doesn't parse moves as it is written.
++                            let mut moved = match f.expr() {
++                                Some(e) if dest_sheet != src_index => f.rewritten(e.map(&mut |x| match x {
+                                     gridcraft_formula::Expr::Ref(mut r) if r.sheet == gridcraft_formula::SheetSel::Current => {
+                                         r.sheet = gridcraft_formula::SheetSel::Named(src_sheet_name.clone());
+                                         gridcraft_formula::Expr::Ref(r)
+                                     }
+                                     other => other,
+-                                })
+-                            } else {
+-                                e
++                                })),
++                                Some(e) => f.rewritten(e),
++                                None => (**f).clone(),
+                             };
+-                            let mut moved = Formula::from_expr(e);
+                             // The array range moves with its formula.
+                             let (dr, dc) = (dest.row as i64 - sc.row as i64, dest.col as i64 - sc.col as i64);
+                             moved.array = f.array.and_then(|a| Some(RangeRef::new(a.start.offset(dr, dc)?, a.end.offset(dr, dc)?)));
+-                            moved.dynamic = f.dynamic;
+                             return Some(std::sync::Arc::new(moved));
+                         }
++                        let e = f.expr()?;
+                         let moved = if transpose {
+                             // A transposed paste turns the references instead of shifting them (#2450).
+                             gridcraft_formula::adjust::transpose_relative(e, sc, dest)
+@@ -314,7 +313,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+                             What::All | What::AllExceptBorders => {
+                                 new_picture = src_picture.clone();
+                                 new.formula = shift(&sc_cell);
+-                                new.value = if new.formula.is_some() { Value::Empty } else { sc_cell.value.clone() };
++                                new.value = if new.formula.as_ref().is_some_and(|f| f.expr.is_some()) { Value::Empty } else { sc_cell.value.clone() };
+                                 new.py = moved_py(&sc_cell)?;
+                                 let st = map_style(sc_cell.style, &mut cx.wb);
+                                 new.style = if what == What::AllExceptBorders {
+@@ -327,7 +326,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+                             What::Formulas | What::FormulasAndNumberFormats => {
+                                 new_picture = src_picture.clone();
+                                 new.formula = shift(&sc_cell);
+-                                new.value = if new.formula.is_some() { Value::Empty } else { sc_cell.value.clone() };
++                                new.value = if new.formula.as_ref().is_some_and(|f| f.expr.is_some()) { Value::Empty } else { sc_cell.value.clone() };
+                                 new.py = moved_py(&sc_cell)?;
+                                 if what == What::FormulasAndNumberFormats {
+                                     let nf = src_wb.styles.get(sc_cell.style).num_fmt.clone();
+diff --git a/crates/engine/src/cmd/insert/table.rs b/crates/engine/src/cmd/insert/table.rs
+index 9310e72..3ecaced 100644
+--- a/crates/engine/src/cmd/insert/table.rs
++++ b/crates/engine/src/cmd/insert/table.rs
+@@ -364,9 +364,9 @@ pub(super) fn table_convert(s: &mut Session, p: &Json) -> Result<Json> {
+         }
+         for (i, c, f) in rewrites {
+             if let Some(cell) = cx.wb.sheet_mut(i).and_then(|sh| sh.cells.get_mut(c)) {
+-                // Keep a legacy array's entered range and a dynamic-array mark.
+-                let (array, dynamic) = cell.formula.as_ref().map_or((None, false), |old| (old.array, old.dynamic));
+-                cell.formula = Some(std::sync::Arc::new(Formula { array, dynamic, ..f }));
++                // Keep a legacy array's entered range, a dynamic-array mark and a saved result.
++                let (array, dynamic, saved) = cell.formula.as_ref().map_or((None, false, None), |old| (old.array, old.dynamic, old.saved.clone()));
++                cell.formula = Some(std::sync::Arc::new(Formula { array, dynamic, saved, ..f }));
+             }
+         }
+         // Apply the table look as plain formatting, then drop the table.
+diff --git a/crates/engine/src/fill.rs b/crates/engine/src/fill.rs
+index ec9d73c..b82d4d8 100644
+--- a/crates/engine/src/fill.rs
++++ b/crates/engine/src/fill.rs
+@@ -302,6 +302,8 @@ pub fn fill_except(
+                             let shifted = gridcraft_formula::adjust::shift_relative(e, t.row as i64 - sc.row as i64, t.col as i64 - sc.col as i64);
+                             cell.formula = Some(Arc::new(Formula::from_expr(shifted)));
+                             cell.value = Value::Empty;
++                        } else {
++                            cell.formula = Some(Arc::new(Formula { saved: None, ..(**f).clone() }));
+                         }
+                     } else if cell.py.is_none()
+                         && let Some(v) = match per_cell.get(src_i) {
+diff --git a/crates/engine/src/tables.rs b/crates/engine/src/tables.rs
+index 6df2205..3e6fc59 100644
+--- a/crates/engine/src/tables.rs
++++ b/crates/engine/src/tables.rs
+@@ -419,7 +419,7 @@ pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) {
+                 o => o,
+             });
+             if hit && let Some(cell) = cx.wb.sheet_mut(i).and_then(|s| s.cells.get_mut(c)) {
+-                cell.formula = Some(std::sync::Arc::new(Formula::from_expr(ne)));
++                cell.formula = Some(std::sync::Arc::new(Formula { saved: f.saved.clone(), ..Formula::from_expr(ne) }));
+             }
+         }
+     }
+diff --git a/crates/engine/tests/it/structural_edit_rewrite.rs b/crates/engine/tests/it/structural_edit_rewrite.rs
+index bb87ba3..3f526fd 100644
+--- a/crates/engine/tests/it/structural_edit_rewrite.rs
++++ b/crates/engine/tests/it/structural_edit_rewrite.rs
+@@ -30,7 +30,7 @@ fn formula(s: &Session, sheet: &str, cell: &str) -> Arc<Formula> {
+ fn put_raw(s: &mut Session, cell: &str, text: &str) {
+     let wb = Arc::make_mut(&mut s.doc_mut().unwrap().wb);
+     let i = wb.sheet_index("Sheet1").unwrap();
+-    let f = Formula { text: text.to_string(), expr: None, array: None, dynamic: false };
++    let f = Formula { text: text.to_string(), expr: None, array: None, dynamic: false, saved: None };
+     wb.sheet_mut(i).unwrap().cells.set(CellRef::parse(cell).unwrap(), Cell::formula(f));
+ }
+ 
+diff --git a/crates/model/src/cell.rs b/crates/model/src/cell.rs
+index 33186bd..23e9adb 100644
+--- a/crates/model/src/cell.rs
++++ b/crates/model/src/cell.rs
+@@ -25,20 +25,40 @@ pub struct Formula {
+     /// rewritten in GridCraft start without it, and the writer decides from their shape.
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+     pub dynamic: bool,
++    /// The result the file saved for this formula, kept when the formula may need a workbook or
++    /// function that isn't available: calculation then falls back to it. It goes where the formula
++    /// goes (see [`Formula::rewritten`]), undo included; a formula entered or copied has none.
++    #[serde(skip)]
++    pub saved: Option<Arc<Value>>,
++}
++
++/// How many deleted references (`#REF!`) `e` holds.
++fn deleted_references(e: &Expr) -> usize {
++    let mut found = 0usize;
++    e.walk(&mut |x| found += usize::from(matches!(x, Expr::Error(gridcraft_core::CellError::Ref))));
++    found
+ }
+ 
+ impl Formula {
++    /// This formula after an edit that rewrote its references to `e` so that it still means the
++    /// same (cells inserted or moved, a sheet renamed): the array, the dynamic mark and the saved
++    /// result stay. An edit that deleted what a reference named leaves no saved result.
++    pub fn rewritten(&self, e: Expr) -> Formula {
++        let intact = |_: &Arc<Value>| deleted_references(&e) <= self.with_expr(deleted_references).unwrap_or(0);
++        let saved = self.saved.clone().filter(intact);
++        Formula { array: self.array, dynamic: self.dynamic, saved, ..Formula::from_expr(e) }
++    }
+     /// Parses `text` (with or without `=`). Unparseable formulas keep their text and evaluate to
+     /// `#NAME?`.
+     pub fn new(text: &str) -> Formula {
+         let body = text.strip_prefix('=').unwrap_or(text);
+         match gridcraft_formula::parse(body) {
+-            Ok(e) => Formula { text: gridcraft_formula::print(&e), expr: Some(Arc::new(e)), array: None, dynamic: false },
+-            Err(_) => Formula { text: body.to_string(), expr: None, array: None, dynamic: false },
++            Ok(e) => Formula { text: gridcraft_formula::print(&e), expr: Some(Arc::new(e)), array: None, dynamic: false, saved: None },
++            Err(_) => Formula { text: body.to_string(), expr: None, array: None, dynamic: false, saved: None },
+         }
+     }
+     pub fn from_expr(e: Expr) -> Formula {
+-        Formula { text: gridcraft_formula::print(&e), expr: Some(Arc::new(e)), array: None, dynamic: false }
++        Formula { text: gridcraft_formula::print(&e), expr: Some(Arc::new(e)), array: None, dynamic: false, saved: None }
+     }
+     /// The parsed expression, re-parsing when no tree is cached.
+     pub fn expr(&self) -> Option<Expr> {
+@@ -75,7 +95,7 @@ struct SavedFormula {
+ impl From<SavedFormula> for Formula {
+     fn from(f: SavedFormula) -> Formula {
+         let expr = gridcraft_formula::parse(&f.text).ok().map(Arc::new);
+-        Formula { text: f.text, expr, array: f.array, dynamic: f.dynamic }
++        Formula { text: f.text, expr, array: f.array, dynamic: f.dynamic, saved: None }
+     }
+ }
+ 
+diff --git a/crates/model/src/workbook.rs b/crates/model/src/workbook.rs
+index 3322c0a..f3ef02b 100644
+--- a/crates/model/src/workbook.rs
++++ b/crates/model/src/workbook.rs
+@@ -774,7 +774,7 @@ impl Workbook {
+                     // its stored text, even text that isn't canonical, and isn't printed.
+                     let old = cell.formula.as_ref()?;
+                     let new = old.with_expr(|e| Some(f(e.clone())).filter(|n| n != e))??;
+-                    Some((c, Formula { array: old.array, dynamic: old.dynamic, ..Formula::from_expr(new) }))
++                    Some((c, old.rewritten(new)))
+                 })
+                 .collect();
+             let cond_formats = sh.cond_formats.iter().any(|cf| cf.rule.formulas().into_iter().any(|t| changes(t))).then(|| {
+@@ -1093,7 +1093,7 @@ impl Workbook {
+                     let f = cell.formula.as_ref()?;
+                     let e = f.expr()?;
+                     let ne = spell_calls(e.clone(), &lambdas);
+-                    (ne != e).then(|| (c, Formula { array: f.array, dynamic: f.dynamic, ..Formula::from_expr(ne) }))
++                    (ne != e).then(|| (c, f.rewritten(ne)))
+                 })
+                 .collect();
+             if fixed.is_empty() {
