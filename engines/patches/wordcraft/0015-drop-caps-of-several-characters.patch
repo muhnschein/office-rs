@@ -1,0 +1,319 @@
+diff --git a/crates/layout/src/para/model.rs b/crates/layout/src/para/model.rs
+index dac4b6a..26b53a3 100644
+--- a/crates/layout/src/para/model.rs
++++ b/crates/layout/src/para/model.rs
+@@ -432,7 +432,8 @@ pub struct ParaEnv<'a> {
+     /// Shrink inline drawings wider than the line to fit it in text boxes or reading columns.
+     /// Elsewhere such a drawing keeps its size and the page edge clips it.
+     pub fit_objects: bool,
+-    /// Fit indents and tab stops set for paper into the column (the web view).
++    /// Fit what is set for paper into the column: indents, tab stops, drop caps in the margin (the web
++    /// view).
+     pub narrow: bool,
+     /// Heights of the paragraph's inline text boxes that resize to fit their text, by object
+     /// index: they take these instead of their saved heights.
+diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
+index 642294a..bf387cc 100644
+--- a/crates/layout/src/para/paragraph.rs
++++ b/crates/layout/src/para/paragraph.rs
+@@ -33,8 +33,10 @@ struct Cx<'a> {
+     rp: &'a ResolvedPara,
+     res: Resolver<'a>,
+     math_props: wordcraft_doc::math::MathProps,
+-    /// The first character, if it is to be a drop cap.
+-    drop_first: Option<char>,
++    /// How many bytes at its start are its drop cap (0: it has none).
++    cap_len: usize,
++    /// The drop cap is saved at the size it is drawn in.
++    cap_enlarged: bool,
+     /// The text on the page, when its letters can join across runs (see [`shown_text`]).
+     shown: Option<String>,
+ }
+@@ -178,13 +180,25 @@ fn list_indents(rp: &mut ResolvedPara, p: &Paragraph, env: &ParaEnv) {
+     }
+ }
+ 
+-/// The first character, if it is to be a drop cap.
+-fn drop_cap_char(p: &Paragraph, rp: &ResolvedPara) -> Option<char> {
+-    (rp.drop_cap > 0)
+-        .then(|| p.text.chars().next())
+-        .flatten()
+-        .filter(|c| !matches!(*c, '\t' | LINE_BREAK | PAGE_BREAK | COLUMN_BREAK | OBJ | '\r' | ' '))
+-        .filter(|c| p.text.len() > c.len_utf8())
++/// The longest drop cap taken from the size of the text, bytes: as much as the reader joins to its
++/// paragraph.
++const MAX_CAP_LEN: usize = 16;
++
++/// How much of the paragraph's text, in bytes, is its drop cap, and whether it is saved at the size
++/// it is drawn in. Word saves it so: the drop cap is then all the enlarged text at the start (a
++/// quotation mark and a letter, a whole word). Otherwise it is the first character.
++fn drop_cap_of(p: &Paragraph, rp: &ResolvedPara, res: &Resolver) -> (usize, bool) {
++    let Some(first) = p.text.chars().next().filter(|c| rp.drop_cap > 0 && *c != ' ' && !is_special(*c)) else { return (0, false) };
++    let mut runs = p.runs.iter().map(|r| (r.len, res.char(&r.props).size));
++    let Some((_, cap_size)) = runs.clone().find(|(len, _)| *len > 0) else { return (0, false) };
++    // The rest of the text: its longest run in another size.
++    let text_size = runs.clone().filter(|(_, size)| *size != cap_size).max_by_key(|(len, _)| *len).map_or(cap_size, |(_, size)| size);
++    let enlarged = cap_size > text_size * 1.5;
++    // Words after it in a size between the two (an opening phrase) aren't part of it.
++    let saved: usize = runs.by_ref().take_while(|(_, size)| *size > (cap_size * 0.75).max(text_size * 1.5)).map(|(len, _)| len).sum();
++    let saved = p.text.find(is_special).map_or(saved, |at| at.min(saved));
++    let len = if (1..=MAX_CAP_LEN).contains(&saved) { saved } else { first.len_utf8() };
++    if len < p.text.len() { (len, enlarged) } else { (0, false) }
+ }
+ 
+ /// A field's result with the link of the reference it makes, if its run has none.
+@@ -273,7 +287,7 @@ impl<'a> Shaped<'a> {
+     fn visible_run(&mut self, cx: &Cx, (rc, props): (&Arc<ResolvedChar>, &CharProps), range: &std::ops::Range<usize>, text: &str) {
+         let shown_start = self.shown_at;
+         let around = self.next_shown(cx, text.len());
+-        let mut seg = self.drop_cap_letter(cx, rc, text, range.start);
++        let mut seg = self.drop_cap_text(cx, rc, text, range.start);
+         if seg > 0 {
+             // A drop cap is drawn apart from its word: nothing after it joins it, in this run or
+             // in the runs after it (the letter can be formatted on its own).
+@@ -309,23 +323,27 @@ impl<'a> Shaped<'a> {
+         ShapeContext { before: shown.get(self.shown_floor.min(start)..start).unwrap_or(""), after: shown.get(self.shown_at..).unwrap_or("") }
+     }
+ 
+-    /// Drop cap: the first character, sized so its capital spans `lines` lines. Returns how much
+-    /// of the run's text it took.
+-    fn drop_cap_letter(&mut self, cx: &Cx, rc: &Arc<ResolvedChar>, text: &str, start: usize) -> usize {
++    /// The part of the drop cap in this run: its first character sized so its capital spans `lines`
++    /// lines, or the text Word saved enlarged. Returns how much of the run's text it took.
++    fn drop_cap_text(&mut self, cx: &Cx, rc: &Arc<ResolvedChar>, text: &str, start: usize) -> usize {
+         let rp = cx.rp;
+-        let Some(c) = cx.drop_first.filter(|_| start == 0) else { return 0 };
+-        let Some(first) = text.get(..c.len_utf8()) else { return 0 };
+-        let line_h = (rc.size * 1.2).max(1.0);
+-        let lines = rp.drop_cap as f32;
+-        // Capital height is ~0.7 em: the letter's cap spans from line 1's caps to line N's baseline.
++        let len = cx.cap_len.saturating_sub(start).min(text.len());
++        let Some(cap) = text.get(..len).filter(|t| !t.is_empty()) else { return 0 };
+         let mut big = (**rc).clone();
+-        // `clamp` would panic here when the text itself is larger than 1000 pt.
+-        big.size = (((lines - 1.0) * line_h + rc.size * 0.7) / 0.7).min(1000.0).max(rc.size);
+-        // Word saves the letter already enlarged, and lowered to its line: take it as it is.
+-        let text_size = cx.p.runs.iter().max_by_key(|r| r.len).map_or(rc.size, |r| cx.res.char(&r.props).size);
+-        if rc.size > text_size * 1.5 {
+-            big.size = rc.size;
++        if cx.cap_enlarged {
++            // Lowered to its line by its position: it is dropped there anyway.
+             big.position = 0.0;
++            // In a narrow column a word leaves room beside it: a letter is about 0.6 em wide.
++            let letters = cx.p.text.get(..cx.cap_len).map_or(1, |t| t.chars().count()) as f32;
++            if cx.env.narrow && letters > 1.0 {
++                big.size = big.size.min((cx.env.width / 2.0 / (0.6 * letters)).max(1.0));
++            }
++        } else {
++            let line_h = (rc.size * 1.2).max(1.0);
++            let lines = rp.drop_cap as f32;
++            // Capital height is ~0.7 em: the letter's cap spans from line 1's caps to line N's baseline.
++            // `clamp` would panic here when the text itself is larger than 1000 pt.
++            big.size = (((lines - 1.0) * line_h + rc.size * 0.7) / 0.7).min(1000.0).max(rc.size);
+         }
+         if let Some(f) = &rp.drop_cap_font {
+             big.font = f.clone();
+@@ -334,18 +352,23 @@ impl<'a> Shaped<'a> {
+             big.font_ea_theme = None;
+         }
+         let before = self.b.clusters.len();
+-        self.b.shape(first, 0, &Arc::new(big), None);
+-        let w: f32 = self.b.clusters.get(before..).map(|c| c.iter().map(|c| c.adv).sum()).unwrap_or(0.0);
+-        // Dropped: the first lines step aside by the letter and its distance from the text.
+-        // In margin: they keep their indent and the letter hangs left of them.
+-        let indent = if rp.drop_cap_margin { 0.0 } else { w + rp.drop_cap_distance };
+-        self.drop_cap = Some((self.b.clusters.len() - before, rp.drop_cap, indent));
+-        self.drop_cap_w = w;
+-        // The letter hangs beside the text; lines flow at the indent `break_lines` adds.
++        self.b.shape(cap, start, &Arc::new(big), None);
++        // The letters hang beside the text, which flows at the indent `break_lines` adds: they take
++        // no room on its line, and stand side by side by their glyphs' offsets.
+         for c in self.b.clusters.iter_mut().skip(before) {
++            let rtl = self.b.levels.get(c.start).is_some_and(|l| l % 2 == 1);
++            let (moved, by) = if rtl { (0..c.g0 as usize, c.adv) } else { (c.g0 as usize..c.g1 as usize, self.drop_cap_w) };
++            for g in self.b.glyphs.get_mut(moved).into_iter().flatten() {
++                g.dx += by;
++            }
++            self.drop_cap_w += c.adv;
+             c.adv = 0.0;
+         }
+-        c.len_utf8()
++        // Dropped: the first lines step aside by the letters and their distance from the text.
++        // In margin: they keep their indent and the letters hang left of them.
++        let indent = if rp.drop_cap_margin { 0.0 } else { self.drop_cap_w + rp.drop_cap_distance };
++        self.drop_cap = Some((self.b.clusters.len(), rp.drop_cap, indent));
++        len
+     }
+ 
+     /// The cluster for the special character `c` (a tab, a break or an object).
+@@ -755,7 +778,8 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
+ /// Lay out one paragraph against `db`.
+ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts::FontDb) -> ParaLayout {
+     let doc = env.doc;
+-    let rp = paragraph_props(p, env);
++    let mut rp = paragraph_props(p, env);
++    rp.drop_cap_margin &= !env.narrow;
+     let res = Resolver { doc, style: p.props.style.as_deref(), table: env.table.map(|t| &t.chr) };
+     let levels = bidi_levels(&p.text, rp.bidi);
+     let b = Builder {
+@@ -771,8 +795,8 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
+         substituted: Vec::new(),
+         font_notices: Default::default(),
+     };
+-    let mut cx =
+-        Cx { p, env, rp: &rp, res, math_props: doc.settings.math.clone().unwrap_or_default(), drop_first: drop_cap_char(p, &rp), shown: None };
++    let (cap_len, cap_enlarged) = drop_cap_of(p, &rp, &res);
++    let mut cx = Cx { p, env, rp: &rp, res, math_props: doc.settings.math.clone().unwrap_or_default(), cap_len, cap_enlarged, shown: None };
+     cx.shown = shown_text(&cx);
+     let mut sh = Shaped::new(b, env.eq_number);
+     let mark_rc = cx.res.char(&p.mark);
+@@ -799,6 +823,9 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
+     skip.extend(sh.bare.iter().cloned());
+     let bt = BreakText::new(&p.text, skip);
+     mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, &p.text, &sh.b.styles);
++    // No line breaks inside a drop cap of several words.
++    let cap = sh.drop_cap.map_or(0, |d| d.0);
++    sh.b.clusters.iter_mut().take(cap.saturating_sub(1)).for_each(|c| c.break_after = false);
+     let label = list_label(&cx, &mut sh.b, mark_style);
+     let joined_cluster_starts = joined_cluster_starts(p, &sh.b.clusters);
+     let Shaped {
+diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
+index 0ad3999..3ebe5da 100644
+--- a/crates/layout/src/tests.rs
++++ b/crates/layout/src/tests.rs
+@@ -16,6 +16,7 @@ mod column_widths;
+ mod combining_marks;
+ mod comment_shading;
+ mod complex;
++mod drop_cap_text;
+ mod float_space_before;
+ mod float_top;
+ mod footer_legacy_float;
+@@ -9124,7 +9125,7 @@ fn short_drop_cap_wraps_following_paragraphs() {
+ }
+ 
+ /// A paragraph gap uses up one of the two remaining rows. Only the next line wraps,
+-/// and a letter in the margin takes no room at all.
++/// and a letter in the margin takes no room at all, where there is a margin (not in the web view).
+ #[test]
+ fn short_drop_cap_wrap_accounts_for_spacing_and_position() {
+     let mut d = pagination_fixture_document(&format!("Here\n{}", "The next paragraph fills several lines. ".repeat(10)));
+@@ -9149,7 +9150,7 @@ fn short_drop_cap_wrap_accounts_for_spacing_and_position() {
+                 .unwrap();
+             assert!(next.lines.len() >= 2);
+             for (i, line) in next.lines.iter().enumerate() {
+-                assert_eq!(line.left > 0.01, !margin && i == 0, "{view:?}, margin={margin}, line {i}");
++                assert_eq!(line.left > 0.01, (!margin || view == ViewMode::Web) && i == 0, "{view:?}, margin={margin}, line {i}");
+             }
+         }
+     }
+diff --git a/crates/layout/src/tests/drop_cap_text.rs b/crates/layout/src/tests/drop_cap_text.rs
+new file mode 100644
+index 0000000..402e075
+--- /dev/null
++++ b/crates/layout/src/tests/drop_cap_text.rs
+@@ -0,0 +1,104 @@
++//! Drop caps of more than one character, as Word saves them (a quotation mark and a letter, two
++//! letters, whole words), and drop caps in the margin in the web view.
++
++use super::*;
++use wordcraft_doc::Paragraph;
++use wordcraft_doc::props::CharProps;
++
++/// The first paragraph as laid out in `view`: `caps`, each in its size, dropped over three lines
++/// before a long text of 11 pt.
++fn laid(view: ViewMode, caps: &[(&str, f32)], margin: bool) -> Arc<ParaLayout> {
++    crate::test_fonts();
++    let mut p = Paragraph::default();
++    let text = "he first lines of this paragraph step aside for the letters before them. ".repeat(6);
++    for (text, size) in caps.iter().copied().chain([(text.as_str(), 11.0)]) {
++        p.append(Paragraph::with_text(text, CharProps { size: Some(size), ..Default::default() }));
++    }
++    p.props.drop_cap = Some(3);
++    p.props.drop_cap_margin = Some(margin);
++    let mut d = Document::new();
++    d.body = vec![wordcraft_doc::para_block(p)];
++    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions { view, web_width: 360.0, ..Default::default() });
++    l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.clone()) } else { None }).unwrap()
++}
++
++/// Where the drop cap's glyphs start on the first line, and the text after them.
++fn starts(pl: &ParaLayout) -> (Vec<f32>, f32) {
++    let line = &pl.lines[0];
++    let (n, ..) = pl.drop_cap.unwrap();
++    let glyphs = |k: usize| pl.glyphs[pl.clusters[k].g0 as usize..pl.clusters[k].g1 as usize].iter();
++    let caps = (0..n).flat_map(|k| glyphs(k).map(move |g| line.cl_left(k).unwrap() + g.dx)).collect();
++    (caps, line.cl_left(n).unwrap())
++}
++
++#[test]
++fn every_enlarged_character_drops_beside_the_text() {
++    let cases: [&[(&str, f32)]; 4] = [&[("\u{201c}T", 58.0)], &[("\u{201e}", 40.0), ("T", 58.0)], &[("Once", 58.0)], &[("At last", 40.0)]];
++    for caps in cases {
++        let pl = laid(ViewMode::Print, caps, false);
++        let count: usize = caps.iter().map(|(t, _)| t.chars().count()).sum();
++        let (n, _, indent) = pl.drop_cap.unwrap();
++        assert_eq!(n, count, "{caps:?}");
++        let (x, text) = starts(&pl);
++        assert!(x[0].abs() < 0.5, "{caps:?} start at the indent: {x:?}");
++        assert!(x.windows(2).all(|w| w[1] > w[0] + 1.0), "{caps:?} stand side by side: {x:?}");
++        assert!(text > x[x.len() - 1] + 5.0, "{caps:?}: text at {text} after {x:?}");
++        for line in &pl.lines[..4] {
++            assert!((line.height - pl.lines[3].height).abs() < 0.01, "{caps:?} make no line taller");
++        }
++        assert!(pl.lines[..3].iter().all(|l| (l.left - indent).abs() < 0.5) && pl.lines[3].left < 0.5, "{caps:?}");
++    }
++}
++
++#[test]
++fn a_drop_cap_as_large_as_its_text_is_one_letter() {
++    for caps in [&[][..], &[("The quick brown foxes ", 18.0)]] {
++        assert_eq!(laid(ViewMode::Print, caps, false).drop_cap.unwrap().0, 1, "{caps:?}");
++    }
++}
++
++#[test]
++fn larger_words_after_a_drop_cap_are_text() {
++    for words in ["HE QUICK", "HE QUICK BROWN FOX JUMPED"] {
++        for (cap, lead) in [(58.0, 18.0), (40.0, 22.0)] {
++            let pl = laid(ViewMode::Web, &[("T", cap), (words, lead)], false);
++            assert_eq!(pl.drop_cap.unwrap().0, 1, "{words} {lead}");
++            assert_eq!(pl.styles[pl.clusters[0].style as usize].size, cap, "{words} {lead}");
++        }
++    }
++}
++
++#[test]
++fn a_long_word_as_drop_cap_leaves_room_for_the_text_in_the_web_view() {
++    let long = laid(ViewMode::Web, &[("Congratulations", 58.0)], false);
++    for line in &long.lines {
++        assert!(line.right - line.left > 100.0 && line.right <= 324.1, "{line:?}");
++    }
++    let short = laid(ViewMode::Web, &[("Qu", 58.0)], false);
++    assert_eq!(short.styles[short.clusters[0].style as usize].size, 58.0);
++}
++
++#[test]
++fn a_drop_cap_in_the_margin_drops_into_the_text_in_the_web_view_only() {
++    let caps = [("M", 58.0)];
++    let (print, web) = (laid(ViewMode::Print, &caps, true), laid(ViewMode::Web, &caps, true));
++    assert!(starts(&print).0[0] < -20.0, "{:?}", starts(&print));
++    let (x, text) = starts(&web);
++    assert!(x[0].abs() < 0.5 && text > 20.0, "{x:?} {text}");
++}
++
++#[test]
++fn a_right_to_left_drop_cap_reads_right_to_left() {
++    crate::test_fonts();
++    let mut p = Paragraph::with_text("\u{5e9}\u{5dc}", CharProps { size: Some(58.0), size_cs: Some(58.0), ..Default::default() });
++    p.append(Paragraph::with_text(&"\u{5d5}\u{5dd} \u{5d0}\u{5d7}\u{5ea} ".repeat(30), Default::default()));
++    p.props.drop_cap = Some(3);
++    p.props.bidi = Some(true);
++    let mut d = Document::new();
++    d.body = vec![wordcraft_doc::para_block(p)];
++    let l = lay(&d);
++    let pl = l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.clone()) } else { None }).unwrap();
++    let (x, text) = starts(&pl);
++    assert_eq!(x.len(), 2);
++    assert!(x[0] > x[1] + 5.0 && x[1] > text, "{x:?} {text}");
++}

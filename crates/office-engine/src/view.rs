@@ -25,6 +25,7 @@ pub struct Place {
     pub input: String,
     pub areas: Vec<Area>,
     pub turned: bool,
+    pub reached: (f64, f64),
 }
 
 pub(crate) enum Content {
