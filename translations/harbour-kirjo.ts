@@ -800,7 +800,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-other-format">
-        <source>Kirjo can only change text documents saved as docx or odt</source>
+        <source>Only docx and odt files can be edited</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-parts" numerus="yes">
