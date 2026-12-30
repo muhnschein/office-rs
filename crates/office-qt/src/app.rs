@@ -27,6 +27,7 @@ impl App {
     }
 
     fn osName(&self) -> QString {
+        // SAFETY: the call takes nothing and returns a string of its own.
         cpp!(unsafe [] -> QString as "QString" { return QSysInfo::prettyProductName(); })
     }
 
