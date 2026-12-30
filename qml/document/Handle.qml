@@ -21,10 +21,16 @@ MouseArea {
     signal taken(real px, real py)
     signal movedTo(real px, real py)
     signal tapped()
+    signal missed(real px, real py)
 
     function line(x, y) {
         var point = mapToItem(space, x, y)
         return Qt.point(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
+    }
+    function isKnob(x, y) {
+        var fromLine = above ? height - y : y
+        return Math.abs(x - width / 2) <= Theme.paddingLarge + Theme.paddingSmall
+                && fromLine <= Theme.paddingLarge + 2 * Theme.paddingMedium
     }
     function take(x, y) {
         grabX = x - width / 2
@@ -45,6 +51,15 @@ MouseArea {
         var at = line(x, y)
         movedTo(at.x, at.y)
     }
+    function click(x, y) {
+        if (dragged)
+            return
+        var point = mapToItem(space, x, y)
+        if (isKnob(x, y))
+            tapped()
+        else
+            missed(point.x, point.y)
+    }
 
     x: area ? area.x * zoom - width / 2 : 0
     y: area ? motion.toView(area.y * zoom) + (above ? -height : area.height * zoom) : 0
@@ -57,10 +72,7 @@ MouseArea {
         if (!pressed)
             held = false
     }
-    onClicked: {
-        if (!dragged)
-            tapped()
-    }
+    onClicked: click(mouse.x, mouse.y)
 
     Rectangle {
         y: handle.above ? handle.height - height : 0

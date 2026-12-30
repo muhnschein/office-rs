@@ -31,7 +31,10 @@ ApplicationWindow {
         { until: wrapped, check: endStays },
         { until: answered, check: stretchWhileWriting },
         { until: wrapped, check: placeWinsOverCaret },
-        { until: wider, check: oldPictureStaysAfterTurning }
+        { until: wider, check: oldPictureStaysAfterTurning },
+        { until: gapShut, check: openToolsAtCaret },
+        { until: toolsOpen, check: stretchWithToolsAtCaret },
+        { until: wrapped, check: toolsFollowCaret }
     ]
 
     function near(found, wanted, what) {
@@ -212,6 +215,25 @@ ApplicationWindow {
         Find.same(body.waiting, false, "marks wait when nothing is drawn any more")
         body.wrapped(body.pageWidth, body.revision)
         Find.same(body.waiting, false, "marks wait for a page that will not be drawn")
+        body.undrawn = false
+        send(function() { body.tap(40 * body.zoom, 1000 * body.zoom) })
+    }
+
+    function openToolsAtCaret() {
+        body.toggleTools()
+    }
+
+    function toolsOpen() {
+        return motion.open && !motion.moving
+    }
+
+    function stretchWithToolsAtCaret() {
+        stretch(1.4).ended()
+    }
+
+    function toolsFollowCaret() {
+        Find.same(body.waiting, true, "marks wait after a pinch with the tools at the caret")
+        near(motion.at, (file.caret.y + file.caret.height) * body.zoom, "tools right below the caret's line after a pinch")
     }
 
     function look() {

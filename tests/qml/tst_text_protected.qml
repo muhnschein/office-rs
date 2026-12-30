@@ -64,6 +64,7 @@ ApplicationWindow {
         if (refusals < 2 || !answered())
             return false
         Find.same(body.writing, false, "keyboard after another refused change")
+        Find.same(body.warned, true, "warning after another refused change")
         body.hold(40 * body.zoom, 40 * body.zoom)
         body.letGo()
         return true

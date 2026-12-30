@@ -29,7 +29,7 @@ Item {
     property var heldSpot
     property real pulledFrom
     readonly property bool selecting: document.writing && document.selecting
-    readonly property bool caretTools: motion.open && tools.editing && !selecting
+    readonly property bool caretTools: (motion.open || motion.next >= 0) && tools.editing && !selecting
     readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
     readonly property bool dragging: pulling || pinch.active
     readonly property real band: Screen.height / Math.max(0.01, zoom)
@@ -133,6 +133,7 @@ Item {
             type()
             return
         }
+        warned = false
         rest()
         tools.editing = true
         motion.openAt(gapPlace())
@@ -233,7 +234,7 @@ Item {
         waiting = !undrawn
         if (!stretching)
             return
-        if (selecting)
+        if (selecting || caretTools)
             motion.cut = gapPlace() / zoom
         if (seen === stamp(before))
             seen = stamp(revision)
@@ -407,7 +408,7 @@ Item {
                     active: body.document.writing
                     onTyped: caretHandle.wanted = false
                     onActiveFocusChanged: {
-                        if (activeFocus)
+                        if (activeFocus && body.visible)
                             Qt.inputMethod.show()
                     }
 
@@ -463,6 +464,7 @@ Item {
                             body.type()
                     }
                     onTapped: body.toggleTools()
+                    onMissed: body.tap(px, py)
                     onMovedTo: body.pull(px, py)
                 }
                 Handle {

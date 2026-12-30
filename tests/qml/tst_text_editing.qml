@@ -60,6 +60,8 @@ ApplicationWindow {
         { until: gapOpen, check: toolsAtCaret },
         { until: gapOpen, check: boldAtCaret },
         { until: gapShutAfterTap, check: pastedAtCaret },
+        { until: gapShutAfterTap, check: openToolsAgain },
+        { until: gapOpen, check: shutToolsByHandle },
         { until: gapOpen, check: dragHandleWithTools },
         { until: gapShutAfterTap, check: writingAfterDrag }
     ]
@@ -504,7 +506,7 @@ ApplicationWindow {
         handle.move(handle.width / 2, 4 + Theme.startDragDistance)
         Find.same(handle.held, false, "caret handle dragged by a tremble of the finger")
         stepBefore = file.lastStep - 1
-        handle.clicked(null)
+        handle.click(handle.width / 2, Theme.paddingLarge)
         Find.same(body.writing, false, "keyboard's focus while the tools stand at the caret")
     }
 
@@ -529,8 +531,27 @@ ApplicationWindow {
     function pastedAtCaret() {
         Find.same(file.revision > cutBefore, true, "text drawn anew after a paste at the caret")
         Find.same(body.writing, true, "writing after a paste at the caret")
+        var handle = Find.named(body, "caretHandle")
+        send(function() { handle.click(1, Theme.paddingLarge) })
+        Find.same(body.writing && file.moving, true, "tap beside the caret handle goes to the text")
+    }
+
+    function openToolsAgain() {
         stepBefore = file.lastStep - 1
-        Find.named(body, "caretHandle").clicked(null)
+        clickCaretHandle()
+    }
+
+    function shutToolsByHandle() {
+        clickCaretHandle()
+        Find.same(body.writing, true, "writing after a second tap on the caret handle")
+        clickCaretHandle()
+        body.refold()
+        Find.same(body.caretTools, true, "tools on their way after a tap while they shut")
+    }
+
+    function clickCaretHandle() {
+        var handle = Find.named(body, "caretHandle")
+        handle.click(handle.width / 2, Theme.paddingLarge)
     }
 
     function dragHandleWithTools() {
@@ -542,7 +563,7 @@ ApplicationWindow {
         Find.same(handle.held, true, "caret handle dragged")
         Find.same(motion.open, false, "tools while the caret is dragged")
         handle.held = false
-        handle.clicked(null)
+        handle.click(handle.width / 2, Theme.paddingLarge)
     }
 
     function writingAfterDrag() {

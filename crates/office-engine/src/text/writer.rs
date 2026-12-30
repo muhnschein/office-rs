@@ -264,10 +264,16 @@ fn apply(session: &mut Session, format: &Format) -> Result<(), Refusal> {
 fn apply_style(session: &mut Session, style: &str) -> Result<(), Refusal> {
     let own = session.sel.clone();
     let (start, end) = own.ordered();
+    let steps = session.undo_mark();
     if start.story == end.story && start.path == end.path {
         session.set_selection(Selection::caret(start));
     }
     let outcome = run(session, "para.style", json!({"style": style}));
+    if session.undo_mark() != steps {
+        session.undo();
+        session.set_selection(own.clone());
+        session.redo();
+    }
     session.set_selection(own);
     outcome
 }
