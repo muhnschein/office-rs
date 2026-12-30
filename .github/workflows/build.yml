@@ -4,7 +4,7 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 concurrency:
@@ -16,6 +16,7 @@ env:
 jobs:
   changes:
     name: What changed (SonarQube)
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -96,8 +97,8 @@ jobs:
         run: ./tools/ci/sonar-issues.py
 
   passed:
-    name: SonarQube passed
-    if: always()
+    name: ${{ github.event.pull_request.draft && 'All checks run once ready (SonarQube)' || 'SonarQube passed' }}
+    if: always() && !github.event.pull_request.draft
     needs: [changes, coverage, sonarqube]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

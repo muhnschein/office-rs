@@ -12,6 +12,12 @@ use wordcraft_render::{render_area_to, RenderOptions};
 
 const REACH: f32 = 60.0;
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    at: Pos,
+    below: f64,
+}
+
 pub struct TextView {
     document: Document,
     layout: Arc<DocLayout>,
@@ -87,6 +93,18 @@ impl TextView {
             reached,
             ..Place::default()
         })
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let story = self.layout.story_at(page, x as f32, y as f32).unwrap_or_default();
+        let at = self.layout.hit(page, x as f32, y as f32, story)?;
+        let below = y - f64::from(self.layout.caret_on(&at, page)?.top);
+        Some(Spot { at, below })
+    }
+
+    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
+        let caret = self.layout.caret(&spot.at)?;
+        Some((caret.x.into(), f64::from(caret.top) + spot.below))
     }
 
     fn word(&self, page: usize, story: StoryRef, at: (f64, f64)) -> Option<(Pos, Pos)> {
@@ -326,6 +344,66 @@ mod tests {
             let other = view.words(0, passage.reached, held).unwrap();
             assert_eq!((other.text, other.areas), (passage.text, passage.areas));
         }
+    }
+
+    #[test]
+    fn a_word_is_found_again_after_the_text_was_wrapped_anew() {
+        let mut session = letter();
+        let layout = session.layout();
+        let wide = TextView::new(session.doc.clone(), layout, None);
+        session.view.web_width = 200.0;
+        let layout = session.layout();
+        let narrow = TextView::new(session.doc.clone(), layout, None);
+        let mut moved = 0;
+        for y in (40..wide.page_size(0).1 as u32).step_by(90).map(f64::from) {
+            let Some(word) = wide.words(0, (120.0, y), (120.0, y)) else {
+                continue;
+            };
+            if word.text.contains(wordcraft_engine::doc::para::OBJ) {
+                continue;
+            }
+            let line = word.areas[0];
+            let (x, y) = (line.x + line.width / 2.0, line.y + line.height / 2.0);
+            let spot = wide.spot(0, x, y).unwrap();
+            let same = wide.point(&spot).unwrap();
+            assert!(
+                (same.1 - y).abs() < 0.01 && (same.0 - x).abs() < line.width,
+                "{same:?} {x} {y}"
+            );
+            let there = narrow.point(&spot).unwrap();
+            assert_eq!(narrow.words(0, there, there).unwrap().text, word.text);
+            moved += usize::from((there.1 - y).abs() > 50.0);
+        }
+        assert!(moved > 5, "{moved}");
+        assert_eq!(wide.spot(1, 40.0, 40.0), None);
+    }
+
+    #[test]
+    fn a_word_in_a_note_is_found_again_after_the_text_was_wrapped_anew() {
+        let mut session = opened("notes.docx");
+        let layout = session.layout();
+        let wide = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
+        session.view.web_width = 200.0;
+        let narrow = TextView::new(session.doc.clone(), session.layout(), None);
+        let mut notes = 0;
+        for item in &layout.pages[0].items {
+            let Placed::Lines { story, path, .. } = item else {
+                continue;
+            };
+            if !matches!(story, StoryRef::Part(id) if session.doc.parts.contains_key(id)) {
+                continue;
+            }
+            let caret = layout.caret(&Pos::new(*story, path.clone(), 6)).unwrap();
+            let (x, y) = (f64::from(caret.x), f64::from(caret.top + caret.height / 2.0));
+            let spot = wide.spot(0, x, y).unwrap();
+            assert_eq!(spot.at.story, *story);
+            let there = narrow.point(&spot).unwrap();
+            let words = wide.words(0, (x, y), (x, y)).unwrap().text;
+            assert!(!words.is_empty());
+            assert_eq!(narrow.words(0, there, there).unwrap().text, words);
+            notes += 1;
+        }
+        assert_eq!(notes, 5);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::TextView;
+use crate::text::{Spot, TextView};
 use office_core::tiles::{Area, Tile};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +87,20 @@ impl View {
             Content::Text(text) => text.words(page, from, to),
             Content::Book(book) => book.place(page, to.0, to.1),
             Content::Slides(_) => None,
+        }
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        match &self.content {
+            Content::Text(text) => text.spot(page, x, y),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
+        match &self.content {
+            Content::Text(text) => text.point(spot),
+            Content::Book(_) | Content::Slides(_) => None,
         }
     }
 
