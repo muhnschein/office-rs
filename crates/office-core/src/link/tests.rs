@@ -114,7 +114,7 @@ fn only_web_and_mail_links_are_known() {
     }
     assert_eq!(unknown("file:///a\u{202e}b\n"), "file:///a\u{fffd}b");
     let long = format!("https://saha.example/{}", "a".repeat(LONGEST_ADDRESS));
-    assert_eq!(unknown(&long), long[..LONGEST_WORDS]);
+    assert_eq!(unknown(&long), long[..LONGEST_SHOWN]);
     let fits = &long[..LONGEST_ADDRESS];
     assert_eq!(web(fits, "").0, fits);
 }
@@ -181,6 +181,21 @@ fn words_that_name_another_site_are_told() {
         ("saha.\u{441}\u{43e}\u{43c}", "saha.xn--l1adi"),
         ("Saha’s saha.example’s", "saha.example"),
         ("offers.example–saha.example", "saha.example"),
+        ("Website:www.saha.example", "www.saha.example"),
+        ("官网：saha.example", "saha.example"),
+        ("see:https://saha.museum/a", "saha.museum"),
+        ("https:/saha.example", "saha.example"),
+        ("more…saha.example", "saha.example"),
+        ("login/saha.example", "saha.example"),
+        ("saha.example(login)", "saha.example"),
+        ("saha.example\\login", "saha.example"),
+        ("saha.example-login", "saha.example"),
+        ("info＠saha.example", "info@saha.example"),
+        ("ｓａｈａ．ｅｘａｍｐｌｅ", "saha.example"),
+        ("𝘀𝗮𝗵𝗮.𝗳𝗶", "saha.fi"),
+        ("saha.xn--p1ai", "saha.xn--p1ai"),
+        ("saha.Fi", "saha.fi"),
+        ("dnb.bank", "dnb.bank"),
         ("詳細はsaha.exampleを", "saha.example"),
         ("SAHA.FI", "saha.fi"),
         ("Saha.Fi", "saha.fi"),
@@ -205,6 +220,20 @@ fn other_words_are_no_reason_to_warn() {
         "main.go",
         "ASP.NET",
         "offers.example,other",
+        "offers.example/saha.fi",
+        "https://offers.example:80/?q=saha.fi",
+        "offers.example（公式）",
+        "offers.example、他",
+        "3.März",
+        "am 3.März",
+        "loppui.Tämä",
+        "A.Müller",
+        "of A.Is",
+        "г.Москва",
+        "см.сайт",
+        "chapter.ii",
+        "ASP.NET/MVC",
+        "\u{2066}offers.example\u{2069}",
         "offers.example",
         "WWW.Offers.Example.",
         "https://offers.example/other",
@@ -242,12 +271,12 @@ fn words_that_name_another_mail_address_are_told() {
 }
 
 #[test]
-fn a_name_behind_many_unseen_letters_is_still_read() {
-    let words = "\u{200b}".repeat(LONGEST_WORDS) + "saha.example";
-    assert_eq!(
-        named("https://evil.example/", &words).as_deref(),
-        Some("saha.example")
-    );
+fn a_name_behind_many_other_letters_is_still_read() {
+    for before in ["\u{200b}", " ", "-", ".", "a ", "あ"] {
+        let words = before.repeat(30_000) + "saha.example";
+        let found = named("https://evil.example/", &words);
+        assert_eq!(found.as_deref(), Some("saha.example"), "{before:?}");
+    }
 }
 
 #[test]
@@ -295,8 +324,27 @@ fn a_mail_link_with_strange_addresses_is_not_opened() {
         "mailto:%22a%22@b.example",
         "mailto:a%E2%80%8B@b.example",
         "mailto:a@b.example?cc=eve",
+        "mailto:a@b.example%23.evil.example",
+        "mailto:a@b.example/.evil.example",
+        "mailto:a@b.example%3F.evil.example",
+        "mailto:a@b.example%5Cevil.example",
+        "mailto:a@b.example:25",
+        "mailto:a@b%252Eexample",
+        "mailto:a@b.example?cc=a@b.example%2Fevil.example",
+        "mailto:a%EF%BC%A0b.example.x@evil.example",
+        "mailto:a@b.example?subject=a%E2%80%A8b",
         "mailto:a@b.example?subject=%E2%80%AEa",
     ] {
         assert_eq!(unknown(target), target);
+    }
+}
+
+#[test]
+fn a_name_goes_on_until_a_sign_that_no_address_has() {
+    for c in ['a', '7', 'ä', '\u{440}', '.', '-', '@', '．', '。', '\u{200b}'] {
+        assert!(goes_on_in_a_name(c), "{c:?}");
+    }
+    for c in [' ', '\n', '\u{2028}', ',', ':', '/', '(', '」', 'の'] {
+        assert!(!goes_on_in_a_name(c), "{c:?}");
     }
 }

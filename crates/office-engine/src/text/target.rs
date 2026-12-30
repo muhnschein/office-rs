@@ -12,7 +12,7 @@ use wordcraft_engine::doc::{Pos, StoryRef};
 use wordcraft_layout::{note_info, HideDeleted};
 
 const LONGEST_NOTE: usize = 20_000;
-const LONGEST_NAMES: usize = 20_000;
+const LINKS_IN_NOTE: usize = 500;
 const LINK_REACH: f64 = 0.3;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -42,6 +42,11 @@ struct Candidate {
     at: Pos,
     range: Range<usize>,
     address: Option<String>,
+}
+
+struct Room {
+    letters: usize,
+    links: usize,
 }
 
 impl TextView {
@@ -116,10 +121,13 @@ impl TextView {
             return None;
         };
         let story = StoryRef::Part(*id);
-        let mut room = LONGEST_NOTE;
+        let mut room = Room {
+            letters: LONGEST_NOTE,
+            links: LINKS_IN_NOTE,
+        };
         let mut paragraphs = Vec::new();
         for path in self.document.para_paths(story) {
-            if room == 0 {
+            if room.letters == 0 {
                 break;
             }
             let Some(paragraph) = self.document.para(story, &path) else {
@@ -261,25 +269,27 @@ fn links_in(paragraph: &Paragraph) -> Vec<(Range<usize>, String)> {
 }
 
 fn read(words: &Words, range: &Range<usize>, address: &str) -> Link {
-    let whole = words.whole_names(range);
-    Link::read(address, &words.between(&whole, LONGEST_NAMES))
+    Link::read(address, &words.names(range))
 }
 
-fn pieces(words: &Words, paragraph: &Paragraph, room: &mut usize) -> Vec<Piece> {
+fn pieces(words: &Words, paragraph: &Paragraph, room: &mut Room) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = Vec::new();
+    let mut links = links_in(paragraph);
+    links.truncate(room.links);
+    room.links -= links.len();
     let mut put = |range: Range<usize>, address: Option<String>| {
-        let mut text = words.between(&range, *room);
+        let mut text = words.between(&range, room.letters);
         if pieces.is_empty() {
             text = text.trim_start().to_owned();
         }
-        *room -= text.chars().count();
+        room.letters -= text.chars().count();
         if !text.is_empty() {
             let link = address.map(|address| read(words, &range, &address));
             pieces.push(Piece { words: text, link });
         }
     };
     let mut from = 0;
-    for (range, address) in links_in(paragraph) {
+    for (range, address) in links {
         put(from..range.start, None);
         from = range.end;
         put(range, Some(address));

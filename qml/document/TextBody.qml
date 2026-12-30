@@ -325,6 +325,9 @@ Item {
         oldGapAt = gapBefore / zoom
         waiting = !undrawn
         if (!stretching) {
+            var away = gapBefore + motion.size <= flick.contentY || gapBefore >= flick.contentY + flick.height
+            if (motion.open && !motion.moving && away)
+                motion.cut = gapPlace() / zoom
             putBack(document.kept())
             oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
             return

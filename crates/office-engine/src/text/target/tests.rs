@@ -436,7 +436,13 @@ fn a_link_that_shows_only_part_of_an_address_is_judged_by_all_of_it() {
         )
     };
     let links = ["https://evil.example/", "https://evil.example/2"];
-    for between in [String::new(), deleted(" x "), styled_run("<w:vanish/>", " x ")] {
+    let mark = r#"<w:bookmarkStart w:id="1" w:name="a"/><w:bookmarkEnd w:id="1"/>"#.to_owned();
+    for between in [
+        String::new(),
+        deleted(" x "),
+        styled_run("<w:vanish/>", " x "),
+        mark,
+    ] {
         let view = written(&halves(&between), "", &links);
         for words in ["www.saha", ".example/a"] {
             let Link::Web { named, .. } = link(&view, "www", words) else {
@@ -666,4 +672,44 @@ fn words_written_from_right_to_left_shrink_with_their_table() {
     let alone = height(paragraph(&rtl));
     let many = height(table("", &vec![rtl.clone(); 9]));
     assert!(many < alone * 0.9, "{many} {alone}");
+}
+
+#[test]
+fn an_address_beside_a_link_is_not_taken_for_its_words() {
+    let named = |before: &str, words: &str, after: &str| {
+        let body = paragraph(&(run(before) + &hyperlink(0, &run(words)) + &run(after)));
+        let view = written(&body, "", &["https://evil.example/"]);
+        match link(&view, words, words) {
+            Link::Web { named, .. } => named,
+            other => panic!("{other:?}"),
+        }
+    };
+    for (before, words, after) in [
+        ("saha.example、次は", "ここ", "。"),
+        ("saha.example/", "larch", ""),
+        ("saha.example ", "larch", " saha.example"),
+    ] {
+        assert_eq!(named(before, words, after), None, "{before}");
+    }
+    assert_eq!(
+        named("\u{202e}see ", "elpmaxe.ahas", "").as_deref(),
+        Some("saha.example")
+    );
+    assert_eq!(
+        named(&"-".repeat(3000), "saha.example", "").as_deref(),
+        Some("saha.example")
+    );
+}
+
+#[test]
+fn a_note_full_of_links_keeps_its_words() {
+    let both = hyperlink(0, &run("a")) + &hyperlink(1, &run("b"));
+    let links = ["https://a.example/", "https://b.example/"];
+    let view = written(
+        &paragraph(&(run("a") + &note_mark(1))),
+        &footnote(1, &paragraph(&both.repeat(400))),
+        &links,
+    );
+    let marks = marks(&view);
+    assert_eq!(note(&view, middle(&marks[0])).unwrap().1, ["ab".repeat(400)]);
 }

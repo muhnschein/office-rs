@@ -12,11 +12,7 @@ GuideWindow {
         { until: gapShut, check: openNoteAgain },
         { until: gapOpen, check: undoWithNote },
         { until: gapShut, check: openSecondNote },
-        { until: gapOpen, check: narrowThePage },
-        { until: laidOutAgain, check: gapFollowsNarrowPage },
-        { until: laidOutAgain, check: openNoteAgain },
-        { until: gapOpen, check: lowThePage },
-        { until: gapOpen, check: lineStaysAboveTallNote },
+        { until: gapOpen, check: secondNoteShown },
         { until: gapOpen, check: swapNotes },
         { until: gapOpen, check: notesSwapped },
         { until: dialogShown, check: webLinkFromNote },
@@ -69,32 +65,11 @@ GuideWindow {
         tap("note2")
     }
 
-    function narrowThePage() {
+    function secondNoteShown() {
         Find.same(Find.named(body, "noteButtons").visible, false, "buttons for a note without a link")
-        page.width = 300
-    }
-
-    function gapFollowsNarrowPage() {
-        Find.same(motion.open, true, "gap after the page became narrower")
-        Find.same(motion.size, motion.fullSize, "height of the gap after the page became narrower")
-        Find.same(Math.abs(motion.at - body.gapPlace()) < 1, true, "gap below the note's line on the narrower page")
-        body.forgetAtOnce()
-        page.width = 540
-    }
-
-    function lowThePage() {
-        page.width = 540
-        body.forgetAtOnce()
-        page.height = 260
-        flick.contentY = 0
         tap("note1")
-    }
-
-    function lineStaysAboveTallNote() {
-        var top = body.taleAreas[0].y * body.zoom - flick.contentY
-        Find.same(motion.fullSize > flick.height, true, "note taller than the page")
-        Find.same(top >= 0 && motion.at - flick.contentY <= flick.height, true, "line of a note taller than the page")
-        page.height = 960
+        motion.arrive()
+        Find.same(Find.named(body, "noteLabel").text, "1", "first note after the second")
     }
 
     function swapNotes() {

@@ -1,31 +1,30 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use percent_encoding::percent_decode_str;
 use std::borrow::Cow;
+use unicode_normalization::UnicodeNormalization;
 use url::Url;
 
 const LONGEST_ADDRESS: usize = 8192;
-const LONGEST_WORDS: usize = 2000;
-const SITE_ENDINGS: [&str; 14] = [
-    "com", "org", "net", "edu", "gov", "mil", "int", "info", "biz", "app", "dev", "shop", "online", "example",
+const LONGEST_SHOWN: usize = 2000;
+pub const RIGHT_TO_LEFT: char = '\u{202e}';
+const SITE_ENDINGS: [&str; 21] = [
+    "com", "org", "net", "edu", "gov", "mil", "int", "info", "biz", "app", "dev", "shop", "online",
+    "example", "bank", "xyz", "site", "store", "cloud", "club", "live",
 ];
-const FILE_ENDINGS: [&str; 14] = [
-    "js", "ts", "py", "rs", "md", "sh", "cs", "ps", "db", "go", "gz", "hs", "kt", "vb",
-];
+const COUNTRIES: &str = "ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bm bn bo br bs \
+    bt bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg er es et eu fi fj \
+    fk fm fo fr ga gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it \
+    je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc me mg mh mk ml mm mn mo mp mq \
+    mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr pt pw qa re ro ru \
+    rw sa sb sc sd se sg si sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua \
+    ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw";
 const PRODUCTS: [&str; 3] = ["asp.net", "vb.net", "ado.net"];
-const FOREIGN_ENDINGS: [&str; 28] = [
+const FOREIGN_ENDINGS: [&str; 20] = [
     "рф",
-    "рус",
-    "москва",
-    "сайт",
-    "онлайн",
-    "дети",
-    "орг",
-    "ком",
     "укр",
     "бел",
     "срб",
     "мкд",
-    "мон",
     "қаз",
     "бг",
     "ею",
@@ -101,7 +100,7 @@ impl Link {
                 _ => None,
             });
         known.unwrap_or_else(|| Link::Unknown {
-            address: shown(target.chars().take(LONGEST_WORDS)),
+            address: shown(target.chars().take(LONGEST_SHOWN)),
         })
     }
 }
@@ -141,7 +140,7 @@ fn mail(url: &Url, words: &str) -> Option<Link> {
         }
         fields.push((name, value));
     }
-    if recipients.is_empty() || subject.chars().any(|c| c.is_control() || turns(c)) {
+    if recipients.is_empty() || subject.chars().any(breaks_a_line) {
         return None;
     }
     let known = |name: &Name| match name {
@@ -170,8 +169,8 @@ fn addresses(list: &str) -> Option<Vec<String>> {
 
 fn address(text: &str) -> Option<String> {
     let (user, host) = text.split_once('@')?;
-    let strange = |c: char| c.is_whitespace() || is_unseen(c) || "\"<>".contains(c);
-    if user.is_empty() || host.contains('@') || text.chars().any(strange) {
+    let strange = |c: char| c.is_whitespace() || is_unseen(c) || "\"<>%＠﹫".contains(c);
+    if user.is_empty() || text.chars().any(strange) || host.contains(['@', '/', '\\', '?', '#', ':']) {
         return None;
     }
     Some(format!("{user}@{}", host_of(&format!("http://{host}/"))?))
@@ -214,37 +213,39 @@ impl Name {
         }
     }
 
-    fn of(word: &str) -> Option<Name> {
-        let word = word.trim_matches(|c: char| !c.is_alphanumeric());
-        let small = word.to_lowercase();
-        if small.starts_with("http://") || small.starts_with("https://") {
-            return host_of(word).map(Name::Site);
-        }
-        let start = word.split(['/', '?', '#', ':']).next()?;
-        if let Some((user, host)) = start.rsplit_once('@') {
+    fn of(token: &str, after_scheme: bool, alone: bool) -> Option<Name> {
+        let token = token.trim_matches(|c: char| !c.is_alphanumeric());
+        let site = |host: &str| host_of(&format!("http://{host}")).map(Name::Site);
+        if let Some((user, host)) = token.rsplit_once('@') {
             let host = host_of(&format!("http://{host}"))?;
             return host.contains('.').then(|| Name::Mail(format!("{user}@{host}")));
         }
-        let (before, ending) = start.rsplit_once('.')?;
-        let site = small.starts_with("www.")
-            || !next_sentence(before, ending) && !PRODUCTS.contains(&small.as_str()) && ends_a_site(ending);
-        site.then(|| host_of(&format!("http://{start}")).map(Name::Site))?
+        let small = token.to_lowercase();
+        if after_scheme && !small.is_empty() || small.starts_with("www.") {
+            return site(token);
+        }
+        let (before, ending) = token.rsplit_once('.')?;
+        if PRODUCTS.contains(&small.as_str()) || !alone && next_sentence(before, ending) {
+            return None;
+        }
+        if ends_a_site(ending) {
+            return site(token);
+        }
+        let (ending, _) = ending.split_once('-')?;
+        ends_a_site(ending).then(|| site(&format!("{before}.{ending}")))?
     }
 }
 
 fn next_sentence(before: &str, ending: &str) -> bool {
     let word = before.rsplit('.').next().unwrap_or(before);
-    ending.chars().count() == 2
-        && ending.starts_with(char::is_uppercase)
+    let one_letter = word.chars().count() == 1;
+    ending.starts_with(char::is_uppercase)
         && ending.ends_with(char::is_lowercase)
-        && word.starts_with(char::is_lowercase)
+        && (word.starts_with(char::is_lowercase) || one_letter)
 }
 
 fn ends_a_site(ending: &str) -> bool {
     let ending = ending.to_lowercase();
-    if FOREIGN_ENDINGS.contains(&ending.as_str()) {
-        return true;
-    }
     let latin = |c: char| {
         LOOKALIKES
             .iter()
@@ -252,10 +253,12 @@ fn ends_a_site(ending: &str) -> bool {
             .map_or(c, |(_, latin)| *latin)
     };
     let plain: String = ending.chars().map(latin).collect();
-    let country = plain.len() == 2 && plain.chars().all(|c| c.is_ascii_alphabetic());
-    SITE_ENDINGS.contains(&plain.as_str())
-        || country && !FILE_ENDINGS.contains(&plain.as_str())
-        || ending.chars().any(|c| c.is_ascii_alphabetic()) && !ending.is_ascii()
+    let known = |endings: &[&str]| endings.contains(&plain.as_str());
+    let country = COUNTRIES.split(' ').any(|country| country == plain);
+    country
+        || known(&SITE_ENDINGS)
+        || FOREIGN_ENDINGS.contains(&ending.as_str())
+        || ending.starts_with("xn--")
 }
 
 fn host_of(address: &str) -> Option<String> {
@@ -264,40 +267,94 @@ fn host_of(address: &str) -> Option<String> {
 }
 
 fn names_in(words: &str) -> impl Iterator<Item = Name> {
-    let seen = words.chars().filter(|c| c.is_whitespace() || !is_unseen(*c));
-    let seen: Vec<char> = seen.take(LONGEST_WORDS).collect();
-    let mut plain = String::new();
-    for (at, c) in seen.iter().enumerate() {
-        let before = at.checked_sub(1).and_then(|before| seen.get(before));
-        let beside = [before, seen.get(at + 1)];
-        let latin = |c: Option<&char>| c.is_some_and(char::is_ascii_alphanumeric);
-        if before
-            .is_some_and(|before| unspaced(*before) && latin(Some(c)) || latin(Some(before)) && unspaced(*c))
-        {
-            plain.push(' ');
-        }
-        plain.push(match c {
-            '．' | '․' | '﹒' => '.',
-            '。' | '｡' if beside.into_iter().all(latin) => '.',
-            '。' | '｡' | '‘' | '’' | '\'' | '–' | '—' | ',' | ';' | '|' => ' ',
-            _ => *c,
-        });
-    }
-    if words.chars().any(turns) {
+    let seen = words
+        .chars()
+        .filter(|c| c.is_whitespace() || !is_unseen(*c) && !adds_nothing(*c));
+    let mut plain = spaced(&seen.nfkc().collect::<Vec<char>>());
+    if words.contains(RIGHT_TO_LEFT) {
         let turned: String = plain.chars().rev().collect();
         plain.push(' ');
         plain.push_str(&turned);
     }
-    let names: Vec<Name> = plain.split_whitespace().filter_map(Name::of).collect();
+    let alone = plain.split_whitespace().nth(1).is_none();
+    let names: Vec<Name> = plain
+        .split_whitespace()
+        .flat_map(|word| names_of(word, alone))
+        .collect();
     names.into_iter()
+}
+
+fn names_of(word: &str, alone: bool) -> Vec<Name> {
+    let mut names = Vec::new();
+    let mut after_scheme = false;
+    let ends_it = |c: char| !in_a_name(c);
+    for piece in word.split_inclusive(ends_it) {
+        let token = piece.trim_end_matches(ends_it);
+        if token.is_empty() {
+            continue;
+        }
+        let end = piece.chars().next_back().filter(|c| ends_it(*c));
+        if end == Some(':')
+            && ["http", "https"]
+                .iter()
+                .any(|scheme| token.eq_ignore_ascii_case(scheme))
+        {
+            after_scheme = true;
+            continue;
+        }
+        if let Some(name) = Name::of(token, after_scheme, alone) {
+            names.push(name);
+            if matches!(end, Some('/' | '?' | '#' | ':')) {
+                break;
+            }
+        }
+        after_scheme = false;
+    }
+    names
+}
+
+fn spaced(letters: &[char]) -> String {
+    let mut plain = String::new();
+    let latin = |c: Option<&char>| c.is_some_and(char::is_ascii_alphanumeric);
+    for (at, c) in letters.iter().enumerate() {
+        let before = at.checked_sub(1).and_then(|before| letters.get(before));
+        let after = letters.get(at + 1);
+        let new_script =
+            |before: &char| unspaced(*before) && latin(Some(c)) || latin(Some(before)) && unspaced(*c);
+        let dots = *c == '.' && before == Some(&'.');
+        if dots || before.is_some_and(new_script) {
+            plain.push(' ');
+        }
+        plain.push(match c {
+            '。' if latin(before) && latin(after) => '.',
+            _ => *c,
+        });
+    }
+    plain
+}
+
+fn in_a_name(c: char) -> bool {
+    c.is_alphanumeric() || ".-_@+".contains(c)
+}
+
+pub fn goes_on_in_a_name(c: char) -> bool {
+    let dot = "．｡。․﹒＠".contains(c);
+    in_a_name(c) && !unspaced(c) || dot || !c.is_whitespace() && (is_unseen(c) || adds_nothing(c))
+}
+
+fn adds_nothing(c: char) -> bool {
+    matches!(
+        c,
+        '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}'
+    )
 }
 
 fn unspaced(c: char) -> bool {
     matches!(c, '\u{e00}'..='\u{e7f}' | '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}')
 }
 
-fn turns(c: char) -> bool {
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+fn breaks_a_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn is_unseen(c: char) -> bool {
