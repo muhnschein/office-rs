@@ -29,6 +29,7 @@ Item {
     readonly property var firstMark: marks.length > 0 ? marks[0] : null
     readonly property var lastMark: marks.length > 0 ? marks[marks.length - 1] : null
     readonly property bool handled: startHandle.pressed || endHandle.pressed
+    readonly property bool handleDragged: startHandle.dragged || endHandle.dragged
     readonly property bool dragging: handled || pinch.active
 
     signal zoomed(real to)
@@ -64,7 +65,7 @@ Item {
     }
 
     function gapPlace() {
-        return (lastMark.y + lastMark.height) * zoom + Theme.paddingSmall
+        return (lastMark.y + lastMark.height) * zoom + Theme.paddingSmall * Math.min(1, zoom / plainZoom)
     }
 
     function openGap() {
@@ -86,7 +87,7 @@ Item {
     }
 
     function placeGap() {
-        if (lastMark && !handled && !stretching)
+        if (lastMark && !handled && !stretching && !waiting)
             openGap()
     }
 
@@ -135,12 +136,9 @@ Item {
         placeGap()
     }
 
-    onHandledChanged: {
-        if (handled)
-            motion.close()
-        else
-            released.start()
-    }
+    onHandledChanged: if (!handled) released.start()
+    onHandleDraggedChanged: if (handleDragged) motion.close()
+    onWaitingChanged: placeGap()
     onMarksChanged: {
         if (marks.length === 0)
             return
