@@ -43,7 +43,7 @@ SignedSheet {
             return false
         Find.same(current, home.document, "page after going back from the question")
         Find.same(body.document.unsaved, true, "unsaved after going back from the question")
-        settle("something lost before", [])
+        settle()
         Find.same(finished, 0, "times a save was told with letters typed since")
         Find.same(rent(body), "4000", "rent after going back from the question")
         pageStack.navigateBack()

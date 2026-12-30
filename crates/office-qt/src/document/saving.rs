@@ -10,7 +10,7 @@ impl Document {
     }
 
     pub(super) fn saveOver(&mut self) {
-        self.start_saving(self.accepted);
+        self.start_saving(self.accepted.clone());
     }
 
     fn start_saving(&mut self, accepted: Accepted) {
@@ -28,19 +28,24 @@ impl Document {
         if self.held_save && !self.isMoving() {
             self.held_save = false;
             if let Some(engine) = &self.engine {
-                engine.send(Job::Save(self.accepted));
+                engine.send(Job::Save(self.accepted.clone()));
             }
         }
     }
 
-    pub(super) fn end_saving(&mut self, outcome: Result<Vec<Loss>, SaveProblem>) {
+    pub(super) fn end_saving(&mut self, outcome: Result<(), SaveProblem>) {
         self.saving = false;
         self.savingChanged();
         match outcome {
-            Ok(lost) => self.saved(QString::default(), losses(&lost)),
+            Ok(()) => self.saved(QString::default(), QVariantList::default()),
             Err(problem) => {
-                self.accepted = self.accepted.and(problem);
-                self.saved(problem.name().into(), QVariantList::default());
+                let lost = match &problem {
+                    SaveProblem::Lossy(lost) => losses(lost),
+                    _ => QVariantList::default(),
+                };
+                let name = problem.name().into();
+                self.accepted = std::mem::take(&mut self.accepted).and(problem);
+                self.saved(name, lost);
             }
         }
     }

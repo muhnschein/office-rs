@@ -13,12 +13,10 @@
     </message>
     <message id="office-about-source">
         <source>Source code</source>
-        <oldsource>Source code and licence</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source-description">
         <source>Free software, LGPL 2.1 or later</source>
-        <oldsource>Kirjo is free software under the LGPL-2.1.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
@@ -387,15 +385,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-unknown">
-        <source>Parts Kirjo can&apos;t read</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-lost-title">
-        <source>Saved with losses</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-lost-explanation">
-        <source>Your changes are saved. The saved file no longer has:</source>
+        <source>Possibly some formatting, pictures or notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-font-document">
@@ -460,7 +450,6 @@
     </message>
     <message id="office-text-protected">
         <source>This document is protected</source>
-        <oldsource>This document is protected against this change</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-share">
@@ -492,7 +481,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-text">
-        <source>Kirjo can&apos;t keep everything in %1 this time. Parts it doesn&apos;t know, such as some formatting, pictures or notes, would be gone from the file.</source>
+        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-accept">
@@ -517,27 +506,22 @@
     </message>
     <message id="office-about-tagline">
         <source>Office suite for Sailfish OS</source>
-        <oldsource>An office suite for Sailfish OS.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-hint-title">
         <source>Tip</source>
-        <oldsource>Good to know</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-hint">
         <source>Touch and hold a word, or tap a cell, to open its tools.</source>
-        <oldsource>Touch and hold a word, or tap a cell, to open the editing tools.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-parts">
         <source>Third-party software</source>
-        <oldsource>Parts made by others</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-parts-description">
         <source>Licences and source code</source>
-        <oldsource>Their names and licences</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-privacy">
@@ -546,7 +530,6 @@
     </message>
     <message id="office-about-privacy-description">
         <source>No data is collected</source>
-        <oldsource>Kirjo collects no data</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-report">
@@ -555,7 +538,6 @@
     </message>
     <message id="office-about-report-description">
         <source>Copies the app and system version to the clipboard</source>
-        <oldsource>The versions are copied for your report.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-part-source">

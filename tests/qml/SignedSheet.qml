@@ -21,10 +21,9 @@ ApplicationWindow {
         return body && body.document && !body.document.working ? body : null
     }
 
-    function settle(told, lost) {
+    function settle() {
         var saving = Find.named(current, "saving")
-        saving.told = told
-        saving.outcome = { problem: "", lost: lost }
+        saving.outcome = { problem: "", lost: [] }
         saving.settle()
     }
 
