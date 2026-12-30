@@ -49,14 +49,14 @@ impl Saver {
         let kind = format_of(&name)?.kind();
         let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
         let original = keep::transitional(&bytes).unwrap_or(bytes);
-        let before = (request.heap_used)();
+        let before = (request.heap_taken_here)();
         let session =
             Session::from_bytes(&name, &original, request.limits, &request.locale)?.with_stamp(disk.stamp());
         let room = Room {
             kind,
             heap_bytes: request.limits.heap_bytes,
             first: parts_of(&original),
-            kept: (request.heap_used)().saturating_sub(before),
+            kept: u64::try_from((request.heap_taken_here)() - before).unwrap_or(0),
         };
         let saver = Saver {
             name,

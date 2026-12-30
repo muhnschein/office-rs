@@ -17,6 +17,8 @@ ApplicationWindow {
     }
 
     function openWaiting() {
+        if (saving && saving.failed)
+            waiting = ""
         if (!waiting || pageStack.busy)
             return
         saving = pageStack.find(function(page) { return page.saving === true }) || null

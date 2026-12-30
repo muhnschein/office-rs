@@ -129,24 +129,24 @@ Window {
             if (sheet.working)
                 return false
             same(sheet.unsaved, true, "file with a new number unsaved")
-            sheet.remember(0, 0, 0)
+            sheet.remember(1, 0, 0)
             return true
         },
         function() {
-            if (Recent.latest.place === "Budget")
+            if (Recent.latest.page !== 1)
                 return false
-            same(Recent.latest.place, "", "sheet named while it has unsaved changes")
+            same(Recent.latest.place, "Budget", "name kept while there are unsaved changes")
             sheet.undo()
             return true
         },
         function() {
             if (sheet.unsaved)
                 return false
-            sheet.remember(0, 0, 0)
+            sheet.remember(1, 0, 0)
             return true
         },
         function() {
-            if (Recent.latest.place !== "Budget")
+            if (Recent.latest.place !== "Rows")
                 return false
             Recent.clear()
             reachedEnd = true
