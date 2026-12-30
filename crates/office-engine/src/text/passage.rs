@@ -56,11 +56,22 @@ impl Passage {
     }
 
     pub fn spot(&self, text: &TextView, page: usize, at: (f64, f64)) -> Option<Spot> {
-        Some(Spot {
-            at: text.hit(page, at)?,
+        Some(self.spot_at(text, text.hit(page, at)?))
+    }
+
+    pub fn reach(&self, text: &TextView, page: usize, at: (f64, f64)) -> Option<Spot> {
+        if !self.writing.selecting {
+            return self.spot(text, page, at);
+        }
+        Some(self.spot_at(text, text.hit_in(page, self.caret.story, at)?))
+    }
+
+    fn spot_at(&self, text: &TextView, at: Pos) -> Spot {
+        Spot {
+            at,
             caret: self.caret.clone(),
             seen: Arc::clone(&text.document),
-        })
+        }
     }
 
     pub fn marks(&self, text: &TextView, from: f64, to: f64) -> Vec<Area> {

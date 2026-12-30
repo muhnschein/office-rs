@@ -18,6 +18,11 @@ fn host_qml_tests_pass() {
     std::env::set_var("QT_QPA_PLATFORM", "offscreen");
     std::env::set_var("QT_QUICK_BACKEND", "software");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let data = tempfile::tempdir().unwrap();
+    std::env::set_var("XDG_DATA_HOME", data.path());
+    let kirjo = data.path().join("io.github.muhnschein/kirjo");
+    std::fs::create_dir_all(&kirjo).unwrap();
+    std::fs::copy(root.join("tests/qml/recent.json"), kirjo.join("recent.json")).unwrap();
     let copy = tempfile::tempdir().unwrap();
     let documents = copy.path().join("tests/documents");
     copy_files(&root.join("tests/documents"), &documents);
@@ -27,6 +32,7 @@ fn host_qml_tests_pass() {
     let folder = copy.path().join("tests/qml/host");
     copy_files(&root.join("tests/qml/host"), &folder);
     copy_files(&root.join("qml/document"), &copy.path().join("qml/document"));
+    copy_files(&root.join("qml/home"), &copy.path().join("qml/home"));
     let files: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
         .map(|entry| {
@@ -44,4 +50,7 @@ fn host_qml_tests_pass() {
     test_keyboard::register_keyboard();
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
     assert_eq!(office_qt::qml_check(&files), 0);
+    assert_eq!(std::fs::read_to_string(kirjo.join("recent.json")).unwrap(), "[]");
+    let pictures = std::fs::read_dir(kirjo.join("pictures")).unwrap();
+    assert_eq!(pictures.count(), 0);
 }

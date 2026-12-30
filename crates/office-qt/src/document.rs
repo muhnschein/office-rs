@@ -2,7 +2,8 @@
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, text};
+use crate::{desk, recent, text};
+use office_core::recent::Spot as Reading;
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
@@ -17,6 +18,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
@@ -85,6 +87,14 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
+    picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
+    recall: qt_method!(fn(&self) -> QVariantMap),
+    keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
+    kept: qt_method!(fn(&mut self) -> QVariantMap),
+    hasNotes: qt_method!(fn(&self, page: i32) -> bool),
+    notes: qt_method!(fn(&self, page: i32) -> QVariantList),
+    showFrom: qt_method!(fn(&self, page: i32) -> QVariantList),
     mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
     marked: qt_method!(fn(&self, name: i32) -> QVariantMap),
     places: BTreeMap<i32, Mark>,
@@ -97,6 +107,7 @@ pub struct Document {
     accepted: Accepted,
     held_save: bool,
     told_unsaved: Cell<bool>,
+    held: Option<Reading>,
 }
 
 impl Document {
@@ -189,7 +200,7 @@ impl Document {
     }
 
     fn stretch(&self, x: f64, y: f64) {
-        self.touch(x, y, TextStep::Stretch);
+        self.reach(x, y, TextStep::Stretch);
     }
 
     fn grab(&self, end: bool) {
@@ -197,7 +208,7 @@ impl Document {
     }
 
     fn drag(&self, x: f64, y: f64) {
-        self.touch(x, y, TextStep::Drag);
+        self.reach(x, y, TextStep::Drag);
     }
 
     fn letGo(&self) {
@@ -229,7 +240,14 @@ impl Document {
     }
 
     fn touch(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
-        let spot = desk::view(self.number).and_then(|view| view.spot(0, x, y));
+        self.send_spot(desk::view(self.number).and_then(|view| view.spot(0, x, y)), step);
+    }
+
+    fn reach(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
+        self.send_spot(desk::view(self.number).and_then(|view| view.reach(0, x, y)), step);
+    }
+
+    fn send_spot(&self, spot: Option<Spot>, step: fn(Spot) -> TextStep) {
         if let Some(spot) = spot {
             self.send(Change::Text(step(spot)));
         }
@@ -419,6 +437,75 @@ impl Document {
         self.on_page(page, |view, page| {
             view.place(page, (fromX, fromY), (toX, toY))
                 .map_or_else(QVariantMap::default, found)
+        })
+    }
+
+    fn remember(&self, page: i32, x: f64, y: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::remember(self.path.to_string(), view.reading(page, x, y), view.stamp);
+        }
+    }
+
+    fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::take_picture(self.path.to_string(), move || view.picture(page, x, y, width));
+        }
+    }
+
+    fn recall(&self) -> QVariantMap {
+        recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn keep(&mut self, page: i32, x: f64, y: f64) {
+        if self.awaits_layout() {
+            self.held = desk::view(self.number)
+                .zip(usize::try_from(page).ok())
+                .map(|(view, page)| view.reading(page, x, y));
+        }
+    }
+
+    fn kept(&mut self) -> QVariantMap {
+        let Some(spot) = self.held.take() else {
+            return QVariantMap::default();
+        };
+        let place = self.find(&spot);
+        if self.awaits_layout() {
+            self.held = Some(spot);
+        }
+        place
+    }
+
+    fn awaits_layout(&self) -> bool {
+        desk::view(self.number)
+            .and_then(|view| view.laid_out_for)
+            .is_some_and(|width| (width - self.layoutWidth).abs() > SAME_WIDTH)
+    }
+
+    fn find(&self, spot: &Reading) -> QVariantMap {
+        desk::view(self.number)
+            .and_then(|view| view.find(spot))
+            .map_or_else(QVariantMap::default, |(page, x, y)| {
+                QVariantMap::from([
+                    ("page", QVariant::from(whole(page))),
+                    ("x", x.into()),
+                    ("y", y.into()),
+                ])
+            })
+    }
+
+    fn hasNotes(&self, page: i32) -> bool {
+        self.on_page(page, |view, page| view.has_notes(page))
+    }
+
+    fn notes(&self, page: i32) -> QVariantList {
+        self.on_page(page, |view, page| {
+            view.notes(page).into_iter().map(QString::from).collect()
+        })
+    }
+
+    fn showFrom(&self, page: i32) -> QVariantList {
+        self.on_page(page, |view, page| {
+            view.show_from(page).into_iter().map(whole).collect()
         })
     }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::saving::Loss;
 use crate::session::Failure;
+use office_core::recent::{self, Presence};
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata, OpenOptions, Permissions};
 use std::hash::{DefaultHasher, Hasher};
@@ -56,6 +57,7 @@ struct Stamp {
     modified: Option<SystemTime>,
     length: u64,
     print: u64,
+    listed: recent::Stamp,
 }
 
 impl Stamp {
@@ -65,6 +67,7 @@ impl Stamp {
             modified: about.modified().ok(),
             length: bytes.len() as u64,
             print: print(bytes),
+            listed: recent::Stamp::of(about),
         }
     }
 
@@ -86,10 +89,14 @@ pub(crate) struct OnDisk {
 
 impl OnDisk {
     pub fn read(path: &Path, most: u64) -> Result<(OnDisk, Vec<u8>), Failure> {
-        let path = path.canonicalize().map_err(|_| Failure::Unreadable)?;
+        let path = path.canonicalize().map_err(|_| absence(path))?;
         let (about, bytes) = read(&path, most)?;
         let stamp = Stamp::new(&about, &bytes);
         Ok((OnDisk { path, stamp }, bytes))
+    }
+
+    pub fn stamp(&self) -> recent::Stamp {
+        self.stamp.listed
     }
 
     pub fn is_writable(&self) -> Result<(), SaveProblem> {
@@ -119,6 +126,14 @@ impl OnDisk {
                 .map_or(true, |(_, bytes)| print(&bytes) != self.stamp.print),
             Err(error) => error.kind() != ErrorKind::NotFound,
         }
+    }
+}
+
+fn absence(path: &Path) -> Failure {
+    match Presence::of(path) {
+        Presence::Here | Presence::Changed => Failure::Unreadable,
+        Presence::Gone => Failure::Missing,
+        Presence::CardOut => Failure::CardOut,
     }
 }
 

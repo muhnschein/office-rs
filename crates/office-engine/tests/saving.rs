@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
+use office_core::recent::Stamp;
 use office_core::Limits;
 use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep, View};
 use std::fs::{self, File, Permissions};
@@ -133,6 +134,21 @@ fn a_saved_change_is_there_when_the_file_is_opened_again() {
     assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1001");
     assert_eq!(names_in(&folder), ["budget.xlsx"]);
+}
+
+#[test]
+fn the_view_after_a_save_knows_the_file_as_it_is_now() {
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("budget.xlsx");
+    let on_disk = || Some(Stamp::of(&fs::metadata(&path).unwrap()));
+    let mut desk = Desk::open(path.clone());
+    let first = on_disk();
+    assert_eq!(desk.shown.stamp, first);
+    desk.set_rent("1000000");
+    assert_eq!(desk.shown.stamp, first);
+    assert_eq!(desk.save(), Ok(()));
+    assert_ne!(on_disk(), first);
+    assert_eq!(desk.shown.stamp, on_disk());
 }
 
 #[test]

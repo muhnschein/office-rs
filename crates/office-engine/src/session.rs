@@ -6,6 +6,7 @@ use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
+use office_core::recent::Stamp;
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -18,6 +19,8 @@ const BYTES_PER_LETTER: u64 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unknown,
+    Missing,
+    CardOut,
     Unreadable,
     TooLarge,
     Locked,
@@ -29,6 +32,8 @@ impl Failure {
     pub fn name(self) -> &'static str {
         match self {
             Failure::Unknown => "unknown",
+            Failure::Missing => "missing",
+            Failure::CardOut => "card-out",
             Failure::Unreadable => "unreadable",
             Failure::TooLarge => "too-large",
             Failure::Locked => "locked",
@@ -119,6 +124,13 @@ impl Open {
             bytes
         })
         .ok_or(Failure::Refused)
+    }
+
+    fn laid_out_for(&self) -> Option<f64> {
+        match self {
+            Open::Text(session) => Some(session.view.web_width.into()),
+            Open::Book(_) | Open::Slides(_) => None,
+        }
     }
 
     fn weight(&self) -> u64 {
@@ -232,6 +244,7 @@ pub(crate) struct Session {
     pictures: Option<Arc<Pictures>>,
     revision: u64,
     last_step: u64,
+    stamp: Option<Stamp>,
 }
 
 enum Mark {
@@ -297,7 +310,15 @@ impl Session {
             pictures: pictures.map(Arc::new),
             revision: 0,
             last_step: 0,
+            stamp: None,
         })
+    }
+
+    pub fn with_stamp(self, stamp: Stamp) -> Session {
+        Session {
+            stamp: Some(stamp),
+            ..self
+        }
     }
 
     pub fn set_width(&mut self, points: f64) -> bool {
@@ -336,6 +357,8 @@ impl Session {
             can_undo,
             can_redo,
             unsaved: !self.saved.is_of(&self.open),
+            stamp: self.stamp,
+            laid_out_for: self.open.laid_out_for(),
             content,
             passage,
         })
@@ -368,6 +391,7 @@ impl Session {
         let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
         saver.save(edited, grown, accepted)?;
         self.saved = version;
+        self.stamp = Some(saver.stamp());
         Ok(())
     }
 }
@@ -445,6 +469,8 @@ mod tests {
         let page = include_str!("../../../qml/pages/DocumentPage.qml");
         for failure in [
             Failure::Unknown,
+            Failure::Missing,
+            Failure::CardOut,
             Failure::Unreadable,
             Failure::TooLarge,
             Failure::Locked,

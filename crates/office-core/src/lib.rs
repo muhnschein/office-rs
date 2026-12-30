@@ -5,6 +5,8 @@ pub mod kind;
 pub mod layers;
 pub mod limits;
 pub mod notices;
+pub mod recent;
+pub mod requests;
 pub mod room;
 pub mod tiles;
 pub mod typing;

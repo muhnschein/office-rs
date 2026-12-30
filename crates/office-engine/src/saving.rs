@@ -3,6 +3,7 @@ use crate::disk::{name, OnDisk, SaveProblem};
 use crate::engine::Request;
 use crate::session::{resave, Failure, Session};
 use keep::{How, Kind};
+use office_core::recent;
 use office_core::{DocumentKind, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::{Cell, RefCell};
 use std::io::Cursor;
@@ -49,7 +50,7 @@ impl Saver {
         let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
         let original = keep::transitional(&bytes).unwrap_or(bytes);
         let before = (request.heap_used)();
-        let session = Session::from_bytes(&name, &original, request.limits)?;
+        let session = Session::from_bytes(&name, &original, request.limits)?.with_stamp(disk.stamp());
         let room = Room {
             kind,
             heap_bytes: request.limits.heap_bytes,
@@ -66,6 +67,10 @@ impl Saver {
             heap_used: request.heap_used,
         };
         Ok((session, saver))
+    }
+
+    pub fn stamp(&self) -> recent::Stamp {
+        self.disk.stamp()
     }
 
     pub fn can_write(&mut self, grown: u64) -> bool {
