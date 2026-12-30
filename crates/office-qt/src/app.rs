@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use office_core::DocumentKind;
+use cpp::cpp;
+use office_core::{DocumentKind, Notices};
 use qmetaobject::prelude::*;
-use qmetaobject::{QSingletonInit, QStringList};
+use qmetaobject::{QSingletonInit, QStringList, QVariantList, QVariantMap};
+
+cpp! {{
+    #include <QtCore/QSysInfo>
+}}
 
 #[derive(QObject, Default)]
 pub struct App {
@@ -9,6 +14,9 @@ pub struct App {
     version: qt_property!(QString; CONST),
     fileFilters: qt_property!(QStringList; CONST),
     kindOf: qt_method!(fn(&self, file_name: QString) -> QString),
+    osName: qt_method!(fn(&self) -> QString),
+    parts: qt_method!(fn(&self, notices: QString) -> QVariantList),
+    partText: qt_method!(fn(&self, notices: QString, part: i32) -> QStringList),
 }
 
 impl App {
@@ -17,6 +25,45 @@ impl App {
             .map_or("", DocumentKind::name)
             .into()
     }
+
+    fn osName(&self) -> QString {
+        // SAFETY: the call takes nothing and returns a string of its own.
+        cpp!(unsafe [] -> QString as "QString" { return QSysInfo::prettyProductName(); })
+    }
+
+    fn parts(&self, notices: QString) -> QVariantList {
+        read_notices(&notices)
+            .parts
+            .into_iter()
+            .map(|part| {
+                let mut shown = QVariantMap::default();
+                for (key, value) in [
+                    ("name", part.name),
+                    ("version", part.version),
+                    ("licence", part.licence),
+                    ("source", part.source),
+                ] {
+                    shown.insert(key.into(), QString::from(value).into());
+                }
+                QVariant::from(shown)
+            })
+            .collect()
+    }
+
+    fn partText(&self, notices: QString, part: i32) -> QStringList {
+        let part = usize::try_from(part).unwrap_or(usize::MAX);
+        read_notices(&notices)
+            .paragraphs(part)
+            .into_iter()
+            .map(QString::from)
+            .collect()
+    }
+}
+
+fn read_notices(file: &QString) -> Notices {
+    let file = file.to_string();
+    let file = file.strip_prefix("file://").unwrap_or(&file);
+    Notices::read(&std::fs::read_to_string(file).unwrap_or_default())
 }
 
 impl QSingletonInit for App {
@@ -38,5 +85,16 @@ mod tests {
         let mut app = App::default();
         app.init();
         assert_eq!(app.version.to_string(), env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn the_system_goes_by_its_full_name_and_version() {
+        let release = std::fs::read_to_string("/etc/os-release").unwrap();
+        let name = release
+            .lines()
+            .find_map(|line| line.strip_prefix("PRETTY_NAME="))
+            .unwrap()
+            .trim_matches('"');
+        assert_eq!(App::default().osName().to_string(), name);
     }
 }
