@@ -5,7 +5,7 @@ use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
 use crate::region::{offered, typed_into, Locale};
-use crate::saving::{quietly, Accepted, Saver};
+use crate::saving::{quietly, Accepted, Loss, Saver};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::{Passage, TextStep, TextView, Writer};
@@ -130,7 +130,7 @@ impl Refusal {
 
 pub(crate) struct Edited {
     pub bytes: Vec<u8>,
-    pub missing: Option<usize>,
+    pub lost: Option<Vec<Loss>>,
 }
 
 fn tight(mut bytes: Vec<u8>) -> Vec<u8> {
@@ -194,8 +194,8 @@ impl Open {
             Open::Text(session) if format == Format::Odt => {
                 let written = opendocument::save(&session.doc, original).ok_or(Failure::Refused)?;
                 return Ok(Edited {
+                    lost: Some(written.losses()),
                     bytes: tight(written.bytes),
-                    missing: Some(written.missing),
                 });
             }
             Open::Text(session) => wordcraft_engine::io::save_bytes("document.docx", &session.doc).ok(),
@@ -207,7 +207,7 @@ impl Open {
         };
         Ok(Edited {
             bytes: tight(bytes.ok_or(Failure::Refused)?),
-            missing: None,
+            lost: None,
         })
     }
 
