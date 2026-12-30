@@ -124,6 +124,7 @@ pub struct Document {
     worked: Cell<bool>,
     typing: RefCell<Typing<Change>>,
     edited: bool,
+    saved_sheets: Vec<(u64, String)>,
     accepted: Accepted,
     held_save: bool,
     told_unsaved: Cell<bool>,
@@ -420,6 +421,9 @@ impl Document {
         self.canUndo = view.can_undo;
         self.canRedo = view.can_redo;
         self.edited = view.unsaved;
+        if !view.unsaved {
+            self.saved_sheets = sheets_of(&view);
+        }
         let steps = match view.writing() {
             Some(writing) => self.follow(writing, view.last_step),
             None => Vec::new(),
@@ -571,13 +575,34 @@ impl Document {
 
     fn remember(&self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
-            let mut spot = view.reading(page, x, y);
             let path = self.path.to_string();
-            if self.isUnsaved() {
-                spot.name = recent::find(&path).map_or_else(String::new, |known| known.name);
-            }
+            let spot = view.reading(page, x, y);
+            let spot = if self.isUnsaved() {
+                let known = recent::find(&path).unwrap_or_default();
+                self.saved_spot(spot, view.page_id(page), known)
+            } else {
+                spot
+            };
             recent::remember(path, spot, view.stamp);
         }
+    }
+
+    fn saved_spot(&self, now: Reading, sheet: Option<u64>, known: Reading) -> Reading {
+        let Some(sheet) = sheet else {
+            return Reading {
+                name: known.name,
+                ..now
+            };
+        };
+        let mut saved = self.saved_sheets.iter().enumerate();
+        saved
+            .find(|(_, (id, _))| *id == sheet)
+            .map_or(known, |(page, (_, name))| Reading {
+                page,
+                pages: self.saved_sheets.len(),
+                name: name.clone(),
+                ..now
+            })
     }
 
     fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
@@ -686,6 +711,13 @@ impl Drop for Document {
         let gone = OPEN.try_with(|open| open.borrow_mut().remove(&self.number));
         drop(gone);
     }
+}
+
+fn sheets_of(view: &View) -> Vec<(u64, String)> {
+    let sheets = (0..view.page_count()).filter_map(|page| view.page_id(page).map(|id| (page, id)));
+    sheets
+        .map(|(page, id)| (id, view.page_name(page).to_owned()))
+        .collect()
 }
 
 fn index(page: i32) -> usize {

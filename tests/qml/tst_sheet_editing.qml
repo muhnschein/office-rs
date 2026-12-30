@@ -709,8 +709,13 @@ Item {
         var numbers = Find.named(body, "numbers")
         Find.same(sign.x >= 0 && sign.x + sign.width <= numbers.width && sign.y >= 0 && sign.y + sign.height <= letters.y + letters.height, true,
                   "busy sign in the corner of the sheet")
-        body.turned = false
         field.cancelled()
+        var note = Find.named(body, "note")
+        note.note = "parts-missing"
+        Find.same(strip.shown + " " + (note.height > 0), "true true", "undo and note in a turned sheet")
+        Find.same(strip.mapToItem(body, 0, strip.height).y <= note.mapToItem(body, 0, 0).y, true, "undo above the note")
+        note.note = ""
+        body.turned = false
     }
 
     function copyingTwo() {

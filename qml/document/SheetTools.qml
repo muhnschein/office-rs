@@ -18,7 +18,7 @@ Item {
     readonly property bool wide: width > Screen.width
     readonly property int columns: ({ number: wide ? 4 : 2, colour: 1, border: 3 })[open] || 1
     readonly property var choices: sets[open] || []
-    readonly property real titleHeight: Theme.itemSizeExtraSmall
+    readonly property real titleHeight: fixed ? 0 : Theme.itemSizeExtraSmall
     readonly property real choiceHeight: Theme.itemSizeExtraSmall
     readonly property real setHeight: ({ colour: swatchRow.height, columnWidth: slider.height })[open] || 0
     readonly property real fullHeight: titleHeight + (open === ""
@@ -116,6 +116,7 @@ Item {
         x: Theme.horizontalPageMargin
         width: back.x - x
         height: tools.titleHeight
+        visible: height > 0
         verticalAlignment: Text.AlignVCenter
         truncationMode: TruncationMode.Fade
         color: Theme.highlightColor

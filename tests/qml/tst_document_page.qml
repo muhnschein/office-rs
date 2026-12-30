@@ -478,6 +478,13 @@ Item {
         Find.same(Find.named(body, "paper").mapToItem(body, 0, 0).y, end, "drawing starts below the note")
     }
 
+    function tapCell(body, name) {
+        var area = body.areaOf(name, body.revision)
+        var motion = Find.named(body, "motion")
+        motion.arrive()
+        body.tap((area.x + area.width / 2) * body.zoom, motion.toView((area.y + area.height / 2) * body.zoom))
+    }
+
     function checkValues(page, body) {
         var note = Find.named(body, "note")
         Find.same(note.text.indexOf("Only values"), 0, "note on an ods")
@@ -493,11 +500,23 @@ Item {
         Find.same(title.x, note.x + note.width, "title starts after the note")
         Find.same(title.x + title.width, head.width, "title ends at the edge")
         Find.same(note.y >= 0 && note.y + note.implicitHeight <= head.height, true, "whole note in the header")
-        body.type("B3")
-        Find.same(body.mode, "", "typing in a sheet that can't be changed")
+        body.moveTo(0, 0, 0)
+        tapCell(body, "B3")
+        Find.same(body.mode, "selecting", "tap on a cell that can't be changed")
+        Find.same(Find.named(body, "gapPlace").text + " " + Find.named(body, "gapContent").text, "B3 820", "what a cell that can't be changed holds")
+        Find.same(Find.named(body, "title").visible, false, "cell named only once")
         Find.same(Notices._currentNotice.text, "Kirjo can only change spreadsheets saved as xlsx", "words about a sheet that can't be changed")
         Find.same(Find.named(body, "other").text, "", "adding and renaming sheets in a sheet that can't be changed")
-        body.select("B3")
+        Notices.show("before another tap")
+        tapCell(body, "B4")
+        Find.same(Find.named(body, "gapPlace").text, "B4", "cell after another tap")
+        Find.same(Notices._currentNotice.text, "before another tap", "notice after another tap")
+        body.to = "B5"
+        Find.same(Find.named(body, "gapPlace").text + Find.named(body, "gapContent").text, "B4 to B5", "several cells that can't be changed")
+        body.to = "B4"
+        tapCell(body, "B4")
+        Find.same(body.mode, "", "second tap on the same cell")
+        body.hold(10, 10)
         Find.same(Find.named(body, "tools").fixed + " " + !!Find.named(body, "copy"), "true true", "tools in a sheet that can't be changed")
     }
 

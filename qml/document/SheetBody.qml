@@ -32,6 +32,7 @@ Item {
     property real pullAside
     property bool late
     property bool used
+    property bool warned
     property int patience: 600
     property real touchedAt: -1
     readonly property bool typing: mode === "typing"
@@ -109,7 +110,9 @@ Item {
             return
         Qt.inputMethod.commit()
         var name = nameAt(px, py)
-        if (selecting)
+        if (fixed)
+            look(name, touched(px, py))
+        else if (selecting)
             drop()
         else if (name !== "" && !(typing && (name === cell || pointAt(name))) && commit())
             type(name, touched(px, py))
@@ -123,12 +126,19 @@ Item {
             select(name, touched(px, py))
     }
 
-    function type(name, touch, seen) {
-        if (fixed) {
+    function look(name, touch) {
+        if (!warned) {
+            warned = true
             //% "Kirjo can only change spreadsheets saved as xlsx"
             Notices.show(qsTrId("office-sheet-other-format"), Notice.Long)
-            return
         }
+        if (name === "" || name === block.first)
+            drop()
+        else
+            select(name, touch)
+    }
+
+    function type(name, touch, seen) {
         if (document.isLocked(page, name)) {
             //% "This cell can't be changed"
             Notices.show(qsTrId("office-sheet-protected"))
@@ -474,7 +484,7 @@ Item {
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
             note: body.document.note
-            sideBySide: body.turned
+            sideBySide: body.turned && !strip.shown
         }
         ComboBox {
             id: sheets
@@ -742,6 +752,8 @@ Item {
                 width: grid.width
                 height: motion.size
                 visible: height > 0
+                place: body.fixed ? tools.place : ""
+                content: body.fixed && tools.first !== "" && tools.first === tools.last ? body.inputOf(tools.first) : ""
                 onFullHeightChanged: motion.fullSize = fullHeight
                 Component.onCompleted: motion.fullSize = fullHeight
 

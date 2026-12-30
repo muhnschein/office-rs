@@ -135,7 +135,47 @@ Window {
         function() {
             if (Recent.latest.page !== 1)
                 return false
-            same(Recent.latest.place, "Budget", "name kept while there are unsaved changes")
+            same(Recent.latest.place, "Rows", "sheet in sight while there are unsaved changes")
+            sheet.changeSheets(1, "rename", "Secret")
+            return true
+        },
+        function() {
+            if (sheet.working)
+                return false
+            same(sheet.pageName(1), "Secret", "new name of the sheet")
+            sheet.remember(1, 0, 9)
+            return true
+        },
+        function() {
+            var at = sheet.recall()
+            if (at.y !== 9)
+                return false
+            same(Recent.latest.place, "Rows", "name in the list before the new one is saved")
+            sheet.changeSheets(0, "add", "")
+            return true
+        },
+        function() {
+            if (sheet.working)
+                return false
+            same(sheet.pageName(2), "Secret", "sheet moved by a new one")
+            sheet.remember(2, 0, 11)
+            return true
+        },
+        function() {
+            if (Recent.latest.page !== 1 || sheet.recall().y !== 11)
+                return false
+            same(Recent.latest.place + " " + Recent.latest.pages, "Rows 2", "place of a moved sheet as it is in the file")
+            sheet.remember(1, 0, 13)
+            sheet.changeCell(1, "A1", "1")
+            return true
+        },
+        function() {
+            if (sheet.working)
+                return false
+            same(Recent.latest.place + " " + sheet.recall().y, "Rows 11", "place kept while a sheet not yet saved is in sight")
+            sheet.undo()
+            sheet.undo()
+            sheet.undo()
             sheet.undo()
             return true
         },
