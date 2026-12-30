@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Nemo.DBus 2.0
+import Kirjo 1.0
 import "find.js" as Find
 
 Item {
@@ -80,6 +81,7 @@ Item {
             if (!shows("budget.xlsx")(current))
                 return false
             Find.same(current.path, folder.replace("file://", "") + "budget.xlsx", "path of the second file")
+            Find.named(current, "body").item.moveTo(1, 0, 300)
             return true
         }
     }
@@ -116,7 +118,13 @@ Item {
         share.typedCall("share", [{ type: "a{sv}", value: configuration }], function() { }, function(error) {
             console.error("FAILED: share: " + error)
         })
-        return shows("budget.xlsx")
+        return function(current) {
+            if (!shows("budget.xlsx")(current) || Recent.latest.path !== current.path)
+                return false
+            var place = Find.named(current, "body").item.position()
+            Find.same(place.page + " " + Math.round(place.y), "1 300", "place of a file another app opens again")
+            return true
+        }
     }
 
     function look() {
