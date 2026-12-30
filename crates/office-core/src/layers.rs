@@ -234,6 +234,7 @@ impl<T> Layers<T> {
     pub fn clear(&mut self) {
         self.old.clear();
         self.front = Layer::numbered(self.front.number.wrapping_add(1));
+        self.wrapped_in = 0;
     }
 }
 
