@@ -88,7 +88,23 @@ QtObject {
         same(marksWithin(0, 1e6), finder.count - 1, "other hits")
         same(marksWithin(0, 1), 0, "hits above all")
         same(marksWithin(1, 1e6), 0, "hits on another page")
+        marksMove()
         same(finder.noteTexts().length, 0, "note of a hit in the text")
+    }
+
+    function marksMove() {
+        marksWithin(0, 1e6)
+        var before = marks.places()[0]
+        marks.zoom = 2
+        same(before.y > 0 && marks.places()[0].y === 2 * before.y, true, "mark in a page twice as large")
+        marks.zoom = 1
+        marks.gapHeight = 30
+        same(marks.places()[0].y, before.y + 30, "mark below an open gap")
+        marks.gapAt = before.y + 1
+        same(marks.places()[0].y, before.y, "mark above an open gap")
+        marks.gapHeight = 0
+        marks.color = "#ff0000"
+        same([marks.changes, marks.color].join(), finder.changes + ",#ff0000", "changes and colour of the marks")
     }
 
     function marksWithin(page, height) {
