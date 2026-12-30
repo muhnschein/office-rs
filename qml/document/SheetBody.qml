@@ -537,6 +537,7 @@ Item {
         height: Theme.itemSizeExtraSmall * 0.6
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentX + panes.columnsTaken
         current: body.current.replace(/[0-9]/g, "")
         linesBetween: function(from, to) { return body.revision > 0 ? body.document.columns(body.page, from, to) : [] }
@@ -555,6 +556,7 @@ Item {
         upright: true
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentY + panes.rowsTaken
         cut: motion.cut
         gapSize: motion.size
