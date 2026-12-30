@@ -81,7 +81,7 @@ fn paragraph_cost(paragraph: &Paragraph) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::cost;
+    use super::{cost, shapes_cost, DEEPEST_GROUP};
     use deckcraft_engine::model::chart::{Chart, ChartKept, ChartPart, Series};
     use deckcraft_engine::model::table::{Cell, Row};
     use deckcraft_engine::model::text::TextBody;
@@ -219,5 +219,24 @@ mod tests {
             ..Presentation::default()
         };
         assert!(cost(&deck, &deck) < 1000);
+    }
+
+    #[test]
+    fn groups_nested_without_end_are_left_uncounted() {
+        let nested = |depth: usize| {
+            let innermost = Shape {
+                kind: table(LONG),
+                ..Shape::default()
+            };
+            let shape = (0..depth).fold(innermost, |inside, _| Shape {
+                kind: ShapeKind::Group {
+                    children: vec![inside],
+                    child: Xfrm::default(),
+                },
+                ..Shape::default()
+            });
+            shapes_cost(&[shape], 0)
+        };
+        assert!(nested(DEEPEST_GROUP) > nested(DEEPEST_GROUP + 1) + LONG / 2);
     }
 }

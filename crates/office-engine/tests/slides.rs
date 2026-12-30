@@ -892,17 +892,23 @@ fn every_format_picked_between_letters_shows_in_the_tools() {
     assert_eq!(picked.highlight, "#ffff00");
     desk.step(typed("x"));
     assert_eq!(*desk.look(), picked);
+    desk.format(Format::Color(String::new()));
+    assert_eq!(desk.look().color, picked.color);
 }
 
 #[test]
-fn the_lower_part_of_a_slide_is_drawn_where_it_belongs() {
+fn every_part_of_a_slide_is_drawn_where_it_belongs() {
     let desk = Desk::open("notes.pptx");
-    let dark = |row| {
-        let tile = office_core::tiles::Tile { column: 0, row };
+    for (column, row) in [(0, 0), (1, 0), (0, 1)] {
+        let tile = office_core::tiles::Tile { column, row };
         let drawn = desk.view.paint(1, 2.0, tile).rgba;
-        drawn.chunks_exact(4).filter(|pixel| pixel[0] < 100).count()
-    };
-    assert!(dark(0) > 100 && dark(1) > 100);
+        let pixels = || drawn.chunks_exact(4);
+        assert!(pixels().all(|pixel| pixel[3] == 255), "{column} {row}");
+        assert!(
+            pixels().filter(|pixel| pixel[0] < 100).count() > 100,
+            "{column} {row}"
+        );
+    }
 }
 
 #[test]
