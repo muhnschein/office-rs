@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use craft_odf::{Limits, Package};
+use craft_odf::{Limits, Package, NAMESPACES};
+use craft_xml::{Canonical, Event};
 use std::collections::{BTreeMap, BTreeSet};
 use wordcraft_engine::doc::{Block, Blocks, Document, InlineObject, Paragraph, SectionProps};
 use wordcraft_engine::io::{open_bytes, save_bytes};
@@ -8,13 +9,21 @@ const NAME: &str = "document.odt";
 const OBJECT: char = '\u{FFFC}';
 const PARTS: [&str; 2] = ["content.xml", "styles.xml"];
 const ELEMENTS: [&str; 6] = [
-    "<office:annotation ",
-    "<text:note ",
-    "<text:changed-region ",
-    "<table:table ",
-    "<draw:frame ",
-    "<draw:object ",
+    "office:annotation",
+    "text:note",
+    "text:changed-region",
+    "table:table",
+    "draw:frame",
+    "draw:object",
 ];
+const ENGINE_READS_ANY_SIZE: craft_xml::Limits = craft_xml::Limits {
+    max_input: usize::MAX,
+    max_depth: usize::MAX,
+    max_nodes: usize::MAX,
+    max_elements: usize::MAX,
+    max_attrs: usize::MAX,
+    max_attrs_total: usize::MAX,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Written {
@@ -57,27 +66,53 @@ fn with_kept_markup(document: &Document, original: &[u8]) -> Option<Vec<u8>> {
 
 fn lost_on_reading(original: &[u8]) -> Option<usize> {
     let untouched = with_kept_markup(&open_bytes(NAME, original).ok()?, original)?;
-    let (before, after) = (elements(original)?, elements(&untouched)?);
-    Some(
-        before
-            .iter()
-            .zip(after)
-            .map(|(had, has)| had.saturating_sub(has))
-            .sum(),
-    )
+    let (before, after) = (Markup::of(original)?, Markup::of(&untouched)?);
+    Some(after.missing_from(&before))
 }
 
-fn elements(odt: &[u8]) -> Option<[usize; ELEMENTS.len()]> {
-    let mut package = Package::open(odt, &Limits::default()).ok()?;
-    let mut counts = [0; ELEMENTS.len()];
-    for part in PARTS {
-        let bytes = package.read(part).ok()?.unwrap_or_default();
-        let markup = String::from_utf8_lossy(&bytes);
-        for (count, element) in counts.iter_mut().zip(ELEMENTS) {
-            *count += markup.matches(element).count();
+#[derive(Default)]
+struct Markup {
+    elements: [usize; ELEMENTS.len()],
+    broken_parts: usize,
+}
+
+impl Markup {
+    fn of(odt: &[u8]) -> Option<Markup> {
+        let mut package = Package::open(odt, &Limits::default()).ok()?;
+        let mut markup = Markup::default();
+        for part in PARTS {
+            markup.add(&package.read(part).ok()?.unwrap_or_default());
+        }
+        Some(markup)
+    }
+
+    fn add(&mut self, part: &[u8]) {
+        let names = Canonical::new(NAMESPACES);
+        let options = craft_xml::Options::canonical(&names).with_limits(ENGINE_READS_ANY_SIZE);
+        let utf8 = craft_xml::to_utf8(part);
+        let mut events = options.events(&utf8);
+        loop {
+            match events.next() {
+                Ok(Some(Event::Start { name, .. })) => {
+                    if let Some(at) = ELEMENTS.iter().position(|element| *element == name) {
+                        self.elements[at] += 1;
+                    }
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => return,
+                Err(_) => {
+                    self.broken_parts += 1;
+                    return;
+                }
+            }
         }
     }
-    Some(counts)
+
+    fn missing_from(&self, wanted: &Markup) -> usize {
+        let elements = wanted.elements.iter().zip(self.elements);
+        let missing: usize = elements.map(|(had, has)| had.saturating_sub(has)).sum();
+        missing + wanted.broken_parts
+    }
 }
 
 #[derive(Default)]
@@ -185,6 +220,7 @@ fn is_letter(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use craft_odf::PackageWriter;
     use serde_json::{json, Value};
     use wordcraft_engine::Session;
 
@@ -290,11 +326,50 @@ mod tests {
         assert_eq!(least_missing(None, || None), None);
     }
 
+    fn rewritten(odt: &[u8], from: &str, to: &str) -> Vec<u8> {
+        let content = content(odt);
+        assert!(content.contains(from), "{from}");
+        let mut original = Package::open(odt, &Limits::default()).unwrap();
+        let mut package = PackageWriter::new("application/vnd.oasis.opendocument.text");
+        package.file("content.xml", "text/xml", content.replace(from, to).as_bytes());
+        for part in ["styles.xml", "meta.xml"] {
+            package.file(part, "text/xml", &original.read(part).unwrap().unwrap());
+        }
+        package.finish().unwrap()
+    }
+
     #[test]
-    fn a_comment_the_engine_never_read_is_reported() {
-        let written = save(&open_bytes(NAME, CHANGES).unwrap(), CHANGES).unwrap();
-        assert!(content(CHANGES).contains("Sell it") && !content(&written.bytes).contains("Sell it"));
-        assert_eq!(written.missing, 1);
+    fn a_lost_comment_is_reported_however_its_tag_is_written() {
+        let tag = "<office:annotation loext:resolved=\"false\">";
+        for written_as in [
+            tag,
+            "<office:annotation>",
+            "<office:annotation\nloext:resolved=\"false\">",
+        ] {
+            let original = rewritten(CHANGES, tag, written_as);
+            let written = save(&open_bytes(NAME, &original).unwrap(), &original).unwrap();
+            assert!(!content(&written.bytes).contains("Sell it"), "{written_as}");
+            assert_eq!(written.missing, 1, "{written_as}");
+        }
+    }
+
+    #[test]
+    fn elements_are_counted_by_namespace() {
+        let tag = "<office:annotation loext:resolved=\"false\">";
+        let markup = |odt: &[u8]| Markup::of(odt).unwrap().elements[0];
+        let space = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+        let renamed = rewritten(CHANGES, tag, &format!("<o:annotation xmlns:o=\"{space}\">"));
+        let stranger = rewritten(CHANGES, tag, "<o:annotation xmlns:o=\"urn:other\">");
+        assert_eq!((markup(CHANGES), markup(&renamed), markup(&stranger)), (1, 1, 0));
+    }
+
+    #[test]
+    fn the_rest_of_a_broken_part_is_reported() {
+        let end = "</office:text>";
+        let original = rewritten(NOTES, end, &format!("<text:p>Lost</text:p><!-- {end}"));
+        let whole = save(&open_bytes(NAME, NOTES).unwrap(), NOTES).unwrap();
+        let broken = save(&open_bytes(NAME, &original).unwrap(), &original).unwrap();
+        assert_eq!((whole.missing, broken.missing), (0, 1));
     }
 
     #[test]
