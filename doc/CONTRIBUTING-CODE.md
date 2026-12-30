@@ -22,8 +22,8 @@ What Kirjo is: `PROJECT.md`.
 
 - No `unwrap()`/`expect()`/`panic!` outside tests (clippy denies). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function.
 - `unsafe` only in `office-qt` and `harbour-kirjo`; `realfiles` compiles `office-qt`'s `heap.rs` to count memory as app does.
-- Logic in `office-core`, without Qt: CI runs `cargo-mutants` on its changed lines. New code ≥ 90 % line coverage (Sonar gates 80 %).
-- Reader of file bytes → cargo-fuzz target in same PR. `open`: opens all three kinds, paints first and last page, changes XML parts inside package. `recent`: stored list of recent files. `make fuzz` runs every target 60 s (`FUZZ_SECONDS`); one target longer: `./tools/ci/fuzz.sh SECONDS TARGET`. `tools/ci/fuzz.sh` pins nightly and `cargo-fuzz`; no sanitizer and same checks as app's release build; whole-program linking off (needs over 15 GB with fuzzing hooks). CI (`fuzz.yml`): twice a week 30 min per target; found inputs = artifact `fuzz-reproducers`.
+- Logic in `office-core`, `keep`, without Qt: CI runs `cargo-mutants` on their changed lines (nextest profile `mutants` ends a hanging mutant early). New code ≥ 90 % line coverage (Sonar gates 80 %).
+- Reader of file bytes → cargo-fuzz target in same PR. `open`: opens all three kinds, paints first and last page, changes XML parts inside package. `recent`: stored list of recent files. `save`: feeds `keep` broken packages. `make fuzz` runs every target 60 s (`FUZZ_SECONDS`); one target longer: `./tools/ci/fuzz.sh SECONDS TARGET`. `tools/ci/fuzz.sh` pins nightly and `cargo-fuzz`; no sanitizer and same checks as app's release build; whole-program linking off (needs over 15 GB with fuzzing hooks). CI (`fuzz.yml`): twice a week 30 min per target; found inputs = artifact `fuzz-reproducers`.
 - Real files: `make realfiles` fetches public files named in `tests/realfiles/manifest.tsv` (name, expected result, sha256, source's licence, URL, what it shows; files never in git), opens and paints each in own process like app, with app's fonts (installed package's, else `third_party/fonts`), exits 1 when one differs. `shown` = painted without crash, hole or refusal; says nothing about looks (a sheet's grid alone counts): look at pictures in `target/realfiles/pictures`. `make realfiles-phone` → same tool for phone (`prebuilt/realfiles`; artifact `realfiles-aarch64` of a hand-started CI run): on phone `realfiles all manifest.tsv FILES PICTURES`. New file: pinned-commit URL, no names with contact details, no private letters.
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
 - CodeQL scans shipped code: no `crates/*/tests`, no `third_party`. `rust/access-invalid-pointer` is our copy (`.github/codeql/rust-queries`): silent on `#[derive(QObject)]` signal offsets; its query test runs in same job.
@@ -37,13 +37,14 @@ What Kirjo is: `PROJECT.md`.
 ```
 crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue, recent files
 crates/office-engine         engines behind one interface: open, view, paint, change, save
+crates/keep                  saves an edit into the original file, engine-free
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/harbour-kirjo         binary (exported C main)
 crates/stop                  ends work nobody wants any more; engines call it
 crates/realfiles             opens the real-files set; not shipped
 qml/                         pages/, home/ (start page: large file, grid, selecting), icons/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
-fuzz/                        cargo-fuzz target
+fuzz/                        cargo-fuzz targets
 tests/documents              made-up files the tests open
 tests/realfiles              manifest of real public files
 tests/qml/host               QML tests without Silica (make check)

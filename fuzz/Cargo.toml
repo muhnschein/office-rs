@@ -12,6 +12,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+keep = { path = "../crates/keep" }
 office-core = { path = "../crates/office-core" }
 office-engine = { path = "../crates/office-engine" }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -26,6 +27,13 @@ bench = false
 [[bin]]
 name = "recent"
 path = "fuzz_targets/recent.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save"
+path = "fuzz_targets/save.rs"
 test = false
 doc = false
 bench = false
