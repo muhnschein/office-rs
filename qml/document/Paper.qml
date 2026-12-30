@@ -10,6 +10,7 @@ Item {
     property real zoom
     property bool zooming
     property bool wide
+    property real leastHeight
     property real viewX
     property real viewY
     property bool resting
@@ -22,7 +23,8 @@ Item {
     property alias filled: view.filled
     readonly property bool open: revision > 0
     readonly property real fullWidth: document && revision > 0 ? Math.ceil(document.pageWidth(page) * zoom) : 0
-    readonly property real fullHeight: document && revision > 0 ? Math.ceil(document.pageHeight(page) * zoom) : 0
+    readonly property real fullHeight: document && revision > 0
+                                       ? Math.max(leastHeight, Math.ceil(document.pageHeight(page) * zoom)) : 0
 
     signal whole(int revision)
 

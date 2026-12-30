@@ -53,8 +53,14 @@ ApplicationWindow {
         { until: answered, check: emptyLineTakesCaret },
         { until: answered, check: keyboardSwipedAway },
         { until: gapOpen, check: readingAgain },
-        { until: farDown, check: caretStaysInSight }
+        { until: farDown, check: caretStaysInSight },
+        { until: answered, check: caretInTheLastLine },
+        { until: gapOpen, check: scrolledToTheEnd }
     ]
+
+    function brightness(name) {
+        return Find.named(Find.named(body, name), "name").opacity
+    }
 
     function answered() {
         return file.lastStep > stepBefore && !file.moving && !motion.moving
@@ -84,6 +90,13 @@ ApplicationWindow {
     function holdWord() {
         send(function() {
             body.hold(40 * body.zoom, motion.toView(40 * body.zoom))
+            body.letGo()
+        })
+    }
+
+    function holdLowerWord() {
+        send(function() {
+            body.hold(40 * body.zoom, 440 * body.zoom)
             body.letGo()
         })
     }
@@ -154,6 +167,7 @@ ApplicationWindow {
         Find.same(keys.x, file.caret.x * body.zoom, "caret's place across")
         Find.same(keys.y, file.caret.y * body.zoom, "caret's place down")
         Find.same(Find.named(body, "strip").shown, true, "undo strip while writing")
+        Find.same(brightness("undo"), Theme.opacityLow, "brightness of undo before any change")
         Find.same(motion.open, false, "gap after a tap")
         keys.typed()
         Find.same(handle.wanted, false, "caret handle while typing")
@@ -308,6 +322,7 @@ ApplicationWindow {
     function cutIsUndone() {
         Find.same(file.canRedo, true, "redo after an undo")
         Find.same(Find.named(body, "redo").enabled, true, "redo button after an undo")
+        Find.same(brightness("redo"), 1, "brightness of redo after an undo")
         send(function() { body.tap(40 * body.zoom, motion.toView(40 * body.zoom)) })
         holdWord()
     }
@@ -429,10 +444,7 @@ ApplicationWindow {
         Find.named(body, "keys").focus = false
         Find.same(body.writing, false, "writing after the keyboard was swiped away")
         Find.same(Find.named(body, "strip").shown, true, "undo strip while there is something to undo")
-        send(function() {
-            body.hold(40 * body.zoom, 440 * body.zoom)
-            body.letGo()
-        })
+        holdLowerWord()
     }
 
     function readingAgain() {
@@ -454,6 +466,27 @@ ApplicationWindow {
         page.height = 300
         y = keys.mapToItem(flick, 0, 0).y
         Find.same(y >= 0 && y + keys.height <= flick.height, true, "caret's line in sight once the page got shorter")
+        tapBelowTheText()
+    }
+
+    function tapBelowTheText() {
+        var end = file.pageHeight(0) * body.zoom
+        page.height = 2 * end
+        var flick = Find.named(body, "flick")
+        Find.same(flick.contentHeight, flick.height, "paper as high as the page below a short text")
+        Find.same(Find.named(body, "touch").height, flick.height, "place to tap below a short text")
+        send(function() { body.tap(40 * body.zoom, flick.height - 5) })
+    }
+
+    function caretInTheLastLine() {
+        Find.same(file.caret.y > file.pageHeight(0) * 0.9, true, "caret in the last line after a tap below the text")
+        holdLowerWord()
+    }
+
+    function scrolledToTheEnd() {
+        var flick = Find.named(body, "flick")
+        body.scrollTo(2 * flick.contentHeight)
+        Find.same(flick.contentY, motion.size, "end of a short text with the tools open")
     }
 
     function draw() {

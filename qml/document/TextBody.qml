@@ -232,7 +232,7 @@ Item {
     }
 
     function scrollTo(y) {
-        var end = Math.ceil(document.pageHeight(0) * zoom) + motion.reserved - flick.height
+        var end = Math.max(flick.height, Math.ceil(document.pageHeight(0) * zoom)) + motion.reserved - flick.height
         flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
     }
 
@@ -313,6 +313,7 @@ Item {
             zoom: body.zoom
             zooming: body.stretching
             wide: true
+            leastHeight: flick.height
             viewX: flick.contentX
             viewY: flick.contentY
             gapAt: motion.at
