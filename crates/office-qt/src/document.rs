@@ -295,6 +295,10 @@ fn lines(lines: Vec<Line>) -> QVariantList {
     lines.into_iter().map(line).collect()
 }
 
+fn spot((x, y): (f64, f64)) -> QVariantMap {
+    QVariantMap::from([("x", QVariant::from(x)), ("y", y.into())])
+}
+
 fn found(place: Place) -> QVariantMap {
     let areas: QVariantList = place
         .areas
@@ -314,6 +318,7 @@ fn found(place: Place) -> QVariantMap {
         ("input", QString::from(place.input).into()),
         ("areas", areas.into()),
         ("turned", place.turned.into()),
+        ("reached", spot(place.reached).into()),
     ])
 }
 

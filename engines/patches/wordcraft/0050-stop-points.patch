@@ -79,17 +79,17 @@ index c71f19c..1539250 100644
          sc.scan(&mut bk, pl);
          if sc.skip {
 diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
-index de710e9..0183bb4 100644
+index bf387cc..d9d9c34 100644
 --- a/crates/layout/src/para/paragraph.rs
 +++ b/crates/layout/src/para/paragraph.rs
-@@ -750,6 +750,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
+@@ -777,6 +777,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
  
  /// Lay out one paragraph against `db`.
  pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts::FontDb) -> ParaLayout {
 +    stop::point();
      let doc = env.doc;
-     let rp = paragraph_props(p, env);
-     let res = Resolver { doc, style: p.props.style.as_deref(), table: env.table.map(|t| &t.chr) };
+     let mut rp = paragraph_props(p, env);
+     rp.drop_cap_margin &= !env.narrow;
 diff --git a/crates/render/Cargo.toml b/crates/render/Cargo.toml
 index f0c29fd..936e97c 100644
 --- a/crates/render/Cargo.toml
