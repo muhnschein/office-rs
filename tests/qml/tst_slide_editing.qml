@@ -58,6 +58,9 @@ ApplicationWindow {
         { until: typing, check: titleIsTyped },
         { until: typing, check: bodyIsTapped },
         { until: gapOpen, check: keyboardSwipedAway },
+        { until: typing, check: tapBesideTheCaret },
+        { until: typing, check: toolsByTheCaretHandle },
+        { until: gapOpen, check: openMore },
         { until: moreShown, check: moreWithText },
         { until: placesShown, check: pickLastPlace },
         { until: gapAgain, check: slideMoved },
@@ -421,6 +424,27 @@ ApplicationWindow {
     function keyboardSwipedAway() {
         gapUnder(2, "after the keyboard was swiped away")
         Find.same(named("caret").visible, true, "caret while the tools are open")
+        named("caretHandle").wanted = false
+        Find.same(named("caretHandle").visible, true, "caret handle while the tools are open")
+        clickCaretHandle(named("caretHandle").width / 2, Theme.paddingLarge)
+    }
+
+    function clickCaretHandle(px, py) {
+        named("caretHandle").click(px, py)
+    }
+
+    function tapBesideTheCaret() {
+        Find.same(motion.open, false, "tools shut by a tap on the caret handle")
+        send(function() { clickCaretHandle(named("caretHandle").width - 1, 1) })
+        Find.same(file.moving, true, "tap beside the caret handle goes to the text")
+    }
+
+    function toolsByTheCaretHandle() {
+        clickCaretHandle(named("caretHandle").width / 2, Theme.paddingLarge)
+        Find.same(body.writing, false, "typing after a tap on the caret handle")
+    }
+
+    function openMore() {
         press("more")
     }
 

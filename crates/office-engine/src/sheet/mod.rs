@@ -286,6 +286,7 @@ impl BookView {
             let here: Vec<&RangeRef> = near.iter().filter(across).collect();
             for column in columns_with_ink(page, sheet, row, range) {
                 let at = CellRef::new(row, column);
+                stop::point();
                 if !here.iter().any(|merge| merge.contains(at)) {
                     cells.push(cell(RangeRef::new(at, at), false));
                 }
@@ -296,6 +297,7 @@ impl BookView {
             cell.paint_ground(ink);
         }
         for cell in &cells {
+            stop::point();
             let value = sheet.value(cell.at);
             if !value.is_empty() {
                 let room = || room_beside(page, sheet, &near, cell.at);

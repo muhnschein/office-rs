@@ -12,7 +12,7 @@ if [ "${1:-}" != --in-sdk ]; then
     trap 'rm -rf "$work" 2>/dev/null || sudo rm -rf "$work"' EXIT
     git clone -q https://github.com/sailfishos/sdk-harbour-rpmvalidator.git "$work/.validator"
     git -C "$work/.validator" checkout -q "$VALIDATOR_COMMIT"
-    (cd "$root" && cp -r --parents "RPMS/$newest" qml tests/qml tests/documents tools/ci doc/harbour-warnings.md "$work/")
+    (cd "$root" && cp -r --parents "RPMS/$newest" qml tests/qml tests/documents third_party/fonts tools/ci doc/harbour-warnings.md "$work/")
     chmod -R a+rwX "$work"
     set --
     for arg in ${DOCKER_ARGS:-}; do set -- "$@" "$arg"; done
@@ -64,11 +64,15 @@ for needed in $(readelf -d "$bin" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'
 done
 grep -q 'GNU LESSER GENERAL PUBLIC LICENSE' "$work/usr/share/$name/LICENSE" || fail "LGPL text not shipped"
 licenses=$work/usr/share/$name/licenses
-for crate in qmetaobject qttypes; do
-    grep -q "^== $crate " "$licenses/crates.txt" || fail "no notice for $crate shipped"
+for part in qmetaobject qttypes Caladea Carlito; do
+    grep -q "^== $part " "$licenses/crates.txt" || fail "no notice for $part shipped"
 done
 grep -q 'Copyright (C) 2018 Olivier Goffart' "$licenses/crates.txt" || fail "Qt binding's copyright line not shipped"
-grep -q 'The Rust Project Developers' "$licenses/rust-library.html" || fail "Rust library's notices not shipped"
+grep -q 'The Rust Standard Library is dual-licensed' "$licenses/crates.txt" || fail "Rust library's notices not shipped"
+fonts=$work/usr/share/$name/fonts
+for file in third_party/fonts/*/*; do
+    cmp "$file" "$fonts/${file#third_party/fonts/}" || fail "$file not shipped as it is"
+done
 size=$(stat -c %s "$bin")
 echo "  binary $size bytes"
 [ "$size" -le 73400320 ] || fail "binary is $size bytes, over the 70 MB budget"

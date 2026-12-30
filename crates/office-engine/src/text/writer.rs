@@ -248,7 +248,7 @@ fn apply(session: &mut Session, format: &Format) -> Result<(), Refusal> {
         Format::Bullets => ("para.bullets", json!({"off": look.bullets})),
         Format::Color(color) if color.is_empty() => ("format.color", json!({"color": "auto"})),
         Format::Color(color) => ("format.color", json!({"color": color})),
-        Format::Style(style) => ("para.style", json!({"style": style})),
+        Format::Style(style) => return apply_style(session, style),
         Format::Size(size) => ("format.size", json!({"size": size})),
         Format::Font(font) => ("format.font", json!({"name": font})),
         Format::Align(align) => ("para.align", json!({"value": align_name(*align)})),
@@ -259,6 +259,23 @@ fn apply(session: &mut Session, format: &Format) -> Result<(), Refusal> {
         Format::Row(Row::Delete) => ("table.deleteRow", json!({})),
     };
     run(session, command, params)
+}
+
+fn apply_style(session: &mut Session, style: &str) -> Result<(), Refusal> {
+    let own = session.sel.clone();
+    let (start, end) = own.ordered();
+    let steps = session.undo_mark();
+    if start.story == end.story && start.path == end.path {
+        session.set_selection(Selection::caret(start));
+    }
+    let outcome = run(session, "para.style", json!({"style": style}));
+    if session.undo_mark() != steps {
+        session.undo();
+        session.set_selection(own.clone());
+        session.redo();
+    }
+    session.set_selection(own);
+    outcome
 }
 
 fn align_name(align: Align) -> &'static str {

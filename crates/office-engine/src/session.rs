@@ -426,6 +426,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
+        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
+        let mut session = Session::from_bytes("budget.xlsx", bytes, Limits::for_memory(0)).unwrap();
+        let mut points = |cell: &str| {
+            let change = Change::Cell {
+                page: 1,
+                cell: cell.to_owned(),
+                input: "7".to_owned(),
+            };
+            stop::testing::points(|| session.step(1, &change).unwrap())
+        };
+        assert_eq!(points("H40"), 0);
+        assert!(points("A2") > 0);
+    }
+
+    #[test]
     fn only_the_last_copy_is_kept_and_without_exports() {
         let bytes = include_bytes!("../../../tests/documents/letter.docx");
         let Ok(Open::Text(mut session)) = Open::from_bytes("letter.docx", bytes) else {

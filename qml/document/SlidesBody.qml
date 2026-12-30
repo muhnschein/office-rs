@@ -170,6 +170,14 @@ Item {
         type()
     }
 
+    function toggleTools() {
+        if (writing)
+            rest()
+        else
+            type()
+        refold()
+    }
+
     function rest() {
         if (!writing)
             return
@@ -511,6 +519,10 @@ Item {
                     document: body.document.number
                     active: body.inText
                     onTyped: caretHandle.wanted = false
+                    onActiveFocusChanged: {
+                        if (activeFocus && body.visible)
+                            Qt.inputMethod.show()
+                    }
 
                     Rectangle {
                         objectName: "caret"
@@ -526,7 +538,7 @@ Item {
 
                     objectName: "caretHandle"
                     ringed: true
-                    visible: held || wanted && body.writing && body.inText && !body.selecting
+                    visible: held || body.inText && !body.selecting && (wanted || !body.writing)
                     space: sheet
                     motion: sheet
                     zoom: body.zoom
@@ -535,6 +547,8 @@ Item {
                         Qt.inputMethod.commit()
                         body.document.grab(true)
                     }
+                    onTapped: body.toggleTools()
+                    onMissed: body.tap(px, body.held * body.step + py)
                     onMovedTo: body.drag(px, py)
                 }
                 Handle {
