@@ -25,6 +25,7 @@ const SINGLE: &[&str] = &[
     "authors",
     "sharedStrings",
 ];
+const TOLD_AGAIN: &[&str] = &["HeadingPairs", "TitlesOfParts", "HLinks"];
 const RELS_ROOT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
     <Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>";
 
@@ -327,7 +328,13 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     fn from([o, b, n]: [&'p Package<'a>; 3], from: Between) -> Parts<'p, 'a> {
-        let mut parts = Parts {
+        let mut parts = Parts::unpaired([o, b, n], from);
+        parts.pair_all();
+        parts
+    }
+
+    fn unpaired([o, b, n]: [&'p Package<'a>; 3], from: Between) -> Parts<'p, 'a> {
+        Parts {
             o,
             b,
             n,
@@ -341,9 +348,7 @@ impl<'p, 'a> Parts<'p, 'a> {
             changes: Changes::default(),
             rough: false,
             unread: Vec::new(),
-        };
-        parts.pair_all();
-        parts
+        }
     }
 
     fn pair_all(&mut self) {
@@ -600,8 +605,8 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     pub fn finish(mut self) -> Result<Vec<u8>, Error> {
-        self.current("")
-            .retain(|r| !r.kind.contains("/digital-signature/"));
+        self.current("").retain(|r| !is_outdated(r));
+        self.forget_titles()?;
         for (part, rels) in std::mem::take(&mut self.rels) {
             if *self.o.rels(&part) != rels {
                 let name = rels_name(&part);
@@ -618,6 +623,25 @@ impl<'p, 'a> Parts<'p, 'a> {
             self.changes.gone.insert(part.clone());
         }
         self.o.rewrite(self.changes)
+    }
+
+    fn forget_titles(&mut self) -> Result<(), Error> {
+        let properties = self.current("").iter().find(|r| r.is("extended-properties"));
+        let Some(part) = properties.and_then(|r| r.part.clone()) else {
+            return Ok(());
+        };
+        let tree = match self.changes.parts.get(&part) {
+            Some(new) => Tree::parse(new.clone()),
+            None => self.o.tree(&part),
+        };
+        let Ok(tree) = tree else { return Ok(()) };
+        let old = tree.kids(ROOT).filter(|k| TOLD_AGAIN.contains(&tree.local(*k)));
+        let edits: Vec<_> = old.map(|k| (tree.whole(k), String::new())).collect();
+        if !edits.is_empty() {
+            let new = splice(tree.src(), edits)?.into_bytes();
+            self.changes.parts.insert(part, new);
+        }
+        Ok(())
     }
 
     fn written_rels(&self, part: &str, rels: &[Rel]) -> Result<Vec<u8>, Error> {
@@ -671,6 +695,14 @@ impl<'p, 'a> Parts<'p, 'a> {
         }
         seen
     }
+}
+
+fn is_outdated(rel: &Rel) -> bool {
+    rel.is("thumbnail") || rel.kind.contains("/digital-signature/")
+}
+
+pub fn up_to_date(edited: &Package) -> Result<Vec<u8>, Error> {
+    Parts::unpaired([edited; 3], Between::Session).finish()
 }
 
 #[cfg(test)]
