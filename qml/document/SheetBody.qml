@@ -363,6 +363,14 @@ Item {
         return typing && pointedCell !== "" && here ? areaOf(here.name, revision) : undefined
     }
 
+    function insetIn(area) {
+        return area ? Math.min(Theme.paddingMedium, area.width * zoom / 2) : 0
+    }
+
+    function heldText(first, last, revision) {
+        return first !== "" && revision > 0 && document.block(page, first, first).last === last ? inputOf(first) : ""
+    }
+
     function grab(end) {
         var first = block.first
         var last = block.last
@@ -549,7 +557,7 @@ Item {
         y: body.mode === "" ? header.topMargin + (header.titleHeight - height) / 2 : (bar.height - height) / 2
         visible: shown && body.headRoom > 0
         document: body.document
-        writing: body.mode !== ""
+        writing: body.mode !== "" && !body.fixed
         blocked: body.blocked
         pending: body.pending
         ready: body.commit
@@ -750,7 +758,7 @@ Item {
                 height: motion.size
                 visible: height > 0
                 place: body.fixed ? tools.place : ""
-                content: body.fixed && tools.first !== "" && tools.first === tools.last ? body.inputOf(tools.first) : ""
+                content: body.fixed ? body.heldText(tools.first, tools.last, body.revision) : ""
                 onFullHeightChanged: motion.fullSize = fullHeight
                 Component.onCompleted: motion.fullSize = fullHeight
 
@@ -801,6 +809,7 @@ Item {
                 space: space
                 motion: motion
                 zoom: body.zoom
+                inset: body.insetIn(area)
                 area: body.block.area
                 onTaken: body.grab(false)
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
@@ -813,6 +822,7 @@ Item {
                 space: space
                 motion: motion
                 zoom: body.zoom
+                inset: body.insetIn(body.block.area)
                 area: body.corner(body.block.area)
                 onTaken: body.grab(true)
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
@@ -825,6 +835,7 @@ Item {
                 space: space
                 motion: motion
                 zoom: body.zoom
+                inset: body.insetIn(body.pointedArea(body.references, body.revision))
                 area: body.corner(body.pointedArea(body.references, body.revision))
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }

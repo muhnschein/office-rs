@@ -32,7 +32,7 @@ Item {
         typing, pointing, asking, answered, mistakes, nextCell, lastCell, columnInSight, selecting, tallSelection,
         dragging, pulling, colouring, making, widening, narrowed, refused, inserting, busy, undoing, leaving,
         copying, cutting, pasting, sorting, deletingRows, summing, summed, stretching, scrolling,
-        letGo, widenPointed, sortedColumn, listed, narrower, besideThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept,
+        letGo, stretchingUp, widenPointed, sortedColumn, listed, narrower, besideThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept,
         tallRow, tallRowShown, pinching, toolsBack, working, workDone, otherSheet, rowsSheet, locked
     ]
     readonly property var page: loader.item
@@ -590,7 +590,12 @@ Item {
     }
 
     function moveTo(handle, px, py) {
-        finger.mouseMove(Find.named(body, "touch"), px, py + handle.height / 2 + Theme.paddingMedium, -1, Qt.LeftButton)
+        finger.mouseMove(Find.named(body, "touch"), px + handle.grabX, py + handle.height / 2 + Theme.paddingMedium, -1, Qt.LeftButton)
+    }
+
+    function moveStraight(handle, x, name) {
+        var beside = (handle.above ? -1 : 1) * (handle.height / 2 + Theme.paddingMedium)
+        finger.mouseMove(Find.named(body, "touch"), x, middle(name).y + beside, -1, Qt.LeftButton)
     }
 
     function lift(handle) {
@@ -605,12 +610,16 @@ Item {
         hold("B3")
         motion.arrive()
         var handle = Find.named(body, "endHandle")
+        var middleOf = handle.x + handle.width / 2
         press(handle)
         Find.same(motion.open, true, "gap under a finger that rests on a handle")
         pullOff(handle)
         Find.same(motion.open, false, "gap while a handle is dragged")
         Find.same(page.backNavigation, false, "way back while a handle is held")
         motion.arrive()
+        moveStraight(handle, middleOf, "B5")
+        Find.same(body.block.name, "B3:B5", "cells after dragging a handle straight down")
+        near(body.insetIn({ width: 4 }), 2 * body.zoom, "place in a narrow column that a handle points at")
         var to = middle("C4")
         moveTo(handle, to.x, to.y)
         Find.same(body.block.name, "B3:C4", "cells under the held handle")
@@ -641,6 +650,21 @@ Item {
         Find.named(body, "grid").contentY = 0
     }
 
+    function stretchingUp() {
+        hold("B5")
+        motion.arrive()
+        var handle = Find.named(body, "startHandle")
+        var middleOf = handle.x + handle.width / 2
+        press(handle)
+        pullOff(handle)
+        motion.arrive()
+        moveStraight(handle, middleOf - 5, "B4")
+        Find.same(body.block.name, "B4:B5", "cells after dragging the upper handle up, a little aslant")
+        lift(handle)
+        body.drop()
+        motion.reset()
+    }
+
     function widenPointed() {
         tap("H9")
         motion.arrive()
@@ -648,8 +672,11 @@ Item {
         field.put("=", 1)
         tap("B3")
         var handle = Find.named(body, "pointHandle")
+        var middleOf = handle.x + handle.width / 2
         press(handle)
         pullOff(handle)
+        moveStraight(handle, middleOf, "B4")
+        Find.same(field.text, "=B3:B4", "cells after dragging the handle of a formula straight down")
         var to = middle("C5")
         moveTo(handle, to.x, to.y)
         Find.same(field.text, "=B3:C5", "cells under the handle in a formula")

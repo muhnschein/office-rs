@@ -11,9 +11,9 @@ Item {
     property bool reachedEnd
     property var pageStack: ({ panelSize: 0 })
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var files: ["budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx"]
-    readonly property var checks: [checkBudget, checkTalk, checkLocked, checkHidden, checkValues, checkOld, checkDamaged]
-    property var waiting: [0, 1, 2, 3, 4, 5, 6]
+    readonly property var files: ["budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx", "budget.xls"]
+    readonly property var checks: [checkBudget, checkTalk, checkLocked, checkHidden, checkValues, checkOld, checkDamaged, checkMerged]
+    property var waiting: [0, 1, 2, 3, 4, 5, 6, 7]
 
     function comesBack(body, page, x, y, what) {
         body.moveTo(page, x, y)
@@ -521,6 +521,13 @@ Item {
         Find.same(body.mode, "", "second tap on the same cell")
         body.hold(10, 10)
         Find.same(Find.named(body, "tools").fixed + " " + !!Find.named(body, "copy"), "true true", "tools in a sheet that can't be changed")
+    }
+
+    function checkMerged(page, body) {
+        tapCell(body, "A1")
+        Find.same(Find.named(body, "gapPlace").text + ": " + Find.named(body, "gapContent").text, "A1 to D1: " + body.document.place(0, 5, 5, 5, 5).input, "what a merged cell that can't be changed holds")
+        Find.same(Find.named(body, "gapContent").text !== "", true, "text of a merged cell")
+        Find.same(Find.named(body, "strip").shown, false, "undo in a sheet that can't be changed")
     }
 
     function checkOld(page, body) {
