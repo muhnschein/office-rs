@@ -461,7 +461,7 @@ Item {
         zoom: body.zoom
         leastZoom: pinch.least
         view: grid.contentY
-        gapAt: motion.at
+        cut: motion.cut
         gapSize: motion.size
         current: body.current.replace(/[A-Z]/g, "")
         linesBetween: function(from, to) { return body.revision > 0 ? body.document.rows(body.page, from, to) : [] }

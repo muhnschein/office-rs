@@ -9,7 +9,7 @@ Item {
     property real zoom
     property real leastZoom
     property real view
-    property real gapAt: Infinity
+    property real cut: Infinity
     property real gapSize
     property string current
     property var linesBetween
@@ -18,6 +18,7 @@ Item {
     readonly property real longest: Math.max(length, Screen.width, Screen.height)
     readonly property bool filling: filled < chunks.count
     property int filled
+    readonly property real gapAt: cut * zoom
     readonly property real length: upright ? height : width
     readonly property real paperView: view < gapAt ? view : Math.max(gapAt, view - gapSize)
     readonly property int first: chunkAt(paperView - Theme.fontSizeExtraSmall)
@@ -53,7 +54,8 @@ Item {
                 id: slot
 
                 readonly property int number: names.first + ((index - names.first) % chunks.count + chunks.count) % chunks.count
-                readonly property bool ready: (index < names.filled || number <= names.last) && names.zoom > 0 && !!names.linesBetween
+                readonly property bool near: number >= names.first && number <= names.last
+                readonly property bool ready: (index < names.filled || near) && names.zoom > 0 && !!names.linesBetween
                 readonly property int made: labels.count
                 readonly property var lines: ready ? names.linesOf(number) : []
 
@@ -73,13 +75,13 @@ Item {
                     Text {
                         readonly property var line: slot.lines[index]
                         readonly property real middle: line ? line.start + line.size / 2 : 0
-                        readonly property real below: names.gapSize > 0 && middle * names.zoom >= names.gapAt ? names.gapSize : 0
-                        readonly property real place: middle * names.zoom + below
+                        readonly property real below: middle >= names.cut ? names.gapSize : 0
+                        readonly property real place: visible ? middle * names.zoom + below : 0
 
-                        visible: !!line
+                        visible: !!line && slot.near
                         x: names.upright ? (names.width - width) / 2 : place - width / 2
                         y: names.upright ? place - height / 2 : (names.height - height) / 2
-                        scale: names.textScale
+                        scale: visible ? names.textScale : 1
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeExtraSmall
                         color: text === names.current ? Theme.highlightColor : Theme.secondaryColor
