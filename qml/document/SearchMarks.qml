@@ -19,7 +19,7 @@ Item {
     HitMarks {
         objectName: "otherHits"
         visible: marks.found
-        finder: marks.finder.number
+        finder: marks.found ? marks.finder.number : 0
         changes: marks.finder.changes
         page: marks.page
         within: marks.within

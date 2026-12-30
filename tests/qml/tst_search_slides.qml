@@ -59,7 +59,7 @@ GuideWindow {
 
     function onSlide() {
         Find.same([bar.count, named("searchWhere").text, hitInSight()].join(), "1 of 3,Slide 2,true", "hit on a slide")
-        Find.same(named("searchWhere").parent.columns, 1, "lines side by side in a narrow bar")
+        Find.same(named("searchWhere").parent.columns, 1, "count and place in a narrow bar")
         bar.width = 3 * page.width
         Find.same([named("searchWhere").text, named("searchWhere").parent.columns].join(), " \u00b7 Slide 2,2", "place in a wide bar")
         bar.width = page.width
@@ -116,7 +116,7 @@ GuideWindow {
     function openNotesAgain() {
         named("search").clicked()
         Find.same([field.text, finder.active].join(), "larch,false", "word kept for the next search")
-        bar.look()
+        bar.typingChanged()
     }
 
     function findNothing() {
@@ -146,7 +146,7 @@ GuideWindow {
         Find.same(Find.named(body, "gap").visible, true, "tools for the held slide")
         named("search").clicked()
         Find.same(bar.visible, true, "search asked for while a slide is held")
-        bar.look()
+        bar.typingChanged()
     }
 
     function letGo() {

@@ -230,7 +230,7 @@ Item {
                     id: status
 
                     readonly property string place: bar.open ? bar.where() : ""
-                    readonly property bool inOneLine: counted.implicitWidth + joined.width <= words.width
+                    readonly property bool inOneLine: counted.implicitWidth + joined.advanceWidth <= words.width
 
                     columns: inOneLine ? 2 : 1
 

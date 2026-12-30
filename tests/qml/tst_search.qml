@@ -75,6 +75,7 @@ GuideWindow {
     }
 
     function manyHits() {
+        Find.same(Find.named(body, "otherHits").visible, true, "light marks shown")
         Find.same(Find.named(body, "otherHits").places().length > 0, true, "light marks")
         field.text = "crossbeams"
     }
@@ -183,6 +184,7 @@ GuideWindow {
         flick.contentY = 0
         bar.close()
         Find.same([bar.visible, finder.active, finder.count].join(), "false,false,0", "search once closed")
+        Find.same(Find.named(body, "otherHits").finder, 0, "work left for the light marks")
         Find.same(flick.contentY, 0, "place of the text after closing the search")
         body.hold((area.x + area.width / 2) * body.zoom, (area.y + area.height / 2) * body.zoom)
     }
@@ -223,7 +225,7 @@ GuideWindow {
         named("search").clicked()
         Find.same([body.writing, field.text, finder.active].join(), "false,larch,false", "search asked for while writing")
         field.focus = false
-        named("searchBar").look()
+        bar.typingChanged()
     }
 
     function writeAgain() {
