@@ -26,8 +26,8 @@ Item {
     readonly property real paperView: view < gapAt ? view : Math.max(gapAt, view - gapSize)
     readonly property int first: Math.max(0, Math.floor(from / chunk))
     readonly property int last: Math.max(0, Math.floor(to / chunk))
-    readonly property var wide: upright || !linesBetween ? null : wideLine((from + to) / 2)
-    readonly property string wideName: wide ? wide.name : ""
+    property string leftWide
+    property string rightWide
     readonly property real textScale: Math.min(1, zoom * 14 / Theme.fontSizeExtraSmall)
 
     function settle() {
@@ -38,7 +38,7 @@ Item {
     }
 
     function wideLine(place) {
-        var line = linesBetween(place, place)[0]
+        var line = linesBetween && zoom > 0 ? linesBetween(place, place)[0] : null
         return line && line.size * 2 > to - from ? line : null
     }
 
@@ -96,7 +96,7 @@ Item {
                         readonly property real below: middle >= names.cut ? names.gapSize : 0
                         readonly property real place: visible ? middle * names.zoom + below : 0
 
-                        visible: !!line && slot.near && line.name !== names.wideName
+                        visible: !!line && slot.near && line.name !== names.leftWide && line.name !== names.rightWide
                         x: names.upright ? (names.width - width) / 2 : place - width / 2
                         y: names.upright ? place - height / 2 : (names.height - height) / 2
                         scale: visible ? names.textScale : 1
@@ -109,20 +109,32 @@ Item {
             }
         }
     }
-    Text {
-        readonly property real middle: names.wide ? names.wide.start + names.wide.size / 2 : 0
-        readonly property real start: names.wide ? names.wide.start * names.zoom - names.view : 0
-        readonly property real end: names.wide ? start + names.wide.size * names.zoom : 0
-        readonly property real inSight: Math.max(0, Math.min(names.width - width, (start + end - width) / 2))
+    Repeater {
+        model: names.upright ? 0 : 2
 
-        visible: !!names.wide
-        x: Math.max(start, Math.min(end - width, inSight))
-        y: (names.height - height) / 2
-        scale: names.textScale
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSizeExtraSmall
-        color: text === names.current ? Theme.highlightColor : Theme.secondaryColor
-        text: names.wideName
+        Text {
+            readonly property real edge: Theme.fontSizeExtraSmall / names.zoom
+            readonly property var wide: names.wideLine(index === 0 ? names.from + edge : names.to - edge)
+            readonly property real middle: wide ? wide.start + wide.size / 2 : 0
+            readonly property real start: wide ? wide.start * names.zoom - names.view : 0
+            readonly property real end: wide ? start + wide.size * names.zoom : 0
+            readonly property real inSight: Math.max(0, Math.min(names.width - width, (start + end - width) / 2))
+
+            visible: !!wide && (index === 0 || text !== names.leftWide)
+            x: Math.max(start, Math.min(end - width, inSight))
+            y: (names.height - height) / 2
+            scale: names.textScale
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeExtraSmall
+            color: text === names.current ? Theme.highlightColor : Theme.secondaryColor
+            text: wide ? wide.name : ""
+            onTextChanged: {
+                if (index === 0)
+                    names.leftWide = text
+                else
+                    names.rightWide = text
+            }
+        }
     }
     Timer {
         interval: 30
