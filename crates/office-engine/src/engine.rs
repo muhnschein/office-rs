@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
+use stop::Wanted;
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -24,6 +25,17 @@ pub enum Job {
     Save,
 }
 
+impl Job {
+    fn must_finish(&self) -> bool {
+        matches!(self, Job::Save)
+    }
+}
+
+struct Order {
+    job: Job,
+    owed: Option<Wanted>,
+}
+
 pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
@@ -32,16 +44,20 @@ pub enum News {
 }
 
 pub struct Engine {
-    jobs: Sender<Job>,
+    orders: Sender<Order>,
+    open: Wanted,
 }
 
 impl Engine {
     pub fn open(request: Request, tell: impl Fn(News) + Send + 'static) -> std::io::Result<Engine> {
-        let (jobs, waiting) = channel();
+        let (orders, waiting) = channel();
+        let open = Wanted::default();
+        let watch = open.watch();
         let work = move || {
             (request.on_start)();
-            let outcome = catch_unwind(AssertUnwindSafe(|| work(&request, &waiting, &tell)));
-            if let Err(failure) = outcome.unwrap_or(Err(Failure::Damaged)) {
+            let work = || watch.run(|| work(&request, &waiting, &tell));
+            let outcome = catch_unwind(AssertUnwindSafe(work)).unwrap_or(Some(Err(Failure::Damaged)));
+            if let Some(Err(failure)) = outcome {
                 tell(News::Failed(failure));
             }
         };
@@ -49,31 +65,34 @@ impl Engine {
             .name("document".to_owned())
             .stack_size(STACK_BYTES)
             .spawn(work)?;
-        Ok(Engine { jobs })
+        Ok(Engine { orders, open })
     }
 
     pub fn send(&self, job: Job) -> bool {
-        self.jobs.send(job).is_ok()
+        let owed = job.must_finish().then(|| self.open.clone());
+        self.orders.send(Order { job, owed }).is_ok()
     }
 }
 
-fn work(request: &Request, waiting: &Receiver<Job>, tell: &impl Fn(News)) -> Result<(), Failure> {
+fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> Result<(), Failure> {
     let mut session = Session::open(&request.path, request.limits)?;
     session.set_width(request.width);
     tell(News::Shown(Arc::new(session.view()?)));
-    while let Ok(job) = waiting.recv() {
-        let jobs = newest_width_only(std::iter::once(job).chain(waiting.try_iter()).collect());
-        if run_all(&mut session, jobs, tell) {
+    while let Ok(order) = waiting.recv() {
+        let orders = newest_width_only(std::iter::once(order).chain(waiting.try_iter()).collect());
+        if run_all(&mut session, orders, tell) {
             tell(News::Shown(Arc::new(session.view()?)));
         }
     }
     Ok(())
 }
 
-fn run_all(session: &mut Session, jobs: Vec<Job>, tell: &impl Fn(News)) -> bool {
+fn run_all(session: &mut Session, orders: Vec<Order>, tell: &impl Fn(News)) -> bool {
     let mut stale = false;
-    for job in jobs {
+    for Order { job, owed } in orders {
         stale |= run(session, job, tell);
+        drop(owed);
+        stop::point();
     }
     stale
 }
@@ -93,20 +112,29 @@ fn run(session: &mut Session, job: Job, tell: &impl Fn(News)) -> bool {
     }
 }
 
-fn newest_width_only(mut jobs: Vec<Job>) -> Vec<Job> {
-    let newest = jobs.iter().rposition(|job| matches!(job, Job::Width(_)));
+fn newest_width_only(mut orders: Vec<Order>) -> Vec<Order> {
+    let is_width = |order: &Order| matches!(order.job, Job::Width(_));
+    let newest = orders.iter().rposition(is_width);
     let mut at = 0;
-    jobs.retain(|job| {
-        let keep = !matches!(job, Job::Width(_)) || Some(at) == newest;
+    orders.retain(|order| {
+        let keep = !is_width(order) || Some(at) == newest;
         at += 1;
         keep
     });
-    jobs
+    orders
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn orders(jobs: Vec<Job>) -> Vec<Order> {
+        jobs.into_iter().map(|job| Order { job, owed: None }).collect()
+    }
+
+    fn jobs(orders: Vec<Order>) -> Vec<Job> {
+        orders.into_iter().map(|order| order.job).collect()
+    }
 
     #[test]
     fn two_changes_at_once_are_shown_too() {
@@ -119,21 +147,36 @@ mod tests {
                 input: "1".to_owned(),
             })
         };
-        assert!(run_all(&mut session, vec![change("B3"), change("B4")], &|_| {}));
-        assert!(run_all(&mut session, vec![change("B3"), Job::Save], &|_| {}));
-        assert!(!run_all(&mut session, vec![Job::Save, Job::Save], &|_| {}));
+        assert!(run_all(
+            &mut session,
+            orders(vec![change("B3"), change("B4")]),
+            &|_| {}
+        ));
+        assert!(run_all(
+            &mut session,
+            orders(vec![change("B3"), Job::Save]),
+            &|_| {}
+        ));
+        assert!(!run_all(
+            &mut session,
+            orders(vec![Job::Save, Job::Save]),
+            &|_| {}
+        ));
     }
 
     #[test]
     fn only_the_newest_width_is_laid_out() {
-        let jobs = vec![
+        let several = vec![
             Job::Width(1.0),
             Job::Save,
             Job::Width(2.0),
             Job::Width(3.0),
             Job::Save,
         ];
-        assert_eq!(newest_width_only(jobs), [Job::Save, Job::Width(3.0), Job::Save]);
-        assert_eq!(newest_width_only(vec![Job::Save]), [Job::Save]);
+        assert_eq!(
+            jobs(newest_width_only(orders(several))),
+            [Job::Save, Job::Width(3.0), Job::Save]
+        );
+        assert_eq!(jobs(newest_width_only(orders(vec![Job::Save]))), [Job::Save]);
     }
 }
