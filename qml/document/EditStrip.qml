@@ -31,6 +31,8 @@ Row {
         ]
 
         BackgroundItem {
+            id: button
+
             objectName: ["undo", "redo"][index]
             width: name.width + 2 * Theme.paddingMedium
             height: Theme.itemSizeExtraSmall
@@ -40,8 +42,9 @@ Row {
             Label {
                 id: name
 
+                objectName: "name"
                 anchors.centerIn: parent
-                opacity: parent.enabled ? 1 : Theme.opacityLow
+                opacity: button.enabled ? 1 : Theme.opacityLow
                 text: modelData
             }
         }
