@@ -4,6 +4,7 @@ use office_core::drafts::Source;
 use office_core::Limits;
 use office_engine::{view_of, Failure};
 use qmetaobject::{QObjectBox, QObjectPinned};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::LazyLock;
 use std::thread::ThreadId;
@@ -16,17 +17,23 @@ static DATA: LazyLock<TempDir> = LazyLock::new(|| {
 });
 
 fn open_letter() -> QObjectBox<Document> {
-    LazyLock::force(&DATA);
+    static LETTERS: AtomicUsize = AtomicUsize::new(0);
+    let number = LETTERS.fetch_add(1, Ordering::Relaxed);
+    let path = DATA.path().join(format!("letter {number}.docx"));
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/letter.docx");
+    std::fs::copy(sample, &path).unwrap();
     let document = QObjectBox::new(Document::default());
     document.pinned().get_or_create_cpp_object();
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/letter.docx");
     let view = view_of(
         "letter.docx",
-        &std::fs::read(path).unwrap(),
+        &std::fs::read(&path).unwrap(),
         Limits::for_meminfo(""),
     )
     .unwrap();
-    document.pinned().borrow_mut().setPath(path.into());
+    document
+        .pinned()
+        .borrow_mut()
+        .setPath(path.to_str().unwrap().into());
     document.pinned().borrow_mut().setLayoutWidth(400.0);
     document.pinned().borrow_mut().hear(News::Shown(Arc::new(view)));
     document
@@ -139,7 +146,6 @@ fn fail_with_draft(news: &[bool]) -> String {
         });
     }
     letter.borrow_mut().fail(OUT_OF_MEMORY);
-    draft.discard().unwrap();
     let problem = letter.borrow().problem.to_string();
     problem
 }
