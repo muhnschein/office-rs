@@ -188,7 +188,7 @@ Item {
 
     function reason(problem) {
         if (problem === "other format") {
-            //% "Kirjo can only change text documents saved as docx or odt"
+            //% "Only docx and odt files can be edited"
             return qsTrId("office-text-other-format")
         }
         if (/protected|only comments|is limited|is locked/.test(problem)) {
