@@ -46,6 +46,7 @@ ApplicationWindow {
         function() {
             if (current.orientation !== Orientation.Landscape || grid().width > current.width || !shows(9))
                 return false
+            Find.same(grid().contentY, 3 * grid().cellHeight, "place of the fourth row after turning")
             var word = Find.named(current, "section")
             Find.same(Math.round(word.mapToItem(current, word.width, 0).x), Math.round(current.width - Theme.horizontalPageMargin), "end of the heading over the right half")
             Find.same(edges().split(" ")[1], String(current.width), "right edge of the right half")
@@ -59,6 +60,7 @@ ApplicationWindow {
         },
         function() {
             Find.same(current.orientationTransitionRunning + " " + shows(6), "true true", "row on top while the page still turns")
+            Find.same(grid().contentY, 2 * grid().cellHeight, "place of the third row after turning back")
             turning = false
             current.orientationTransitionRunning = false
             return true

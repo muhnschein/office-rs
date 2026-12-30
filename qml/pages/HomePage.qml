@@ -113,7 +113,7 @@ Page {
     }
 
     allowedOrientations: Orientation.All
-    onIsPortraitChanged: lay()
+    onIsPortraitChanged: layLater.restart()
     Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()
@@ -146,6 +146,13 @@ Page {
 
         interval: 0
         onTriggered: homePage.work()
+    }
+
+    Timer {
+        id: layLater
+
+        interval: 0
+        onTriggered: homePage.lay()
     }
 
     ShareAction {
