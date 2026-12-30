@@ -32,6 +32,17 @@ Row without saved height grows with its cells' font size, but not for merged cel
 
 Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
 
+## Opening from other apps
+
+- Desktop file: `MimeType` = exactly the kinds we open (test in `kind.rs`); `X-DBusActivatable=true` = Lipstick calls our service instead of starting the program; `ExecDBus` = Sailjail writes the D-Bus service file, so that call also starts the app. Files on the command line are not read.
+- `-prestart` in `ExecDBus`: started by a call → window stays hidden until call says what to show, else empty start page flashes before the document. Started from command line → shown at once.
+- `X-Maemo-*`: `xdg-open` and `Qt.openUrlExternally` in other apps go through libcontentaction, which knows neither `X-DBusActivatable` nor our `Open`; with these keys it calls `openFiles` of same service. Lipstick prefers them too: file and icon tap both arrive as `openFiles`, icon with an empty list (seen on 5.2.0.22). `Open` and `Activate` stay for callers that follow the standard.
+- `qml/AppService.qml` owns `io.github.muhnschein.kirjo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it; test in `reach.rs`).
+- Share sheet of other apps: `X-Share-Methods=files`, offered for the same kinds (same test); `ShareProvider` in the window takes the file, then same way as `Open`. It must be on the bus before the name is, else a share that starts Kirjo finds nobody: so `AppService` is created last.
+- Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept; one that failed, or whose size or time changed since it was read, is opened again. Several files at once: first one.
+- Page stack busy → file waits until it is not; a later file replaces a waiting one.
+- Sandbox shows only Documents, Downloads (also Android's), memory cards. Lautta and others can hand over a file from elsewhere: page says why it can't be opened (`office-core/src/reach.rs`, same list as `Permissions`).
+
 ## Recent files
 
 - `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.

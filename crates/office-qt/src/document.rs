@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::{desk, heap, locale, recent};
-use office_core::recent::Spot as Reading;
+use office_core::recent::{Spot as Reading, Stamp};
 use office_core::DocumentKind;
 use office_engine::{Engine, Job, Line, News, Place, Request, Spot, View};
 use qmetaobject::prelude::*;
@@ -40,6 +40,7 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    replaced: qt_method!(fn(&self) -> bool),
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
     picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
@@ -138,6 +139,15 @@ impl Document {
         self.problem = problem.into();
         self.pageCount = 0;
         self.changed();
+    }
+
+    fn replaced(&self) -> bool {
+        let opened = desk::view(self.number).and_then(|view| view.stamp);
+        let now = std::fs::metadata(self.path.to_string())
+            .ok()
+            .as_ref()
+            .map(Stamp::of);
+        opened.is_some() && now.is_some() && now != opened
     }
 
     fn pageWidth(&self, page: i32) -> f64 {

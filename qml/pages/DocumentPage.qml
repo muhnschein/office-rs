@@ -11,8 +11,14 @@ Page {
     property string fileName
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
+    readonly property bool hidden: file.problem === "unreadable" || file.problem === "missing"
+    readonly property string trouble: hidden && !App.reaches(path) ? "out-of-reach" : file.problem
     readonly property real leastTextWidth: 144
     property real textZoom: Theme.fontSizeSmall / 11
+
+    function replaced() {
+        return file.replaced()
+    }
 
     function problem(name) {
         switch (name) {
@@ -28,6 +34,9 @@ Page {
         case "unreadable":
             //% "This file can't be read"
             return qsTrId("office-document-unreadable")
+        case "out-of-reach":
+            //% "Kirjo isn't allowed to open files in this folder"
+            return qsTrId("office-document-out-of-reach")
         case "too-large":
             //% "This file is too large for this phone"
             return qsTrId("office-document-too-large")
@@ -45,6 +54,9 @@ Page {
 
     function hint(name) {
         switch (name) {
+        case "out-of-reach":
+            //% "Move the file to Documents, Downloads or a memory card"
+            return qsTrId("office-document-out-of-reach-hint")
         case "missing":
             //% "It was moved, renamed or deleted"
             return qsTrId("office-document-missing-hint")
@@ -123,8 +135,8 @@ Page {
         ViewPlaceholder {
             objectName: "problem"
             enabled: documentPage.failed
-            text: documentPage.failed ? documentPage.problem(file.problem) : ""
-            hintText: documentPage.failed ? documentPage.hint(file.problem) : ""
+            text: documentPage.failed ? documentPage.problem(documentPage.trouble) : ""
+            hintText: documentPage.failed ? documentPage.hint(documentPage.trouble) : ""
         }
     }
 

@@ -40,12 +40,12 @@ Page {
         Recent.check()
     }
 
-    function open(path, fileName) {
-        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { path: path, fileName: fileName })
+    function open(path, fileName, operation) {
+        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { path: path, fileName: fileName }, operation)
     }
 
-    function openOnceActive(path, fileName) {
-        onceActive(function() { homePage.open(path, fileName) })
+    function openOnceActive(path, fileName, operation) {
+        onceActive(function() { homePage.open(path, fileName, operation) })
     }
 
     function choose(path, fileName) {

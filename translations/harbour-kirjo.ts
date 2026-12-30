@@ -88,6 +88,15 @@
         <source>Opening document</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-document-out-of-reach">
+        <source>Kirjo isn&apos;t allowed to open files in this folder</source>
+        <oldsource>Kirjo may not open files in this folder</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-out-of-reach-hint">
+        <source>Move the file to Documents, Downloads or a memory card</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-recent-slide">
         <source>Continue at slide %1, %2</source>
         <translation type="unfinished"></translation>
