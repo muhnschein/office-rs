@@ -52,11 +52,13 @@ Item {
     }
 
     function cancel() {
+        if (current.lost !== undefined)
+            return false
         if (isAsked())
             current.reject()
-        if (!body(fileName))
+        if (!body(fileName) || !current.shown)
             return false
-        Find.same(rent() + " " + current.unsaved + " " + current.shown, "4000 true true", "rent, unsaved and in sight after the other file was called off")
+        Find.same(rent() + " " + current.unsaved, "4000 true", "rent and unsaved after the other file was called off")
         Find.same(window.pageStack.previousPage().waiting, undefined, "file still waiting after it was called off")
         return true
     }

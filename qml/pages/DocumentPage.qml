@@ -10,7 +10,8 @@ Page {
     property alias path: file.path
     property string fileName
     readonly property bool unsaved: file.unsaved
-    readonly property bool leaving: saving.leaving
+    readonly property bool leaving: saver.leaving
+    readonly property bool saving: saver.busy
     readonly property bool shown: ready && !leaving
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
@@ -81,7 +82,7 @@ Page {
     }
 
     function saveAndLeave() {
-        saving.saveAndLeave()
+        saver.saveAndLeave()
     }
 
     function remember() {
@@ -107,7 +108,7 @@ Page {
     }
 
     allowedOrientations: Orientation.All
-    backNavigation: !(body.item && body.item.dragging) && !file.saving
+    backNavigation: !(body.item && body.item.dragging) && !saver.busy
 
     onOrientationTransitionRunningChanged: {
         if (orientationTransitionRunning && file.kind === "text" && body.item)
@@ -133,7 +134,7 @@ Page {
         onSaved: if (!problem) documentPage.remember()
     }
     Saving {
-        id: saving
+        id: saver
 
         objectName: "saving"
         document: file
@@ -156,7 +157,7 @@ Page {
         }
         BusyLabel {
             objectName: "leaving"
-            running: saving.leaving && file.saving
+            running: saver.leaving && file.saving
             //% "Saving document"
             text: qsTrId("office-document-saving")
         }

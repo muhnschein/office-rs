@@ -32,9 +32,13 @@ impl Work {
         match self {
             Work::App => false,
             Work::Document => used > budget,
-            Work::Drawing => used > budget - budget / 8,
+            Work::Drawing => used > drawing_share(budget),
         }
     }
+}
+
+fn drawing_share(budget: i64) -> i64 {
+    budget - budget / 8
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,8 +87,8 @@ pub fn used() -> i64 {
     USED.load(Ordering::Relaxed)
 }
 
-pub fn has_room(bytes: i64) -> bool {
-    used().saturating_add(bytes) <= BUDGET.load(Ordering::Relaxed)
+pub fn has_drawing_room(bytes: i64) -> bool {
+    used().saturating_add(bytes) <= drawing_share(BUDGET.load(Ordering::Relaxed))
 }
 
 pub fn used_bytes() -> u64 {

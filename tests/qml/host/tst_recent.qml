@@ -115,8 +115,42 @@ Window {
                 return false
             same(rows.count + " " + Recent.latest.path, "0 undefined", "files after clearing the list")
             same(sheet.recall().page, undefined, "place in a file after clearing the list")
+            sheet.remember(0, 0, 0)
+            return true
+        },
+        function() {
+            if (Recent.count !== 1)
+                return false
+            same(Recent.latest.place, "Budget", "sheet named before the change")
+            sheet.changeCell(0, "B3", "1")
+            return true
+        },
+        function() {
+            if (sheet.working)
+                return false
+            same(sheet.unsaved, true, "file with a new number unsaved")
+            sheet.remember(0, 0, 0)
+            return true
+        },
+        function() {
+            if (Recent.latest.place === "Budget")
+                return false
+            same(Recent.latest.place, "", "sheet named while it has unsaved changes")
+            sheet.undo()
+            return true
+        },
+        function() {
+            if (sheet.unsaved)
+                return false
+            sheet.remember(0, 0, 0)
+            return true
+        },
+        function() {
+            if (Recent.latest.place !== "Budget")
+                return false
+            Recent.clear()
             reachedEnd = true
-            return false
+            return true
         }
     ]
 

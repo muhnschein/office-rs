@@ -10,6 +10,7 @@ Item {
     property Page page
     property string fileName
     property bool leaving
+    readonly property bool busy: document.saving || outcome !== undefined
     property var outcome
 
     signal finished()
