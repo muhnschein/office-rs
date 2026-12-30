@@ -333,15 +333,18 @@ fn a_signature_goes_and_is_named_as_lost() {
         &rels(&[("rId1", "signature", "sig1.xml")]),
     );
     put(&mut original, "_xmlsignatures/sig1.xml", "<Signature/>");
-    let engine = Engine::new(&[&link])
+    let dropping = Engine::new(&[&link])
         .dropping("_xmlsignatures/sig1.xml")
         .dropping("_xmlsignatures/_rels/origin.sigs.rels")
         .dropping("_xmlsignatures/origin.sigs");
-    let saved = engine.save(&original, |parts| swap(parts, MAIN, ">a<", ">b<"));
-    let got = unzip(&saved.bytes);
-    assert!(got.keys().all(|name| !name.contains("signatures")));
-    assert!(!text_of(&got, "_rels/.rels").contains("signature"));
-    assert_eq!(lost(&saved), vec![(Kind::Signatures, 1)]);
+    for engine in [dropping, Engine::default()] {
+        let saved = engine.save(&original, |parts| swap(parts, MAIN, ">a<", ">b<"));
+        let got = unzip(&saved.bytes);
+        assert!(got.keys().all(|name| !name.contains("signatures")));
+        assert!(!text_of(&got, "_rels/.rels").contains("signature"));
+        assert_eq!(saved.how, How::Woven);
+        assert_eq!(lost(&saved), vec![(Kind::Signatures, 1)]);
+    }
 }
 
 #[test]

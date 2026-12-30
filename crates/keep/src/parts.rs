@@ -697,7 +697,7 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 }
 
-fn is_outdated(rel: &Rel) -> bool {
+pub fn is_outdated(rel: &Rel) -> bool {
     rel.is("thumbnail") || rel.kind.contains("/digital-signature/")
 }
 
