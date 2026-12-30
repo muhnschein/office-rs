@@ -350,9 +350,8 @@ Item {
         var sheet = Find.named(body, "grid")
         Find.same(sheet.contentY, sheet.contentHeight - sheet.height, "scroll position past the end of a sheet")
         body.moveTo(0, 0, 0)
-        var fast = sheet.quickScroll
         sheet.contentX = 10
-        Find.same(sheet.quickScroll, fast, "fast scroll button of a sheet moved sideways")
+        Find.same(sheet.quickScroll, true, "fast scroll button of a sheet moved sideways")
         sheet.contentX = 0
         var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
