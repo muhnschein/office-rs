@@ -264,9 +264,7 @@ fn host_of(address: &str) -> Option<String> {
 }
 
 fn names_in(words: &str) -> impl Iterator<Item = Name> {
-    let seen = words
-        .chars()
-        .filter(|c| c.is_whitespace() || !is_unseen(*c) && !adds_nothing(*c));
+    let seen = words.chars().filter(|c| c.is_whitespace() || !is_unseen(*c));
     let seen: Vec<char> = seen.take(LONGEST_WORDS).collect();
     let mut plain = String::new();
     for (at, c) in seen.iter().enumerate() {
@@ -300,13 +298,6 @@ fn unspaced(c: char) -> bool {
 
 fn turns(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
-fn adds_nothing(c: char) -> bool {
-    matches!(
-        c,
-        '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}'
-    )
 }
 
 fn is_unseen(c: char) -> bool {
