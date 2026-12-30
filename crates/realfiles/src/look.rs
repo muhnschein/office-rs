@@ -11,6 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const DRAWING_THREADS: usize = 2;
+const INSTALLED_FONTS: &str = "/usr/share/harbour-kirjo/fonts";
+const REPOSITORY_FONTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/fonts");
 
 pub const SHOWN: &str = "shown";
 pub const BLANK: &str = "blank";
@@ -58,6 +60,18 @@ pub fn crash_on_panic() {
         report(panic);
         std::process::abort();
     }));
+}
+
+pub fn use_the_apps_fonts() -> std::io::Result<()> {
+    let folder = [INSTALLED_FONTS, REPOSITORY_FONTS]
+        .map(Path::new)
+        .into_iter()
+        .find(|folder| folder.is_dir());
+    if folder.is_some_and(office_engine::add_fonts) {
+        return Ok(());
+    }
+    let message = format!("the app's fonts are not in {INSTALLED_FONTS}: install Kirjo first");
+    Err(std::io::Error::other(message))
 }
 
 pub fn look(path: &Path, picture: Option<&Path>) -> std::io::Result<Look> {
