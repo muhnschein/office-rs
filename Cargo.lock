@@ -2714,7 +2714,9 @@ version = "0.1.0"
 name = "office-engine"
 version = "0.1.0"
 dependencies = [
+ "craft-font-catalog",
  "deckcraft-engine",
+ "deckcraft-fonts",
  "gridcraft-chart",
  "gridcraft-engine",
  "kurbo",
