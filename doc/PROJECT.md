@@ -73,12 +73,14 @@ Text:
 - `KeyTarget` (QML item, `office-qt/src/keyboard.rs`) = input method's partner. Keyboard asks for text around caret synchronously, engine is on another thread: so `office_core::typing::Typing` keeps copy of caret's paragraph, applies keys to it at once, sends them on. UTF-16 units toward keyboard, code points toward engine.
 - After tap or command, copy is old: keys wait there until engine answered. Composed word that lost its place → `lostWord`, keyboard starts anew.
 - Word being composed is in the engine's text already, underlined in page.
-- Selection's tools open in gap below last selected line; keyboard and gap never together. Handles: finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down.
-- Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy, Search, Share only. Hold while writing keeps all tools. Hold on empty line = tap.
+- Selection's tools open in gap below last selected line; keyboard and gap never together. Gap = right at line's lower end, else tips of next line show. Handles: move only once finger moved `startDragDistance`, so touch or pinch starting there leaves tools open; finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down.
+- Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy, Search, Share only. Hold while writing keeps all tools. Hold on empty line = tap. Tap on caret's handle = all tools at caret (Paste, format of next letters, empty table row), caret stays in sight without keyboard; second tap = keyboard again. Handle's touch area is larger than its knob: tap beside knob goes to text below.
 - Tools without words carry name for screen readers. Rarer ones on page "More"; any choice there goes straight back to text, gap still open.
 - Own signs: `qml/icons`, 32 units wide, outline 1 unit, so as thick as Sailfish's at medium size (needs Qt's SVG plugin, in RPM's `Requires`). Theme's sign where one fits; its clipboard already means Copy, so Paste has its own.
 - Font list: document's font first, then Word's usual ones and all of phone. Not installed → says so; engine draws with nearest one.
-- Protected document: engine refuses change (`answered`) → keyboard closes, one notice per opening.
+- Protected document: engine refuses change (`answered`) → keyboard closes, one notice per tap or hold.
+- Style = whole paragraph, also with part of it held. Engine alone would give held words linked character style.
+- App comes back from Home → `KeyTarget` gets active focus again → keyboard shown, as Jolla's Notes.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
 Sheets:

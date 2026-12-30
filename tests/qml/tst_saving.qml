@@ -9,6 +9,7 @@ ApplicationWindow {
 
     property bool reachedEnd
     property int stage
+    property int finished
     readonly property string signed: Qt.resolvedUrl("../documents/signed.xlsx").toString().replace("file://", "")
     readonly property Item current: pageStack.currentPage
     readonly property bool settled: !!current && !pageStack.busy && current.status === PageStatus.Active
@@ -23,6 +24,13 @@ ApplicationWindow {
     function sheet() {
         var body = current.ready ? Find.named(current, "body").item : null
         return body && body.document && !body.document.working ? body : null
+    }
+
+    function settle(told, lost) {
+        var saving = Find.named(current, "saving")
+        saving.told = told
+        saving.outcome = { problem: "", lost: lost }
+        saving.settle()
     }
 
     function rent(body) {
@@ -89,6 +97,9 @@ ApplicationWindow {
         if (!body)
             return false
         Find.same(rent(body), "1000", "rent after saving on leaving")
+        Find.named(current, "saving").finished.connect(function() { ++window.finished })
+        settle("something lost before", [])
+        Find.same(finished, 1, "times a clean save was told after one with losses")
         body.type("B3")
         Find.named(body, "field").put("2000", 4)
         Find.same(body.document.unsaved + " " + current.unsaved, "false true", "typed amount counts as unsaved")
@@ -115,6 +126,8 @@ ApplicationWindow {
         if (body.document.unsaved || saving.outcome)
             return false
         Find.same(current.backNavigation, true, "way back after a save")
+        Find.same(finished, 2, "times a save was told")
+        Find.same(Notices._currentNotice.text, "Saved", "words after a save")
         change("3000")
         saving.leaving = true
         Find.same(current.shown, false, "sheet in sight while leaving")
@@ -183,6 +196,9 @@ ApplicationWindow {
             return false
         Find.same(current, home.document, "page after going back from the question")
         Find.same(body.document.unsaved, true, "unsaved after going back from the question")
+        var before = finished
+        settle("[]", [])
+        Find.same(finished, before, "times a save was told with letters typed since")
         Find.same(rent(body), "4000", "rent after going back from the question")
         pageStack.navigateBack()
         return true

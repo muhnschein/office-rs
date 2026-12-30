@@ -13,6 +13,8 @@ Item {
     property var outcome
     property string told: "[]"
 
+    signal finished()
+
     function saveAndLeave() {
         leaving = true
         document.save()
@@ -45,10 +47,12 @@ Item {
         outcome = undefined
         if (ended && ended.problem)
             tellProblem(ended.problem)
-        else if (ended && JSON.stringify(ended.lost) !== told)
+        else if (ended && ended.lost.length > 0 && JSON.stringify(ended.lost) !== told)
             tellLosses(ended.lost)
         else if (leaving && !document.unsaved)
             pageStack.pop()
+        else if (ended && !document.unsaved)
+            finished()
     }
 
     function tellProblem(problem) {
@@ -63,10 +67,7 @@ Item {
 
     function tellLosses(lost) {
         told = JSON.stringify(lost)
-        if (lost.length > 0)
-            pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), { fileName: fileName, lost: lost })
-        else
-            settle()
+        pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), { fileName: fileName, lost: lost })
     }
 
     function replacing() {
@@ -98,6 +99,9 @@ Item {
         question.accepted.connect(document.saveOver)
         question.rejected.connect(function() { saving.leaving = false })
     }
+
+    //% "Saved"
+    onFinished: Notices.show(qsTrId("office-document-saved"), Notice.Short)
 
     Connections {
         target: saving.document

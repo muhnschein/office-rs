@@ -28,7 +28,11 @@ GuideWindow {
         { until: gapOpen, check: searchHeldWord },
         { until: found, check: heldWordIsTheFirstHit },
         { until: found, check: writingEndsTheSearch },
-        { until: writing, check: searchShut }
+        { until: writing, check: searchShut },
+        { until: found, check: writeAgain },
+        { until: writing, check: openToolsAtCaret },
+        { until: gapOpen, check: searchWithToolsOpen },
+        { until: atFirstOfMany, check: noteKeepsTheSearch }
     ]
 
     function found() {
@@ -195,5 +199,29 @@ GuideWindow {
         Find.same([bar.visible, finder.active].join(), "false,false", "search once writing begins")
         named("search").clicked()
         Find.same([body.writing, field.text, finder.active].join(), "false,larch,true", "search asked for while writing")
+    }
+
+    function writeAgain() {
+        body.write({ x: 60, y: 60 })
+    }
+
+    function openToolsAtCaret() {
+        Find.named(body, "caretHandle").tapped()
+    }
+
+    function searchWithToolsOpen() {
+        Find.same([body.caretTools, body.occupied].join(), "true,true", "tools open at the caret")
+        named("search").clicked()
+        Find.same([body.caretTools, motion.open, finder.active].join(), "false,false,true", "search asked for over open tools")
+        field.text = "virtanen"
+    }
+
+    function noteKeepsTheSearch() {
+        while (!finder.hit.inNote)
+            finder.step(1)
+        Find.same(!!body.tale, true, "note opened by the search")
+        while (finder.hit.inNote)
+            finder.step(1)
+        Find.same([bar.visible, finder.active, motion.open].join(), "true,true,false", "search once its note shut")
     }
 }
