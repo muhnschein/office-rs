@@ -139,6 +139,7 @@ fn fail_with_draft(news: &[bool]) -> String {
         });
     }
     letter.borrow_mut().fail(OUT_OF_MEMORY);
+    draft.discard().unwrap();
     let problem = letter.borrow().problem.to_string();
     problem
 }
