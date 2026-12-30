@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::saving::Loss;
 use craft_odf::{Limits, Package, NAMESPACES};
 use craft_xml::{Canonical, Event};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,13 +30,28 @@ const ENGINE_READS_ANY_SIZE: craft_xml::Limits = craft_xml::Limits {
 pub struct Written {
     pub bytes: Vec<u8>,
     pub missing: usize,
+    pub signatures: usize,
+}
+
+impl Written {
+    pub fn losses(&self) -> Vec<Loss> {
+        [("parts", self.missing), ("signatures", self.signatures)]
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .map(|(kind, count)| Loss { kind, count })
+            .collect()
+    }
 }
 
 pub fn save(document: &Document, original: &[u8]) -> Option<Written> {
     let wanted = Contents::of(document);
     let checked = |bytes: Vec<u8>| {
         let missing = Contents::of(&open_bytes(NAME, &bytes).ok()?).missing_from(&wanted)?;
-        Some(Written { bytes, missing })
+        Some(Written {
+            bytes,
+            missing,
+            signatures: 0,
+        })
     };
     let kept = with_kept_markup(document, original).and_then(checked);
     let without_kept_markup = || {
@@ -45,6 +61,7 @@ pub fn save(document: &Document, original: &[u8]) -> Option<Written> {
     };
     let mut best = least_missing(kept, without_kept_markup)?;
     best.missing += lost_on_reading(original).unwrap_or_default();
+    best.signatures = signatures_in(original).saturating_sub(signatures_in(&best.bytes));
     Some(best)
 }
 
@@ -75,6 +92,44 @@ fn lost_on_reading(original: &[u8]) -> Option<usize> {
     Some(after.missing_from(&before))
 }
 
+fn signatures_in(odt: &[u8]) -> usize {
+    let Ok(mut package) = Package::open(odt, &Limits::default()) else {
+        return 0;
+    };
+    let is_signed = |name: &&str| name.starts_with("META-INF/") && name.contains("signatures");
+    let parts: Vec<String> = package.names().filter(is_signed).map(str::to_owned).collect();
+    let mut count = |part: &String| {
+        let mut signatures = 0;
+        let Some(bytes) = package.read(part).ok().flatten() else {
+            return 1;
+        };
+        let whole = each_element(&bytes, |name| {
+            signatures += usize::from(name.rsplit(':').next() == Some("Signature"));
+        });
+        if whole {
+            signatures
+        } else {
+            signatures.max(1)
+        }
+    };
+    parts.iter().map(&mut count).sum()
+}
+
+fn each_element(part: &[u8], mut found: impl FnMut(&str)) -> bool {
+    let names = Canonical::new(NAMESPACES);
+    let options = craft_xml::Options::canonical(&names).with_limits(ENGINE_READS_ANY_SIZE);
+    let utf8 = craft_xml::to_utf8(part);
+    let mut events = options.events(&utf8);
+    loop {
+        match events.next() {
+            Ok(Some(Event::Start { name, .. })) => found(&name),
+            Ok(Some(_)) => {}
+            Ok(None) => return true,
+            Err(_) => return false,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Markup {
     elements: [usize; ELEMENTS.len()],
@@ -92,25 +147,12 @@ impl Markup {
     }
 
     fn add(&mut self, part: &[u8]) {
-        let names = Canonical::new(NAMESPACES);
-        let options = craft_xml::Options::canonical(&names).with_limits(ENGINE_READS_ANY_SIZE);
-        let utf8 = craft_xml::to_utf8(part);
-        let mut events = options.events(&utf8);
-        loop {
-            match events.next() {
-                Ok(Some(Event::Start { name, .. })) => {
-                    if let Some(at) = ELEMENTS.iter().position(|element| *element == name) {
-                        self.elements[at] += 1;
-                    }
-                }
-                Ok(Some(_)) => {}
-                Ok(None) => return,
-                Err(_) => {
-                    self.broken_parts += 1;
-                    return;
-                }
+        let whole = each_element(part, |name| {
+            if let Some(at) = ELEMENTS.iter().position(|element| *element == name) {
+                self.elements[at] += 1;
             }
-        }
+        });
+        self.broken_parts += usize::from(!whole);
     }
 
     fn missing_from(&self, wanted: &Markup) -> usize {
@@ -322,6 +364,7 @@ mod tests {
             Some(Written {
                 bytes: Vec::new(),
                 missing,
+                signatures: 0,
             })
         };
         assert_eq!(least_missing(written(0), || panic!("not needed")), written(0));
@@ -330,6 +373,66 @@ mod tests {
         assert_eq!(least_missing(written(6), || None), written(6));
         assert_eq!(least_missing(None, || written(6)), written(6));
         assert_eq!(least_missing(None, || None), None);
+    }
+
+    fn signed(part: &str) -> Vec<u8> {
+        let mut original = Package::open(NOTES, &Limits::default()).unwrap();
+        let mut package = PackageWriter::new("application/vnd.oasis.opendocument.text");
+        for name in ["content.xml", "styles.xml", "meta.xml"] {
+            package.file(name, "text/xml", &original.read(name).unwrap().unwrap());
+        }
+        package.file("META-INF/documentsignatures.xml", "text/xml", part.as_bytes());
+        package.finish().unwrap()
+    }
+
+    #[test]
+    fn lost_signatures_are_counted_one_by_one() {
+        let sign = "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><SignedInfo/></Signature>";
+        let part = |signs: &str| {
+            let space = "urn:oasis:names:tc:opendocument:xmlns:digitalsignature:1.0";
+            format!("<document-signatures xmlns=\"{space}\">{signs}</document-signatures>")
+        };
+        for (part, count) in [
+            (part(""), 0),
+            (part(sign), 1),
+            (part(&sign.repeat(2)), 2),
+            ("no signature to be read <".to_owned(), 1),
+        ] {
+            let original = signed(&part);
+            let session = edited(&original, &[("text.insert", json!({"text": "Our "}))]);
+            let written = save(&session.doc, &original).unwrap();
+            assert_eq!((written.missing, written.signatures), (0, count), "{part}");
+        }
+    }
+
+    #[test]
+    fn a_signature_that_can_not_be_unpacked_counts_as_one() {
+        let mut original = signed(&"no signature ".repeat(20));
+        assert_eq!(signatures_in(&original), 0);
+        let name = b"META-INF/documentsignatures.xml";
+        let entry = original.windows(name.len()).position(|part| part == name);
+        original[entry.unwrap() + name.len()] = 0xff;
+        assert_eq!(signatures_in(&original), 1);
+    }
+
+    #[test]
+    fn losses_are_named_only_where_there_are_any() {
+        let losses = |missing, signatures| {
+            let bytes = Vec::new();
+            let written = Written {
+                bytes,
+                missing,
+                signatures,
+            };
+            let losses = written.losses();
+            losses
+                .iter()
+                .map(|loss| (loss.kind, loss.count))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(losses(0, 0), []);
+        assert_eq!(losses(0, 2), [("signatures", 2)]);
+        assert_eq!(losses(3, 1), [("parts", 3), ("signatures", 1)]);
     }
 
     fn rewritten(odt: &[u8], from: &str, to: &str) -> Vec<u8> {

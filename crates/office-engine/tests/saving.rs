@@ -50,7 +50,7 @@ fn view_of(news: News) -> Arc<View> {
     match news {
         News::Shown(view) => view,
         News::Failed(failure) => panic!("{failure:?}"),
-        News::Answered(..) | News::Saved(_) => panic!("expected a view"),
+        News::Answered(..) | News::Saved(_) | News::Counted(_) => panic!("expected a view"),
     }
 }
 
@@ -98,7 +98,7 @@ impl Desk {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.shown = view,
                 News::Saved(outcome) => return outcome,
-                News::Failed(_) | News::Answered(..) => panic!("expected the save to end"),
+                News::Failed(_) | News::Answered(..) | News::Counted(_) => panic!("expected the save to end"),
             }
         }
     }
@@ -231,6 +231,7 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
                 told.push("saved".to_owned());
             }
             News::Failed(failure) => panic!("{failure:?}"),
+            News::Counted(_) => panic!("nothing was counted"),
         }
     }
     let wanted = [
@@ -566,6 +567,30 @@ fn what_an_odt_would_lose_is_asked_about_first_and_once() {
     assert_eq!(desk.save(), Err(losing(&["parts"])));
     assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
     let accepted = Accepted::default().and(losing(&["parts"]));
+    assert_eq!(desk.save_with(accepted), Ok(()));
+    write_at_the_top(&mut desk, "Old ");
+    assert_eq!(desk.save(), Ok(()));
+    assert!(words_in(&Desk::open(path).shown).starts_with("Old Our "));
+}
+
+#[test]
+fn a_signed_odt_is_not_replaced_before_a_yes_to_losing_the_signature() {
+    let folder = folder_with(&["notes.odt"]);
+    let path = folder.path().join("notes.odt");
+    let file = File::options().read(true).write(true).open(&path).unwrap();
+    let mut signed = ZipWriter::new_append(file).unwrap();
+    signed
+        .start_file("META-INF/documentsignatures.xml", SimpleFileOptions::default())
+        .unwrap();
+    let sign = "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"/>";
+    write!(signed, "<document-signatures>{sign}</document-signatures>").unwrap();
+    signed.finish().unwrap();
+    let before = fs::read(&path).unwrap();
+    let mut desk = Desk::open(path.clone());
+    write_at_the_top(&mut desk, "Our ");
+    assert_eq!(desk.save(), Err(losing(&["signatures"])));
+    assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
+    let accepted = Accepted::default().and(losing(&["signatures"]));
     assert_eq!(desk.save_with(accepted), Ok(()));
     write_at_the_top(&mut desk, "Old ");
     assert_eq!(desk.save(), Ok(()));
