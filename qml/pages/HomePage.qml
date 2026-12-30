@@ -2,8 +2,8 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Sailfish.Pickers 1.0
-import Sailfish.Share 1.0
 import Kirjo 1.0
+import "../files"
 import "../home"
 
 Page {
@@ -48,10 +48,51 @@ Page {
         Recent.check()
     }
 
-    function open(path, fileName) {
+    function open(path, fileName, fresh) {
         var made = Qt.createComponent(Qt.resolvedUrl("DocumentPage.qml"))
-        document = made.createObject(homePage, { path: path, fileName: fileName })
+        document = made.createObject(homePage, { path: path, fileName: fileName, fresh: fresh === true })
+        document.copied.connect(openCopy)
         pageStack.push(document)
+    }
+
+    function openCopy(path) {
+        openOnceActive(path, path.split("/").pop())
+        if (document.unsaved)
+            discard(PageStackAction.Immediate)
+        else
+            pageStack.pop(homePage, PageStackAction.Immediate)
+    }
+
+    function askForNew() {
+        var dialog = pageStack.push(Qt.resolvedUrl("NewFileDialog.qml"))
+        dialog.chosen.connect(function(path) { Files.create(path, Qt.locale().name) })
+    }
+
+    function openNew(path, problem) {
+        if (problem)
+            Notices.show(newProblem(problem), Notice.Long)
+        else
+            onceActive(function() { homePage.open(path, path.split("/").pop(), true) })
+    }
+
+    function newProblem(problem) {
+        switch (problem) {
+        case "read-only":
+            //% "Couldn't create the file: this folder can't be changed"
+            return qsTrId("office-new-read-only")
+        case "full":
+            //% "Couldn't create the file: no space left"
+            return qsTrId("office-new-full")
+        case "taken":
+            //% "Couldn't create the file: this name already exists"
+            return qsTrId("office-new-taken")
+        case "name":
+            //% "Couldn't create the file: this name can't be used in that folder"
+            return qsTrId("office-new-name")
+        default:
+            //% "Couldn't create the file"
+            return qsTrId("office-new-failed")
+        }
     }
 
     function closeDocument() {
@@ -79,11 +120,11 @@ Page {
             }
         }])
         question.accepted.connect(document.saveAndLeave)
-        question.otherChosen.connect(discard)
+        question.otherChosen.connect(function() { discard() })
     }
 
-    function discard() {
-        if (pageStack.pop(homePage))
+    function discard(how) {
+        if (pageStack.pop(homePage, how))
             discarding = true
     }
 
@@ -116,10 +157,6 @@ Page {
     function clear() {
         //% "Cleared the list"
         afterRemorse(qsTrId("office-home-cleared"), function() { homePage.report(Recent.clear()) })
-    }
-
-    function urlOf(path) {
-        return "file://" + path.split("/").map(encodeURIComponent).join("/")
     }
 
     function report(done) {
@@ -158,9 +195,9 @@ Page {
         sharing = false
         if (!wanted)
             return
-        shareAction.resources = Recent.selectedPaths().map(urlOf)
+        var paths = Recent.selectedPaths()
         Recent.unselect()
-        shareAction.trigger()
+        shareAction.share(paths)
     }
 
     function showMore() {
@@ -238,6 +275,11 @@ Page {
     }
 
     Connections {
+        target: Files
+        onCreated: homePage.openNew(path, problem)
+    }
+
+    Connections {
         target: homePage.document
         onDraftingChanged: workLater.restart()
     }
@@ -275,10 +317,10 @@ Page {
         onTriggered: homePage.work()
     }
 
-    ShareAction {
+    ShareFiles {
         id: shareAction
 
-        mimeType: "application/*"
+        objectName: "sharing"
     }
 
     Component {

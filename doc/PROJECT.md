@@ -50,6 +50,15 @@ Text:
 - Protected document: engine refuses change (`answered`) → keyboard closes, one notice per opening.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
+## New files
+
+- `Files` (QML singleton) + `office_core::names`: which names work, next free one, making blank file on thread of its own. Checked while typing; checked again by `create_new` when made, so nothing is ever replaced. Name whose file is gone but whose draft still waits counts as taken: else old draft would open on top of new file.
+- Folder in memory only (`statfs` says tmpfs) → refused: sandbox puts empty home around whitelisted folders and drops it when app closes. Not tried on phone.
+- Written like a save: whole into `.kirjo-saving`, synced, then name reserved and renamed over. App waits for it on closing, as for a save (5 s at most).
+- "Create" writes file at once, into Documents unless other folder picked. Blank file = engine's own model written by engine: docx, xlsx, pptx. No templates.
+- Paper (A4, Letter; texts and sheets) and language (texts and slides) from phone's region. Font Calibri in all three (Office has it, we ship look-alike); engines would name Inter, which neither has.
+- New text opens with keyboard up (`DocumentPage.fresh`). From then on file like any other.
+
 ## Recent files
 
 - `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
@@ -138,6 +147,14 @@ Known gaps, text and slides:
 - Drawing changed while its paragraph moves, old VML WordArt: written anew (`Formatting`).
 - Paragraph moved and changed in one session can lose text looks wordcraft does not know; not reported.
 - Many floating shapes: wordcraft renumbers `relativeHeight` of all; some edits end in `EngineOnly`.
+
+### Copies and sharing
+
+- `Document.saveCopy(path)` = job on engine thread like a save, finishes after closing. Never replaces a file (`taken`); name file system refuses → `name`. Same kind of file as original.
+- No changes, file as it was read → byte copy. Else original bytes with changes woven in, as a save would; what is lost is told on page after it.
+- Original and its draft untouched by engine. App then shows copy instead and drops original's draft: changes live in copy only, undo ends there. Reading place goes along.
+- "Save a copy" also answers "Replace the file?" and "Lose parts of the document?".
+- Share gives other app file on disk, nothing else. Unsaved changes → question: save first, or share without them. File on disk no longer one that was read (size, date to 2 s) → not shared, notice.
 
 ### Drafts
 

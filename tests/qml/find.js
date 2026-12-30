@@ -16,3 +16,12 @@ function same(found, wanted, what) {
     if (found !== wanted)
         console.error("FAILED: " + what + ": \"" + found + "\", not \"" + wanted + "\"")
 }
+
+function helper(item, name) {
+    var helpers = item.resources
+    for (var i = 0; i < helpers.length; ++i) {
+        if (helpers[i].objectName === name)
+            return helpers[i]
+    }
+    return null
+}

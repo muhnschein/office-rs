@@ -7,6 +7,7 @@ use crate::session::{Change, Failure, Refusal, Session};
 use crate::text::TextStep;
 use crate::view::View;
 use office_core::Limits;
+use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -33,12 +34,13 @@ pub enum Job {
     Width(f64),
     Step(u64, Change),
     Save(Accepted),
+    SaveCopy(PathBuf),
     KeepDraft,
 }
 
 impl Job {
     fn must_finish(&self) -> bool {
-        matches!(self, Job::Save(_) | Job::KeepDraft)
+        matches!(self, Job::Save(_) | Job::SaveCopy(_) | Job::KeepDraft)
     }
 }
 
@@ -48,13 +50,13 @@ struct Order {
 }
 
 struct Owed {
-    _open: Wanted,
+    _open: Option<Wanted>,
 }
 
 impl Owed {
-    fn new(open: &Wanted) -> Owed {
+    fn new(open: Option<&Wanted>) -> Owed {
         *owed() += 1;
-        Owed { _open: open.clone() }
+        Owed { _open: open.cloned() }
     }
 }
 
@@ -69,6 +71,16 @@ fn owed() -> MutexGuard<'static, usize> {
     OWED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub fn start_owed_work(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    let owed = Owed::new(None);
+    let work = move || {
+        let _owed = owed;
+        work();
+    };
+    thread::Builder::new().name(name.to_owned()).spawn(work)?;
+    Ok(())
+}
+
 pub fn finish_owed_work(within: Duration) -> bool {
     let waited = ALL_DONE.wait_timeout_while(owed(), within, |owed| *owed > 0);
     *waited.unwrap_or_else(PoisonError::into_inner).0 == 0
@@ -79,6 +91,7 @@ pub enum News {
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
     Saved(Result<Vec<Loss>, SaveProblem>),
+    Copied(PathBuf, Result<Vec<Loss>, SaveProblem>),
     Drafted { kept: bool, asked: bool },
     Outdated,
 }
@@ -109,7 +122,7 @@ impl Engine {
     }
 
     pub fn send(&self, job: Job) -> bool {
-        let owed = job.must_finish().then(|| Owed::new(&self.open));
+        let owed = job.must_finish().then(|| Owed::new(Some(&self.open)));
         self.orders.send(Order { job, owed }).is_ok()
     }
 }
@@ -154,6 +167,11 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.stale = outcome.is_ok();
                     untold.tell(&mut session, tell)?;
                     tell(News::Saved(outcome));
+                }
+                Job::SaveCopy(path) => {
+                    untold.tell(&mut session, tell)?;
+                    let outcome = session.save_copy(&mut saver, &path);
+                    tell(News::Copied(path, outcome));
                 }
                 Job::KeepDraft => {
                     untold.tell(&mut session, tell)?;

@@ -10,16 +10,48 @@ Item {
     property Page page
     property string fileName
     property bool leaving
+    property bool sharing
+    property bool copying
+    property string copy
+    readonly property bool away: leaving || sharing || copying
     property var outcome
     property string told: "[]"
+
+    signal saved()
+    signal copyWanted()
+    signal copied(string path)
 
     function saveAndLeave() {
         leaving = true
         document.save()
     }
 
+    function saveAndShare() {
+        sharing = true
+        document.save()
+    }
+
+    function saveCopy(path) {
+        if (document.saving)
+            return
+        copying = true
+        document.saveCopy(path)
+    }
+
+    function stop() {
+        leaving = false
+        sharing = false
+        copying = false
+    }
+
     function words(problem) {
         switch (problem) {
+        case "taken":
+            //% "Not saved: a file with this name already exists"
+            return qsTrId("office-save-taken")
+        case "name":
+            //% "Not saved: this name can't be used in that folder"
+            return qsTrId("office-save-name")
         case "read-only":
             //% "Not saved: this file or its folder can't be changed"
             return qsTrId("office-save-read-only")
@@ -45,10 +77,22 @@ Item {
         outcome = undefined
         if (ended && ended.problem)
             tellProblem(ended.problem)
-        else if (ended && JSON.stringify(ended.lost) !== told)
+        else if (ended && JSON.stringify(ended.lost) !== (copy ? "[]" : told))
             tellLosses(ended.lost)
+        else if (copy)
+            endCopy()
         else if (leaving && !document.unsaved)
             pageStack.pop()
+        else if (sharing && !document.saving) {
+            sharing = false
+            saved()
+        }
+    }
+
+    function endCopy() {
+        var path = copy
+        copy = ""
+        copied(path)
     }
 
     function tellProblem(problem) {
@@ -56,15 +100,19 @@ Item {
             ask(problem === "changed" ? replacing() : losing())
             return
         }
-        leaving = false
+        stop()
         if (document.status === "ready")
             Notices.show(words(problem), Notice.Long)
     }
 
     function tellLosses(lost) {
-        told = JSON.stringify(lost)
+        if (!copy)
+            told = JSON.stringify(lost)
         if (lost.length > 0)
-            pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), { fileName: fileName, lost: lost })
+            pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), {
+                fileName: copy ? copy.split("/").pop() : fileName,
+                lost: lost
+            })
         else
             settle()
     }
@@ -94,14 +142,25 @@ Item {
     function ask(words) {
         //% "Cancel"
         words.cancelText = qsTrId("office-replace-cancel")
+        words.otherText = qsTrId("office-copy-accept")
         var question = pageStack.push(Qt.resolvedUrl("../pages/QuestionDialog.qml"), words)
         question.accepted.connect(document.saveOver)
-        question.rejected.connect(function() { saving.leaving = false })
+        question.rejected.connect(stop)
+        question.otherChosen.connect(function() {
+            stop()
+            pageStack.pop(page, PageStackAction.Immediate)
+            copyWanted()
+        })
     }
 
     Connections {
         target: saving.document
         onSaved: {
+            saving.outcome = { problem: problem, lost: lost }
+            later.restart()
+        }
+        onCopied: {
+            saving.copy = problem ? "" : path
             saving.outcome = { problem: problem, lost: lost }
             later.restart()
         }

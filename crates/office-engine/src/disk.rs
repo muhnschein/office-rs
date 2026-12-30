@@ -25,6 +25,8 @@ pub enum SaveProblem {
     Full,
     Unwritable,
     Refused,
+    Taken,
+    Name,
 }
 
 impl SaveProblem {
@@ -37,6 +39,8 @@ impl SaveProblem {
             SaveProblem::Full => "full",
             SaveProblem::Unwritable => "unwritable",
             SaveProblem::Refused => "refused",
+            SaveProblem::Taken => "taken",
+            SaveProblem::Name => "name",
         }
     }
 }
@@ -124,15 +128,24 @@ impl OnDisk {
         let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         let folder = self.path.parent().ok_or(SaveProblem::Unwritable)?;
         let permissions = writable(&self.path, folder)?;
-        let draft = Draft::write(folder.join(DRAFT), bytes, permissions)?;
+        let draft = Draft::write(folder.join(DRAFT), permissions, |file| file.write_all(bytes))?;
         if !over_changes && self.is_changed() {
             return Err(SaveProblem::Changed);
         }
-        self.stamp = draft.become_file(&self.path, bytes)?;
-        if let Ok(folder) = File::open(folder) {
-            folder.sync_all().unwrap_or_default();
-        }
+        self.stamp = Stamp::new(&draft.become_file(&self.path)?, bytes);
+        sync(folder);
         Ok(())
+    }
+
+    pub fn copy_to(&self, path: &Path) -> Result<(), SaveProblem> {
+        create(path, |file| {
+            io::copy(&mut File::open(&self.path)?, file)?;
+            Ok(())
+        })
+    }
+
+    pub fn exists(&self) -> bool {
+        self.path.exists()
     }
 
     pub fn is_changed(&self) -> bool {
@@ -143,6 +156,40 @@ impl OnDisk {
                 .map_or(true, |(_, bytes)| print(&bytes) != self.stamp.print),
             Err(error) => error.kind() != ErrorKind::NotFound,
         }
+    }
+}
+
+pub(crate) fn create(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> Result<(), SaveProblem> {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let folder = path.parent().ok_or(SaveProblem::Unwritable)?;
+    check_folder(folder)?;
+    match path.symlink_metadata() {
+        Ok(_) => return Err(SaveProblem::Taken),
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(name_problem(error)),
+        Err(_) => {}
+    }
+    let draft = Draft::write(folder.join(DRAFT), None, fill)?;
+    let place = OpenOptions::new().write(true).create_new(true).open(path);
+    place.map_err(name_problem)?;
+    if let Err(error) = draft.become_file(path) {
+        fs::remove_file(path).unwrap_or_default();
+        return Err(error.into());
+    }
+    sync(folder);
+    Ok(())
+}
+
+fn name_problem(error: io::Error) -> SaveProblem {
+    match error.kind() {
+        ErrorKind::AlreadyExists => SaveProblem::Taken,
+        ErrorKind::InvalidInput | ErrorKind::InvalidFilename => SaveProblem::Name,
+        _ => error.into(),
+    }
+}
+
+fn sync(folder: &Path) {
+    if let Ok(folder) = File::open(folder) {
+        folder.sync_all().unwrap_or_default();
     }
 }
 
@@ -173,9 +220,7 @@ fn read(path: &Path, most: u64) -> Result<(Metadata, Vec<u8>), Failure> {
 }
 
 fn writable(path: &Path, folder: &Path) -> Result<Option<Permissions>, SaveProblem> {
-    if fs::metadata(folder)?.permissions().readonly() {
-        return Err(SaveProblem::ReadOnly);
-    }
+    check_folder(folder)?;
     let about = match fs::metadata(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         about => about?,
@@ -190,6 +235,13 @@ fn writable(path: &Path, folder: &Path) -> Result<Option<Permissions>, SaveProbl
     Ok(Some(about.permissions()))
 }
 
+fn check_folder(folder: &Path) -> Result<(), SaveProblem> {
+    if fs::metadata(folder)?.permissions().readonly() {
+        return Err(SaveProblem::ReadOnly);
+    }
+    Ok(())
+}
+
 struct Draft {
     path: PathBuf,
     file: File,
@@ -197,7 +249,11 @@ struct Draft {
 }
 
 impl Draft {
-    fn write(path: PathBuf, bytes: &[u8], permissions: Option<Permissions>) -> Result<Draft, SaveProblem> {
+    fn write(
+        path: PathBuf,
+        permissions: Option<Permissions>,
+        fill: impl FnOnce(&mut File) -> io::Result<()>,
+    ) -> Result<Draft, SaveProblem> {
         match fs::remove_file(&path) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
             _ => {}
@@ -217,7 +273,7 @@ impl Draft {
             file,
             renamed: false,
         };
-        draft.file.write_all(bytes)?;
+        fill(&mut draft.file)?;
         if let Some(permissions) = permissions {
             draft.file.set_permissions(permissions).unwrap_or_default();
         }
@@ -225,10 +281,11 @@ impl Draft {
         Ok(draft)
     }
 
-    fn become_file(mut self, path: &Path, bytes: &[u8]) -> Result<Stamp, SaveProblem> {
+    fn become_file(mut self, path: &Path) -> io::Result<Metadata> {
+        let about = self.file.metadata()?;
         fs::rename(&self.path, path)?;
         self.renamed = true;
-        Ok(Stamp::new(&self.file.metadata()?, bytes))
+        Ok(about)
     }
 }
 
@@ -269,6 +326,8 @@ mod tests {
             (SaveProblem::Lossy, "lossy"),
             (SaveProblem::Memory, "memory"),
             (SaveProblem::Refused, "refused"),
+            (SaveProblem::Taken, "taken"),
+            (SaveProblem::Name, "name"),
         ] {
             assert_eq!(problem.name(), name);
         }

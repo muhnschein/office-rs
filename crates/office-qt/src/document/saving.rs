@@ -2,9 +2,11 @@
 use super::{whole, Document, OUT_OF_MEMORY, READY};
 use crate::{desk, recent};
 use office_core::drafts::Draft;
+use office_core::recent::Stamp;
 use office_engine::{Accepted, Job, Loss, SaveProblem};
 use qmetaobject::prelude::*;
 use qttypes::{QVariantList, QVariantMap};
+use std::path::{Path, PathBuf};
 
 impl Document {
     pub(super) fn save(&mut self) {
@@ -26,6 +28,23 @@ impl Document {
         self.savingChanged();
     }
 
+    pub(super) fn saveCopy(&mut self, path: QString) {
+        if self.saving || self.engine.is_none() {
+            return;
+        }
+        self.saving = true;
+        self.held_copy = Some(PathBuf::from(path.to_string()));
+        self.send_held();
+        self.savingChanged();
+    }
+
+    pub(super) fn isOnDisk(&self) -> bool {
+        let about = std::fs::metadata(self.path.to_string()).ok();
+        let read = desk::view(self.number).and_then(|view| view.stamp);
+        let now = about.map(|about| Stamp::of(&about));
+        matches!((read, now), (Some(read), Some(now)) if read.is_about(&now))
+    }
+
     pub(super) fn keepDraft(&mut self) {
         let ready = self.engine.is_some() && self.status.to_string() == READY;
         if !ready || !(self.isUnsaved() || self.has_draft()) {
@@ -44,6 +63,9 @@ impl Document {
         };
         if std::mem::take(&mut self.held_save) {
             engine.send(Job::Save(self.accepted));
+        }
+        if let Some(path) = self.held_copy.take() {
+            engine.send(Job::SaveCopy(path));
         }
         if std::mem::take(&mut self.held_draft) {
             engine.send(Job::KeepDraft);
@@ -92,9 +114,20 @@ impl Document {
         }
     }
 
+    pub(super) fn end_copying(&mut self, path: &Path, outcome: Result<Vec<Loss>, SaveProblem>) {
+        self.saving = false;
+        self.savingChanged();
+        let path = QString::from(path.to_string_lossy().as_ref());
+        match outcome {
+            Ok(lost) => self.copied(path, QString::default(), losses(&lost)),
+            Err(problem) => self.copied(path, problem.name().into(), QVariantList::default()),
+        }
+    }
+
     pub(super) fn give_up_saving(&mut self) {
         self.edited = false;
         self.held_save = false;
+        self.held_copy = None;
         self.held_draft = false;
         self.drafts_asked = 0;
         self.drafting = false;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::disk::{name, print, OnDisk, SaveProblem};
+use crate::disk::{create, name, print, OnDisk, SaveProblem};
 use crate::engine::Request;
 use crate::session::{resave, Failure, Session};
 use keep::{How, Kind};
@@ -7,8 +7,9 @@ use office_core::drafts::Draft;
 use office_core::recent;
 use office_core::{DocumentKind, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::RefCell;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use zip::ZipArchive;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,11 +135,17 @@ impl Saver {
         }
         self.disk.write(&kept.bytes, accepted.changes)?;
         self.losses_accepted |= lossy;
-        let loss = |loss: &keep::Loss| Loss {
-            kind: kind_name(loss.kind),
-            count: loss.count,
-        };
-        Ok(kept.lost.iter().map(loss).collect())
+        Ok(losses(&kept))
+    }
+
+    pub fn copy_file(&self, path: &Path) -> Option<Result<(), SaveProblem>> {
+        (!self.disk.is_changed() && self.disk.exists()).then(|| self.disk.copy_to(path))
+    }
+
+    pub fn save_copy(&mut self, edited: Vec<u8>, grown: u64, path: &Path) -> Result<Vec<Loss>, SaveProblem> {
+        let kept = quietly(|| self.keep(edited, grown)).ok_or(SaveProblem::Refused)?;
+        create(path, |file| file.write_all(&kept.bytes))?;
+        Ok(losses_of_copy(&kept))
     }
 
     fn keep(&mut self, edited: Vec<u8>, grown: u64) -> keep::Saved {
@@ -188,6 +195,26 @@ impl Saver {
         let copies = (result + baseline) as u64;
         self.room.for_comparing(parts, grown, copies, (self.heap_used)())
     }
+}
+
+fn losses(kept: &keep::Saved) -> Vec<Loss> {
+    let loss = |loss: &keep::Loss| Loss {
+        kind: kind_name(loss.kind),
+        count: loss.count,
+    };
+    kept.lost.iter().map(loss).collect()
+}
+
+fn losses_of_copy(kept: &keep::Saved) -> Vec<Loss> {
+    let mut lost = losses(kept);
+    let unknown = kind_name(Kind::Unknown);
+    if may_lose_more_than_told(kept) && lost.iter().all(|loss| loss.kind != unknown) {
+        lost.push(Loss {
+            kind: unknown,
+            count: 1,
+        });
+    }
+    lost
 }
 
 fn is_saved(draft: &Draft, request: &Request) -> bool {
@@ -266,8 +293,7 @@ mod tests {
     use office_core::drafts::{Drafts, Source};
     use office_core::Limits;
     use std::fs::File;
-    use std::io::{Read, Write};
-    use std::path::Path;
+    use std::io::Read;
     use std::time::Duration;
     use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
@@ -350,5 +376,24 @@ mod tests {
             to.write_all(&bytes).unwrap();
         }
         to.finish().unwrap();
+    }
+
+    #[test]
+    fn a_copy_tells_that_more_may_be_lost_than_could_be_named() {
+        let told = |how, kinds: &[Kind]| {
+            let lost = kinds.iter().map(|&kind| keep::Loss { kind, count: 1 });
+            let kept = keep::Saved {
+                bytes: Vec::new(),
+                how,
+                lost: lost.collect(),
+            };
+            let kinds: Vec<&str> = losses_of_copy(&kept).iter().map(|loss| loss.kind).collect();
+            kinds.join(" ")
+        };
+        let formatting = [Kind::Formatting];
+        assert_eq!(told(How::EngineOnly, &formatting), "formatting unknown");
+        assert_eq!(told(How::EngineOnly, &[Kind::Unknown]), "unknown");
+        assert_eq!(told(How::Coarse, &formatting), "formatting");
+        assert_eq!(told(How::Woven, &[]), "");
     }
 }

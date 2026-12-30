@@ -86,6 +86,10 @@ pub struct Document {
     saved: qt_signal!(problem: QString, lost: QVariantList),
     save: qt_method!(fn(&mut self)),
     saveOver: qt_method!(fn(&mut self)),
+    saveCopy: qt_method!(fn(&mut self, path: QString)),
+    copied: qt_signal!(path: QString, problem: QString, lost: QVariantList),
+    isOnDisk: qt_method!(fn(&self) -> bool),
+    rememberIn: qt_method!(fn(&self, path: QString, page: i32, x: f64, y: f64)),
     drafting: qt_property!(bool; NOTIFY savingChanged),
     drafted: qt_property!(bool; NOTIFY savingChanged),
     keepDraft: qt_method!(fn(&mut self)),
@@ -113,6 +117,7 @@ pub struct Document {
     edited: bool,
     accepted: Accepted,
     held_save: bool,
+    held_copy: Option<PathBuf>,
     held_draft: bool,
     drafts_asked: usize,
     draft_failed: bool,
@@ -189,6 +194,7 @@ impl Document {
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
             News::Saved(outcome) => self.end_saving(outcome),
+            News::Copied(path, outcome) => self.end_copying(&path, outcome),
             News::Drafted { kept, asked } => self.end_draft(kept, asked),
             News::Outdated => self.outdated(),
         }
@@ -488,6 +494,12 @@ impl Document {
     fn remember(&self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
             recent::remember(self.path.to_string(), view.reading(page, x, y), view.stamp);
+        }
+    }
+
+    fn rememberIn(&self, path: QString, page: i32, x: f64, y: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::remember(path.to_string(), view.reading(page, x, y), None);
         }
     }
 

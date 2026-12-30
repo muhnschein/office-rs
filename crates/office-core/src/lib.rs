@@ -5,6 +5,7 @@ pub mod fingers;
 pub mod kind;
 pub mod layers;
 pub mod limits;
+pub mod names;
 pub mod recent;
 pub mod requests;
 pub mod room;
