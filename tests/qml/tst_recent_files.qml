@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
+import "../../qml/home"
 import "../../qml/home/FileText.js" as FileText
 import "find.js" as Find
 
@@ -59,7 +60,8 @@ ApplicationWindow {
             if (!grid() || Recent.count !== 4 || !shownPicture(latest()))
                 return false
             Find.same(text(latest(), "name"), "budget.xlsx", "name of the newest file")
-            Find.same(text(latest(), "description").indexOf("Continue at sheet “Rows”, today "), 0, "line of the newest file")
+            Find.same(text(latest(), "description").indexOf("Continue at sheet “"), 0, "line of the newest file")
+            checkLongPlaces()
             latest().clicked(null)
             return true
         },
@@ -226,23 +228,39 @@ ApplicationWindow {
         }
     ]
 
+    function checkLongPlaces() {
+        var now = new Date()
+        var end = "”, " + FileText.longTime(now.getTime() / 1000, now)
+        var line = Find.named(longest, "description")
+        for (var letters = 1; letters < 80; ++letters) {
+            var place = new Array(letters + 1).join("w")
+            longest.file = { presence: "here", kind: "text", fileName: "a", place: place, seen: now.getTime() / 1000 }
+            Find.same(line.text.slice(-end.length), end, "end of the line for a heading of " + letters + " letters")
+            Find.same(line.implicitWidth <= line.width, true, "line fits for a heading of " + letters + " letters")
+        }
+        var shown = line.text.split("w").length - 1
+        Find.same(shown > 5 && shown < 79, true, "long heading cut short, " + line.text)
+        longest.file = { presence: "here", kind: "sheet", fileName: "a", place: "Rows", seen: now.getTime() / 1000 }
+        Find.same(line.text.indexOf("Continue at sheet “Rows”, "), 0, "short sheet name shown whole")
+    }
+
     function checkTimes() {
         var now = new Date(2027, 2, 1, 0, 30)
         var line = function(year, month, day, hour) {
             var seen = new Date(year, month, day, hour, 15).getTime() / 1000
             var file = { presence: "here", kind: "text", place: "100 %2", seen: seen }
-            return FileText.shortLine(file, now) + " / " + FileText.longLine(file, now)
+            return FileText.shortLine(file, now) + " / " + FileText.longLine(file, now, file.place)
         }
         var today = line(2027, 2, 1, 0).split(" / ")
         Find.same(today[1], "Continue at “100 %2”, today " + today[0], "line of a file seen today")
         Find.same(line(2027, 1, 28, 23), "Yesterday / Continue at “100 %2”, yesterday", "line of a file seen an hour ago, before midnight")
         var changed = { presence: "changed", kind: "text", place: "", seen: 0 }
-        Find.same(FileText.shortLine(changed, now) + " / " + FileText.longLine(changed, now), "Changed / Changed since you opened it", "line of a replaced file")
+        Find.same(FileText.shortLine(changed, now) + " / " + FileText.longLine(changed, now, ""), "Changed / Changed since you opened it", "line of a replaced file")
         Find.same(FileText.isMissing(changed), false, "replaced file counts as missing")
         var older = line(2027, 1, 27, 12)
         Find.same(older.indexOf("esterday") < 0 && older.indexOf("2027") < 0, true, "line of a file seen this year, " + older)
         Find.same(line(2026, 11, 31, 12).split("2026").length, 3, "years in the line of a file seen last year")
-        Find.same(FileText.longLine({ presence: "here", kind: "text", place: "", seen: now.getTime() / 1000 }, now).indexOf("Continue reading, today "), 0, "line of a text without a heading")
+        Find.same(FileText.longLine({ presence: "here", kind: "text", place: "", seen: now.getTime() / 1000 }, now, "").indexOf("Continue reading, today "), 0, "line of a text without a heading")
     }
 
     function grid() {
@@ -310,6 +328,12 @@ ApplicationWindow {
                 return current.children[i]
         }
         return null
+    }
+
+    LatestFile {
+        id: longest
+
+        width: 1080
     }
 
     initialPage: Qt.resolvedUrl("../../qml/pages/HomePage.qml")
