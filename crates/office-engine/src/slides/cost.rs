@@ -148,6 +148,12 @@ mod tests {
             }],
             child: Xfrm::default(),
         };
+        let opaque = ShapeKind::Opaque {
+            xml: "x".repeat(LONG),
+            preview: None,
+            label: String::new(),
+            parts: Vec::new(),
+        };
         let part = || ChartPart {
             name: String::new(),
             content_type: String::new(),
@@ -166,6 +172,7 @@ mod tests {
         for (name, kind, bytes) in [
             ("table", table(LONG), LONG),
             ("group", group, LONG),
+            ("opaque", opaque, LONG),
             ("ink", ShapeKind::Ink { strokes }, points),
             ("raw", chart(|chart| chart.raw = Some("x".repeat(LONG))), LONG),
             (
