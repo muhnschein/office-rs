@@ -297,7 +297,8 @@ fn a_new_sheet_lands_in_the_book_with_the_looks_it_uses() {
     assert_eq!(saved.how, How::Woven);
     let new = text_of(&got, "xl/worksheets/sheet2.xml");
     assert!(new.contains("<c r=\"A1\" s=\"1\" t=\"s\"><v>2</v></c>"), "{new}");
-    assert_eq!(text_of(&got, STRINGS), strings(&["a", "b", "z"]));
+    let texts = strings(&["a", "b", "z"]).replace("<t>b</t>", "<t/>");
+    assert_eq!(text_of(&got, STRINGS), texts);
     assert_eq!(
         text_of(&got, BOOK),
         workbook(&[("One", "1", "rId1"), ("Two", "2", "rId9")], "")

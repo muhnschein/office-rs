@@ -679,6 +679,59 @@ fn slides_that_change_places_under_the_same_names_keep_what_is_theirs() {
     assert!(text_of(&got, MAIN).contains(&shown), "{}", text_of(&got, MAIN));
 }
 
+fn photos(ids: [u32; 3]) -> Parts {
+    let mut parts = three();
+    for (at, id) in ids.into_iter().enumerate() {
+        let picture = format!(
+            "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture 1\"/></p:nvPicPr>\
+             <p:blipFill><a:blip r:embed=\"rId2\"/></p:blipFill></p:pic>"
+        );
+        let (at, file) = (at + 1, format!("../media/image{}.png", at + 1));
+        put(&mut parts, &format!("ppt/slides/slide{at}.xml"), &slide(&picture));
+        let links = rels(&[("rId2", "image", &file)]);
+        put(
+            &mut parts,
+            &format!("ppt/slides/_rels/slide{at}.xml.rels"),
+            &links,
+        );
+        put(
+            &mut parts,
+            &format!("ppt/media/image{at}.png"),
+            &format!("photo {at}"),
+        );
+    }
+    parts
+}
+
+#[test]
+fn moved_slides_that_differ_in_their_photo_alone_keep_everything() {
+    let engine = engine().telling_shapes_apart();
+    for ids in [[2, 2, 2], [2, 3, 4], [3, 4, 2]] {
+        for order in [[2, 1, 3], [1, 3, 2], [2, 3, 1], [3, 1, 2], [3, 2, 1]] {
+            let original = photos(ids);
+            let saved = engine.save(&original, |parts| {
+                let before = parts.clone();
+                for (at, from) in order.iter().enumerate() {
+                    for (start, end) in [("slides/slide", ".xml"), ("slides/_rels/slide", ".xml.rels")] {
+                        let from = text_of(&before, &format!("ppt/{start}{from}{end}"));
+                        put(parts, &format!("ppt/{start}{}{end}", at + 1), from);
+                    }
+                }
+            });
+            let got = unzip(&saved.bytes);
+            assert_eq!(
+                (saved.how, lost(&saved)),
+                (How::Woven, vec![]),
+                "{ids:?} {order:?}"
+            );
+            assert_eq!(numbers(text_of(&got, MAIN)), order.map(|from| TAKEN[from - 1]));
+            for (name, own) in original.iter().filter(|(name, _)| *name != MAIN) {
+                assert_eq!(got.get(name), Some(own), "{name} {ids:?} {order:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_new_effect_names_its_shape_by_the_number_it_had() {
     let hidden = "<p:extLst><p:cNvPr id=\"90\"/></p:extLst>";
