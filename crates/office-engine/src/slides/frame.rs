@@ -2,18 +2,22 @@
 use super::fields::{DrawnFields, PageFields};
 use deckcraft_engine::geom::{group_child_affine, Affine, Point, Rect};
 use deckcraft_engine::model::resolve::{self, Ctx};
-use deckcraft_engine::model::text::{Paragraph, TextBody};
+use deckcraft_engine::model::table::Cell as TableCell;
+use deckcraft_engine::model::text::{Paragraph, RunKind, TextBody};
 use deckcraft_engine::model::{PhType, Presentation, Shape, ShapeId, ShapeKind, Slide, Table};
 use deckcraft_engine::render::{
     shape_geometry, table_cell_body, table_cell_rects, table_row_heights, text_transform,
 };
-use deckcraft_text::{layout, Affinity, NoFields, Opts, Pos, TextLayout};
+use deckcraft_text::{layout, Affinity, Fields, NoFields, Opts, Pos, TextLayout};
+use office_core::search::Letters;
 use office_core::tiles::Area;
+use std::ops::Range;
 
 const DEEPEST_GROUP: usize = 32;
 const RIGHT_ANGLES: f64 = 1e-6;
 
 pub type Place = (usize, usize);
+type CellPlace = Option<(usize, usize, Rect)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextBox {
@@ -128,11 +132,96 @@ impl<'a> Stage<'a> {
         Some((frame.text_box, frame.place_at((at.x, at.y))))
     }
 
+    pub fn search(&self, mut ranges: impl FnMut(&Letters) -> Vec<Range<usize>>) -> Vec<Vec<Area>> {
+        let mut found = Vec::new();
+        for placed in &self.all {
+            let mut areas = |body: &TextBody, cell: CellPlace| {
+                self.search_text(placed, body, cell, &mut ranges, &mut found);
+            };
+            match &placed.shape.kind {
+                ShapeKind::Table(table) => {
+                    for (row, column, rect) in self.cells_with_words(table) {
+                        if let Some(cell) = table.cell(row, column) {
+                            areas(&cell.text, Some((row, column, rect)));
+                        }
+                    }
+                }
+                ShapeKind::Shape => areas(placed.shape.text.as_ref().unwrap_or(&TextBody::default()), None),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    fn cells_with_words(&self, table: &Table) -> Vec<(usize, usize, Rect)> {
+        let is_written = |cell: &TableCell| !cell.text.is_empty();
+        if !table.rows.iter().flat_map(|row| &row.cells).any(is_written) {
+            return Vec::new();
+        }
+        cells(&self.ctx, table)
+    }
+
+    fn search_text(
+        &self,
+        placed: &Placed,
+        body: &TextBody,
+        cell: CellPlace,
+        ranges: &mut impl FnMut(&Letters) -> Vec<Range<usize>>,
+        found: &mut Vec<Vec<Area>>,
+    ) {
+        stop::point();
+        let mut frame = None;
+        for (number, paragraph) in body.paragraphs.iter().enumerate() {
+            for hit in ranges(&self.letters(paragraph)) {
+                if frame.is_none() {
+                    frame = self.frame_in(placed, cell);
+                }
+                let Some(frame) = &frame else {
+                    return;
+                };
+                let areas = frame.areas((number, hit.start), (number, hit.end));
+                if !areas.is_empty() {
+                    found.push(areas);
+                }
+            }
+        }
+    }
+
+    fn letters(&self, paragraph: &Paragraph) -> Letters {
+        let mut letters = Letters::default();
+        let mut start = 0;
+        for run in &paragraph.runs {
+            let end = start + run.char_len();
+            let drawn = match &run.kind {
+                RunKind::Field { field } => self.fields.field_in(field, run.props.lang.as_deref()),
+                _ => None,
+            };
+            if let Some(drawn) = drawn {
+                drawn.chars().for_each(|letter| letters.push(letter, start..end));
+            } else {
+                for (at, letter) in run.content().chars().enumerate() {
+                    letters.push(letter, start + at..start + at + 1);
+                }
+            }
+            start = end;
+        }
+        letters
+    }
+
     fn frame_of(&self, placed: &Placed, cell: Option<(usize, usize)>) -> Option<Frame> {
+        let place = match (&placed.shape.kind, cell) {
+            (ShapeKind::Table(table), Some(place)) => {
+                let is_here = |(row, column, _): &(usize, usize, Rect)| (*row, *column) == place;
+                Some(cells(&self.ctx, table).into_iter().find(is_here)?)
+            }
+            _ => None,
+        };
+        self.frame_in(placed, place)
+    }
+
+    fn frame_in(&self, placed: &Placed, cell: CellPlace) -> Option<Frame> {
         let (shape, rect, around, to_slide) = match (&placed.shape.kind, cell) {
-            (ShapeKind::Table(table), Some((row, column))) => {
-                let find = |(r, c, _): &(usize, usize, Rect)| (*r, *c) == (row, column);
-                let (_, _, rect) = cells(&self.ctx, table).into_iter().find(find)?;
+            (ShapeKind::Table(table), Some((row, column, rect))) => {
                 let body = table_cell_body(&self.ctx, table, row, column, table.cell(row, column)?);
                 (Shape::table_cell(body), rect, rect, placed.to_slide)
             }
@@ -158,7 +247,7 @@ impl<'a> Stage<'a> {
         Some(Frame {
             text_box: TextBox {
                 shape: placed.shape.id,
-                cell,
+                cell: cell.map(|(row, column, _)| (row, column)),
             },
             area: area_of(to_slide.transform_rect_bbox(around)),
             to_slide: text_transform(to_slide, rect, layout.rotation),
@@ -177,8 +266,8 @@ struct Above {
 }
 
 fn place<'a>(ctx: &Ctx, shapes: &'a [Shape], above: &Above, all: &mut Vec<Placed<'a>>) {
-    let shown = |shape: &&Shape| !shape.hidden && shape.diagram.is_none();
-    for shape in shapes.iter().filter(shown) {
+    for shape in shapes.iter().filter(|shape| !shape.hidden) {
+        let locked = above.locked || shape.locked || shape.diagram.is_some();
         let size = resolve::xfrm(ctx, shape);
         if !size.is_finite() {
             continue;
@@ -189,7 +278,7 @@ fn place<'a>(ctx: &Ctx, shapes: &'a [Shape], above: &Above, all: &mut Vec<Placed
                 let inside = Above {
                     to_slide: above.to_slide * group_child_affine(&size, space),
                     depth: above.depth + 1,
-                    locked: above.locked || shape.locked,
+                    locked,
                 };
                 place(ctx, children, &inside, all);
             }
@@ -201,7 +290,7 @@ fn place<'a>(ctx: &Ctx, shapes: &'a [Shape], above: &Above, all: &mut Vec<Placed
             width: size.w,
             height: size.h,
             grouped: above.depth > 0,
-            locked: above.locked || shape.locked,
+            locked,
         });
     }
 }
@@ -310,6 +399,7 @@ fn area_of(rect: Rect) -> Area {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use deckcraft_engine::model::text::Run;
     use deckcraft_engine::model::Xfrm;
     use deckcraft_engine::Session;
     use serde_json::json;
@@ -377,5 +467,72 @@ mod tests {
         let bar = frame.map_or(Area::default(), |frame| frame.bar((0, 3)));
         assert_eq!(bar.width, 0.0);
         assert!(bar.height > 5.0);
+    }
+
+    fn deck_with(command: &str, params: serde_json::Value) -> Presentation {
+        let mut session = Session::new();
+        for (command, params) in [("file.new", json!({})), (command, params)] {
+            assert!(session.execute(command, &params).is_ok());
+        }
+        Presentation::clone(session.active().map_or(&Arc::default(), |state| &state.doc))
+    }
+
+    fn last_shape(deck: &mut Presentation) -> &mut Shape {
+        let slide = Arc::make_mut(&mut deck.slides[0]);
+        let last = slide.shapes.len() - 1;
+        &mut slide.shapes[last]
+    }
+
+    fn found(deck: &Presentation, word: &str) -> Vec<Vec<Area>> {
+        let ranges = |letters: &Letters| {
+            let start = letters.text().find(word);
+            let found = start.and_then(|start| letters.origin(&(start..start + word.len())));
+            found.into_iter().collect()
+        };
+        Stage::of(deck, 0).map_or_else(Vec::new, |stage| stage.search(ranges))
+    }
+
+    #[test]
+    fn words_in_the_cells_of_a_table_are_found_in_their_cell() {
+        let table = json!({"rows": 2, "cols": 2, "rect": [100, 100, 400, 100]});
+        let mut deck = deck_with("insert.table", table);
+        assert_eq!(found(&deck, "Boats"), Vec::<Vec<Area>>::new());
+        if let ShapeKind::Table(table) = &mut last_shape(&mut deck).kind {
+            table.rows[0].cells[1].text = TextBody::from_text("Boats");
+            table.rows[1].cells[0].text = TextBody::from_text("Old Boats");
+        }
+        let corners: Vec<(bool, bool)> = found(&deck, "Boats")
+            .iter()
+            .map(|areas| (areas[0].x > 300.0, areas[0].y > 150.0))
+            .collect();
+        assert_eq!(corners, [(true, false), (false, true)]);
+    }
+
+    #[test]
+    fn a_page_number_is_found_as_it_is_drawn() {
+        let mut deck = written(|_| {});
+        let mut field = Run::new("99");
+        field.kind = RunKind::Field {
+            field: "slidenum".to_owned(),
+        };
+        if let ShapeKind::Group { children, .. } = &mut last_shape(&mut deck).kind {
+            if let Some(text) = &mut children[0].text {
+                text.paragraphs[0].runs.insert(0, field);
+            }
+        }
+        assert_eq!(found(&deck, "99Harbour"), Vec::<Vec<Area>>::new());
+        let (all, number) = (found(&deck, "1Harbour"), found(&deck, "1"));
+        assert_eq!((all.len(), number.len()), (1, 1));
+        assert!((all[0][0].x - number[0][0].x).abs() < 0.01);
+        assert!(all[0][0].width > 2.0 * number[0][0].width && number[0][0].width > 1.0);
+    }
+
+    #[test]
+    fn locked_words_and_drawn_diagrams_are_found_and_hidden_ones_are_not() {
+        assert_eq!(found(&written(|group| group.locked = true), "Harbour").len(), 1);
+        assert!(found(&written(|group| group.hidden = true), "Harbour").is_empty());
+        let diagram = written(|group| group.diagram = Some(Default::default()));
+        assert_eq!(found(&diagram, "Harbour").len(), 1);
+        assert!(!is_found(&diagram));
     }
 }

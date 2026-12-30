@@ -9,6 +9,7 @@ pub mod link;
 pub mod recent;
 pub mod requests;
 pub mod room;
+pub mod search;
 pub mod tiles;
 pub mod typing;
 

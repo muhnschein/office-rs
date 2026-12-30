@@ -15,6 +15,7 @@ keep = { path = "../keep" }
 office-core = { path = "../office-core" }
 stop = { path = "../stop" }
 craft-math = { path = "../../engines/src/craft-libs/crates/math" }
+craft-text = { path = "../../engines/src/craft-libs/crates/text", default-features = false, features = ["find"] }
 wordcraft-engine = { path = "../../engines/src/wordcraft/crates/engine" }
 wordcraft-layout = { path = "../../engines/src/wordcraft/crates/layout" }
 wordcraft-render = { path = "../../engines/src/wordcraft/crates/render" }

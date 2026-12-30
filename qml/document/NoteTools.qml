@@ -8,14 +8,23 @@ Column {
     property string label
     property var paragraphs: []
     property var links: []
+    property bool found
     readonly property var only: links.length === 1 ? links[0] : null
     readonly property bool beside: Math.max(open.wanted, copy.wanted) <= width / 2
 
     signal opened(var link)
 
+    function placeOf(paragraph, share) {
+        var text = texts.itemAt(paragraph)
+        return text ? text.mapToItem(note, 0, text.height * share).y : 0
+    }
+
     topPadding: Theme.paddingLarge
     bottomPadding: Theme.paddingMedium
 
+    HitLook {
+        id: look
+    }
     Row {
         x: Theme.horizontalPageMargin
         width: parent.width - 2 * x
@@ -36,16 +45,18 @@ Column {
             spacing: Theme.paddingMedium
 
             Repeater {
+                id: texts
+
                 model: note.paragraphs
 
                 Label {
                     objectName: "noteText"
                     width: parent.width
                     wrapMode: Text.Wrap
-                    textFormat: Text.StyledText
+                    textFormat: note.found ? Text.RichText : Text.StyledText
                     font.pixelSize: Theme.fontSizeSmall
                     linkColor: Theme.highlightColor
-                    text: modelData
+                    text: note.found ? look.sheet + modelData : modelData
                     onLinkActivated: note.opened(note.links[Number(link)])
                 }
             }

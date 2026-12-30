@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::raster::Raster;
+use crate::search::{Found, Search};
 use crate::sheet::{BookView, Decoded};
 use crate::slides::{OnSlide, SlidePassage, SlidesView};
 use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
 use office_core::recent::{self, Stamp};
+use office_core::search::Query;
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
 
@@ -189,6 +191,16 @@ impl View {
             Content::Text(text) => Some(text),
             Content::Book(_) | Content::Slides(_) => None,
         }
+    }
+
+    pub fn search(&self, query: &Query) -> Found {
+        let mut search = Search::of(query);
+        match self.content.as_ref() {
+            Content::Text(text) => text.search(&mut search),
+            Content::Book(book) => book.search(&mut search),
+            Content::Slides(slides) => slides.search(&mut search),
+        }
+        search.found
     }
 
     pub fn page_revision(&self, page: usize) -> u64 {

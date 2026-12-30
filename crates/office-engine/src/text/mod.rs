@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 mod headings;
 mod passage;
+mod search;
 mod shift;
 mod step;
 mod target;

@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import "find.js" as Find
+
+GuideWindow {
+    id: root
+
+    property Item bar
+    property Item field
+    property QtObject finder
+    property real firstTop
+    property int all
+
+    steps: [
+        { until: opened, check: openSearch },
+        { until: found, check: manyHits },
+        { until: found, check: firstHit },
+        { until: found, check: nextHit },
+        { until: found, check: beforeTheFirst },
+        { until: found, check: nothingFound },
+        { until: found, check: hitInNote },
+        { until: gapOpen, check: noteOpened },
+        { until: gapOpen, check: sameNote },
+        { until: found, check: noteShutAgain },
+        { until: found, check: startsWhereTheWordWas },
+        { until: found, check: heldWords },
+        { until: found, check: writingEndsTheSearch },
+        { until: writing, check: searchShut }
+    ]
+
+    function found() {
+        return finder.active && !finder.searching
+    }
+
+    function named(name) {
+        return Find.named(page, name)
+    }
+
+    function hitInSight() {
+        var area = finder.hit.areas[0]
+        var top = motion.toView(area.y * body.zoom) - flick.contentY
+        return top >= 0 && top + area.height * body.zoom <= flick.height
+    }
+
+    function openSearch() {
+        bar = named("searchBar")
+        field = named("searchField")
+        finder = bar.finder
+        Find.same([bar.visible, bar.height].join(), "false,0", "search bar before a search")
+        named("search").clicked()
+        Find.same([bar.visible, bar.typing].join(), "true,true", "search bar once asked for")
+        Find.same(flick.height, page.height - bar.height - Find.named(body, "header").height, "room left for the text")
+        Find.same(field.focus, true, "focus of the field")
+        Find.same(named("closeEmptySearch").icon.source.toString(), "image://theme/icon-m-cancel", "sign beside an empty field")
+        field.text = "e"
+        Find.same(named("clearSearch").icon.source.toString(), "image://theme/icon-m-clear", "sign beside a word")
+    }
+
+    function manyHits() {
+        Find.same(Find.named(body, "otherHits").list.length > 0, true, "light marks")
+        field.text = "crossbeams"
+    }
+
+    function firstHit() {
+        all = finder.count
+        Find.same(bar.count, "1 of " + all, "count under the word")
+        Find.same(hitInSight(), true, "first hit in sight")
+        Find.same(Find.named(body, "currentHit").list.length, 1, "strong marks")
+        firstTop = finder.hit.areas[0].y
+        for (var i = 1; i < all; ++i) {
+            named("nextHit").clicked(null)
+            Find.same(finder.at, i + 1, "place after a step")
+            Find.same(hitInSight(), true, "hit " + (i + 1) + " in sight")
+        }
+        Find.same(flick.contentY > 0, true, "text scrolled to the last hit")
+        named("nextHit").clicked(null)
+    }
+
+    function nextHit() {
+        Find.same([finder.at, finder.hit.areas[0].y === firstTop, hitInSight()].join(), "1,true,true", "hit after the last")
+        named("previousHit").clicked(null)
+    }
+
+    function beforeTheFirst() {
+        Find.same([finder.at, hitInSight()].join(), all + ",true", "hit before the first")
+        named("whole").checked = true
+        field.text = "crossbeam"
+    }
+
+    function nothingFound() {
+        Find.same(bar.count, "No matches", "count of nothing")
+        Find.same([named("nextHit").enabled, named("previousHit").enabled, named("closeSearch").enabled].join(),
+                  "false,false,true", "buttons without a hit")
+        Find.same(named("searchWhere").text, " \u00b7 Whole words only", "why nothing is found")
+        Find.same(Find.named(body, "currentHit").list.length, 0, "strong marks without a hit")
+        named("whole").checked = false
+        field.text = "metre"
+    }
+
+    function hitInNote() {
+        Find.same([finder.count, finder.hit.inNote].join(), "1,true", "hit in a note")
+        Find.same(body.tale.label, "1", "note opened by a hit")
+    }
+
+    function noteOpened() {
+        var text = Find.named(body, "noteText").text
+        Find.same(text.indexOf("<span class=\"here\">metre</span>") > 0, true, "marked word in the note")
+        Find.same(hitInSight(), true, "sign of the note in sight")
+        Find.same(Find.named(body, "currentHit").list.length, 0, "strong marks on the sign of the note")
+        body.forget()
+        field.text = "virtanen"
+        return true
+    }
+
+    function sameNote() {
+        if (finder.count < 3 || finder.at !== 1)
+            return false
+        return true
+    }
+
+    function noteShutAgain() {
+        while (!finder.hit.inNote)
+            finder.step(1)
+        Find.same(!!body.tale, true, "note opened on the way")
+        finder.step(1)
+        Find.same([finder.hit.inNote, finder.hit.paragraph].join(), "true,1", "second hit in the same note")
+        Find.same(body.shownTale === body.tale, true, "note stays for its next hit")
+        finder.step(1)
+        Find.same([body.tale, motion.open, motion.size].join(), ",false,0", "note once the search went on")
+        field.text = "crossbeams"
+    }
+
+    function startsWhereTheWordWas() {
+        finder.step(2)
+        named("searchWord").clicked(null)
+        Find.same(field.focus, true, "focus after a tap on the word")
+        var before = finder.at
+        field.text = "crossbeam"
+        bar.start.y = bar.start.y
+        Find.same(finder.searching, true, "searching for the changed word")
+        root.all = before
+    }
+
+    function heldWords() {
+        Find.same(finder.at, all, "place after the word was changed")
+        bar.close()
+        Find.same([bar.visible, finder.active, finder.count].join(), "false,false,0", "search once closed")
+        body.searchAsked("larch\nsecond")
+        Find.same([field.text, bar.typing].join(), "larch,false", "words held in the text")
+    }
+
+    function writingEndsTheSearch() {
+        Find.same(finder.count > 0, true, "held words are found")
+        body.write({ x: 60, y: 60 })
+    }
+
+    function searchShut() {
+        Find.same([bar.visible, finder.active].join(), "false,false", "search once writing begins")
+        named("search").clicked()
+        Find.same([body.writing, field.text, finder.active].join(), "false,larch,true", "search asked for while writing")
+    }
+}

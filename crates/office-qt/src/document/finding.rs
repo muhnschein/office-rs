@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::{desk, maps, Document};
+use office_core::search::marked;
 use office_core::Link;
-use office_engine::{Piece, Target, Title};
+use office_engine::{InNote, Piece, Target, Title};
 use qmetaobject::prelude::*;
 use qttypes::{QVariantList, QVariantMap};
+use std::ops::Range;
 
 impl Document {
     pub(super) fn target(&mut self, name: i32, x: f64, y: f64, reach: f64) -> QVariantMap {
@@ -100,7 +102,7 @@ fn link(link: &Link) -> QVariantMap {
 }
 
 fn note(label: String, paragraphs: &[Vec<Piece>]) -> QVariantMap {
-    let (texts, links) = styled(paragraphs);
+    let (texts, links) = styled(paragraphs, &[]);
     let texts: QVariantList = texts.into_iter().map(string).collect();
     let links: QVariantList = links
         .into_iter()
@@ -114,13 +116,22 @@ fn note(label: String, paragraphs: &[Vec<Piece>]) -> QVariantMap {
     ])
 }
 
-fn styled(paragraphs: &[Vec<Piece>]) -> (Vec<String>, Vec<&Link>) {
+pub fn styled<'a>(paragraphs: &'a [Vec<Piece>], hits: &[(&InNote, bool)]) -> (Vec<String>, Vec<&'a Link>) {
     let mut links = Vec::new();
     let mut texts = Vec::new();
-    for pieces in paragraphs {
+    for (number, pieces) in paragraphs.iter().enumerate() {
         let mut text = String::new();
+        let mut start = 0;
+        let here: Vec<_> = hits.iter().filter(|(hit, _)| hit.paragraph == number).collect();
         for piece in pieces {
-            let words = escaped(&piece.words);
+            let end = start + piece.words.chars().count();
+            let inside = |at: usize| at.clamp(start, end) - start;
+            let marks = here.iter().map(|(hit, is_current)| {
+                let range = inside(hit.letters.start)..inside(hit.letters.end);
+                (range, *is_current)
+            });
+            let words = with_marks(&piece.words, &marks.collect::<Vec<_>>());
+            start = end;
             if let Some(target) = &piece.link {
                 text.push_str(&format!("<a href=\"{}\">{words}</a>", links.len()));
                 links.push(target);
@@ -131,6 +142,16 @@ fn styled(paragraphs: &[Vec<Piece>]) -> (Vec<String>, Vec<&Link>) {
         texts.push(text);
     }
     (texts, links)
+}
+
+fn with_marks(text: &str, marks: &[(Range<usize>, bool)]) -> String {
+    let parts = marked(text, marks).into_iter();
+    let parts = parts.map(|(part, mark)| match mark {
+        None => escaped(part),
+        Some(true) => format!("<span class=\"here\">{}</span>", escaped(part)),
+        Some(false) => format!("<span class=\"hit\">{}</span>", escaped(part)),
+    });
+    parts.collect()
 }
 
 fn escaped(text: &str) -> String {
@@ -163,7 +184,7 @@ mod tests {
             piece("<a href=\"9\">", Some(target.clone())),
         ];
         let paragraphs = [paragraph, vec![piece("d", Some(target.clone()))]];
-        let (texts, links) = styled(&paragraphs);
+        let (texts, links) = styled(&paragraphs, &[]);
         assert_eq!(
             texts,
             [
@@ -172,5 +193,32 @@ mod tests {
             ]
         );
         assert_eq!(links, [&target, &target]);
+    }
+
+    #[test]
+    fn hits_in_a_note_are_marked_across_its_links() {
+        let piece = |words: &str, link: Option<Link>| Piece {
+            words: words.to_owned(),
+            link,
+        };
+        let target = Link::read("https://x.example/", "");
+        let paragraphs = [
+            vec![piece("a<b", None), piece("cd", Some(target)), piece("e", None)],
+            vec![piece("abc", None)],
+        ];
+        let hit = |paragraph: usize, letters: Range<usize>| InNote {
+            note: 0,
+            paragraph,
+            letters,
+        };
+        let (across, second) = (hit(0, 2..4), hit(1, 1..2));
+        let (texts, _) = styled(&paragraphs, &[(&across, true), (&second, false)]);
+        assert_eq!(
+            texts,
+            [
+                "a&lt;<span class=\"here\">b</span><a href=\"0\"><span class=\"here\">c</span>d</a>e",
+                "a<span class=\"hit\">b</span>c"
+            ]
+        );
     }
 }

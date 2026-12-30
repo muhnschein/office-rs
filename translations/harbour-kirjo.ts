@@ -965,5 +965,73 @@
 Hold it for tools.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-document-search">
+        <source>Search</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-whole-cell">
+        <source>Whole cell</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-whole-words">
+        <source>Whole words</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-none">
+        <source>No matches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-place-more">
+        <source>%1 of more than %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-place">
+        <source>%1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-slide-notes">
+        <source>Slide %1, in the notes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-slide">
+        <source>Slide %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-text">
+        <source>Search the text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-clear">
+        <source>Clear</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-case">
+        <source>Match case</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-change">
+        <source>Change the word</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-previous">
+        <source>Previous match</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-next">
+        <source>Next match</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-close">
+        <source>Close search</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-only-cell">
+        <source>Whole cell only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-only-words">
+        <source>Whole words only</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

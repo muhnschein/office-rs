@@ -14,6 +14,7 @@ mod pens;
 mod pixels;
 mod row;
 mod script;
+mod search;
 mod select;
 mod shapes;
 pub(crate) mod sketch;

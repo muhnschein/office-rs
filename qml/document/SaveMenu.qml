@@ -10,6 +10,8 @@ PullDownMenu {
     property bool pending
     property var ready: function() { return true }
 
+    signal search()
+
     busy: document.saving
 
     MenuItem {
@@ -18,5 +20,11 @@ PullDownMenu {
         text: qsTrId("office-document-save")
         enabled: (menu.document.unsaved || menu.pending) && !menu.document.saving
         onClicked: if (menu.ready()) menu.document.save()
+    }
+    MenuItem {
+        objectName: "search"
+        //% "Search"
+        text: qsTrId("office-document-search")
+        onClicked: menu.search()
     }
 }

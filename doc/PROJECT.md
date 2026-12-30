@@ -41,6 +41,19 @@ Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Ara
 - `office_core::Link` decides what a link is; only place that does. Web and mail open, only after question page (`LinkDialog.qml`), which shows real host in ASCII. Words naming another address → warning; judged after folding look-alike letter forms (NFKC), by link's own words and by whole run of letters around it, so address split over two links or by hidden text counts too. Known endings only (short list, country codes that are no common file ending), else every abbreviation would warn. Words naming parent domain of real host → no warning. `user@host` in a web address hides its site → not opened. Every other kind (files, phone numbers, scripts) → not opened. Address opened = address shown, rebuilt by `url` crate; of a mail link only recipients, first subject, first text survive; recipient without exactly one `@`, or with signs a mail app may read differently → not opened.
 - Contents page is attached to the right, as in Lautta. Headings = paragraphs with outline level, own number in front, entries of a printed table of contents left out. Read again each time page comes into sight. Deleted and hidden words stay out of contents, notes and judged link words.
 
+## Search
+
+- Same bar for all three kinds (`SearchBar.qml`), at bottom of `DocumentPage`; body ends above it. Two states: typing (field, count, switches), stepping (word, place, up, down, cross).
+- `View::search(&Query) -> Found` reads a finished `View`, so it waits for no edit and holds none up. Runs on thread of its own per query (`Finder`, `office-qt/src/finder.rs`); newer query or closed bar ends it at next stop point. New `revision` → searched again, place kept.
+- Matching: craft-libs' `craft_text::find`, literal. `office_core::search::Letters` first makes curly quotes, no-break spaces plain and leaves soft hyphens out; hits lead back to places in document.
+- `Hit` = page, areas in page units, or note plus paragraph. Order: text, then its notes; sheet by sheet, row by row; each slide, then its notes. First hit = first one from top of screen on; wraps. At most 10,000 hits, then "of more than".
+- Sheets: cell found by what it shows, not by its formula. Hidden rows, columns, sheets left out. "Whole cell" instead of "Whole words".
+- Slides: tables, groups, SmartArt too (its shapes are locked, not skipped). Hidden slides count.
+- Marks are QML rectangles over tiles (`SearchMarks.qml`), only for what is near the screen; nothing is painted again. Notes: words marked in their rich text (`Finder.noteTexts()`).
+- Hit in a note opens note's gap, in slide notes a gap below slide with plain notes; shuts when search goes on.
+- Searching and writing exclude each other: typing, marking words, holding slide closes bar; opening bar takes typed cell over first, stays shut when that has a mistake.
+- Words held while reading: Copy, Search, Share.
+
 ## Editing
 
 Shared by text, sheets, slides:
@@ -56,7 +69,7 @@ Text:
 - After tap or command, copy is old: keys wait there until engine answered. Composed word that lost its place → `lostWord`, keyboard starts anew.
 - Word being composed is in the engine's text already, underlined in page.
 - Selection's tools open in gap below last selected line; keyboard and gap never together. Handles: finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down.
-- Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy and Share only. Hold while writing keeps all tools. Hold on empty line = tap.
+- Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy, Search, Share only. Hold while writing keeps all tools. Hold on empty line = tap.
 - Tools without words carry name for screen readers. Rarer ones on page "More"; any choice there goes straight back to text, gap still open.
 - Own signs: `qml/icons`, 32 units wide, outline 1 unit, so as thick as Sailfish's at medium size (needs Qt's SVG plugin, in RPM's `Requires`). Theme's sign where one fits; its clipboard already means Copy, so Paste has its own.
 - Font list: document's font first, then Word's usual ones and all of phone. Not installed → says so; engine draws with nearest one.

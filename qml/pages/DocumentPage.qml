@@ -109,10 +109,17 @@ Page {
     backNavigation: !(body.item && body.item.dragging) && !file.saving
     onShownChanged: attachContents()
 
+    function search(words) {
+        if (body.item.makeRoom())
+            bar.begin(words.split("\n")[0].trim(), body.item.searchFrom())
+    }
+
     onStatusChanged: {
         if (status === PageStatus.Deactivating)
             leave()
         attachContents()
+        if (status === PageStatus.Active && body.item && body.item.wake)
+            body.item.wake()
     }
 
     Connections {
@@ -123,13 +130,17 @@ Page {
         }
     }
 
-    onStatusChanged: if (status === PageStatus.Active && body.item && body.item.wake) body.item.wake()
-
     Document {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
         onSaved: if (!problem) documentPage.leave()
+    }
+    Finder {
+        id: searcher
+
+        document: file.number
+        revision: file.revision
     }
     Saving {
         id: saving
@@ -172,6 +183,7 @@ Page {
 
         TextBody {
             document: file
+            finder: searcher
             title: documentPage.fileName
             leastPageWidth: documentPage.leastTextWidth
             onZoomed: documentPage.textZoom = to
@@ -182,6 +194,7 @@ Page {
 
         SheetBody {
             document: file
+            finder: searcher
             title: documentPage.fileName
             wide: documentPage.isLandscape
         }
@@ -191,6 +204,7 @@ Page {
 
         SlidesBody {
             document: file
+            finder: searcher
             title: documentPage.fileName
         }
     }
@@ -205,7 +219,10 @@ Page {
         id: body
 
         objectName: "body"
-        anchors.fill: parent
+        anchors {
+            fill: parent
+            bottomMargin: bar.height
+        }
         active: documentPage.ready
         visible: documentPage.shown
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
@@ -213,5 +230,24 @@ Page {
             documentPage.recall()
             documentPage.attachContents()
         }
+    }
+    Connections {
+        target: body.item
+        onSearchAsked: documentPage.search(words)
+        onOccupiedChanged: {
+            if (body.item.occupied)
+                bar.close()
+        }
+    }
+    SearchBar {
+        id: bar
+
+        objectName: "searchBar"
+        anchors.bottom: parent.bottom
+        width: parent.width
+        finder: searcher
+        kind: file.kind
+        wide: documentPage.isLandscape
+        nameOf: function(page) { return file.pageCount > 1 ? file.pageName(page) : "" }
     }
 }

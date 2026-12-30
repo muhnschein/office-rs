@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use office_core::link::{goes_on_in_a_name, RIGHT_TO_LEFT};
+use office_core::search::Letters;
 use std::ops::Range;
 use wordcraft_engine::doc::para::{InlineObject, Paragraph, OBJ};
 use wordcraft_engine::doc::Document;
@@ -49,6 +50,28 @@ impl<'a> Words<'a> {
             }
         }
         words
+    }
+
+    pub fn letters(&self) -> Letters {
+        let mut letters = Letters::default();
+        for (off, c) in self.seen.iter().flat_map(|seen| self.chars(seen)) {
+            let origin = off..off + c.len_utf8();
+            if c == OBJ {
+                let text = self.object(off).map_or("", InlineObject::plain_text);
+                text.chars().for_each(|c| letters.push(c, origin.clone()));
+            } else {
+                letters.push(c, origin);
+            }
+        }
+        letters
+    }
+
+    pub fn shown_objects(&self) -> impl Iterator<Item = (usize, &'a InlineObject)> + '_ {
+        let is_seen = |off: usize| {
+            let next = self.seen.partition_point(|seen| seen.end <= off);
+            self.seen.get(next).is_some_and(|seen| seen.contains(&off))
+        };
+        self.objects.iter().copied().filter(move |(off, _)| is_seen(*off))
     }
 
     pub fn names(&self, range: &Range<usize>) -> String {

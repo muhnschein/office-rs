@@ -116,7 +116,7 @@ impl TextView {
         candidates.min_by(|a, b| a.distance.total_cmp(&b.distance))
     }
 
-    fn note(&self, paragraph: &Paragraph, off: usize) -> Option<Target> {
+    pub(super) fn note(&self, paragraph: &Paragraph, off: usize) -> Option<Target> {
         let InlineObject::NoteRef { kind, id, custom } = paragraph.object_at(off)? else {
             return None;
         };
@@ -299,4 +299,4 @@ fn pieces(words: &Words, paragraph: &Paragraph, room: &mut Room) -> Vec<Piece> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

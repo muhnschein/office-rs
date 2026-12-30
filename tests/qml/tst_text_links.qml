@@ -56,7 +56,7 @@ GuideWindow {
     }
 
     function undoWithNote() {
-        Find.named(body, "strip").used()
+        Find.named(body, "strip").used(0)
         Find.same(body.tale, null, "note after Undo")
         Find.same(motion.open, false, "gap after Undo")
     }

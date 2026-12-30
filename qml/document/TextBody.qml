@@ -7,6 +7,7 @@ Item {
     id: body
 
     property Document document: Document { }
+    property Finder finder: Finder { }
     property string title
     readonly property int heldMark: 0
     property real leastPageWidth
@@ -48,9 +49,11 @@ Item {
     property int origin
     property real originInset
     readonly property real tapReach: Theme.itemSizeExtraSmall / 2
+    readonly property bool occupied: writing || selecting
     readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
 
     signal zoomed(real to)
+    signal searchAsked(string words)
 
     function isSame(one, other) {
         return one.x === other.x && one.y === other.y
@@ -119,6 +122,74 @@ Item {
         var place = document.shownAt(name)[0]
         if (place)
             scrollTo(place.y * zoom - inset)
+    }
+
+    function searchFrom() {
+        if (!selecting)
+            return position()
+        return { page: 0, x: document.start.x, y: document.start.y + document.start.height / 2 }
+    }
+
+    function makeRoom() {
+        rest()
+        if (selecting)
+            document.tap(document.start.x, document.start.y)
+        return true
+    }
+
+    function goToHit() {
+        var area = finder.hit.areas[0]
+        if (finder.hit.inNote && openFoundNote(area))
+            return
+        forgetFound()
+        bring(area.y, area.height)
+    }
+
+    function keepHit() {
+        if (finder.fresh && finder.count > 0)
+            goToHit()
+    }
+
+    function openFoundNote(area) {
+        var name = spareMark()
+        var note = document.target(name, area.x + area.width / 2, area.y + area.height / 2, tapReach / zoom)
+        if (note.kind !== "note")
+            return false
+        note.found = true
+        note.paragraphs = finder.noteTexts()
+        if (tale && tale.found && isSame(area, taleAreas[0])) {
+            tale = note
+            talePlace = name
+            shownTale = note
+            bringFound()
+            return true
+        }
+        if (tale)
+            forgetAtOnce()
+        bring(area.y, area.height)
+        tell(note, name)
+        return true
+    }
+
+    function forgetFound() {
+        if (tale && tale.found)
+            forgetAtOnce()
+    }
+
+    function bring(y, height) {
+        bringTo(motion.toView(y * zoom), motion.toView((y + height) * zoom))
+    }
+
+    function bringTo(top, bottom) {
+        if (top < flick.contentY + Theme.paddingLarge || bottom > flick.contentY + flick.height - Theme.paddingLarge)
+            scrollTo(top - flick.height / 3)
+    }
+
+    function bringFound() {
+        if (!tale || !tale.found || shownTale !== tale || !motion.open || motion.moving)
+            return
+        var line = gap.y + taleLoader.mapToItem(gap, 0, taleLoader.item.placeOf(finder.hit.paragraph, finder.hit.share)).y
+        bringTo(line, line + Theme.itemSizeExtraSmall)
     }
 
     function goToTitle(index) {
@@ -413,6 +484,14 @@ Item {
         }
         onAnswered: body.refuse(problem)
     }
+    Connections {
+        target: body.finder
+        onChosen: body.goToHit()
+        onActiveChanged: {
+            if (!body.finder.active && body.tale && body.tale.found)
+                body.forget()
+        }
+    }
 
     SilicaFlickable {
         objectName: "pulley"
@@ -421,7 +500,10 @@ Item {
         contentWidth: width
         contentHeight: height
 
-        SaveMenu { document: body.document }
+        SaveMenu {
+            document: body.document
+            onSearch: body.searchAsked("")
+        }
         PageHeader {
             id: header
 
@@ -475,7 +557,10 @@ Item {
             flickableDirection: Flickable.VerticalFlick
             contentWidth: body.stretching ? paper.fullWidth : width
             contentHeight: paper.fullHeight + motion.reserved
-            onHeightChanged: body.reveal()
+            onHeightChanged: {
+                body.reveal()
+                body.keepHit()
+            }
             onContentYChanged: {
                 if (body.stretching && moving && !pinch.active)
                     pinch.hold(width / 2, height / 2)
@@ -495,6 +580,14 @@ Item {
                     onTapped: body.tap(px, py)
                     onHeld: holding = body.hold(px, py)
                     onDragged: body.pull(px, py)
+                }
+                SearchMarks {
+                    finder: body.finder
+                    from: body.firstBand * body.band
+                    to: (body.firstBand + 3) * body.band
+                    zoom: body.zoom
+                    motion: motion
+                    shown: !body.waiting
                 }
                 Areas {
                     objectName: "marks"
@@ -563,6 +656,7 @@ Item {
                         visible: !body.shownTale
                         document: body.document
                         onWrite: body.type()
+                        onSearch: body.searchAsked(words)
                     }
                     Item {
                         width: parent.width
@@ -676,7 +770,10 @@ Item {
         inset: Theme.itemSizeMedium
         room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
-        onMovingChanged: body.reveal()
+        onMovingChanged: {
+            body.reveal()
+            body.bringFound()
+        }
         onSizeChanged: {
             if (size === 0)
                 body.shownTale = body.tale
@@ -689,6 +786,7 @@ Item {
             label: body.told.label || ""
             paragraphs: body.told.paragraphs || []
             links: body.told.links || []
+            found: !!body.told.found
             onOpened: body.open(link, body.talePlace)
         }
     }

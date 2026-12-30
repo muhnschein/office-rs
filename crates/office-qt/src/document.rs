@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::useless_transmute)]
 mod finding;
+pub use finding::styled;
 mod saving;
 
 use crate::heap::{self, Exhausted};
@@ -647,7 +648,7 @@ impl Drop for Document {
     }
 }
 
-fn index(page: i32) -> usize {
+pub fn index(page: i32) -> usize {
     usize::try_from(page).unwrap_or(usize::MAX)
 }
 
@@ -693,7 +694,7 @@ pub fn map(area: &Area) -> QVariantMap {
     ])
 }
 
-fn maps(areas: &[Area]) -> QVariantList {
+pub fn maps(areas: &[Area]) -> QVariantList {
     areas.iter().map(|area| QVariant::from(map(area))).collect()
 }
 

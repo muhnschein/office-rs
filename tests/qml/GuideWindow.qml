@@ -8,6 +8,7 @@ ApplicationWindow {
 
     property bool reachedEnd
     property int done
+    property string fileName: "guide.docx"
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property Item current: pageStack.currentPage
     property Item page
@@ -19,15 +20,21 @@ ApplicationWindow {
     property real scrollBefore
     property var steps: []
 
-    function opened() {
+    function shown() {
         var found = current ? Find.named(current, "body") : null
-        if (!found || !found.item || !found.item.document.writing || pageStack.busy)
+        if (!found || !found.item || pageStack.busy)
             return false
         page = current
         body = found.item
         motion = Find.named(body, "motion")
         flick = Find.named(body, "flick")
         file = body.document
+        return true
+    }
+
+    function opened() {
+        if (!shown() || !file.writing)
+            return false
         findSpots()
         return true
     }
@@ -110,8 +117,8 @@ ApplicationWindow {
     Component.onCompleted: {
         pageStack.currentPage.width = 540
         pageStack.currentPage.height = 960
-        pageStack.currentPage.fileName = "guide.docx"
-        pageStack.currentPage.path = folder + "guide.docx"
+        pageStack.currentPage.fileName = fileName
+        pageStack.currentPage.path = folder + fileName
     }
 
     Timer {

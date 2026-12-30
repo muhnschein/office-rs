@@ -16,7 +16,7 @@ fn view_of(document: Document, width: f32) -> TextView {
     TextView::new(session.doc, layout, None)
 }
 
-fn opened(name: &str, width: f32) -> TextView {
+pub fn opened(name: &str, width: f32) -> TextView {
     let path = format!("{}/../../tests/documents/{name}", env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(path).unwrap();
     view_of(wordcraft_engine::io::open_bytes(name, &bytes).unwrap(), width)
@@ -38,7 +38,7 @@ fn related(name: &str) -> String {
     format!(r#"<Relationship Id="{name}" Type="{kind}/{name}" Target="{name}.xml"/>"#)
 }
 
-fn written(body: &str, notes: &str, links: &[&str]) -> TextView {
+pub fn written(body: &str, notes: &str, links: &[&str]) -> TextView {
     let word = "application/vnd.openxmlformats-officedocument.wordprocessingml";
     let parts = ["footnotes", "endnotes", "numbering", "styles"];
     let kinds = parts
@@ -116,21 +116,21 @@ fn written(body: &str, notes: &str, links: &[&str]) -> TextView {
     view_of(wordcraft_engine::io::open_bytes("a.docx", &bytes).unwrap(), 360.0)
 }
 
-fn run(words: &str) -> String {
+pub fn run(words: &str) -> String {
     format!(r#"<w:r><w:t xml:space="preserve">{words}</w:t></w:r>"#)
 }
 
-fn styled_run(props: &str, words: &str) -> String {
+pub fn styled_run(props: &str, words: &str) -> String {
     format!(r#"<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{words}</w:t></w:r>"#)
 }
 
-fn deleted(words: &str) -> String {
+pub fn deleted(words: &str) -> String {
     format!(
         r#"<w:del w:id="9" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText xml:space="preserve">{words}</w:delText></w:r></w:del>"#
     )
 }
 
-fn paragraph(content: &str) -> String {
+pub fn paragraph(content: &str) -> String {
     format!("<w:p>{content}</w:p>")
 }
 

@@ -4,6 +4,7 @@ mod deck;
 mod fields;
 mod frame;
 mod passage;
+mod search;
 mod shift;
 mod step;
 mod view;

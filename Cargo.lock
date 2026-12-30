@@ -998,6 +998,8 @@ dependencies = [
 name = "craft-text"
 version = "0.1.0"
 dependencies = [
+ "regex",
+ "regex-syntax",
  "serde",
  "unicode-bidi",
  "unicode-bidi-mirroring",
@@ -2731,6 +2733,7 @@ version = "0.1.0"
 dependencies = [
  "craft-math",
  "craft-opc",
+ "craft-text",
  "deckcraft-engine",
  "deckcraft-text",
  "gridcraft-chart",
@@ -2774,6 +2777,7 @@ dependencies = [
  "office-engine",
  "qmetaobject",
  "qttypes",
+ "stop",
  "tempfile",
  "test-keyboard",
  "zip",

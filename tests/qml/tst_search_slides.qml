@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import "find.js" as Find
+
+GuideWindow {
+    property Item bar
+    property Item field
+    property QtObject finder
+
+    fileName: "notes.pptx"
+    steps: [
+        { until: shown, check: openSearch },
+        { until: found, check: onSlide },
+        { until: gapOpen, check: inNotes },
+        { until: gapShut, check: lastSlide },
+        { until: found, check: noteEndsWithTheSearch },
+        { until: gapOpen, check: closeSearch },
+        { until: gapShut, check: openNotesAgain },
+        { until: found, check: holdSlide },
+        { until: held, check: searchShut }
+    ]
+
+    function found() {
+        return finder.active && !finder.searching && finder.count > 0
+    }
+
+    function held() {
+        return body.held === 1 && gapOpen()
+    }
+
+    function named(name) {
+        return Find.named(page, name)
+    }
+
+    function hitInSight() {
+        var area = finder.hit.areas[0]
+        var y = body.top(finder.hit.page) + area.y * body.zoom - flick.contentY
+        return y >= 0 && y + area.height * body.zoom <= flick.height
+    }
+
+    function openSearch() {
+        bar = named("searchBar")
+        field = named("searchField")
+        finder = bar.finder
+        named("search").clicked()
+        field.text = "april"
+    }
+
+    function onSlide() {
+        Find.same([bar.count, named("searchWhere").text, hitInSight()].join(), "1 of 3, \u00b7 Slide 2,true", "hit on a slide")
+        Find.same(motion.open, false, "gap for a hit on a slide")
+        finder.step(1)
+        Find.same(named("searchWhere").text, " \u00b7 Slide 2, in the notes", "hit in the notes")
+        Find.same(body.noted, 1, "slide with its notes open")
+    }
+
+    function inNotes() {
+        Find.same(motion.at, 2 * body.step, "place of the notes")
+        Find.same(motion.size, Find.named(body, "foundNotes").height, "height of the notes")
+        Find.same(Find.named(body, "gap").visible, false, "tools while notes are shown")
+        var texts = Find.named(body, "foundNotes")
+        Find.same(texts.paragraphs.length > 3 && texts.paragraphs.join().indexOf("<span class=\"here\">April</span>") > 0, true,
+                  "marked word in the notes")
+        var line = motion.at + texts.placeOf(finder.hit.paragraph, finder.hit.share) - flick.contentY
+        Find.same(line >= 0 && line < flick.height, true, "marked word in sight")
+        finder.step(1)
+        Find.same(body.noted, -1, "notes once the search went on")
+    }
+
+    function lastSlide() {
+        Find.same([finder.hit.page, hitInSight()].join(), "4,true", "hit on the last slide")
+        field.text = "larch"
+    }
+
+    function noteEndsWithTheSearch() {
+        Find.same(finder.hit.inNote, true, "hit in notes only")
+    }
+
+    function closeSearch() {
+        named("closeSearch").clicked(null)
+        Find.same([bar.visible, body.noted, motion.open].join(), "false,-1,false", "search closed over open notes")
+    }
+
+    function openNotesAgain() {
+        named("search").clicked()
+        Find.same(field.text, "larch", "word kept for the next search")
+    }
+
+    function holdSlide() {
+        body.hold(100, body.top(1) + 60)
+    }
+
+    function searchShut() {
+        Find.same([bar.visible, finder.active].join(), "false,false", "search once a slide is held")
+        Find.same(Find.named(body, "gap").visible, true, "tools for the held slide")
+        named("search").clicked()
+        Find.same(bar.visible, true, "search asked for while a slide is held")
+    }
+}

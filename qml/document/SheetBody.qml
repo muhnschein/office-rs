@@ -7,6 +7,7 @@ Item {
     id: body
 
     property Document document: Document { }
+    property Finder finder: Finder { }
     property string title
     property bool wide
     property real zoom: plainZoom
@@ -31,6 +32,7 @@ Item {
     property bool late
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
+    readonly property bool occupied: mode !== ""
     readonly property bool blocked: blockedBy > 0
     readonly property int revision: document.revision
     readonly property var block: revision > 0 && selecting ? document.block(page, from, to) : ({})
@@ -45,6 +47,8 @@ Item {
 
     property real headHeight: headRoom
     property var shown: ({})
+
+    signal searchAsked(string words)
 
     function areaOf(name, revision) {
         return revision > 0 && name !== "" ? document.block(page, name, name).area : undefined
@@ -74,6 +78,32 @@ Item {
         show(sheet)
         grid.contentX = Math.max(0, Math.min(x * zoom, grid.contentWidth - grid.width))
         grid.contentY = Math.max(0, Math.min(y * zoom, grid.contentHeight - grid.height))
+    }
+
+    function searchFrom() {
+        return position()
+    }
+
+    function makeRoom() {
+        if (blocked || !commit())
+            return false
+        if (mode !== "")
+            drop()
+        return true
+    }
+
+    function goToHit() {
+        var area = finder.hit.areas[0]
+        if (finder.hit.page !== page)
+            show(finder.hit.page)
+        grid.contentX = within(grid.contentX, grid.width, area.x * zoom, area.width * zoom, grid.contentWidth)
+        grid.contentY = within(grid.contentY, grid.height, area.y * zoom, area.height * zoom, grid.contentHeight)
+    }
+
+    function within(from, room, start, size, most) {
+        if (start >= from && start + size <= from + room)
+            return from
+        return Math.max(0, Math.min(start - Math.max(0, room - size) / 3, most - room))
     }
 
     function tap(px, py) {
@@ -335,6 +365,10 @@ Item {
     }
 
     Connections {
+        target: body.finder
+        onChosen: body.goToHit()
+    }
+    Connections {
         target: body.document
         onTold: {
             if (question === body.question)
@@ -528,13 +562,18 @@ Item {
         interactive: !pinch.active
         contentWidth: paper.fullWidth
         contentHeight: paper.fullHeight + motion.reserved
-        onSeenHeightChanged: motion.keepInSight()
+        onSeenHeightChanged: {
+            motion.keepInSight()
+            if (body.finder.fresh && body.finder.count > 0)
+                body.goToHit()
+        }
         onSeenWidthChanged: if (body.typing && body.cellArea) body.showColumn(body.cellArea)
 
         SaveMenu {
             document: body.document
             pending: body.pending
             ready: body.commit
+            onSearch: body.searchAsked("")
         }
         Item {
             id: space
@@ -549,6 +588,14 @@ Item {
                 onPositionChanged: grid.steer(mouse.x)
                 onTapped: body.tap(px, py)
                 onHeld: body.hold(px, py)
+            }
+            SearchMarks {
+                finder: body.finder
+                page: body.page
+                from: (Math.floor(grid.contentY / Screen.height) - 1) * Screen.height / body.zoom
+                to: from + 3 * Screen.height / body.zoom
+                zoom: body.zoom
+                motion: motion
             }
             CellFrame {
                 objectName: "selection"
