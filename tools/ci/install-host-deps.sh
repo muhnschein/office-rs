@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-packages="fonts-crosextra-carlito qtbase5-dev qttools5-dev-tools qtdeclarative5-dev qtdeclarative5-dev-tools qml-module-qtquick2 qml-module-qtquick-window2 shellcheck"
+packages="fonts-crosextra-carlito qtbase5-dev qttools5-dev-tools qtdeclarative5-dev qtdeclarative5-dev-tools qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qttest shellcheck"
 for tool in "$@"; do
     case $tool in
         nextest | mutants) ;;
