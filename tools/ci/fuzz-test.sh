@@ -57,5 +57,17 @@ TARGETS=""
 result "a run without any target fails" "$(fuzzed 1)" "exit 1 "
 result "every test document is a seed for opening" \
     "$(diff -r "$tree/tests/documents" "$tree/fuzz/seeds/open" 2>&1)" ""
+most=$(sed -n 's/^save_most=//p' "$here/fuzz.sh")
+result "every seed for saving fits the longest input" \
+    "$(find "$tree/fuzz/seeds/save" -type f -size "+${most}c")" ""
+for name in pictures budget talk; do
+    seed=$tree/fuzz/seeds/save/$name
+    result "$name has three packages of six parts" "$(tr -dc '\0' < "$seed" | wc -c)" 18
+    first=$(tr '\n\0' ' \n' < "$seed" | sed -n 1,6p | sed '1s/^.//' | cksum)
+    second=$(tr '\n\0' ' \n' < "$seed" | sed -n 7,12p | cksum)
+    third=$(tr '\n\0' ' \n' < "$seed" | sed -n 13,18p | cksum)
+    result "$name reopens unchanged" "$second" "$first"
+    result "$name has an edit" "$([ "$third" != "$second" ] && echo yes)" yes
+done
 
 exit "$status"
