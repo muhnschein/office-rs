@@ -10,6 +10,7 @@ Item {
     property Finder finder: Finder { }
     property int noted: -1
     property string title
+    property bool front: true
     property real enlarged: 1
     readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
     readonly property real zoom: fit * enlarged
@@ -21,9 +22,11 @@ Item {
     readonly property real labelHeight: Theme.itemSizeExtraSmall
     readonly property real step: slideHeight + labelHeight
     readonly property real near: Theme.itemSizeHuge
-    readonly property int atOnce: Math.min(count, Math.ceil((flick.height + 2 * near) / (size(fit).y + labelHeight)) + 1)
+    readonly property real leastZoom: Math.min(fit, Screen.width * fit / Math.max(1, width))
+    readonly property int atOnce: Math.ceil((tallest + 2 * near) / (size(leastZoom).y + labelHeight)) + 1
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
+    property real tallest: Screen.height
     property int shownLast: -1
     property real placedAt
     property var place: ({ x: 0, y: 0, slide: 0 })
@@ -40,6 +43,7 @@ Item {
     readonly property alias writing: keys.focus
     property int startsAfter: -1
     property bool seeking
+    property bool typesSoon
     property bool resting
     property var fixedEnd
     readonly property var movingEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
@@ -48,6 +52,14 @@ Item {
     signal searchAsked(string words)
 
     onEnlargedChanged: shownLast = -1
+    onWidthChanged: {
+        motion.arrive()
+        turned.restart()
+    }
+    onHeightChanged: {
+        tallest = Math.max(tallest, height)
+        turned.restart()
+    }
 
     function size(zoom) {
         var open = document.revision > 0
@@ -89,6 +101,19 @@ Item {
     function moveTo(slide, x, y) {
         var wanted = slide === 0 && y <= 0 ? 0 : top(slide) + y * zoom
         flick.contentY = Math.max(0, Math.min(wanted, flick.contentHeight - flick.height))
+    }
+
+    function revealHeld() {
+        if (held < 0 || !motion.open || motion.moving || writing)
+            return
+        var from = held * step
+        if (toolsFit) {
+            flick.contentY = seen(flick.contentY, room, from, motion.at + motion.size, flick.contentHeight)
+            return
+        }
+        var word = selecting ? document.start : document.caret
+        var top = inText ? Math.max(from, from + word.y * zoom - Theme.itemSizeSmall) : from
+        flick.contentY = seen(flick.contentY, room - motion.size, top, wordBottom() + Theme.itemSizeSmall, flick.contentHeight)
     }
 
     function top(slide) {
@@ -228,6 +253,9 @@ Item {
     function type() {
         startsAfter = -1
         motion.close()
+        typesSoon = !front
+        if (typesSoon)
+            return
         keys.forceActiveFocus()
         Qt.inputMethod.show()
     }
@@ -293,7 +321,7 @@ Item {
             return
         if (noted >= 0)
             return
-        if (held < 0 || writing)
+        if (held < 0 || writing || typesSoon)
             motion.close()
         else if (motion.open)
             motion.moveTo((held + 1) * step)
@@ -360,6 +388,7 @@ Item {
         document.letGo()
     }
     onWritingChanged: if (!resting) refold()
+    onFrontChanged: if (front && typesSoon) type()
 
     Connections {
         target: body.document
@@ -460,7 +489,9 @@ Item {
 
                     readonly property int number: body.first + (index - body.first % body.atOnce + body.atOnce) % body.atOnce
                     readonly property real above: Math.floor(flick.contentY - y)
+                    readonly property bool inReach: number < body.count && above < body.slideHeight + body.near && above + flick.height > -body.near
 
+                    visible: number < body.count
                     x: flick.contentX
                     y: body.top(number)
                     width: flick.width
@@ -473,7 +504,7 @@ Item {
                         y: Math.max(0, Math.min(fullHeight, slide.above))
                         width: parent.width
                         height: Math.max(0, Math.min(fullHeight, slide.above + Math.ceil(flick.height)) - y)
-                        document: slide.above < body.slideHeight + body.near && slide.above + flick.height > -body.near ? body.document : null
+                        document: slide.inReach ? body.document : null
                         page: slide.number
                         zoom: body.zoom
                         zooming: pinch.active
@@ -624,7 +655,7 @@ Item {
                     Rectangle {
                         objectName: "caret"
                         anchors.fill: parent
-                        visible: body.writing && body.inText && !body.selecting
+                        visible: body.inText && !body.selecting
                         color: Theme.highlightBackgroundColor
                     }
                 }
@@ -634,6 +665,7 @@ Item {
                     property bool wanted
 
                     objectName: "caretHandle"
+                    ringed: true
                     visible: held || wanted && body.writing && body.inText && !body.selecting
                     space: sheet
                     motion: sheet
@@ -651,6 +683,7 @@ Item {
                     objectName: "startHandle"
                     above: true
                     visible: held || body.selecting
+                    ringed: true
                     space: sheet
                     motion: sheet
                     zoom: body.zoom
@@ -663,6 +696,7 @@ Item {
 
                     objectName: "endHandle"
                     visible: held || body.selecting
+                    ringed: true
                     space: sheet
                     motion: sheet
                     zoom: body.zoom
@@ -741,6 +775,12 @@ Item {
         }
     }
 
+    Timer {
+        id: turned
+
+        interval: 1
+        onTriggered: body.revealHeld()
+    }
     GapMotion {
         id: motion
 

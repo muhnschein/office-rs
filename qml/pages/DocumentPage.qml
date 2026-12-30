@@ -205,6 +205,7 @@ Page {
         SlidesBody {
             document: file
             finder: searcher
+            front: documentPage.status === PageStatus.Active
             title: documentPage.fileName
         }
     }

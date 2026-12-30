@@ -203,8 +203,8 @@ Item {
 
     function checkTalk(page, body) {
         Find.same(!!Find.named(body, "save"), true, "Save in the menu of slides")
-        Find.same(body.count, 3, "slides in the list")
-        Find.same(Find.named(body, "header").description, "3 slides", "slides in the header")
+        Find.same(body.count, 5, "slides in the list")
+        Find.same(Find.named(body, "header").description, "5 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")
         Find.same(slide.height, slide.fullHeight, "drawn part of a slide in full sight")
@@ -254,6 +254,7 @@ Item {
     function checkPassing(page, body, flick) {
         page.width = 1600
         page.height = 100
+        body.tallest = 100
         Find.same(body.atOnce < body.count, true, "fewer slides made than there are")
         for (var slide = 0; slide < body.count; ++slide) {
             flick.contentY = body.top(slide) + 10
@@ -427,7 +428,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
+        model: ["letter.docx", "budget.xlsx", "notes.pptx", "locked.docx"]
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

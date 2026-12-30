@@ -395,3 +395,14 @@ fn a_view_is_filled_once_every_tile_in_sight_is_new_and_ready() {
     layers.show(2, 0, sight(3.0, 0.0, 0.0), false);
     assert!(!layers.is_filled(|_| true));
 }
+
+#[test]
+fn a_viewer_that_was_out_of_sight_takes_the_tiles_of_the_first_page() {
+    let mut layers = Layers::default();
+    layers.show(5, 4, sight(2.0, 0.0, 0.0), false);
+    paint(&mut layers, "changed page");
+    layers.clear();
+    layers.show(1, 0, sight(2.0, 0.0, 0.0), false);
+    let tile = layers.wanted(0.0)[0];
+    assert!(layers.put(tile, layers.stamp(), "first page"));
+}

@@ -152,7 +152,7 @@ Item {
         Row {
             ToolChoice {
                 objectName: "size"
-                width: tools.width / 4
+                width: tools.width / 5
                 enabled: tools.inText
                 label: qsTrId("office-text-size")
                 value: tools.inText ? String(textActions.look.size || "") : ""
@@ -160,7 +160,7 @@ Item {
             }
             ToolChoice {
                 objectName: "font"
-                width: tools.width / 4
+                width: tools.width * 0.3
                 enabled: tools.inText
                 label: qsTrId("office-text-font")
                 value: tools.inText ? textActions.look.font || "" : ""
@@ -168,7 +168,7 @@ Item {
             }
             ToolChoice {
                 objectName: "background"
-                width: tools.width / 4
+                width: tools.width * 0.3
                 //% "Background"
                 label: qsTrId("office-slide-background")
                 value: swatch.length > 0 ? "" : tools.backgroundName(tools.slide.backgroundKind)
@@ -176,7 +176,7 @@ Item {
                 onClicked: tools.chooseBackground(pageStack.currentPage)
             }
             MoreButton {
-                width: tools.width / 4
+                width: tools.width / 5
                 onClicked: tools.chooseMore(pageStack.currentPage)
             }
         }

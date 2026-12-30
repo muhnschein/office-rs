@@ -163,7 +163,7 @@ Item {
         Find.same(undo.enabled + " " + redo.enabled, "false false", "undo and redo without a change")
         steps.canUndo = true
         Find.same(undo.enabled + " " + redo.enabled, "true false", "undo and redo after a change")
-        Find.same(undo.opacity + " " + (redo.opacity < 1), "1 true", "redo is dimmed without something to redo")
+        Find.same(Find.named(undo, "name").opacity + " " + (Find.named(redo, "name").opacity < 1), "1 true", "redo is dimmed without something to redo")
         steps.canRedo = true
         strip.blocked = true
         Find.same(undo.enabled + " " + redo.enabled, "false false", "undo and redo while the sheet is at work")
