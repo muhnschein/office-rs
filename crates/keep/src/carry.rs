@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use crate::book::{book_part, main_part, Book, Looks};
 use crate::cells::{numbered, settled, unshared, Changed};
-use crate::follow::{relocated, sheets, After, DeckAfter, SheetAfter, WordAfter};
+use crate::charts::{followed, is_chart, untold};
+use crate::follow::{relocated, sheets, unfiltered, After, DeckAfter, Sheet, SheetAfter, WordAfter};
 use crate::ids::{entries, space, twins, Ids, Role, Space, LISTED};
 use crate::order::{SHEET, WORD};
 use crate::package::{is_xml, Package, Rel};
@@ -47,6 +48,10 @@ impl Refs for Carrier<'_, '_, '_> {
         self.book.as_mut().map_or(Ok(None), |book| book.text(n, id))
     }
 
+    fn home(&self, n: &Tree, cell: Id) -> Option<String> {
+        Some(self.book.as_ref()?.home(n, cell)?.to_string())
+    }
+
     fn learn(&mut self, o: &Tree, o_id: Id, b: &Tree, b_id: Id) {
         self.ids.learn(o, o_id, b, b_id);
     }
@@ -62,6 +67,11 @@ fn linked_part(package: &Package, from: &str, id: &str) -> Option<String> {
     package.rels(from).iter().find(|r| r.id == id)?.part.clone()
 }
 
+fn filter(sheet: &Tree) -> Option<String> {
+    let own = sheet.kid(ROOT, "autoFilter")?;
+    sheet.get(own, "ref").map(|at| at.into_owned())
+}
+
 struct Job<'p, 'a> {
     parts: Parts<'p, 'a>,
     ids: Ids,
@@ -69,6 +79,9 @@ struct Job<'p, 'a> {
     looks: Option<Rc<(Looks, Looks)>>,
     how: How,
     sheets: bool,
+    moves: bool,
+    refiltered: BTreeSet<String>,
+    untold: Vec<String>,
     shifted: bool,
     rough: bool,
     twins: Rc<Twins>,
@@ -92,6 +105,9 @@ pub fn carry<'a>(
         looks: None,
         how,
         sheets: false,
+        moves: false,
+        refiltered: BTreeSet::new(),
+        untold: Vec::new(),
         shifted: false,
         rough: false,
         twins: Rc::default(),
@@ -138,23 +154,60 @@ impl Job<'_, '_> {
     fn part(&mut self, n_part: &str, b_part: &str) -> Result<bool, Error> {
         let pairs = self.parts.pairs(b_part, n_part);
         let (old, new) = (self.parts.b.rels(b_part).len(), self.parts.n.rels(n_part).len());
+        let moved = {
+            let (b, n) = (self.parts.b.rels(b_part), self.parts.n.rels(n_part));
+            pairs
+                .iter()
+                .any(|(i, j)| self.parts.leads_elsewhere(&b[*i], &n[*j]))
+        };
         let linked = pairs.len() == old && pairs.len() == new && !self.any_outdated(b_part, n_part, &pairs);
         let shifted = self.shifted && (b_part.contains("/worksheets/") || b_part.contains("/tables/"));
-        let shifted = shifted || self.parts.crossed(b_part, n_part);
+        let shifted = shifted || moved || self.parts.crossed(b_part, n_part);
         let same = !shifted && self.parts.b.print(b_part) == self.parts.n.print(n_part);
+        let home = self.parts.original(b_part);
+        if let Some(o_part) = home.as_ref().filter(|_| is_chart(self.parts.b, b_part)) {
+            self.keep_untold(o_part, b_part)?;
+        }
         if same && linked {
             return Ok(false);
         }
-        let Some(o_part) = self.parts.original(b_part) else {
+        let Some(o_part) = home else {
             return Ok(false);
         };
+        if !same && self.follow_chart(&o_part, b_part, n_part)? {
+            return Ok(true);
+        }
         let written = !same && self.write(&o_part, b_part, n_part)?;
         if !written && linked {
             return Ok(false);
         }
         self.add_rels(&o_part, n_part, b_part, &pairs)?;
-        self.drop_rels(&o_part, b_part, &pairs)?;
+        self.drop_rels(&o_part, b_part, n_part, &pairs)?;
         Ok(true)
+    }
+
+    fn follow_chart(&mut self, o_part: &str, b_part: &str, n_part: &str) -> Result<bool, Error> {
+        let (o, b, n) = (self.parts.o, self.parts.b, self.parts.n);
+        if !is_chart(n, n_part) || o.print(o_part) != b.print(b_part) {
+            return Ok(false);
+        }
+        let old = o.tree(o_part)?;
+        let edits = followed(&old, &n.tree(n_part)?).filter(|edits| !edits.is_empty());
+        let Some(edits) = edits else {
+            self.rough = true;
+            return Ok(false);
+        };
+        let new = splice(old.src(), edits)?.into_bytes();
+        self.parts.changes.parts.insert(o_part.to_string(), new);
+        Ok(true)
+    }
+
+    fn keep_untold(&mut self, o_part: &str, b_part: &str) -> Result<(), Error> {
+        let (o, b) = (self.parts.o, self.parts.b);
+        if o.print(o_part) != b.print(b_part) {
+            self.untold.extend(untold(&o.tree(o_part)?, &b.tree(b_part)?));
+        }
+        Ok(())
     }
 
     fn write(&mut self, o_part: &str, b_part: &str, n_part: &str) -> Result<bool, Error> {
@@ -201,20 +254,31 @@ impl Job<'_, '_> {
     }
 
     fn outdated(&mut self, old: &Rel, new: &Rel) -> bool {
+        if self.parts.leads_elsewhere(old, new) {
+            return true;
+        }
         let (Some(old), Some(new)) = (&old.part, &new.part) else {
             return false;
         };
         self.parts.b.print(old) != self.parts.n.print(new) && self.parts.original(old).is_none()
     }
 
-    fn drop_rels(&mut self, o_part: &str, b_part: &str, pairs: &[(usize, usize)]) -> Result<(), Error> {
+    fn drop_rels(
+        &mut self,
+        o_part: &str,
+        b_part: &str,
+        n_part: &str,
+        pairs: &[(usize, usize)],
+    ) -> Result<(), Error> {
         let (mut gone, mut left) = (BTreeSet::new(), BTreeSet::new());
         if let Some(new) = self.parts.changes.parts.get(o_part).filter(|_| is_xml(o_part)) {
             left = named(&Tree::parse(new.clone())?);
             let old = named(&self.parts.o.tree(o_part)?);
             gone.extend(old.difference(&left).cloned());
         }
-        let kept: BTreeSet<usize> = pairs.iter().map(|(i, _)| *i).collect();
+        let (b, n) = (self.parts.b.rels(b_part), self.parts.n.rels(n_part));
+        let stays = |(i, j): &&(usize, usize)| !self.parts.leads_elsewhere(&b[*i], &n[*j]);
+        let kept: BTreeSet<usize> = pairs.iter().filter(stays).map(|(i, _)| *i).collect();
         for (i, j) in self.parts.pairs_with_original(o_part, b_part) {
             if !kept.contains(&j) {
                 gone.insert(self.parts.o.rels(o_part)[i].id.clone());
@@ -235,7 +299,7 @@ impl Job<'_, '_> {
         let sheet = n.name_key(ROOT) == hash_of((hash_of(SHEET), "worksheet"));
         self.ids.enter(&o, &n);
         if let Some(book) = self.book.as_mut().filter(|_| sheet) {
-            book.enter(&o, &b);
+            book.enter(&o, &b, self.how != How::PartsReplaced);
         }
         let looks = self.looks.clone();
         let twins = self.parts.b_of_n.clone();
@@ -272,10 +336,13 @@ impl Job<'_, '_> {
             Err(Error::Conflict) => weave.replace_root()?,
             other => other?,
         }
-        if weave.rough {
+        if weave.rough() {
             self.rough = true;
         }
         let new = weave.finish()?;
+        if filter(&b) != filter(&n) {
+            self.refiltered.insert(n_part.to_string());
+        }
         let after = if sheet {
             After::Sheet(SheetAfter::of(&o, (&b, &senses.0), (&n, &senses.1)))
         } else if n.ns(ROOT) == hash_of(WORD) {
@@ -289,6 +356,7 @@ impl Job<'_, '_> {
         let new = after.settle(Tree::parse(new)?)?.into_bytes();
         if let (Some(book), After::Sheet(sheet)) = (&mut self.book, &after) {
             book.moved(&sheet.steady);
+            self.moves = self.moves || sheet.steady.moves();
         }
         if sheet {
             self.sheets = true;
@@ -556,8 +624,37 @@ impl Job<'_, '_> {
                 None => self.parts.add_strings(&main, strings)?,
             }
         }
-        if self.sheets {
+        if self.sheets || self.parts.changes.parts.contains_key(&main) {
             self.parts.current(&main).retain(|r| !r.is("calcChain"));
+        }
+        self.finish_sheets(&main)
+    }
+
+    fn finish_sheets(&mut self, main: &str) -> Result<(), Error> {
+        let names = |package: &Package| -> Result<Vec<Sheet>, Error> {
+            let part = main_part(package).ok_or(Error::NotAPackage)?;
+            Ok(sheets(package, &part, &package.tree(&part)?))
+        };
+        let (old, new) = (names(self.parts.o)?, names(self.parts.n)?);
+        let gone = old.iter().filter(|a| !new.iter().any(|b| a.name == b.name));
+        let gone: Vec<String> = gone.map(|sheet| sheet.name.replace('\'', "''")).collect();
+        let lost = |at: &String| gone.iter().any(|name| at.contains(name.as_str()));
+        if self.untold.iter().any(|at| self.moves || lost(at)) {
+            self.rough = true;
+        }
+        let refiltered = |sheet: &Sheet| sheet.part.as_ref().is_some_and(|p| self.refiltered.contains(p));
+        let places: Vec<usize> = (0..new.len()).filter(|at| refiltered(&new[*at])).collect();
+        if places.is_empty() {
+            return Ok(());
+        }
+        let book = match self.parts.changes.parts.get(main) {
+            Some(new) => Tree::parse(new.clone())?,
+            None => self.parts.o.tree(main)?,
+        };
+        let edits = unfiltered(&book, &places);
+        if !edits.is_empty() {
+            let new = splice(book.src(), edits)?.into_bytes();
+            self.parts.changes.parts.insert(main.to_string(), new);
         }
         Ok(())
     }

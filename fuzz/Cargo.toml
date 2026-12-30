@@ -30,3 +30,6 @@ path = "fuzz_targets/save.rs"
 test = false
 doc = false
 bench = false
+
+[lints]
+workspace = true

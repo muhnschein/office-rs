@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use std::collections::{HashMap, HashSet};
 
-use crate::book::{book_part, Looks};
+use crate::book::{book_part, main_part, Looks};
+use crate::charts::is_followed;
 use crate::ids::{entries, Space, LISTED};
 use crate::package::{is_xml, Package, Rel};
 use crate::parts::Parts;
-use crate::sense::{Pairing, Sense, Twins};
+use crate::sense::{slides, Pairing, Sense, Twins};
 use crate::xml::{Id, Tree, ROOT};
 use crate::Error;
 
@@ -79,6 +80,20 @@ fn names(package: &Package) -> Result<Twins, Error> {
     Ok(out)
 }
 
+fn doubled_slides(bytes: &[u8], most: usize) -> Result<bool, Error> {
+    let package = Package::open(bytes, most)?;
+    let Some(main) = main_part(&package) else {
+        return Ok(false);
+    };
+    let mut met = HashSet::new();
+    Ok(slides(&package, &main).into_iter().any(|(id, _)| !met.insert(id)))
+}
+
+pub fn doubles_slides(original: &[u8], result: &[u8], most: usize) -> bool {
+    let doubled = |bytes: &[u8]| doubled_slides(bytes, most).unwrap_or(true);
+    doubled(result) && !doubled(original)
+}
+
 pub fn same(a: &[u8], b: &[u8], most: usize) -> bool {
     compare(a, b, most).unwrap_or(false)
 }
@@ -99,29 +114,31 @@ fn read(package: &Package, part: &str, looks: Option<&Looks>, pairing: Pairing) 
 fn same_rels(parts: &Parts, x: &str, y: &str) -> bool {
     let (x_rels, y_rels) = (parts.b.rels(x), parts.n.rels(y));
     let count = |rels: &[Rel]| rels.iter().filter(|r| !PROPERTIES.contains(&r.short())).count();
-    let shared: Vec<Rel> = parts
-        .pairs(x, y)
-        .into_iter()
-        .map(|(i, _)| x_rels[i].clone())
-        .collect();
+    let pairs = parts.pairs(x, y);
+    if pairs
+        .iter()
+        .any(|(i, j)| parts.leads_elsewhere(&x_rels[*i], &y_rels[*j]))
+    {
+        return false;
+    }
+    let shared: Vec<Rel> = pairs.into_iter().map(|(i, _)| x_rels[i].clone()).collect();
     count(&shared) == count(&x_rels) && count(&shared) == count(&y_rels)
 }
 
 fn compare(a: &[u8], b: &[u8], most: usize) -> Result<bool, Error> {
     let (a, b) = (Package::open(a, most)?, Package::open(b, most)?);
     let is_book = b.has("xl/workbook.xml");
-    let looks = if is_book {
-        Some((Looks::of(&a)?, Looks::of(&b)?))
-    } else {
-        None
-    };
+    let looks = is_book.then(|| Ok((Looks::of(&a)?, Looks::of(&b)?)));
+    let looks = looks.transpose()?;
     let owned = [book_part(&b, "sharedStrings"), book_part(&b, "styles")];
-    let parts = Parts::new(&a, &a, &b);
-    if !parts.b_of_n.iter().all(|(y, x)| same_rels(&parts, x, y)) {
+    let parts = Parts::of_result(&a, &b);
+    let followed = |x: &str, y: &str| is_followed((&a, x), (&b, y));
+    let linked = |x: &str, y: &str| same_rels(&parts, x, y) || followed(x, y);
+    if !parts.b_of_n.iter().all(|(y, x)| linked(x, y)) {
         return Ok(false);
     }
     let skip = |y: &String| y.starts_with("docprops/") || (is_book && owned.contains(&Some(y.clone())));
-    let differs = |x: &str, y: &str| a.print(x) != b.print(y) || parts.crossed(x, y);
+    let differs = |x: &str, y: &str| (a.print(x) != b.print(y) || parts.crossed(x, y)) && !followed(x, y);
     for (y, x) in parts.b_of_n.iter().filter(|(y, x)| !skip(y) && differs(x, y)) {
         if !is_xml(y) {
             return Ok(false);
@@ -177,5 +194,33 @@ mod tests {
         assert!(!alike(&[one], &[one, used]));
         assert!(!alike(&[one, used], &[other, used]));
         assert!(!alike(&[one, used, spare], &[other, used]));
+    }
+
+    fn listed(ids: &[&str]) -> Vec<u8> {
+        let kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let link = |id: &str, short: &str, target: &str| {
+            format!("<Relationships><Relationship Id=\"{id}\" Type=\"{kind}/{short}\" Target=\"{target}\"/></Relationships>")
+        };
+        let rows: String = ids
+            .iter()
+            .map(|id| format!("<sldId id=\"{id}\" r:id=\"s\"/>"))
+            .collect();
+        zipped(&[
+            ("[Content_Types].xml", "<Types/>"),
+            ("_rels/.rels", &link("r", "officeDocument", "main.xml")),
+            ("_rels/main.xml.rels", &link("s", "slide", "slide.xml")),
+            ("main.xml", &format!("<deck xmlns:r=\"{kind}\">{rows}</deck>")),
+            ("slide.xml", "<sld/>"),
+        ])
+    }
+
+    #[test]
+    fn a_result_may_not_give_two_slides_one_number() {
+        let (single, double) = (listed(&["256", "257"]), listed(&["256", "256"]));
+        let doubles = |a: &[u8], b: &[u8]| doubles_slides(a, b, usize::MAX);
+        assert!(doubles(&single, &double));
+        assert!(!doubles(&double, &double));
+        assert!(!doubles(&single, &single));
+        assert!(doubles(&single, b"broken"));
     }
 }
