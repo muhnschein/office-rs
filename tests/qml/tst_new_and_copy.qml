@@ -16,12 +16,13 @@ ApplicationWindow {
     readonly property Item current: pageStack.currentPage
     readonly property bool settled: !!current && !pageStack.busy && current.status === PageStatus.Active
     readonly property var stages: [
-        askForNew, chooseKind, writeAtOnce, backHome,
+        askForNew, chooseFolder, seeFolders, chooseKind, writeAtOnce, backHome,
         askForSlides, seeSlides, backHome,
         openSigned, change, askForCopy, nameCopy, readLosses, seeCopy,
         shareUnsaved, cancelSharing, shareUnsaved, shareWithoutChanges, shareUnsaved, saveAndShare, seeShared, failBeforeSharing,
         meetTakenName, meetChangedFile, copyInstead, copyUnchanged, seeSecondCopy,
-        seePicture, openForSharing, replaceBehind, shareReplaced, backHome
+        seePicture, openForSharing, replaceBehind, shareReplaced, backHome,
+        failToMake, backHome
     ]
 
     function body() {
@@ -53,10 +54,27 @@ ApplicationWindow {
         return true
     }
 
+    function chooseFolder() {
+        if (!place())
+            return false
+        Find.same(Find.named(current, "name").focus, true, "keyboard ready for the name")
+        Find.named(current, "folder").clicked(null)
+        return true
+    }
+
+    function seeFolders() {
+        if (current.dialogTitle === undefined)
+            return false
+        Find.same(current.dialogTitle, "Select", "word that accepts a folder")
+        pageStack.navigateBack()
+        return true
+    }
+
     function chooseKind() {
         var fields = place()
         if (!fields)
             return false
+        Find.same(Find.named(current, "name").focus, false, "keyboard over the folder just chosen")
         Find.same(fields.name + fields.folder, "New text document" + StandardPaths.documents, "first name and folder")
         fields.folder = folder
         Find.same(Find.named(current, "name").selectedText, fields.name, "selected part of a name nobody typed")
@@ -79,6 +97,7 @@ ApplicationWindow {
         Find.named(current, "newText").clicked(null)
         Find.same(fields.name + "." + fields.extension, "Minutes.docx", "typed name after choosing another kind")
         current.accept()
+        Find.same(Find.named(home, "layout").visible, false, "start page in sight while a file is made")
         return true
     }
 
@@ -95,7 +114,7 @@ ApplicationWindow {
     }
 
     function backHome() {
-        return current === home && !home.document
+        return current === home && !home.document && Find.named(home, "layout").visible
     }
 
     function askForSlides() {
@@ -153,6 +172,12 @@ ApplicationWindow {
         Find.same(Find.named(current, "words").visible, true, "words about unsaved changes")
         Find.same(Find.named(current, "words").text, "Your changes go into the copy, not into signed.xlsx.", "words about unsaved changes")
         place().done()
+        return true
+    }
+
+    function failToMake() {
+        home.passing = true
+        Files.create(folder + "/Minutes.docx", "en_GB")
         return true
     }
 

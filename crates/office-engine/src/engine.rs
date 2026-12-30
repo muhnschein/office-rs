@@ -171,6 +171,9 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                 Job::SaveCopy(path) => {
                     untold.tell(&mut session, tell)?;
                     let outcome = session.save_copy(&mut saver, &path);
+                    if outcome.is_ok() {
+                        drafter.saved(&session, saver.drop_draft());
+                    }
                     tell(News::Copied(path, outcome));
                 }
                 Job::KeepDraft => {

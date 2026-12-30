@@ -182,27 +182,31 @@ fn a_copy_of_an_unchanged_document_has_the_same_bytes() {
 }
 
 #[test]
-fn changes_go_into_the_copy_and_neither_the_file_nor_its_draft_notice() {
+fn changes_move_into_the_copy_and_leave_the_file_without_a_draft() {
     let place = Place::with(&["budget.xlsx"]);
     let before = place.bytes("budget.xlsx");
     let mut desk = place.open_drafting("budget.xlsx");
     desk.step(rent("1000"));
     assert!(desk.engine.send(Job::KeepDraft));
     assert!(matches!(desk.next(), News::Drafted { kept: true, .. }));
-    let draft = place.draft.read().unwrap();
+    assert_eq!(desk.copy_to(&place.path("budget.xlsx")), Err(SaveProblem::Taken));
+    assert!(place.draft.exists());
     assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(vec![]));
     assert_eq!(place.rent_in("copy.xlsx"), "1000");
     assert!(place.bytes("budget.xlsx") == before);
-    assert!(desk.shown.unsaved && desk.shown.can_undo);
-    assert_eq!(place.draft.read().unwrap(), draft);
-    assert_eq!(place.draft.announced(), None);
+    assert!(desk.engine.send(Job::KeepDraft));
+    assert!(matches!(desk.next(), News::Drafted { kept: true, .. }));
+    assert!(!place.draft.exists());
     assert_eq!(place.names(), ["budget.xlsx", "copy.xlsx"]);
-    drop(desk);
 
+    desk.step(rent("2000"));
+    assert!(desk.engine.send(Job::KeepDraft));
+    assert!(matches!(desk.next(), News::Drafted { kept: true, .. }));
+    drop(desk);
     let mut desk = place.open_drafting("budget.xlsx");
     assert!(desk.shown.unsaved);
     assert_eq!(desk.copy_to(&place.path("second.xlsx")), Ok(vec![]));
-    assert_eq!(place.rent_in("second.xlsx"), "1000");
+    assert_eq!(place.rent_in("second.xlsx"), "2000");
     assert_eq!(desk.save(), Ok(vec![]));
     assert!(place.bytes("budget.xlsx") == place.bytes("second.xlsx"));
 }

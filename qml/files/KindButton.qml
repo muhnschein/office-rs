@@ -38,7 +38,9 @@ BackgroundItem {
             width: parent.width - 2 * x
             horizontalAlignment: Text.AlignHCenter
             truncationMode: TruncationMode.Fade
-            font.pixelSize: Theme.fontSizeSmall
+            font.pixelSize: Theme.fontSizeExtraSmall
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: Theme.fontSizeTiny
             highlighted: button.highlighted
         }
     }

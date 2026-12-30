@@ -14,6 +14,7 @@ Page {
     property var waiting
     property var remorse
     property bool sharing
+    property bool passing
     property date now: new Date()
     readonly property bool selecting: Recent.selectedCount > 0
     //% "%n selected"
@@ -56,6 +57,7 @@ Page {
     }
 
     function openCopy(path) {
+        passing = true
         openOnceActive(path, path.split("/").pop())
         if (document.unsaved)
             discard(PageStackAction.Immediate)
@@ -65,14 +67,19 @@ Page {
 
     function askForNew() {
         var dialog = pageStack.push(Qt.resolvedUrl("NewFileDialog.qml"))
-        dialog.chosen.connect(function(path) { Files.create(path, Qt.locale().name) })
+        dialog.chosen.connect(function(path) {
+            homePage.passing = true
+            Files.create(path, Qt.locale().name)
+        })
     }
 
     function openNew(path, problem) {
-        if (problem)
+        if (problem) {
+            passing = false
             Notices.show(newProblem(problem), Notice.Long)
-        else
+        } else {
             onceActive(function() { homePage.open(path, path.split("/").pop(), true) })
+        }
     }
 
     function newProblem(problem) {
@@ -257,6 +264,8 @@ Page {
     onIsPortraitChanged: lay()
     Component.onCompleted: lay()
     onStatusChanged: {
+        if (status === PageStatus.Inactive)
+            passing = false
         workLater.restart()
         look()
     }
@@ -299,7 +308,7 @@ Page {
         }
     }
     PageBusyIndicator {
-        running: saveQueue.busy || !!homePage.waiting && !!homePage.document && homePage.document.drafting
+        running: saveQueue.busy || homePage.passing || !!homePage.waiting && !!homePage.document && homePage.document.drafting
     }
 
     Notice {
@@ -482,10 +491,12 @@ Page {
     Loader {
         id: layout
 
+        objectName: "layout"
         property int row
         readonly property Item view: item ? item.view : null
 
         anchors.fill: parent
+        visible: !homePage.passing
         enabled: !saveQueue.busy
         onLoaded: item.view.row = row
     }

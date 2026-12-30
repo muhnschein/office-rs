@@ -17,7 +17,7 @@ Dialog {
     allowedOrientations: Orientation.All
     canAccept: place.usable
     onAccepted: chosen(place.path())
-    onStatusChanged: if (status === PageStatus.Active && !place.typed) place.edit()
+    onStatusChanged: if (status === PageStatus.Active) place.begin()
 
     SilicaFlickable {
         anchors.fill: parent

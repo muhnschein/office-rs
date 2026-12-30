@@ -152,7 +152,7 @@ Known gaps, text and slides:
 
 - `Document.saveCopy(path)` = job on engine thread like a save, finishes after closing. Never replaces a file (`taken`); name file system refuses → `name`. Same kind of file as original.
 - No changes, file as it was read → byte copy. Else original bytes with changes woven in, as a save would; what is lost is told on page after it.
-- Original and its draft untouched by engine. App then shows copy instead and drops original's draft: changes live in copy only, undo ends there. Reading place goes along.
+- Original untouched. Once copy is on disk, engine drops original's draft and writes none until next change: changes live in copy only, also when app is closed at that moment. App then shows copy instead, undo ends there. Reading place goes along.
 - "Save a copy" also answers "Replace the file?" and "Lose parts of the document?".
 - Share gives other app file on disk, nothing else. Unsaved changes → question: save first, or share without them. File on disk no longer one that was read (size, date to 2 s) → not shared, notice.
 

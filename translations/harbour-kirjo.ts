@@ -805,5 +805,9 @@
         <source>This folder can&apos;t be changed</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-folder-select">
+        <source>Select</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

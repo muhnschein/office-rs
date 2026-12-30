@@ -11,6 +11,7 @@ Column {
     property string extension
     property string wanted
     property string suggested
+    property bool begun
     readonly property bool typed: name !== suggested
     readonly property alias name: nameField.text
     readonly property string problem: Files.problem(folder, name, extension)
@@ -55,13 +56,17 @@ Column {
         suggested = Files.freeName(folder, wanted, extension)
         nameField.text = suggested
         nameField.selectAll()
+        selectAgain.restart()
     }
 
     function path() {
         return Files.pathOf(folder, name, extension)
     }
 
-    function edit() {
+    function begin() {
+        if (begun)
+            return
+        begun = true
         nameField.forceActiveFocus()
         nameField.selectAll()
     }
@@ -80,6 +85,7 @@ Column {
         label: fields.words()
         placeholderText: qsTrId("office-name")
         inputMethodHints: Qt.ImhNoPredictiveText
+        focusOutBehavior: FocusBehavior.KeepFocus
         EnterKey.enabled: fields.usable
         EnterKey.iconSource: "image://theme/icon-m-enter-accept"
         EnterKey.onClicked: fields.done()
@@ -91,7 +97,17 @@ Column {
         value: fields.folder.split("/").pop()
         description: fields.folderWords()
         descriptionColor: Theme.errorColor
-        onClicked: pageStack.push(folderPicker)
+        onClicked: {
+            nameField.focus = false
+            pageStack.push(folderPicker)
+        }
+    }
+
+    Timer {
+        id: selectAgain
+
+        interval: 10
+        onTriggered: if (!fields.typed) nameField.selectAll()
     }
 
     Component {
@@ -100,6 +116,8 @@ Column {
         FolderPickerPage {
             allowedOrientations: Orientation.All
             showSystemFiles: false
+            //% "Select"
+            dialogTitle: qsTrId("office-folder-select")
             onSelectedPathChanged: if (selectedPath) fields.folder = selectedPath
         }
     }
