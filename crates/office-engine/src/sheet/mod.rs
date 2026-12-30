@@ -353,6 +353,7 @@ impl BookView {
             .filter(|cell| cell.look.fill.is_some())
             .map(|cell| cell.at)
             .collect();
+        let buttons = Buttons::near(sheet, range);
         for cell in &cells {
             stop::point();
             let value = sheet.value(cell.at);
@@ -363,6 +364,7 @@ impl BookView {
                     runs: self.runs(sheet, cell.at, &value),
                     most: self.characters,
                     mirrored: sheet.right_to_left,
+                    button: cell.button(&buttons),
                 };
                 let room = || {
                     let mut room = self.room_beside(page, sheet, &near, cell.at);
@@ -382,11 +384,10 @@ impl BookView {
                     }
                     room
                 };
-                cell.paint_text(ink, content, room);
+                cell.paint_text(ink, content, &room);
             }
         }
         net.paint(ink, &pixels);
-        let buttons = Buttons::near(sheet, range);
         for cell in &cells {
             cell.paint_diagonals(ink, &pixels, &self.book.theme);
             cell.paint_marks(ink, sheet, &buttons);

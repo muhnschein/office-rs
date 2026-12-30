@@ -8,6 +8,7 @@ use gridcraft_engine::core::Value;
 use gridcraft_engine::model::{HAlign, ReadingOrder, TextRun, VAlign, Workbook};
 use gridcraft_engine::numfmt::{format_general_fit_in, Formatted};
 use kurbo::{Affine, Point, Rect};
+use unicode_segmentation::UnicodeSegmentation;
 
 const PADDING: f64 = 2.5;
 const INDENT: f64 = 9.0;
@@ -35,6 +36,7 @@ pub struct Content<'a> {
     pub runs: Option<&'a [TextRun]>,
     pub most: usize,
     pub mirrored: bool,
+    pub button: Option<Rect>,
 }
 
 struct Block {
@@ -53,7 +55,7 @@ impl Block {
 }
 
 impl Cell {
-    pub fn paint_text(&self, ink: &mut Ink, content: Content, room: impl FnOnce() -> Room) {
+    pub fn paint_text(&self, ink: &mut Ink, content: Content, room: &impl Fn() -> Room) {
         if self.look.hide_value {
             return;
         }
@@ -120,9 +122,9 @@ impl Cell {
         }
     }
 
-    fn inner_width(&self, align: HAlign) -> f64 {
+    fn inner_width(&self, align: HAlign, place: Rect) -> f64 {
         let taken = 2.0 * PADDING + self.icon_room() + self.indent(align);
-        (self.rect.width() - taken).max(1.0)
+        (place.width() - taken).max(1.0)
     }
 
     fn paint_level(
@@ -132,62 +134,72 @@ impl Cell {
         shown: &Formatted,
         words: &Words,
         align: HAlign,
-        room: impl FnOnce() -> Room,
+        room: &impl Fn() -> Room,
     ) {
-        let inner = self.inner_width(align);
         let (wraps, shrinks) = (self.wraps(content.value), self.shrinks());
-        let mut block = Block {
-            rows: self.rows(content, shown, words, align),
-            align,
-        };
-        let width = block.width();
-        if shrinks {
-            let scale = (inner / width).clamp(SMALLEST, 1.0);
-            self.place(ink, &block, self.rect, scale, f64::INFINITY, self.rect);
-            return;
-        }
         let number = match content.value {
             Value::Number(number) => Some(*number),
             _ => None,
         };
-        if let Some(number) = number.filter(|_| width * NARROWEST > inner) {
-            block.rows = vec![self.narrow_number(number, words, inner, content.book)];
-        }
-        let across = align == HAlign::CenterAcross;
-        let spills = number.is_none() && !wraps && !self.merged && width > inner;
-        let room = (across || spills).then(room);
         let mut place = self.rect;
-        if let Some(room) = room.as_ref().filter(|_| across) {
+        let mut beside = (align == HAlign::CenterAcross).then(room);
+        if let Some(room) = &beside {
             place.x1 = place.x1.max(room.across);
         }
+        let set = |place: Rect| {
+            let inner = self.inner_width(align, place);
+            let rows = self.rows(content, shown, words, align, inner);
+            (inner, Block { rows, align })
+        };
+        let (mut inner, mut block) = set(place);
+        if let Some(left) = self.left_of_button(&block, place, content.button) {
+            let narrower = set(left);
+            if number.is_none() || shrinks || narrower.1.width() * NARROWEST <= narrower.0 {
+                (place, (inner, block)) = (left, narrower);
+            }
+        }
+        if let Some(number) = number.filter(|_| !shrinks && block.width() * NARROWEST > inner) {
+            block.rows = vec![self.narrow_number(number, words, inner, content.book)];
+        }
+        let width = block.width();
         let mut free = place;
-        if let Some(room) = room.as_ref().filter(|_| spills) {
+        if number.is_none() && !wraps && !self.merged && width > inner {
+            let room = beside.get_or_insert_with(room);
             free.x0 = free.x0.min(room.left);
             free.x1 = free.x1.max(room.right);
         }
-        let limit = if wraps {
-            inner
-        } else {
-            self.limit(&block, place, free)
+        let (scale, limit) = match (shrinks, wraps) {
+            (true, _) => ((inner / width).clamp(SMALLEST, 1.0), f64::INFINITY),
+            (_, true) => (1.0, inner),
+            _ => (1.0, self.limit(&block, place, free)),
         };
-        if let Some(room) = room {
-            let start = self.row_start(width.min(limit), align, place);
-            let (start, end) = (start.max(free.x0), (start + width.min(limit)).min(free.x1));
-            ink.in_pixels(|ink| {
-                for line in room.lines.iter().filter(|line| start < line.x && line.x < end) {
-                    ink.rect(line.pixels, opaque([255; 3]));
-                }
-            });
+        if let Some(room) = beside {
+            let width = (width * scale).min(limit);
+            let start = self.row_start(width, align, place);
+            hide_grid(ink, &room.lines, start.max(free.x0), (start + width).min(free.x1));
         }
-        self.place(ink, &block, place, 1.0, limit, free);
+        self.place(ink, &block, place, scale, limit, free);
+    }
+
+    fn left_of_button(&self, block: &Block, place: Rect, button: Option<Rect>) -> Option<Rect> {
+        let button = button.filter(|_| matches!(block.align, HAlign::Right | HAlign::Center))?;
+        let width = block.width();
+        let covered = self.row_start(width, block.align, place) + width > button.x0;
+        covered.then(|| Rect::new(place.x0, place.y0, button.x0, place.y1))
     }
 
     fn shrinks(&self) -> bool {
         self.look.style.align.shrink && !self.look.style.align.wrap
     }
 
-    fn rows(&self, content: Content, shown: &Formatted, words: &Words, align: HAlign) -> Vec<Row> {
-        let inner = self.inner_width(align);
+    fn rows(
+        &self,
+        content: Content,
+        shown: &Formatted,
+        words: &Words,
+        align: HAlign,
+        inner: f64,
+    ) -> Vec<Row> {
         if self.wraps(content.value) {
             return wrapped(words, inner / NARROWEST);
         }
@@ -258,9 +270,14 @@ impl Cell {
     }
 
     fn paint_stacked(&self, ink: &mut Ink, words: &Words, align: HAlign) {
-        let letters = words.text.char_indices().filter(|(_, c)| !c.is_whitespace());
+        let letters = words
+            .text
+            .grapheme_indices(true)
+            .filter(|(_, letter)| !letter.trim().is_empty());
         let block = Block {
-            rows: letters.map(|(at, c)| words.row(at..at + c.len_utf8())).collect(),
+            rows: letters
+                .map(|(at, letter)| words.row(at..at + letter.len()))
+                .collect(),
             align: match self.look.style.align.h {
                 HAlign::General => HAlign::Center,
                 _ => align,
@@ -314,6 +331,14 @@ impl Cell {
             VAlign::Bottom => self.rect.y1 - PADDING - height,
         }
     }
+}
+
+fn hide_grid(ink: &mut Ink, lines: &[GridLine], start: f64, end: f64) {
+    ink.in_pixels(|ink| {
+        for line in lines.iter().filter(|line| start < line.x && line.x < end) {
+            ink.rect(line.pixels, opaque([255; 3]));
+        }
+    });
 }
 
 fn wrapped(words: &Words, room: f64) -> Vec<Row> {

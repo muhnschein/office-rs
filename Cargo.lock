@@ -2727,6 +2727,7 @@ dependencies = [
  "tempfile",
  "unicode-bidi",
  "unicode-linebreak",
+ "unicode-segmentation",
  "vello_cpu",
  "wordcraft-engine",
  "wordcraft-fonts",

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
-use gridcraft_engine::model::{AutoFilter, Comment, FilterCriterion};
+use gridcraft_engine::model::{AutoFilter, Comment, FilterCriterion, NumFmt};
 
 fn plain(book: &mut Workbook) -> &mut Sheet {
     let sheet = sheet(book);
@@ -34,6 +34,50 @@ fn header_cells_of_a_filter_carry_a_button() {
     assert_eq!(row(2), [false; 5]);
     let stem = |column: u32| raster.pixel(column * 60 + 51, 34).unwrap()[0];
     assert!(stem(3) < 160 && stem(2) > 220);
+}
+
+#[test]
+fn a_heading_at_the_right_ends_before_its_button() {
+    let drawn = |value: Value, h: HAlign, change: fn(&mut Style)| {
+        let book = view(|book| {
+            let mut style = Style::default();
+            style.align.h = h;
+            change(&mut style);
+            let style = book.styles.intern(style);
+            let sheet = plain(book);
+            sheet.set_value(at("B2"), value);
+            text(sheet, "A2", "x");
+            sheet.set_style(at("B2"), style);
+            sheet.autofilter = Some(AutoFilter {
+                range: range("B2:B9"),
+                criteria: Vec::new(),
+            });
+        });
+        first_tile(&book)
+    };
+    let as_is: fn(&mut Style) = |_| {};
+    let words = |words: &str, h: HAlign| drawn(Value::text(words), h, as_is);
+    for h in [HAlign::Right, HAlign::Center] {
+        let one = words("Quarter 1", h);
+        assert!(one != words("Quarter 4", h), "{h:?}");
+        assert_eq!(inked(&one, 2, 1), 0, "{h:?}");
+    }
+    assert!(words("Q1", HAlign::Right) != words("Q4", HAlign::Right));
+    let short = |h: HAlign| {
+        (60..104)
+            .filter(|x| (22..38).any(|y| words("Q4", h).pixel(*x, y).unwrap()[0] < 110))
+            .min()
+    };
+    assert!(short(HAlign::Center).unwrap() > 78);
+    let number = |number: f64, change| drawn(Value::Number(number), HAlign::General, change);
+    assert!(number(2021.0, as_is) != number(2024.0, as_is));
+    let whole: fn(&mut Style) = |style| style.num_fmt = NumFmt::new("0");
+    assert!(number(1_000_000.0, whole) != number(2_000_000.0, whole));
+    let shrunk: fn(&mut Style) = |style| style.align.shrink = true;
+    assert!(number(1_000_001.0, shrunk) != number(1_000_004.0, shrunk));
+    let wrapped: fn(&mut Style) = |style| style.align.wrap = true;
+    let last = |words: &str| drawn(Value::text(words), HAlign::Right, wrapped);
+    assert!(last("Quarter 1") != last("Quarter 4"));
 }
 
 #[test]
