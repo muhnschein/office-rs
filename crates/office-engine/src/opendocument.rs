@@ -100,7 +100,9 @@ fn signatures_in(odt: &[u8]) -> usize {
     let parts: Vec<String> = package.names().filter(is_signed).map(str::to_owned).collect();
     let mut count = |part: &String| {
         let mut signatures = 0;
-        let bytes = package.read(part).ok().flatten().unwrap_or_default();
+        let Some(bytes) = package.read(part).ok().flatten() else {
+            return 1;
+        };
         let whole = each_element(&bytes, |name| {
             signatures += usize::from(name.rsplit(':').next() == Some("Signature"));
         });
@@ -401,6 +403,16 @@ mod tests {
             let written = save(&session.doc, &original).unwrap();
             assert_eq!((written.missing, written.signatures), (0, count), "{part}");
         }
+    }
+
+    #[test]
+    fn a_signature_that_can_not_be_unpacked_counts_as_one() {
+        let mut original = signed(&"no signature ".repeat(20));
+        assert_eq!(signatures_in(&original), 0);
+        let name = b"META-INF/documentsignatures.xml";
+        let entry = original.windows(name.len()).position(|part| part == name);
+        original[entry.unwrap() + name.len()] = 0xff;
+        assert_eq!(signatures_in(&original), 1);
     }
 
     #[test]
