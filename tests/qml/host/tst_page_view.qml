@@ -7,6 +7,7 @@ Window {
     id: window
 
     property bool reachedEnd
+    property bool begun
     property int step
     readonly property var steps: [
         { x: 300, y: 50, colour: "#1f4e78", what: "heading row" },
@@ -28,13 +29,20 @@ Window {
             console.error("FAILED: " + what + " is " + found + ", not " + wanted)
     }
 
+    function begin() {
+        if (doc.status === "ready" && surface.width > 0 && surface.height > 0 && !begun) {
+            begun = true
+            look()
+        }
+    }
+
     function look() {
         var wanted = steps[step]
         for (var name in { page: 0, zoom: 0, zooming: 0, viewX: 0, viewY: 0, gapAt: 0, gapHeight: 0 }) {
             if (wanted[name] !== undefined)
                 view[name] = wanted[name]
         }
-        view.parent.grabToImage(function(result) { grabbed.show(result) })
+        surface.grabToImage(function(result) { grabbed.show(result) })
     }
 
     function judge(colour) {
@@ -54,8 +62,12 @@ Window {
     visible: true
 
     Rectangle {
+        id: surface
+
         anchors.fill: parent
         color: "#00ff00"
+        onWidthChanged: window.begin()
+        onHeightChanged: window.begin()
 
         PageView {
             id: view
@@ -114,7 +126,7 @@ Window {
             window.same(columns(0, 0, 10)[0].name, "A", "first column")
             window.same(rows(0, 50, 60)[0].name, "3", "third row")
             window.same(place(0, 0, 0, 150, 45).text, "820,00 €", "rent")
-            window.look()
+            window.begin()
         }
     }
 }

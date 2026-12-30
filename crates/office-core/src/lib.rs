@@ -10,6 +10,6 @@ pub mod recent;
 pub mod requests;
 pub mod tiles;
 
-pub use kind::DocumentKind;
+pub use kind::{DocumentKind, Format};
 pub use limits::Limits;
 pub use notices::Notices;

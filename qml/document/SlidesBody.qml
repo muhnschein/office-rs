@@ -8,6 +8,7 @@ Item {
 
     property Document document: Document { }
     property string title
+    property bool turned
     property real enlarged: 1
     readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
     readonly property real zoom: fit * enlarged
@@ -87,13 +88,15 @@ Item {
         flick.contentY = Math.max(0, place)
     }
 
-    PageHeader {
+    NotedHeader {
         id: header
 
         objectName: "header"
         title: body.title
         //% "%n slides"
         description: qsTrId("office-document-slides", body.document.pageCount)
+        note: body.document.note
+        sideBySide: body.turned
     }
     WideFlick {
         id: flick

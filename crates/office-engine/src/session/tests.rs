@@ -340,6 +340,44 @@ fn a_file_longer_than_it_says_is_refused_too() {
 }
 
 #[test]
+fn the_engines_words_give_the_reason() {
+    for (told, reason) in [
+        ("this workbook is password-protected", Failure::Locked),
+        (
+            "the workbook uses XOR obfuscation encryption, which is not read",
+            Failure::Locked,
+        ),
+        (
+            "Excel 5.0/95 workbooks (BIFF5) are not supported",
+            Failure::TooOld,
+        ),
+        (
+            "the presentation was made by PowerPoint 95 or earlier",
+            Failure::TooOld,
+        ),
+        ("not a Word file: magic 0xA5DB, expected 0xA5EC", Failure::TooOld),
+        ("the file is too large: XLS", Failure::TooLarge),
+        (
+            "the parts decompress to more than 512 MiB in all",
+            Failure::TooLarge,
+        ),
+        ("part a decompresses to more than 512 MiB", Failure::TooLarge),
+        ("stream \"Pictures\" is larger than the file", Failure::Damaged),
+        (
+            "limit exceeded: the file holds more than 9 parts",
+            Failure::TooLarge,
+        ),
+        (
+            "limit exceeded: XML elements are nested deeper than 257 levels",
+            Failure::Damaged,
+        ),
+        ("password.doc: no document", Failure::Damaged),
+    ] {
+        assert_eq!(Failure::from_engine("password.doc", told), reason, "{told}");
+    }
+}
+
+#[test]
 fn every_failure_has_the_name_the_page_asks_for() {
     let page = include_str!("../../../../qml/pages/DocumentPage.qml");
     for failure in [
@@ -349,11 +387,12 @@ fn every_failure_has_the_name_the_page_asks_for() {
         Failure::Unreadable,
         Failure::TooLarge,
         Failure::Locked,
+        Failure::NotYet,
+        Failure::Empty,
+        Failure::TooOld,
     ] {
-        assert!(
-            page.contains(&format!("case \"{}\":", failure.name())),
-            "{failure:?}"
-        );
+        let case = format!("case \"{}\":", failure.name());
+        assert_eq!(page.matches(&case).count(), 2, "text and hint for {failure:?}");
     }
     assert_eq!(
         (Failure::Damaged.name(), Failure::Refused.name()),
