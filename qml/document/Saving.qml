@@ -20,6 +20,7 @@ Item {
     signal saved()
     signal copyWanted()
     signal copied(string path)
+    signal finished()
 
     function saveAndLeave() {
         leaving = true
@@ -77,7 +78,7 @@ Item {
         outcome = undefined
         if (ended && ended.problem)
             tellProblem(ended.problem)
-        else if (ended && JSON.stringify(ended.lost) !== (copy ? "[]" : told))
+        else if (ended && ended.lost.length > 0 && (copy || JSON.stringify(ended.lost) !== told))
             tellLosses(ended.lost)
         else if (copy)
             endCopy()
@@ -86,7 +87,8 @@ Item {
         else if (sharing && !document.saving) {
             sharing = false
             saved()
-        }
+        } else if (ended && !document.unsaved)
+            finished()
     }
 
     function endCopy() {
@@ -108,13 +110,10 @@ Item {
     function tellLosses(lost) {
         if (!copy)
             told = JSON.stringify(lost)
-        if (lost.length > 0)
-            pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), {
-                fileName: copy ? copy.split("/").pop() : fileName,
-                lost: lost
-            })
-        else
-            settle()
+        pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), {
+            fileName: copy ? copy.split("/").pop() : fileName,
+            lost: lost
+        })
     }
 
     function replacing() {
@@ -152,6 +151,9 @@ Item {
             copyWanted()
         })
     }
+
+    //% "Saved"
+    onFinished: Notices.show(qsTrId("office-document-saved"), Notice.Short)
 
     Connections {
         target: saving.document

@@ -2,51 +2,31 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
-import "../../qml/pages"
 import "find.js" as Find
 
-ApplicationWindow {
-    id: window
-
-    property bool reachedEnd
-    property int stage
-    readonly property string signed: Qt.resolvedUrl("../documents/signed.xlsx").toString().replace("file://", "")
-    readonly property Item current: pageStack.currentPage
-    readonly property bool settled: !!current && !pageStack.busy && current.status === PageStatus.Active
-    property Item home
-    readonly property var stages: [
+SignedSheet {
+    stages: [
         openSigned, changeAndLeave, backHome, checkListed,
         openSigned, checkDraftAndLeave, saveOnLeaving, readLosses, backHome,
         openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion,
-        meetLosses, saveAnyway, changeAgain, leave, changeMind, leaveAgain, discard, backHome,
-        openSigned, checkDiscarded, meetSlowDraft, seeItClosed
+        meetLosses, saveAnyway, checkSavedAnyway
     ]
 
-    function sheet() {
-        var body = current.ready ? Find.named(current, "body").item : null
-        return body && body.document && !body.document.working ? body : null
-    }
-
-    function rent(body) {
-        return body.document.place(0, 0, 0, 150, 45).input
-    }
-
-    function openSigned() {
-        home = home || current
-        if (current !== home)
+    function changeAndLeave() {
+        var body = sheet()
+        if (!body)
             return false
-        Find.same(home.document, null, "document left behind on the first page")
-        home.openOnceActive(signed, "signed.xlsx")
-        return true
-    }
-
-    function leaveWithoutDraft(body) {
-        var file = body.document
-        file.savingChanged.connect(function() {
-            if (!file.drafting && file.drafted)
-                file.drafted = false
-        })
+        if (!body.document.unsaved) {
+            Find.same(rent(body), "820", "rent before the change")
+            Find.same(Find.named(body, "save").enabled, false, "Save in the menu without a change")
+            Find.same(Find.named(body, "grid").boundsBehavior, Flickable.DragOverBounds, "menu can be pulled out of a sheet")
+            change("1000")
+            return false
+        }
+        Find.same(rent(body), "1000", "rent after the change")
+        Find.same(Find.named(body, "save").enabled, true, "Save in the menu after a change")
         pageStack.navigateBack()
+        return true
     }
 
     function checkListed() {
@@ -64,28 +44,6 @@ ApplicationWindow {
         Find.same(body.document.unsaved, true, "a draft counts as unsaved")
         change("1001")
         leaveWithoutDraft(body)
-        return true
-    }
-
-    function change(input) {
-        var body = sheet()
-        body.document.changeCell(0, "B3", input)
-    }
-
-    function changeAndLeave() {
-        var body = sheet()
-        if (!body)
-            return false
-        if (!body.document.unsaved) {
-            Find.same(rent(body), "820", "rent before the change")
-            Find.same(Find.named(body, "save").enabled, false, "Save in the menu without a change")
-            Find.same(Find.named(body, "grid").boundsBehavior, Flickable.DragOverBounds, "menu can be pulled out of a sheet")
-            change("1000")
-            return false
-        }
-        Find.same(rent(body), "1000", "rent after the change")
-        Find.same(Find.named(body, "save").enabled, true, "Save in the menu after a change")
-        pageStack.navigateBack()
         return true
     }
 
@@ -109,16 +67,15 @@ ApplicationWindow {
         return true
     }
 
-    function backHome() {
-        return current === home && !home.document
-    }
-
     function checkSavedAndChange() {
         var body = sheet()
         if (!body)
             return false
         Find.same(rent(body), "1001", "rent after saving on leaving")
         Find.same(Recent.latest.unsaved, false, "a saved file is listed as unsaved")
+        countFinished()
+        settle("something lost before", [])
+        Find.same(finished, 1, "times a clean save was told after one with losses")
         change("2000")
         return true
     }
@@ -140,6 +97,8 @@ ApplicationWindow {
         if (body.document.unsaved || saving.outcome)
             return false
         Find.same(current.backNavigation, true, "way back after a save")
+        Find.same(finished, 2, "times a save was told")
+        Find.same(Notices._currentNotice.text, "Saved", "words after a save")
         change("3000")
         saving.leaving = true
         Find.same(current.shown, false, "sheet in sight while leaving")
@@ -156,20 +115,6 @@ ApplicationWindow {
             return false
         Find.same(current.title, "Replace the file?", "question about a changed file")
         current.reject()
-        return true
-    }
-
-    function leave() {
-        if (!sheet())
-            return false
-        leaveWithoutDraft(sheet())
-        return true
-    }
-
-    function changeMind() {
-        if (current.accept === undefined)
-            return false
-        pageStack.navigateBack()
         return true
     }
 
@@ -193,84 +138,12 @@ ApplicationWindow {
         return true
     }
 
-    function changeAgain() {
+    function checkSavedAnyway() {
         var body = sheet()
         if (!body || body.document.saving)
             return false
         Find.same(body.document.unsaved, false, "unsaved after saving anyway")
-        change("4000")
-        return true
-    }
-
-    function leaveAgain() {
-        var body = sheet()
-        if (!body)
-            return false
-        Find.same(current, home.document, "page after going back from the question")
-        Find.same(body.document.unsaved, true, "unsaved after going back from the question")
-        Find.same(rent(body), "4000", "rent after going back from the question")
-        pageStack.navigateBack()
-        return true
-    }
-
-    function discard() {
-        if (current.accept === undefined)
-            return false
-        Find.same(current.title, "Save changes?", "question on leaving again")
-        Find.named(current, "other").clicked(null)
-        return true
-    }
-
-    function checkDiscarded() {
-        var body = sheet()
-        if (!body)
-            return false
-        Find.same(rent(body), "3000", "rent after discarding the last change")
-        Find.same(body.document.unsaved, false, "unsaved after discarding")
-        pageStack.navigateBack()
-        return true
-    }
-
-    function meetSlowDraft() {
-        if (!backHome())
-            return false
-        var slow = leftDocument.createObject(home)
-        home.document = slow
-        home.work()
-        Find.same(pageStack.busy + " " + (home.document === slow), "false true", "asked or closed before the draft was written")
-        slow.drafted = true
-        slow.drafting = false
-        return true
-    }
-
-    function seeItClosed() {
-        if (!backHome())
-            return false
         reachedEnd = true
         return true
-    }
-
-    initialPage: Component { HomePage { } }
-
-    Component {
-        id: leftDocument
-
-        Item {
-            property string path: window.signed
-            property string fileName: "signed.xlsx"
-            property bool unsaved: true
-            property bool drafting: true
-            property bool drafted
-        }
-    }
-
-    Timer {
-        interval: 20
-        repeat: true
-        running: !window.reachedEnd
-        onTriggered: {
-            if (window.settled && window.stages[window.stage]())
-                ++window.stage
-        }
     }
 }

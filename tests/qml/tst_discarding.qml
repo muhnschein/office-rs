@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+import "find.js" as Find
+
+SignedSheet {
+    id: window
+
+    stages: [
+        openSigned, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
+        openSigned, checkDiscarded, meetSlowDraft, seeItClosed
+    ]
+
+    function changeOnce() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(rent(body), "820", "rent before the change")
+        countFinished()
+        change("4000")
+        return true
+    }
+
+    function leave() {
+        var body = sheet()
+        if (!body || !body.document.unsaved)
+            return false
+        leaveWithoutDraft(body)
+        return true
+    }
+
+    function changeMind() {
+        if (current.accept === undefined)
+            return false
+        pageStack.navigateBack()
+        return true
+    }
+
+    function leaveAgain() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(current, home.document, "page after going back from the question")
+        Find.same(body.document.unsaved, true, "unsaved after going back from the question")
+        settle("something lost before", [])
+        Find.same(finished, 0, "times a save was told with letters typed since")
+        Find.same(rent(body), "4000", "rent after going back from the question")
+        pageStack.navigateBack()
+        return true
+    }
+
+    function discard() {
+        if (current.accept === undefined)
+            return false
+        Find.same(current.title, "Save changes?", "question on leaving again")
+        Find.named(current, "other").clicked(null)
+        return true
+    }
+
+    function checkDiscarded() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(rent(body), "820", "rent after discarding the change")
+        Find.same(body.document.unsaved, false, "unsaved after discarding")
+        pageStack.navigateBack()
+        return true
+    }
+
+    function meetSlowDraft() {
+        if (!backHome())
+            return false
+        var slow = leftDocument.createObject(home)
+        home.document = slow
+        home.work()
+        Find.same(pageStack.busy + " " + (home.document === slow), "false true", "asked or closed before the draft was written")
+        slow.drafted = true
+        slow.drafting = false
+        return true
+    }
+
+    function seeItClosed() {
+        if (!backHome())
+            return false
+        reachedEnd = true
+        return true
+    }
+
+    Component {
+        id: leftDocument
+
+        Item {
+            property string path: window.signed
+            property string fileName: "signed.xlsx"
+            property bool unsaved: true
+            property bool drafting: true
+            property bool drafted
+        }
+    }
+}
