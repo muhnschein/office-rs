@@ -14,6 +14,7 @@ Page {
     property var sharing
     property date now: new Date()
     readonly property bool settled: width !== height && isPortrait === width < height
+                                      && Math.min(width, height) === (parent ? parent.width : Screen.width)
     readonly property bool selecting: Recent.selectedCount > 0
     //% "%n selected"
     readonly property string title: selecting ? qsTrId("office-home-selected", Recent.selectedCount)

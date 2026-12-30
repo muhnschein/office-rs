@@ -42,6 +42,7 @@ ApplicationWindow {
             Find.same(slideAt(tall, 0.7, 0.5), 0, "slide when less of the next is in sight")
             Find.same(slideAt(tall, 0.7, 0.9), 1, "slide when more of the next is in sight")
             Find.same(slideAt(tall, 0.3, 1.5), 0, "slide when most of it is in sight")
+            current._verticalDimensionLandscapeRestricted = current._verticalDimension - 10
             current.allowedOrientations = Orientation.Landscape
             return true
         },
@@ -49,6 +50,7 @@ ApplicationWindow {
             if (current.orientation !== Orientation.Landscape || grid().width > current.width || !shows(9))
                 return false
             Find.same(grid().contentY, 3 * grid().cellHeight, "place of the fourth row after turning")
+            Find.same(current.width, current._verticalDimension - 10, "width beside a camera cutout")
             var word = Find.named(current, "section")
             Find.same(Math.round(word.mapToItem(current, word.width, 0).x), Math.round(current.width - Theme.horizontalPageMargin), "end of the heading over the right half")
             Find.same(edges().split(" ")[1], String(current.width), "right edge of the right half")
@@ -92,6 +94,7 @@ ApplicationWindow {
             drag.move(Find.named(current, "touch"), -9, grid().height / 2)
             Find.same(drag.speed + " " + shows(grid().row), "0 true", "row on top after a drag that scrolled")
             kept = grid().row
+            current._verticalDimensionLandscapeRestricted = current._verticalDimension
             current.allowedOrientations = Orientation.Landscape
             return true
         },
