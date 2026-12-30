@@ -66,6 +66,20 @@ Text:
 - `qml/icons/*.svg`: need Qt's SVG plugin, so RPM requires `qt5-qtsvg-plugin-imageformat-svg`.
 - Files are looked for when start page comes into sight, on a thread of its own: slow card or server can't hold up the interface. Missing under `/run/media/USER/CARD` with no such folder = card is out.
 
+## Fonts
+
+Line and page breaks need fonts as wide as Microsoft's; those can't be shipped. Engines swap in look-alikes by name:
+
+| Asked for | Drawn with | From |
+|---|---|---|
+| Calibri | Carlito | our package, `third_party/fonts` |
+| Cambria | Caladea 1.002 (2013); newer 1.001 has other widths. Greek, Cyrillic: Liberation Serif | our package; Sailfish |
+| Arial, Times New Roman, Courier New | Liberation Sans, Serif, Mono | Sailfish (`sailfish-fonts`) |
+| Aptos (Office default since 2023) | Inter in text and sheets, Liberation Sans in slides; other widths, no free look-alike known | wordcraft; Sailfish |
+| Unknown sans-serif | Carlito | our package |
+
+`office_engine::add_fonts` names our folder to both font lookups (wordcraft's for text and sheets, craft-libs' for slides) before first use; font file is read when a document needs its family. `tests/qml/tst_fonts.qml` measures all five on SDK target.
+
 ## Limits
 
 | What | Limit | Then |

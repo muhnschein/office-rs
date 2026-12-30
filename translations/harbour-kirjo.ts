@@ -12,11 +12,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source">
-        <source>Source code and licence</source>
+        <source>Source code</source>
+        <oldsource>Source code and licence</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source-description">
-        <source>Kirjo is free software under the LGPL-2.1.</source>
+        <source>Free software, LGPL 2.1 or later</source>
+        <oldsource>Kirjo is free software under the LGPL-2.1.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
@@ -690,6 +692,53 @@
     </message>
     <message id="office-document-saved">
         <source>Saved</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-tagline">
+        <source>Office suite for Sailfish OS</source>
+        <oldsource>An office suite for Sailfish OS.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint-title">
+        <source>Tip</source>
+        <oldsource>Good to know</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint">
+        <source>Touch and hold a word, or tap a cell, to open its tools.</source>
+        <oldsource>Touch and hold a word, or tap a cell, to open the editing tools.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts">
+        <source>Third-party software</source>
+        <oldsource>Parts made by others</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts-description">
+        <source>Licences and source code</source>
+        <oldsource>Their names and licences</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy">
+        <source>Privacy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy-description">
+        <source>No data is collected</source>
+        <oldsource>Kirjo collects no data</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report">
+        <source>Report a problem</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report-description">
+        <source>Copies the app and system version to the clipboard</source>
+        <oldsource>The versions are copied for your report.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-part-source">
+        <source>Source code</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

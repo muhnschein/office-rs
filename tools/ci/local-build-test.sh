@@ -57,7 +57,7 @@ lift "$work/lifted"
 result "the right SDK is not lifted again" "$? $(cat "$work/lifted/ready" 2> /dev/null)" "0 ready"
 
 tree=$work/tree
-mkdir -p "$tree/tools/ci" "$tree/tests/qml" "$tree/tests/documents" "$tree/qml" "$tree/doc" "$tree/RPMS"
+mkdir -p "$tree/tools/ci" "$tree/tests/qml" "$tree/tests/documents" "$tree/third_party/fonts" "$tree/qml" "$tree/doc" "$tree/RPMS"
 cp "$root/tools/ci/check-rpm.sh" "$tree/tools/ci/"
 touch "$tree/doc/harbour-warnings.md" "$tree/RPMS/harbour-kirjo-0.1.0-1.aarch64.rpm" \
     "$tree/RPMS/harbour-kirjo-0.2.0-1.aarch64.rpm"
