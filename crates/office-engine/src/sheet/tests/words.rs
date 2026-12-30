@@ -490,6 +490,8 @@ fn only_text_that_may_wrap_takes_several_lines() {
     };
     let words = || Value::text("one\ntwo");
     assert!(height(words(), true) > 40 && height(words(), false) < 34);
+    let shown = |words: &str| cell_of(&written(words, Alignment::default()), 1, 0);
+    assert!(shown("one\ntwo") == shown("one two"));
     assert!(height(Value::Number(1.234_567_89e-7), true) < 34);
 }
 
@@ -541,18 +543,18 @@ fn grid_lines_stop_where_text_runs_over_them() {
                 fill: Fill::solid(Color::Rgb(0x00FF00)),
                 ..Style::default()
             };
-            styled(book, "F1", filled);
+            styled(book, "E1", filled);
         });
         assert_eq!(whole_equals_tiles(&book, 2.37), 0);
         let raster = book.paint(0, 1.0, &Area::new(0.0, 0.0, 480.0, 120.0));
-        assert_eq!(raster.pixel(330, 50), Some([0, 255, 0, 255]));
-        assert_eq!(raster.pixel(359, 50), Some([0, 255, 0, 255]));
+        assert_eq!(raster.pixel(250, 50), Some([0, 255, 0, 255]));
+        assert_eq!(raster.pixel(299, 50), Some([0, 255, 0, 255]));
         assert_eq!(raster.pixel(100, 59), Some([0xD9, 0xD9, 0xD9, 255]));
         [59, 119, 179, 239, 299, 419].map(|x| raster.pixel(x, 50) != Some([255; 4]))
     };
     let long = "one two three four five six";
     assert_eq!(grey("one", HAlign::Left), [true; 6]);
-    assert_eq!(grey(long, HAlign::Left), [true, true, true, false, false, true]);
+    assert_eq!(grey(long, HAlign::Left), [true, true, true, false, true, true]);
     assert_eq!(grey(long, HAlign::Right), [true, false, false, true, true, true]);
 }
 
