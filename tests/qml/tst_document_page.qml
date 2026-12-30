@@ -508,7 +508,7 @@ Item {
         Find.same(body.mode, "selecting", "tap on a cell that can't be changed")
         Find.same(Find.named(body, "gapPlace").text + " " + Find.named(body, "gapContent").text, "B3 820", "what a cell that can't be changed holds")
         Find.same(Find.named(body, "title").visible, false, "cell named only once")
-        Find.same(Notices._currentNotice.text, "Kirjo can only change spreadsheets saved as xlsx", "words about a sheet that can't be changed")
+        Find.same(Notices._currentNotice.text, "Only xlsx files can be edited", "words about a sheet that can't be changed")
         Find.same(Find.named(body, "other").text, "", "adding and renaming sheets in a sheet that can't be changed")
         Notices.show("before another tap")
         tapCell(body, "B4")

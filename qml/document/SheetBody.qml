@@ -127,7 +127,7 @@ Item {
     function look(name, touch) {
         if (!warned) {
             warned = true
-            //% "Kirjo can only change spreadsheets saved as xlsx"
+            //% "Only xlsx files can be edited"
             Notices.show(qsTrId("office-sheet-other-format"), Notice.Long)
         }
         if (name === "" || name === block.first)

@@ -929,7 +929,7 @@
         </translation>
     </message>
     <message id="office-sheet-other-format">
-        <source>Kirjo can only change spreadsheets saved as xlsx</source>
+        <source>Only xlsx files can be edited</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-freeze-too-large">
