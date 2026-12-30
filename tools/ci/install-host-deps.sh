@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-packages="fonts-crosextra-carlito qtbase5-dev qttools5-dev-tools qtdeclarative5-dev qml-module-qtquick2 qml-module-qtquick-window2"
+packages="fonts-crosextra-carlito qtbase5-dev qttools5-dev-tools qtdeclarative5-dev qtdeclarative5-dev-tools qml-module-qtquick2 qml-module-qtquick-window2 shellcheck"
 for tool in "$@"; do
     case $tool in
         nextest | mutants) ;;
@@ -15,12 +15,16 @@ if ! command -v rustup > /dev/null; then
     echo "install-host-deps: rustup is missing; install it from https://rustup.rs, then run this again" >&2
     exit 1
 fi
-if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
-    DEBIAN_FRONTEND=noninteractive "$here/apt-install.sh" --no-install-recommends $packages
-else
-    sudo apt-get update -q
-    sudo apt-get install -y -q --no-install-recommends $packages
-fi
+install_packages() {
+    for package in $packages; do set -- "$@" "$package"; done
+    if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+        DEBIAN_FRONTEND=noninteractive "$here/apt-install.sh" --no-install-recommends "$@"
+    else
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends "$@"
+    fi
+}
+install_packages
 rustup show active-toolchain || rustup toolchain install
 cargo_tool() {
     crate=$1 version=$2
