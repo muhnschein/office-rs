@@ -129,6 +129,7 @@ mod tests {
         assert_eq!(letters.origin(&(2..4)), None);
         assert_eq!(letters.origin(&(0..0)), None);
         assert!(Letters::default().is_empty());
+        assert_eq!(Letters::of("co\u{ad}op").origin(&(1..3)), Some(1..4));
     }
 
     #[test]
