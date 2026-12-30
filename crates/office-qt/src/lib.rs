@@ -7,6 +7,7 @@ mod desk;
 mod document;
 mod fingers;
 pub mod heap;
+mod locale;
 mod page_view;
 mod paper;
 mod qml_check;

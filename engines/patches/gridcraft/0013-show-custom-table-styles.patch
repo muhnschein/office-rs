@@ -1,0 +1,380 @@
+diff --git a/crates/engine/src/tables.rs b/crates/engine/src/tables.rs
+index 3e6fc59..c96f4ad 100644
+--- a/crates/engine/src/tables.rs
++++ b/crates/engine/src/tables.rs
+@@ -1,9 +1,12 @@
+ //! Table styles: how a cell inside a table looks (our own palettes, keyed by the familiar
+-//! `TableStyleLight1…21 / Medium1…28 / Dark1…11` names so files round-trip).
++//! `TableStyleLight1…21 / Medium1…28 / Dark1…11` names so files round-trip, or a style the file
++//! defines itself).
+ 
+ use gridcraft_core::{CellRef, RangeRef};
++use gridcraft_model::preserved::{TableStyleFormat, TableStyleLook, TableStylePart};
+ use gridcraft_model::{
+-    BorderLine, BorderStyle, Borders, Cell, Color, Fill, Formula, PatternType, Sheet, Style, StyleId, Table, TableColumn, TotalsFn, Workbook,
++    BorderLine, BorderStyle, Borders, Cell, Color, Fill, Font, Formula, PatternType, Sheet, Style, StyleId, Table, TableColumn, TotalsFn, Underline,
++    Workbook,
+ };
+ 
+ /// (family, number) from a style name, e.g. `TableStyleMedium2` → ("Medium", 2).
+@@ -214,6 +217,134 @@ pub fn cell_look(lk: &TableLook, p: TableParts, row: u32, col: u32, rows: u32, c
+     out
+ }
+ 
++/// A cell of a table with a style of the file's own: `row` and `col` count from the table's
++/// top-left cell.
++#[derive(Clone, Copy)]
++struct Place<'a> {
++    look: &'a TableStyleLook,
++    parts: TableParts,
++    row: u32,
++    col: u32,
++    last_row: u32,
++    last_col: u32,
++}
++
++/// Whether line `at` (from 0) lies in the first stripe (or the `second`) of these sizes, and if so
++/// whether it is that stripe's first and its last line.
++fn stripe(at: u32, sizes: (u32, u32), second: bool) -> Option<(bool, bool)> {
++    let (first, other) = (u64::from(sizes.0.max(1)), u64::from(sizes.1.max(1)));
++    let k = u64::from(at) % first.saturating_add(other);
++    let (k, size) = if second { (k.checked_sub(first)?, other) } else { (k, first) };
++    (k < size).then(|| (k == 0, k.saturating_add(1) == size))
++}
++
++impl Place<'_> {
++    fn is_header(&self) -> bool {
++        self.parts.header_row && self.row == 0
++    }
++
++    fn is_total(&self) -> bool {
++        self.parts.totals_row && self.row == self.last_row && !self.is_header()
++    }
++
++    /// Whether the cell is in the top row, bottom row, left column and right column of `part`;
++    /// `None` when it isn't in the part, or the table has the part turned off.
++    fn within(&self, part: TableStylePart) -> Option<[bool; 4]> {
++        let p = self.parts;
++        let (top, bottom, left, right) = (self.row == 0, self.row == self.last_row, self.col == 0, self.col == self.last_col);
++        let (header, total) = (self.is_header(), self.is_total());
++        let (first, last) = (p.first_col && left, p.last_col && right);
++        // Stripes start below the header row and end above the totals row.
++        let data_row = self.row.saturating_sub(u32::from(p.header_row));
++        let data_bottom = self.row == self.last_row.saturating_sub(u32::from(p.totals_row));
++        let columns = |second| (p.banded_cols && !header && !total).then(|| stripe(self.col, self.look.column_stripes, second)).flatten();
++        let rows = |second| (p.banded_rows && !header && !total).then(|| stripe(data_row, self.look.row_stripes, second)).flatten();
++        match part {
++            TableStylePart::WholeTable => Some([top, bottom, left, right]),
++            TableStylePart::FirstColumnStripe | TableStylePart::SecondColumnStripe => {
++                columns(part == TableStylePart::SecondColumnStripe).map(|(a, z)| [data_row == 0, data_bottom, a, z || right])
++            }
++            TableStylePart::FirstRowStripe | TableStylePart::SecondRowStripe => {
++                rows(part == TableStylePart::SecondRowStripe).map(|(a, z)| [a, z || data_bottom, left, right])
++            }
++            TableStylePart::LastColumn => last.then_some([top, bottom, true, true]),
++            TableStylePart::FirstColumn => first.then_some([top, bottom, true, true]),
++            TableStylePart::HeaderRow => header.then_some([true, true, left, right]),
++            TableStylePart::TotalRow => total.then_some([true, true, left, right]),
++            TableStylePart::FirstHeaderCell => (header && first).then_some([true; 4]),
++            TableStylePart::LastHeaderCell => (header && last).then_some([true; 4]),
++            TableStylePart::FirstTotalCell => (total && first).then_some([true; 4]),
++            TableStylePart::LastTotalCell => (total && last).then_some([true; 4]),
++        }
++    }
++
++    /// The lines a part of the style gives the cell: its outer lines where the part ends, its
++    /// inner ones elsewhere.
++    fn lines(&self, part: TableStylePart, format: &TableStyleFormat) -> Option<Borders> {
++        let [top, bottom, left, right] = self.within(part)?;
++        let (outer, across, down) = (&format.style.borders, format.horizontal, format.vertical);
++        Some(Borders {
++            top: if top { outer.top } else { across },
++            bottom: if bottom { outer.bottom } else { across },
++            left: if left { outer.left } else { down },
++            right: if right { outer.right } else { down },
++            ..Borders::default()
++        })
++    }
++
++    /// The line on one side of the cell. The neighbour there (if it is in the table) states the
++    /// same line as its own opposite side: of all parts the last one that has a line gives it.
++    fn line(&self, side: fn(&Borders) -> BorderLine, neighbour: Option<Place<'_>>, opposite: fn(&Borders) -> BorderLine) -> BorderLine {
++        let mut line = BorderLine::default();
++        for (part, format) in &self.look.parts {
++            let own = self.lines(*part, format).map(|b| side(&b));
++            let other = neighbour.and_then(|n| n.lines(*part, format)).map(|b| opposite(&b));
++            line = [own, other].into_iter().flatten().find(|l| !l.is_none()).unwrap_or(line);
++        }
++        line
++    }
++
++    /// The cell's borders, each line with one owner as in [`cell_look`].
++    fn borders(&self) -> Borders {
++        let (above, below) = (self.row.checked_sub(1), self.row.checked_add(1).filter(|r| *r <= self.last_row));
++        let next = self.col.checked_add(1).filter(|c| *c <= self.last_col);
++        let at_row = |row: Option<u32>| row.map(|row| Place { row, ..*self });
++        let mut b = Borders::default();
++        if self.row == 0 || self.is_total() {
++            b.top = self.line(|b| b.top, at_row(above), |b| b.bottom);
++        }
++        if !at_row(below).is_some_and(|p| p.is_total()) {
++            b.bottom = self.line(|b| b.bottom, at_row(below), |b| b.top);
++        }
++        if self.col == 0 {
++            b.left = self.line(|b| b.left, None, |b| b.right);
++        }
++        b.right = self.line(|b| b.right, next.map(|col| Place { col, ..*self }), |b| b.left);
++        b
++    }
++
++    /// What the style gives the cell, its parts laid over each other.
++    fn style(&self) -> Style {
++        let mut s = Style { borders: self.borders(), ..Style::default() };
++        for (_, format) in self.look.parts.iter().filter(|(part, _)| self.within(*part).is_some()) {
++            let (stated, off) = (&format.style, &format.style.dxf_stated);
++            if stated.fill.pattern != PatternType::None {
++                s.fill = stated.fill;
++            }
++            if stated.font.color != Color::Auto {
++                s.font.color = stated.font.color;
++            }
++            s.font.bold = (s.font.bold || stated.font.bold) && !off.bold;
++            s.font.italic = (s.font.italic || stated.font.italic) && !off.italic;
++            s.font.strike = (s.font.strike || stated.font.strike) && !off.strike;
++            if stated.font.underline != Underline::None || off.underline {
++                s.font.underline = stated.font.underline;
++            }
++        }
++        s
++    }
++}
++
+ /// The style a table gives a cell (merged over the cell's own style: explicit fills, fonts and
+ /// borders win).
+ pub fn table_cell_style(wb: &Workbook, sheet: usize, t: &Table, c: CellRef) -> Style {
+@@ -224,17 +355,28 @@ pub fn table_cell_style(wb: &Workbook, sheet: usize, t: &Table, c: CellRef) -> S
+     let (start, end) = (t.range.start, t.range.end);
+     let rows = end.row.saturating_sub(start.row).saturating_add(1);
+     let cols = end.col.saturating_sub(start.col).saturating_add(1);
+-    let lk = cell_look(&look(&t.style), TableParts::of(t), c.row.saturating_sub(start.row), c.col.saturating_sub(start.col), rows, cols);
++    let (row, col, parts) = (c.row.saturating_sub(start.row), c.col.saturating_sub(start.col), TableParts::of(t));
++    let lk = match wb.preserved_table_styles.as_ref().and_then(|s| s.look(&t.style)) {
++        Some(look) => Place { look, parts, row, col, last_row: rows.saturating_sub(1), last_col: cols.saturating_sub(1) }.style(),
++        None => {
++            let lk = cell_look(&look(&t.style), parts, row, col, rows, cols);
++            let font = Font { color: lk.font, bold: lk.bold, ..Font::default() };
++            Style { font, fill: lk.fill.map(Fill::solid).unwrap_or_default(), borders: lk.borders, ..Style::default() }
++        }
++    };
+     let mut s = own.clone();
+-    if let Some(f) = lk.fill
+-        && own.fill.pattern == PatternType::None
+-    {
+-        s.fill = Fill::solid(f);
++    if lk.fill.pattern != PatternType::None && own.fill.pattern == PatternType::None {
++        s.fill = lk.fill;
+     }
+     if own.font.color == Color::Auto {
+-        s.font.color = lk.font;
++        s.font.color = lk.font.color;
++    }
++    s.font.bold = s.font.bold || lk.font.bold;
++    s.font.italic = s.font.italic || lk.font.italic;
++    s.font.strike = s.font.strike || lk.font.strike;
++    if own.font.underline == Underline::None {
++        s.font.underline = lk.font.underline;
+     }
+-    s.font.bold = s.font.bold || lk.bold;
+     for (side, line) in [
+         (&mut s.borders.top, lk.borders.top),
+         (&mut s.borders.bottom, lk.borders.bottom),
+diff --git a/crates/model/src/preserved.rs b/crates/model/src/preserved.rs
+index e9513d8..95ee7da 100644
+--- a/crates/model/src/preserved.rs
++++ b/crates/model/src/preserved.rs
+@@ -6,6 +6,7 @@
+ //! sheet's kept content disappears with the sheet. Only workbook chart-sheet graphs are also
+ //! retained in native JSON; other unmodelled content remains XLSX-only.
+ 
++use std::collections::HashMap;
+ use std::sync::Arc;
+ 
+ use serde::{Deserialize, Serialize};
+@@ -14,7 +15,7 @@ pub(crate) mod chart_sheets;
+ 
+ use crate::features::Chart;
+ use crate::sheet::Visibility;
+-use crate::style::Style;
++use crate::style::{BorderLine, Style};
+ 
+ /// Most opaque bytes retained for one workbook (also the XLSX pass-through limit).
+ pub const MAX_PRESERVED_BYTES: usize = 256 * 1024 * 1024;
+@@ -169,6 +170,58 @@ pub struct PreservedTableStyles {
+     /// Prefixed namespace declarations inherited from the source style sheet and DXF list.
+     pub dxf_namespaces: Vec<(String, String)>,
+     pub indexed_colors: Vec<u32>,
++    /// What each style looks like, by its name. Only for drawing: a save writes the fields above.
++    pub looks: HashMap<String, TableStyleLook>,
++}
++
++/// Longest name of a table style that is drawn, in bytes: Excel's limit is 255 characters.
++pub const MAX_TABLE_STYLE_NAME: usize = 1024;
++
++impl PreservedTableStyles {
++    /// The look of the style `name`, when the file defines it.
++    pub fn look(&self, name: &str) -> Option<&TableStyleLook> {
++        if name.len() > MAX_TABLE_STYLE_NAME { None } else { self.looks.get(name) }
++    }
++}
++
++/// A part of a table that a table style formats, in the order Excel lays them over each other: a
++/// later one wins.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++pub enum TableStylePart {
++    WholeTable,
++    FirstColumnStripe,
++    SecondColumnStripe,
++    FirstRowStripe,
++    SecondRowStripe,
++    LastColumn,
++    FirstColumn,
++    HeaderRow,
++    TotalRow,
++    FirstHeaderCell,
++    LastHeaderCell,
++    FirstTotalCell,
++    LastTotalCell,
++}
++
++/// A table style of the file, resolved for drawing.
++#[derive(Clone, Debug, PartialEq)]
++pub struct TableStyleLook {
++    /// At most one format per part, in the order of the parts.
++    pub parts: Vec<(TableStylePart, Arc<TableStyleFormat>)>,
++    /// How many rows the first and the second row stripe have.
++    pub row_stripes: (u32, u32),
++    /// How many columns the first and the second column stripe have.
++    pub column_stripes: (u32, u32),
++}
++
++/// The differential format of a part of a table: its borders are the part's outer lines.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct TableStyleFormat {
++    pub style: Style,
++    /// The line between two rows inside the part.
++    pub horizontal: BorderLine,
++    /// The line between two columns inside the part.
++    pub vertical: BorderLine,
+ }
+ 
+ #[derive(Clone, Debug, PartialEq)]
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index b239160..939c9ff 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -4,13 +4,14 @@ use std::collections::{HashMap, HashSet};
+ use std::sync::Arc;
+ 
+ use gridcraft_core::{DateSystem, RangeRef};
++use gridcraft_model::preserved::PreservedTableStyles;
+ use gridcraft_model::{
+-    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, RichText, Sheet, ShowObjects, Style, StyleId, StyleTable,
+-    TextRun, Visibility, Workbook, WorkbookView,
++    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, RichText, Sheet, ShowObjects, Style, StyleId, StyleTable, TextRun,
++    Visibility, Workbook, WorkbookView,
+ };
+ 
+ use crate::package::{Package, Rel};
+-use crate::styles::{StylesIn, read_font, read_styles};
++use crate::styles::{StylesIn, read_font, read_styles, read_table_looks};
+ use crate::xml::{self, El};
+ use crate::{IoError, ReadReport};
+ 
+@@ -352,7 +353,10 @@ fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) ->
+             let StylesIn { xfs, dxfs, palette, named, num_fmts } = read_styles(&x, &checkboxes, &wb.theme.minor_font);
+             if x.child("tableStyles").and_then(|styles| styles.child("tableStyle")).is_some() {
+                 match crate::table_styles::read(&bytes, &palette) {
+-                    Ok(styles) => wb.preserved_table_styles = styles.map(Arc::new),
++                    Ok(styles) => {
++                        wb.preserved_table_styles =
++                            styles.map(|s| Arc::new(PreservedTableStyles { looks: read_table_looks(&x, &dxfs, &palette), ..s }));
++                    }
+                     Err(e) => cx.warn(format!("skipped custom table styles in {}: {e}", r.target)),
+                 }
+             }
+diff --git a/crates/xlsx/src/styles.rs b/crates/xlsx/src/styles.rs
+index 23382d4..a057fc3 100644
+--- a/crates/xlsx/src/styles.rs
++++ b/crates/xlsx/src/styles.rs
+@@ -3,7 +3,9 @@
+ 
+ use std::collections::{HashMap, HashSet};
+ use std::fmt::Write as _;
++use std::sync::Arc;
+ 
++use gridcraft_model::preserved::{MAX_TABLE_STYLE_NAME, TableStyleFormat, TableStyleLook, TableStylePart};
+ use gridcraft_model::style::{DxfStated, Protection};
+ use gridcraft_model::{
+     Alignment, BorderLine, BorderStyle, Borders, Color, Fill, Font, Gradient, HAlign, NumFmt, PatternType, ReadingOrder, Style, Underline, VAlign,
+@@ -477,6 +479,61 @@ fn read_dxf<'a>(x: &'a El, palette: &[u32], fmts: &HashMap<u32, NumFmt>, inline_
+     s
+ }
+ 
++fn table_style_part(kind: &str) -> Option<TableStylePart> {
++    Some(match kind {
++        "wholeTable" => TableStylePart::WholeTable,
++        "firstColumnStripe" => TableStylePart::FirstColumnStripe,
++        "secondColumnStripe" => TableStylePart::SecondColumnStripe,
++        "firstRowStripe" => TableStylePart::FirstRowStripe,
++        "secondRowStripe" => TableStylePart::SecondRowStripe,
++        "lastColumn" => TableStylePart::LastColumn,
++        "firstColumn" => TableStylePart::FirstColumn,
++        "headerRow" => TableStylePart::HeaderRow,
++        "totalRow" => TableStylePart::TotalRow,
++        "firstHeaderCell" => TableStylePart::FirstHeaderCell,
++        "lastHeaderCell" => TableStylePart::LastHeaderCell,
++        "firstTotalCell" => TableStylePart::FirstTotalCell,
++        "lastTotalCell" => TableStylePart::LastTotalCell,
++        _ => return None,
++    })
++}
++
++/// The looks of the file's own table styles by name. `dxfs`: the file's differential formats as
++/// [`read_styles`] gives them. Of a part that comes twice the first counts.
++pub fn read_table_looks(root: &El, dxfs: &[Style], palette: &[u32]) -> HashMap<String, TableStyleLook> {
++    let sources: Vec<&El> = root.child("dxfs").map(|d| d.kids("dxf").collect()).unwrap_or_default();
++    // Styles share formats: each is kept once.
++    let mut formats: HashMap<u32, Arc<TableStyleFormat>> = HashMap::new();
++    let mut looks = HashMap::new();
++    for source in root.child("tableStyles").into_iter().flat_map(|s| s.kids("tableStyle")) {
++        let Some(name) = source.attr("name").filter(|n| n.len() <= MAX_TABLE_STYLE_NAME) else { continue };
++        let mut look = TableStyleLook { parts: Vec::new(), row_stripes: (1, 1), column_stripes: (1, 1) };
++        let mut met = Vec::new();
++        for element in source.kids("tableStyleElement") {
++            let Some(part) = element.attr("type").and_then(table_style_part).filter(|p| !met.contains(p)) else { continue };
++            met.push(part);
++            let size = element.attr_u32("size").unwrap_or(1).max(1);
++            match part {
++                TableStylePart::FirstRowStripe => look.row_stripes.0 = size,
++                TableStylePart::SecondRowStripe => look.row_stripes.1 = size,
++                TableStylePart::FirstColumnStripe => look.column_stripes.0 = size,
++                TableStylePart::SecondColumnStripe => look.column_stripes.1 = size,
++                _ => {}
++            }
++            let Some(id) = element.attr_u32("dxfId") else { continue };
++            let Some((style, dxf)) = dxfs.get(id as usize).zip(sources.get(id as usize)) else { continue };
++            let format = formats.entry(id).or_insert_with(|| {
++                let line = |side: &str| read_line(dxf.child("border").and_then(|b| b.child(side)), palette);
++                Arc::new(TableStyleFormat { style: style.clone(), horizontal: line("horizontal"), vertical: line("vertical") })
++            });
++            look.parts.push((part, format.clone()));
++        }
++        look.parts.sort_by_key(|(part, _)| *part);
++        looks.insert(name.to_owned(), look);
++    }
++    looks
++}
++
+ /// An inline Excel 2010 `x14:dxf` differential format, resolving `numFmtId` against `cx.num_fmts`.
+ pub fn read_x14_dxf(x: &El, palette: &[u32], fmts: &HashMap<u32, String>) -> Style {
+     let shared: HashMap<u32, NumFmt> =
