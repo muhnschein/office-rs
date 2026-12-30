@@ -15,7 +15,6 @@ SilicaGridView {
     readonly property real gap: Theme.paddingSmall
 
     signal chosen(string path, string fileName)
-    signal laid
 
     function placeAt(x, y) {
         if (latest && latest.present && latest.contains(latest.mapFromItem(grid, x, y)))
@@ -32,6 +31,12 @@ SilicaGridView {
         row = firstRow()
     }
 
+    function show(wanted) {
+        row = wanted
+        if (row >= 0)
+            positionViewAtIndex(row, GridView.Beginning)
+    }
+
     function nameWidth(text) {
         return nameFont.advanceWidth(text)
     }
@@ -42,7 +47,6 @@ SilicaGridView {
     cellHeight: cellWidth + 2 * nameFont.lineSpacing + lineFont.lineSpacing + Theme.paddingLarge
     onMovementEnded: noteRow()
     onQuickScrollAnimatingChanged: if (!quickScrollAnimating) noteRow()
-    onWidthChanged: showRow.restart()
     footer: Item {
         width: 1
         height: grid.room
@@ -99,16 +103,6 @@ SilicaGridView {
         onCanceled: grid.drag.letGo(touch)
     }
 
-    Timer {
-        id: showRow
-
-        interval: 0
-        onTriggered: {
-            if (grid.row >= 0)
-                grid.positionViewAtIndex(grid.row, GridView.Beginning)
-            grid.laid()
-        }
-    }
     FontMetrics {
         id: nameFont
 

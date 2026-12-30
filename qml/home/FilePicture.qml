@@ -11,7 +11,7 @@ Item {
     property bool dimmed
     property bool highlighted
     property string loaded
-    readonly property size wanted: Qt.size(width, width)
+    readonly property int side: Math.ceil(shaded ? Screen.width / 3 : Screen.width)
     readonly property bool shown: image.status === Image.Ready
     readonly property real signSize: Math.max(28, Math.round(Math.min(width, height) / 56) * 28)
 
@@ -34,13 +34,13 @@ Item {
         objectName: "picture"
         width: parent.width
         height: width
-        sourceSize: picture.wanted
+        sourceSize: Qt.size(picture.side, picture.side)
         opacity: picture.dimmed ? Theme.opacityLow : 1
         source: picture.loaded
     }
     Image {
         visible: false
-        sourceSize: picture.wanted
+        sourceSize: Qt.size(picture.side, picture.side)
         asynchronous: true
         source: picture.source
         onStatusChanged: {

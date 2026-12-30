@@ -12,6 +12,8 @@ ApplicationWindow {
     property bool reachedEnd
     property int step
     property bool turning
+    property int kept
+    property string sides
     readonly property Item current: pageStack.currentPage
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property var icons: [Qt.resolvedUrl("../../qml/icons/more.svg"), Qt.resolvedUrl("../../qml/icons/list-remove.svg")]
@@ -70,7 +72,6 @@ ApplicationWindow {
             var touch = Find.named(current, "touch")
             grid().positionViewAtBeginning()
             drag.begin(touch, 1, 5, 5)
-            drag.move(touch, 5, 6 + 2 * Theme.startDragDistance)
             grid().positionViewAtIndex(6, GridView.Beginning)
             Find.same(drag.holder === touch, true, "still held after scrolling")
             var edge = touch.mapFromItem(grid(), grid().width - 1, grid().height - 1)
@@ -79,9 +80,29 @@ ApplicationWindow {
             var under = grid().currentItem.mapToItem(touch, 5, 5)
             touch.press(under.x, under.y)
             Find.same(touch.row, 7, "file pressed after scrolling")
-            drag.letGo(touch)
+            grid().positionViewAtBeginning()
+            grid().movementEnded()
+            drag.move(touch, 5, touch.height - drag.bottomInset - 1)
+            return true
+        },
+        function() {
+            var drag = Find.named(current, "drag")
+            if (grid().row < 3)
+                return false
+            drag.move(Find.named(current, "touch"), -9, grid().height / 2)
+            Find.same(drag.speed + " " + shows(grid().row), "0 true", "row on top after a drag that scrolled")
+            kept = grid().row
+            current.allowedOrientations = Orientation.Landscape
+            return true
+        },
+        function() {
+            if (current.orientation !== Orientation.Landscape || grid().width > current.width)
+                return false
+            Find.same(Find.named(current, "drag").holder, null, "drag after turning under the finger")
+            Find.same(grid().row + " " + shows(kept), kept + " true", "row on top after turning under the finger")
+            Find.same(Recent.selectedCount > 0, true, "files still selected after turning under the finger")
+            Find.same(sides, "half whole half", "large file each time the page took its new size")
             Recent.unselect()
-            Find.same(grid().row, 6, "row on top after dragging")
             picture.source = icons[0]
             return true
         },
@@ -137,6 +158,10 @@ ApplicationWindow {
         onOrientationTransitionRunningChanged: {
             if (window.turning && !target.orientationTransitionRunning)
                 target.orientationTransitionRunning = true
+        }
+        onSettledChanged: {
+            if (target.settled)
+                window.sides = (window.sides + (Find.named(target, "latest").width < target.width ? " half" : " whole")).trim()
         }
     }
     FilePicture {

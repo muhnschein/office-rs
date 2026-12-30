@@ -55,8 +55,6 @@ Item {
         range = null
         before = {}
         holder = null
-        if (moved && view)
-            view.noteRow()
     }
 
     function follow() {
@@ -87,6 +85,7 @@ Item {
             var y = Math.max(top, Math.min(bottom, drag.view.contentY + drag.speed))
             if (y !== drag.view.contentY) {
                 drag.view.contentY = y
+                drag.view.noteRow()
                 drag.follow()
             }
         }

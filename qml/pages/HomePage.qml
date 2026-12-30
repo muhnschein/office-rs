@@ -13,6 +13,7 @@ Page {
     property var remorse
     property bool sharing
     property date now: new Date()
+    readonly property bool settled: width !== height && isPortrait === width < height
     readonly property bool selecting: Recent.selectedCount > 0
     //% "%n selected"
     readonly property string title: selecting ? qsTrId("office-home-selected", Recent.selectedCount)
@@ -58,6 +59,7 @@ Page {
     }
 
     function lay() {
+        dragSelect.end()
         layout.row = layout.item ? layout.item.view.row : -1
         layout.sourceComponent = isPortrait ? upright : turned
     }
@@ -113,7 +115,7 @@ Page {
     }
 
     allowedOrientations: Orientation.All
-    onIsPortraitChanged: layLater.restart()
+    onSettledChanged: if (settled) lay()
     Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()
@@ -148,13 +150,6 @@ Page {
         onTriggered: homePage.work()
     }
 
-    Timer {
-        id: layLater
-
-        interval: 0
-        onTriggered: homePage.lay()
-    }
-
     ShareAction {
         id: shareAction
 
@@ -179,6 +174,11 @@ Page {
         Item {
             readonly property alias view: grid
 
+            function show(row) {
+                grid.show(row)
+                menu.createObject(grid.contentItem)
+            }
+
             FileGrid {
                 id: grid
 
@@ -189,7 +189,6 @@ Page {
                 drag: dragSelect
                 now: homePage.now
                 room: panel.visibleSize
-                onLaid: if (!pullDownMenu) menu.createObject(contentItem)
                 onChosen: homePage.choose(path, fileName)
                 header: Item {
                     property alias latest: latestFile
@@ -244,6 +243,10 @@ Page {
 
         SilicaFlickable {
             readonly property alias view: grid
+
+            function show(row) {
+                grid.show(row)
+            }
 
             anchors {
                 fill: parent
@@ -307,7 +310,7 @@ Page {
         readonly property Item view: item ? item.view : null
 
         anchors.fill: parent
-        onLoaded: item.view.row = row
+        onLoaded: item.show(row)
     }
 
     DragSelect {
