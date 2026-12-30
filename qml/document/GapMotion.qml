@@ -118,7 +118,7 @@ Item {
         var hidden = Math.max(0, Math.min(size, flick.contentY - at))
         var last = Math.max(0, paperHeight - (lift === 0 ? flick.height : room))
         var kept = flick.contentY - (keepBelow ? size : hidden)
-        var place = kept > 0 ? kept + lift : next < 0 ? backTo : 0
+        var place = kept > 0 ? kept + lift : lift > 0 && next < 0 ? backTo : 0
         run(0, Math.max(0, Math.min(last, place)))
     }
 

@@ -81,6 +81,9 @@ fn only_a_formula_over_the_lines_above_it_is_a_sum() {
         ("=SUM(Other!B1:B2)", "A1:B3"),
         ("=SUM(A1:A2)", "A1:B3"),
         ("=B2*2", "A1:B3"),
+        ("=MAX(B1:B2)+1", "A1:B3"),
+        ("=IF(A3=\"\",0,MAX(B1:B2)+1)", "A1:B3"),
+        ("=VLOOKUP(1,B1:B2,1)", "A1:B3"),
         ("=SUM(B4:B9)", "A1:B3"),
     ] {
         let cells = [&numbers[..], &[("B3", formula)]].concat();
@@ -104,6 +107,8 @@ fn everything_from_the_first_sum_on_stays() {
         texts(&session, "A1 A2 A3 A4 A5 A6"),
         ["1", "2", "3", "6", "1.2", "7.2"]
     );
+    assert_eq!(lines(&cells, same, "A4").as_deref(), Some("A1:A3"));
+    assert!(lines(&cells, same, "A5").is_none());
 }
 
 #[test]

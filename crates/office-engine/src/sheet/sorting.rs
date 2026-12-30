@@ -7,6 +7,17 @@ use gridcraft_engine::selection::current_region;
 
 const MOST_TITLES: usize = 5;
 const MOST_TOTALS: usize = 6;
+const SUMS: [&str; 9] = [
+    "SUM",
+    "SUBTOTAL",
+    "AGGREGATE",
+    "AVERAGE",
+    "MEDIAN",
+    "MIN",
+    "MAX",
+    "COUNT",
+    "COUNTA",
+];
 
 pub fn lines_around(book: &Workbook, page: usize, area: &str) -> Option<RangeRef> {
     let sheet = sheet_index(book, page).and_then(|index| book.sheet(index))?;
@@ -20,6 +31,9 @@ pub fn lines_around(book: &Workbook, page: usize, area: &str) -> Option<RangeRef
     let adds_up = |row: &u32| cells(region, *row).any(|at| adds_up(sheet, at));
     let titles = rows().take(MOST_TITLES).take_while(is_title).last();
     let totals = rows().rev().take(MOST_TOTALS).filter(adds_up).last();
+    if totals.is_some_and(|row| row < held.row) {
+        return None;
+    }
     let first = titles.map_or(region.start.row, |row| row.saturating_add(1));
     let last = totals.map_or(region.end.row, |row| row.saturating_sub(1));
     (first <= last).then(|| {
@@ -43,15 +57,11 @@ fn is_title(sheet: &Sheet, row: impl Iterator<Item = CellRef>) -> bool {
 
 fn adds_up(sheet: &Sheet, at: CellRef) -> bool {
     let formula = sheet.cell(at).and_then(|cell| cell.formula.as_ref()?.expr());
-    let mut found = false;
-    if let Some(formula) = formula {
-        formula.walk(&mut |part| {
-            if let Expr::Ref(reference) = part {
-                found |= is_above(reference, sheet, at);
-            }
-        });
-    }
-    found
+    let Some(Expr::Call(name, given)) = formula else {
+        return false;
+    };
+    let above = |part: &Expr| matches!(part, Expr::Ref(reference) if is_above(reference, sheet, at));
+    SUMS.contains(&name.as_str()) && given.iter().any(above)
 }
 
 fn is_above(reference: &Reference, sheet: &Sheet, at: CellRef) -> bool {

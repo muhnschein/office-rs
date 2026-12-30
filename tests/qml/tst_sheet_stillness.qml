@@ -14,7 +14,8 @@ Item {
     property var steps: [
         scrolled, held, letGo, stoodStill, typed, doneTyping, stoodStill, held, leftForAnotherPage, stoodStill,
         hardlyScrolled, typedAbove, dropped, stoodStill, heldAbove, heldAnother, dropped, stoodStill, atTheTop, typedAbove, dropped,
-        stoodStill, turned, hardlyScrolled, typedAbove, heldAnother, dropped, stoodStill
+        stoodStill, turned, hardlyScrolled, typedAbove, heldAnother, dropped, stoodStill,
+        hardlyScrolled, heldAbove, handleTaken, dropped
     ]
     readonly property var pageStack: ({ panelSize: 0 })
     readonly property var motion: Find.named(body, "motion")
@@ -106,6 +107,12 @@ Item {
         if (!settled || head.visible)
             return false
         body.select("B5")
+    }
+
+    function handleTaken() {
+        if (!settled || head.visible)
+            return false
+        motion.close()
     }
 
     function dropped() {

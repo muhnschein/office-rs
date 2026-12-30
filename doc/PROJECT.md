@@ -69,7 +69,7 @@ Sheets:
 - Cell with a format ending in `%`: offered as `12.5%`, because engine reads a bare 1 or more there as percent, less as fraction.
 - Sheets added, renamed, deleted on `SheetsPage` (pull-down menu; `Change::Sheets`). Each is one undo step, so no remorse timer. `SheetBody.follow()` knows sheets by `pageId` (gridcraft's `SheetUid`): stays on sheet shown when others come or go, opens one that is new or back. It runs before anything else reads new `revision`, else scroll place is lost. New sheet gets `sheetId` no sheet had since opening: `keep` pairs sheets by name and number, would weave leftovers of a deleted one into it. `ComboBox` only offers sheets, never holds the choice: Silica resets its index when items change.
 - Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
-- Sort from one held cell: whole block of cells around it, but title merged across columns, and all rows from first sum at end on, stay (`sheet/sorting.rs`); heading is the engine's guess. Several cells held → exactly those rows, in those columns.
+- Sort from one held cell: whole block of cells around it, but title merged across columns, and all rows from first sum at end on, stay; held below that sum → whole block, as the engine does (`sheet/sorting.rs`); heading is the engine's guess. Several cells held → exactly those rows, in those columns.
 
 ## Fonts
 
