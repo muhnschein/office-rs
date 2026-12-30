@@ -18,25 +18,25 @@ Item {
     readonly property real labelHeight: Theme.itemSizeExtraSmall
     readonly property real step: slideHeight + labelHeight
     readonly property real near: Theme.itemSizeHuge
-    readonly property int atOnce: Math.min(count, Math.ceil((height + 2 * near) / (size(fit).y + labelHeight)) + 1)
+    readonly property int atOnce: Math.min(count, Math.ceil((flick.height + 2 * near) / (size(fit).y + labelHeight)) + 1)
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
+    property int shownLast: -1
     property real placedAt
-    property var place: ({ x: 0, y: -1, slide: 0 })
+    property var place: ({ x: 0, y: 0, slide: 0 })
+
+    onEnlargedChanged: shownLast = -1
 
     function position() {
-        if (flick.contentY < header.height)
-            return { page: 0, x: 0, y: 0 }
         var slide = at(flick.contentY)
         var above = flick.contentY - top(slide)
         var shown = step - above
-        var next = slide + 1 < count && above > step / 2 && Math.min(step, height - shown) >= shown
+        var next = slide + 1 < count && above > step / 2 && Math.min(step, flick.height - shown) >= shown
         return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
     }
 
     function moveTo(slide, x, y) {
-        var wanted = slide === 0 && y <= 0 ? 0 : top(slide) + y * zoom
-        flick.contentY = Math.max(0, Math.min(wanted, flick.contentHeight - flick.height))
+        flick.contentY = Math.max(0, Math.min(top(slide) + y * zoom, flick.contentHeight - flick.height))
     }
 
     function size(zoom) {
@@ -48,7 +48,7 @@ Item {
     }
 
     function at(y) {
-        return Math.max(0, Math.min(count - 1, Math.floor((y - header.height) / step)))
+        return Math.max(0, Math.min(count - 1, Math.floor(y / step)))
     }
 
     function remember() {
@@ -61,42 +61,65 @@ Item {
             return
         var spot = pinch.toContent(place)
         flick.contentX = Math.max(0, Math.min(spot.x, size(zoom).x - flick.width))
-        flick.contentY = place.y < 0 ? 0 : Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
+        flick.contentY = Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
         placedAt = fit
         remember()
+        if (shownLast >= 0)
+            reveal(shownLast)
     }
 
     function top(slide) {
-        return header.height + slide * step
+        return slide * step
     }
 
+    function show(slide) {
+        var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
+        shownLast = slide
+        page.currentChanged.connect(function() {
+            shownLast = page.current
+            reveal(shownLast)
+        })
+    }
+
+    function reveal(slide) {
+        var place = Math.max(top(slide) + slideHeight - flick.height, flick.contentY)
+        place = Math.min(place, top(slide), flick.contentHeight - flick.height)
+        flick.contentY = Math.max(0, place)
+    }
+
+    PageHeader {
+        id: header
+
+        objectName: "header"
+        title: body.title
+        //% "%n slides"
+        description: qsTrId("office-document-slides", body.document.pageCount)
+    }
     WideFlick {
         id: flick
 
         objectName: "flick"
-        anchors.fill: parent
+        anchors {
+            fill: parent
+            topMargin: header.height
+        }
+        clip: true
         interactive: !pinch.active
         contentWidth: body.enlarged > 1 ? body.slideWidth : width
         contentHeight: body.top(body.count)
         onContentXChanged: body.remember()
         onContentYChanged: body.remember()
         onContentHeightChanged: body.putBack()
+        onMovementStarted: body.shownLast = -1
+        onHeightChanged: if (body.shownLast >= 0) body.reveal(body.shownLast)
 
-        MouseArea {
+        Touch {
+            objectName: "touch"
             width: flick.contentWidth
             height: flick.contentHeight
             onPressed: flick.press(mouse.x)
             onPositionChanged: flick.steer(mouse.x)
-        }
-        PageHeader {
-            id: header
-
-            objectName: "header"
-            x: flick.contentX
-            width: flick.width
-            title: body.title
-            //% "%n slides"
-            description: qsTrId("office-document-slides", body.document.pageCount)
+            onTapped: body.show(body.at(py))
         }
         Repeater {
             model: body.atOnce
@@ -134,6 +157,20 @@ Item {
                     font.pixelSize: Theme.fontSizeExtraSmall
                     color: Theme.secondaryColor
                     text: slide.number + 1
+                }
+                Label {
+                    objectName: "hasNotes"
+                    anchors {
+                        right: parent.right
+                        rightMargin: Theme.horizontalPageMargin
+                    }
+                    y: body.slideHeight
+                    height: body.labelHeight
+                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Theme.secondaryColor
+                    //% "Notes"
+                    text: body.document.revision > 0 && body.document.hasNotes(slide.number) ? qsTrId("office-slide-notes") : ""
                 }
             }
         }

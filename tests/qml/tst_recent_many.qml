@@ -141,7 +141,7 @@ ApplicationWindow {
     }
 
     function slideAt(tall, above, height) {
-        slides.height = tall * height
+        slides.height = Find.named(slides, "header").height + tall * height
         Find.named(slides, "flick").contentY = slides.top(0) + tall * above
         return slides.position().page
     }

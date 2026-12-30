@@ -46,6 +46,9 @@ pub struct Document {
     recall: qt_method!(fn(&self) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&mut self) -> QVariantMap),
+    hasNotes: qt_method!(fn(&self, page: i32) -> bool),
+    notes: qt_method!(fn(&self, page: i32) -> QVariantList),
+    showFrom: qt_method!(fn(&self, page: i32) -> QVariantList),
     mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
     marked: qt_method!(fn(&self, name: i32) -> QVariantMap),
     marks: BTreeMap<i32, Spot>,
@@ -224,6 +227,22 @@ impl Document {
                     ("y", y.into()),
                 ])
             })
+    }
+
+    fn hasNotes(&self, page: i32) -> bool {
+        self.on_page(page, |view, page| view.has_notes(page))
+    }
+
+    fn notes(&self, page: i32) -> QVariantList {
+        self.on_page(page, |view, page| {
+            view.notes(page).into_iter().map(QString::from).collect()
+        })
+    }
+
+    fn showFrom(&self, page: i32) -> QVariantList {
+        self.on_page(page, |view, page| {
+            view.show_from(page).into_iter().map(whole).collect()
+        })
     }
 
     fn mark(&mut self, name: i32, page: i32, x: f64, y: f64) {

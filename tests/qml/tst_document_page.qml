@@ -404,6 +404,9 @@ Item {
         body.hold(label(letters, "B").middle * body.zoom, 5)
         Find.same(gap.content, "Square", "heading on the second sheet")
         checkManyRows(body, grid, motion, numbers)
+        page.height = 2400
+        checkRowNames(body, grid, motion, numbers, "in a taller page")
+        page.height = 960
     }
 
     function checkManyRows(body, grid, motion, numbers) {
@@ -417,6 +420,79 @@ Item {
         checkRowNames(body, grid, motion, numbers, "far down in the first size")
         Find.same(textsIn(numbers), made, "texts for row numbers after a pinch")
         fingers.ended()
+        checkFarPinch(body, grid, motion, numbers)
+    }
+
+    function countAsked(names, find) {
+        var asked = []
+        names.linesBetween = function(from, to) {
+            asked.push(from)
+            return find(from, to)
+        }
+        return {
+            twice: function() { return asked.filter(function(from, i) { return asked.indexOf(from) !== i }).join() },
+            restart: function() { asked = [] },
+            any: function() { return asked.length > 0 }
+        }
+    }
+
+    function checkFarPinch(body, grid, motion, numbers) {
+        grid.contentY = grid.contentHeight - 2 * grid.height
+        var rows = countAsked(numbers, function(from, to) { return body.document.rows(body.page, from, to) })
+        var fingers = stretch(body, 1.1, 100, 100)
+        for (var by = 1.2; by < 2; by += 0.1)
+            fingers.moved(by, 100, 100)
+        fingers.ended()
+        Find.same(rows.twice(), "", "row numbers far down worked out twice in one pinch")
+        checkRowNames(body, grid, motion, numbers, "far down after a pinch")
+        rows.restart()
+        grid.contentY = 0
+        Find.same(rows.any(), true, "row numbers worked out after a jump to the top")
+    }
+
+    function shownTimes(item, text) {
+        var times = item.text === text && item.visible ? 1 : 0
+        for (var i = 0; i < item.children.length; ++i)
+            times += shownTimes(item.children[i], text)
+        return times
+    }
+
+    function checkLettersWait(body, grid, fingers) {
+        var letters = Find.named(body, "letters")
+        var placed = 0
+        var count = function() { ++placed }
+        grid.contentX = 300
+        letters.fromChanged.connect(count)
+        fingers.moved(2.2, 200, 100)
+        letters.fromChanged.disconnect(count)
+        Find.same(placed, 1, "times the letters were placed in one step of a pinch")
+    }
+
+    function checkLetters(body, grid) {
+        var letters = Find.named(body, "letters")
+        var both = 0
+        for (grid.contentX = 0; grid.contentX < 2000; grid.contentX += 45) {
+            var from = grid.contentX / body.zoom
+            var columns = body.document.columns(body.page, from + 0.01, from + grid.width / body.zoom - 0.01)
+            both += columns.length > 1 ? 1 : 0
+            columns.forEach(function(column) { checkWideLetter(letters, column, body.zoom, grid.contentX) })
+        }
+        Find.same(both > 0, true, "two wide columns in sight at once")
+    }
+
+    function checkWideLetter(letters, column, zoom, scrolled) {
+        var start = column.start * zoom - scrolled
+        var end = start + column.size * zoom
+        var where = " of column " + column.name + " at " + scrolled
+        var letter = label(letters, column.name)
+        Find.same(shownTimes(letters, column.name), 1, "letters" + where)
+        if (column.size * zoom < 0.6 * letters.width)
+            return
+        var x = letter.mapToItem(letters, 0, 0).x
+        Find.same(x >= start - 1 && x + letter.width <= end + 1, true, "letter inside its column" + where)
+        if (Math.min(end, letters.width) - Math.max(start, 0) < letter.width)
+            return
+        Find.same(x >= -1 && x + letter.width <= letters.width + 1, true, "letter in sight" + where)
     }
 
     function checkLargerSheet(body, grid, motion, numbers) {
@@ -429,6 +505,10 @@ Item {
         near(motion.at, at * zoom * 2, "gap at its row in the larger sheet")
         Find.same(motion.size, motion.fullSize, "height of the gap in the larger sheet")
         near(grid.contentX, 100, "sideways place that keeps the cell under the fingers")
+        checkLetters(body, grid)
+        checkLettersWait(body, grid, fingers)
+        fingers.moved(100, numbers.width + 100, 100)
+        checkLetters(body, grid)
         fingers.moved(0.01, numbers.width + 100, 100)
         near(body.zoom * 100, body.plainZoom * 40, "smallest sheet, in percent")
         checkRowNames(body, grid, motion, numbers, "of the smallest sheet")
@@ -472,8 +552,6 @@ Item {
         var at = body.position()
         body.moveTo(0, 0, 0)
         Find.same(flick.contentY, 0, "scroll position at the first slide")
-        flick.contentY = 10
-        Find.same(body.position().y, 0, "place while the title is in sight")
         body.moveTo(at.page, at.x, at.y)
         Find.same(Math.round(flick.contentY), Math.round(end), "scroll position back at the last slide")
         stretch(body, 3, 100, 100).ended()
