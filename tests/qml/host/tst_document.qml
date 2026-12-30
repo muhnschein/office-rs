@@ -7,7 +7,7 @@ QtObject {
     id: root
 
     property bool reachedEnd
-    property int left: 5
+    property int left: 7
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
 
     property Document letter: Document {
@@ -31,8 +31,8 @@ QtObject {
                 var top = held.areas[0].y + 1
                 word = held.text
                 layoutWidth = 200
-                keep(0, 0, top)
                 keep(0, 0, 900)
+                keep(0, 0, top)
                 root.same(Math.round(kept().y), Math.round(top), "place kept in the old layout")
             } else if (revision === 2) {
                 root.same(pageWidth(0), 200, "width of a narrow letter")
@@ -58,6 +58,15 @@ QtObject {
         layoutWidth: 400
         onStatusChanged: if (status === "ready") {
             root.same(kind + pageCount, "slides3", "slides")
+            root.done()
+        }
+    }
+    property Document values: Document {
+        path: root.folder + "budget.ods"
+        layoutWidth: 400
+        onStatusChanged: if (status === "ready") {
+            root.same(note, "values-only", "note on an ods")
+            root.same(root.talk.note, "", "note on slides")
             root.done()
         }
     }

@@ -2727,6 +2727,10 @@ name = "office-engine"
 version = "0.1.0"
 dependencies = [
  "craft-font-catalog",
+ "craft-math",
+ "craft-odf",
+ "craft-opc",
+ "craft-xml",
  "deckcraft-engine",
  "deckcraft-fonts",
  "gridcraft-chart",
@@ -2738,7 +2742,11 @@ dependencies = [
  "serde_json",
  "stop",
  "tempfile",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
  "vello_cpu",
+ "wordcraft-docx",
  "wordcraft-engine",
  "wordcraft-fonts",
  "wordcraft-geom",

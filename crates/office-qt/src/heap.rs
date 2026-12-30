@@ -18,6 +18,7 @@ static NEVER: Condvar = Condvar::new();
 thread_local! {
     static UNCOUNTED: Cell<i64> = const { Cell::new(0) };
     static WORK: Cell<Work> = const { Cell::new(Work::App) };
+    static TAKEN_HERE: Cell<i64> = const { Cell::new(0) };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,9 +33,13 @@ impl Work {
         match self {
             Work::App => false,
             Work::Document => used > budget,
-            Work::Drawing => used > budget - budget / 8,
+            Work::Drawing => used > drawing_share(budget),
         }
     }
+}
+
+fn drawing_share(budget: i64) -> i64 {
+    budget - budget / 8
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,12 +88,16 @@ pub fn used() -> i64 {
     USED.load(Ordering::Relaxed)
 }
 
-pub fn has_room(bytes: i64) -> bool {
-    used().saturating_add(bytes) <= BUDGET.load(Ordering::Relaxed)
+pub fn has_drawing_room(bytes: i64) -> bool {
+    used().saturating_add(bytes) <= drawing_share(BUDGET.load(Ordering::Relaxed))
 }
 
 pub fn used_bytes() -> u64 {
     u64::try_from(used()).unwrap_or(0)
+}
+
+pub fn taken_here() -> i64 {
+    TAKEN_HERE.with(Cell::get)
 }
 
 pub fn exhausted() -> Exhausted {
@@ -120,6 +129,7 @@ fn counted(change: i64, allocate: impl FnOnce() -> *mut u8) -> *mut u8 {
 }
 
 fn count(change: i64) -> bool {
+    TAKEN_HERE.with(|taken| taken.set(taken.get() + change));
     let uncounted = UNCOUNTED.with(Cell::get) + change;
     if uncounted.abs() < BATCH {
         UNCOUNTED.with(|cell| cell.set(uncounted));

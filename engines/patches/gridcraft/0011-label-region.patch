@@ -1,0 +1,636 @@
+diff --git a/crates/chart/src/axis.rs b/crates/chart/src/axis.rs
+index 46fc43f9..d6863975 100644
+--- a/crates/chart/src/axis.rs
++++ b/crates/chart/src/axis.rs
+@@ -1,7 +1,7 @@
+ //! Value-axis scaling ("nice numbers") and label formatting.
+ 
+-use gridcraft_core::{DateSystem, Value, number_to_text};
+-use gridcraft_numfmt::{NumberFormat, format_value};
++use gridcraft_core::{DateSystem, Region, Value, number_to_text};
++use gridcraft_numfmt::{NumberFormat, format_value_in};
+ 
+ /// Largest magnitude we plot; bigger values are clamped so ranges stay finite.
+ pub(crate) const MAX_ABS: f64 = 1e300;
+@@ -113,13 +113,15 @@ pub fn nice_scale(lo: f64, hi: f64, force_zero: bool) -> Scale {
+ pub(crate) struct Fmt {
+     general: bool,
+     fmt: NumberFormat,
++    region: &'static Region,
++    dates: DateSystem,
+ }
+ 
+ impl Fmt {
+-    pub fn new(code: &str) -> Fmt {
++    pub fn new(code: &str, region: &'static Region, dates: DateSystem) -> Fmt {
+         let t = code.trim();
+         let general = t.is_empty() || t.eq_ignore_ascii_case("general");
+-        Fmt { general, fmt: NumberFormat::parse_cached(if general { "General" } else { t }) }
++        Fmt { general, fmt: NumberFormat::parse_cached(if general { "General" } else { t }), region, dates }
+     }
+     /// Formats `v`; `step` (axis labels) fixes the decimals for General.
+     pub fn format(&self, v: f64, step: Option<f64>) -> String {
+@@ -131,9 +133,9 @@ impl Fmt {
+             v = 0.0;
+         }
+         if self.general {
+-            return general_text(v, step);
++            return with_decimal(general_text(v, step), self.region);
+         }
+-        let mut t = format_value(&Value::Number(v), &self.fmt, DateSystem::D1900).text;
++        let mut t = format_value_in(&Value::Number(v), &self.fmt, self.dates, self.region).text;
+         if t.chars().count() > 40 {
+             t = t.chars().take(40).collect();
+         }
+@@ -141,6 +143,11 @@ impl Fmt {
+     }
+ }
+ 
++/// Generated number text (`.` decimal, no grouping) with the region's decimal separator.
++pub(crate) fn with_decimal(text: String, region: &Region) -> String {
++    if region.decimal == '.' { text } else { text.replace('.', &region.decimal.to_string()) }
++}
++
+ fn general_text(v: f64, step: Option<f64>) -> String {
+     if v == 0.0 {
+         return "0".into();
+@@ -155,7 +162,8 @@ fn general_text(v: f64, step: Option<f64>) -> String {
+     }
+ }
+ 
+-/// Formats a number with a format code (General shows up to the precision implied by `step`).
++/// Formats a number with a format code (General shows up to the precision implied by `step`) the
++/// en-US way.
+ pub fn format_number(v: f64, code: &str, step: Option<f64>) -> String {
+-    Fmt::new(code).format(v, step)
++    Fmt::new(code, &gridcraft_core::region::EN_US, DateSystem::D1900).format(v, step)
+ }
+diff --git a/crates/chart/src/render.rs b/crates/chart/src/render.rs
+index 5d284487..8119f71f 100644
+--- a/crates/chart/src/render.rs
++++ b/crates/chart/src/render.rs
+@@ -57,6 +57,7 @@ pub(crate) const MAX_WEDGES: usize = 2_048;
+ struct Ctx<'a> {
+     out: Vec<Prim>,
+     m: &'a dyn Measure,
++    labels: ChartLabels<'a>,
+ }
+ 
+ #[cfg(test)]
+@@ -64,6 +65,9 @@ struct Ctx<'a> {
+ mod perf_tests;
+ 
+ impl Ctx<'_> {
++    fn fmt(&self, code: &str) -> Fmt {
++        Fmt::new(code, self.labels.region, self.labels.dates)
++    }
+     fn tw(&self, s: &str, size: f32) -> f32 {
+         let w = self.m.text_width(s, size, false);
+         if w.is_finite() { w.max(0.0) } else { 0.0 }
+@@ -217,18 +221,19 @@ pub(crate) fn sanitized(d: &ChartData) -> Cow<'_, ChartData> {
+     if needs_sanitizing(d) { Cow::Owned(apply_budget(sanitize(d))) } else { Cow::Borrowed(d) }
+ }
+ 
+-/// Lays out and draws a chart into a `w`×`h` box at the origin. Empty for a degenerate box.
++/// Lays out and draws a chart into a `w`×`h` box at the origin, with the default [`ChartLabels`].
++/// Empty for a degenerate box.
+ pub fn render(chart: &Chart, data: &ChartData, w: f32, h: f32, m: &dyn Measure) -> Vec<Prim> {
+     render_with_labels(chart, data, w, h, m, &ChartLabels::default())
+ }
+ 
+-/// [`render`] with interface strings supplied by the UI.
++/// [`render`] with the caller's interface strings, region and date system.
+ pub fn render_with_labels(chart: &Chart, data: &ChartData, w: f32, h: f32, m: &dyn Measure, labels: &ChartLabels<'_>) -> Vec<Prim> {
+     if !(w.is_finite() && h.is_finite()) || w < 1.0 || h < 1.0 || w > 1e7 || h > 1e7 {
+         return vec![];
+     }
+     let data = sanitized(data);
+-    let mut ctx = Ctx { out: Vec::new(), m };
++    let mut ctx = Ctx { out: Vec::new(), m, labels: *labels };
+     ctx.out.push(Prim::Rect { x: 0.0, y: 0.0, w, h, fill: Some(WHITE), stroke: Some((GRID, 1.0)), radius: 0.0 });
+     let pad = (w.min(h) * 0.04).clamp(2.0, 10.0);
+     let mut area = Bx { x: pad, y: pad, w: w - 2.0 * pad, h: h - 2.0 * pad };
+diff --git a/crates/chart/src/render/cartesian.rs b/crates/chart/src/render/cartesian.rs
+index 4b6b6c90..564868a9 100644
+--- a/crates/chart/src/render/cartesian.rs
++++ b/crates/chart/src/render/cartesian.rs
+@@ -254,7 +254,7 @@ fn series_spans(data: &ChartData, fams: &[Fam], sec: &[bool], ncat: usize) -> Ve
+     spans
+ }
+ 
+-fn axis_scales(data: &ChartData, fams: &[Fam], sec: &[bool], spans: &[Vec<Option<(f64, f64)>>]) -> Vec<(Scale, Fmt)> {
++fn axis_scales(ctx: &Ctx, data: &ChartData, fams: &[Fam], sec: &[bool], spans: &[Vec<Option<(f64, f64)>>]) -> Vec<(Scale, Fmt)> {
+     // Axis scales.
+     let mut axes: Vec<(Scale, Fmt)> = Vec::new();
+     for axis in [false, true] {
+@@ -271,10 +271,10 @@ fn axis_scales(data: &ChartData, fams: &[Fam], sec: &[bool], spans: &[Vec<Option
+         }));
+         let (lo, hi) = range.unwrap_or((0.0, 0.0));
+         let (scale, fmt) = if all100 {
+-            (Scale { min: if lo < -1e-9 { -1.0 } else { 0.0 }, max: if hi > 1e-9 || lo >= -1e-9 { 1.0 } else { 0.0 }, step: 0.2 }, Fmt::new("0%"))
++            (Scale { min: if lo < -1e-9 { -1.0 } else { 0.0 }, max: if hi > 1e-9 || lo >= -1e-9 { 1.0 } else { 0.0 }, step: 0.2 }, ctx.fmt("0%"))
+         } else {
+             let code = members.first().and_then(|i| data.series.get(*i)).map(|s| s.number_format.as_str()).unwrap_or("General");
+-            (nice_scale(lo, hi, force_zero), Fmt::new(code))
++            (nice_scale(lo, hi, force_zero), ctx.fmt(code))
+         };
+         axes.push((scale, fmt));
+         if !axis && sec.iter().all(|s| !s) {
+@@ -327,7 +327,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+ 
+     let spans = series_spans(data, &fams, &sec, ncat);
+ 
+-    let axes = axis_scales(data, &fams, &sec, &spans);
++    let axes = axis_scales(ctx, data, &fams, &sec, &spans);
+     let Some((s1, f1)) = axes.first() else { return };
+     let y1 = ValAxis { scale: *s1, fmt: f1 };
+     let y2 = axes.get(1).map(|(s, f)| ValAxis { scale: *s, fmt: f });
+@@ -376,7 +376,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+                 continue;
+             }
+             let sc = scale_of(i);
+-            let fmt = Fmt::new(&s.number_format);
++            let fmt = ctx.fmt(&s.number_format);
+             let row = match spans.get(i) {
+                 Some(r) => r,
+                 None => continue,
+@@ -517,8 +517,8 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+     let Some((ylo, yhi)) = value_range(all.iter().flatten().flatten().map(|p| p.1)) else { return };
+     let xs = nice_scale(xlo, xhi, false);
+     let ys = nice_scale(ylo, yhi, false);
+-    let fx = Fmt::new("General");
+-    let fy = Fmt::new(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
++    let fx = ctx.fmt("General");
++    let fy = ctx.fmt(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
+     let plot = frame(ctx, area, CatAxis::Numeric(xs, &fx), &ValAxis { scale: ys, fmt: &fy }, None, false, chart.gridlines);
+     if !plot.ok() {
+         return;
+diff --git a/crates/chart/src/render/kinds.rs b/crates/chart/src/render/kinds.rs
+index f2d291b7..10d1b350 100644
+--- a/crates/chart/src/render/kinds.rs
++++ b/crates/chart/src/render/kinds.rs
+@@ -165,12 +165,12 @@ fn histogram_bins(vals: &[f64], f: &Fmt) -> Option<(Vec<String>, Vec<usize>)> {
+ pub(super) fn histogram(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+     let Some(s) = data.series.first() else { return };
+     let vals: Vec<f64> = s.values.iter().flatten().copied().collect();
+-    let f = Fmt::new(&s.number_format);
++    let f = ctx.fmt(&s.number_format);
+     let Some((labels, counts)) = histogram_bins(&vals, &f) else { return };
+     let bins = counts.len();
+     let maxc = counts.iter().copied().max().unwrap_or(0) as f64;
+     let ys = nice_scale(0.0, maxc, true);
+-    let fc = Fmt::new("General");
++    let fc = ctx.fmt("General");
+     let plot = frame(ctx, area, CatAxis::Labels(Labels::List(&labels), &[]), &ValAxis { scale: ys, fmt: &fc }, None, false, chart.gridlines);
+     if !plot.ok() {
+         return;
+@@ -191,7 +191,7 @@ pub(super) fn histogram(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+ /// Sorted columns and a cumulative-percentage line on a secondary 0–100% axis.
+ pub(super) fn pareto(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+     let Some(s) = data.series.first() else { return };
+-    let f = Fmt::new(&s.number_format);
++    let f = ctx.fmt(&s.number_format);
+     // With no category range Excel charts a Pareto's numbers in histogram bins (the Pareto page:
+     // "If you select two columns of numbers ... Excel charts your data in bins").
+     let binned = chart.series.first().is_some_and(|x| x.categories.is_none());
+@@ -237,8 +237,8 @@ pub(super) fn pareto(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+     let hi = vals.iter().copied().fold(0.0f64, f64::max);
+     let lo = vals.iter().copied().fold(0.0f64, f64::min);
+     let ys = nice_scale(lo, hi, true);
+-    let pct = Fmt::new("0%");
+-    let value_fmt = if binned { Fmt::new("General") } else { Fmt::new(&s.number_format) };
++    let pct = ctx.fmt("0%");
++    let value_fmt = if binned { ctx.fmt("General") } else { ctx.fmt(&s.number_format) };
+     // A cumulative percentage axis is fixed at 0–100%: Excel shows it that way, and the line
+     // below maps each cumulative share straight onto the plot height.
+     let ys2 = Scale { min: 0.0, max: 1.0, step: 0.2 };
+@@ -326,7 +326,7 @@ pub(super) fn waterfall(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
+     }
+     let (lo, hi) = value_range(bars.iter().flat_map(|(b, t, _)| [*b, *t])).unwrap_or((0.0, 0.0));
+     let ys = nice_scale(lo, hi, true);
+-    let f = Fmt::new(&s.number_format);
++    let f = ctx.fmt(&s.number_format);
+     let plot = frame(ctx, area, CatAxis::Labels(labels, &[]), &ValAxis { scale: ys, fmt: &f }, None, false, chart.gridlines);
+     if !plot.ok() {
+         return;
+@@ -382,7 +382,7 @@ pub(super) fn funnel(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+     }
+     let slot = plot.h / n as f32;
+     let bh = slot * 0.85;
+-    let f = Fmt::new(&s.number_format);
++    let f = ctx.fmt(&s.number_format);
+     let show = slot >= LABEL_SIZE * 0.9;
+     // Rows closer than a pixel are merged per pixel row: the bars are centred, so the widest covers the rest.
+     let mut runs = PixelRuns::<1>::new(ctx, slot);
+@@ -484,7 +484,7 @@ pub(super) fn pie(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx, inne
+     }
+     let ri = r * inner;
+     let ring = Ring { cx, cy, outer: r, inner: ri, stroke: Some((WHITE, 1.5)) };
+-    let f = Fmt::new(&s.number_format);
++    let f = ctx.fmt(&s.number_format);
+     let tau = std::f64::consts::TAU;
+     let mut a = f64::from(chart.first_slice_angle % 360) * tau / 360.0;
+     let min_sweep = f64::from(MIN_SLICE_SWEEP);
+@@ -590,7 +590,7 @@ pub(super) fn doughnut(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+         }
+         let n = slices.len();
+         budget = budget.saturating_sub(n);
+-        let f = Fmt::new(&s.number_format);
++        let f = ctx.fmt(&s.number_format);
+         let mut a = start;
+         for (j, v) in slices {
+             let sweep = (v / total) as f32 * TAU;
+@@ -694,7 +694,7 @@ pub(super) fn treemap(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+     let mut items: Vec<(usize, f64)> =
+         s.values.iter().take(MAX_MARKERS).enumerate().filter_map(|(j, v)| v.filter(|v| *v > 0.0).map(|v| (j, v))).collect();
+     items.sort_by(|a, b| b.1.total_cmp(&a.1));
+-    let f = Fmt::new(&s.number_format);
++    let f = ctx.fmt(&s.number_format);
+     for (j, v, b) in squarify(&items, area) {
+         let fill = point_color(data, j);
+         ctx.rect(b.x, b.y, b.w, b.h, fill, Some((WHITE, 1.5)));
+@@ -725,7 +725,7 @@ pub(super) fn radar(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+     let (cx, cy) = (area.cx(), area.cy());
+     let (lo, hi) = value_range(data.series.iter().flat_map(|s| s.values.iter().flatten().copied())).unwrap_or((0.0, 0.0));
+     let sc = nice_scale(lo, hi, true);
+-    let f = Fmt::new(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
++    let f = ctx.fmt(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
+     let ang = |j: usize| j as f32 / ncat as f32 * TAU;
+     let pt = |a: f32, rr: f32| [cx + rr * a.sin(), cy - rr * a.cos()];
+     let ticks = sc.ticks();
+@@ -801,7 +801,7 @@ pub(super) fn box_whisker(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area:
+     let labels: Vec<String> = data.series.iter().map(|s| s.name.clone()).collect();
+     let Some((lo, hi)) = value_range(data.series.iter().flat_map(|s| s.values.iter().flatten().copied())) else { return };
+     let ys = nice_scale(lo, hi, false);
+-    let f = Fmt::new(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
++    let f = ctx.fmt(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
+     let plot = frame(ctx, area, CatAxis::Labels(Labels::List(&labels), &[]), &ValAxis { scale: ys, fmt: &f }, None, false, chart.gridlines);
+     if !plot.ok() {
+         return;
+@@ -850,7 +850,7 @@ pub(super) fn stock(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
+     let labels = Labels::cats(data, ncat);
+     let Some((lo, hi)) = value_range(data.series.iter().flat_map(|s| s.values.iter().flatten().copied())) else { return };
+     let ys = nice_scale(lo, hi, false);
+-    let f = Fmt::new(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
++    let f = ctx.fmt(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
+     let plot = frame(ctx, area, CatAxis::Labels(labels, &[]), &ValAxis { scale: ys, fmt: &f }, None, false, chart.gridlines);
+     if !plot.ok() {
+         return;
+diff --git a/crates/chart/src/render/legend.rs b/crates/chart/src/render/legend.rs
+index d39f5e17..719ec406 100644
+--- a/crates/chart/src/render/legend.rs
++++ b/crates/chart/src/render/legend.rs
+@@ -6,7 +6,8 @@ use super::{
+     Chart, ChartData, ChartKind, Ctx, DOWN, HAlign, LABEL_SIZE, MAX_SERIES, MAX_TRENDLINES, Prim, Rgba, TEXT, Theme, UP, VAlign, auto_name,
+     points_per_series, series_color,
+ };
+-use gridcraft_model::LegendPos;
++use gridcraft_core::{DateSystem, Region};
++use gridcraft_model::{LegendPos, Workbook};
+ 
+ /// How a legend entry's swatch is drawn.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -40,17 +41,27 @@ pub(super) fn pareto_line_color(data: &ChartData) -> Rgba {
+     data.palette.get(1).copied().or_else(|| data.series.first().map(|_| series_color(&Theme::default(), 1))).unwrap_or(TEXT)
+ }
+ 
+-/// Interface strings a chart legend can need. The UI passes translated text; the default is
+-/// English for callers without an interface language (PDF export, tests).
++/// How a chart's text is written: the interface strings a legend can need, and the region and date
++/// system of number and date labels. The UI passes translated text; the default is English, en-US
++/// and 1900 dates for callers without an interface language or a workbook.
+ #[derive(Clone, Copy, Debug)]
+ pub struct ChartLabels<'a> {
+     /// Legend name of a Pareto chart's cumulative line.
+     pub cumulative: &'a str,
++    pub region: &'static Region,
++    pub dates: DateSystem,
+ }
+ 
+ impl Default for ChartLabels<'_> {
+     fn default() -> Self {
+-        Self { cumulative: "Cumulative %" }
++        Self { cumulative: "Cumulative %", region: &gridcraft_core::region::EN_US, dates: DateSystem::D1900 }
++    }
++}
++
++impl ChartLabels<'_> {
++    /// English interface strings with the workbook's region and date system.
++    pub fn for_workbook(wb: &Workbook) -> Self {
++        Self { region: wb.region, dates: wb.date_system, ..Self::default() }
+     }
+ }
+ 
+diff --git a/crates/chart/src/render/lines.rs b/crates/chart/src/render/lines.rs
+index 67818132..b63cf3f4 100644
+--- a/crates/chart/src/render/lines.rs
++++ b/crates/chart/src/render/lines.rs
+@@ -254,7 +254,7 @@ mod smooth_tests {
+         let pts: Vec<Option<[f32; 2]>> =
+             (0..100_000).map(|i| if i % 4 == 3 { None } else { Some([i as f32, if i % 2 == 0 { 20.0 } else { 80.0 }]) }).collect();
+         let m = crate::ApproxMeasure;
+-        let mut ctx = Ctx { out: Vec::new(), m: &m };
++        let mut ctx = Ctx { out: Vec::new(), m: &m, labels: crate::ChartLabels::default() };
+         draw_runs(&mut ctx, &pts, WHITE, 1.0, Some(plot));
+         let total: usize = ctx.out.iter().map(|p| if let Prim::Line { pts, .. } = p { pts.len() } else { 0 }).sum();
+         // 75,000 data points, plus at most the budget added by interpolation.
+diff --git a/crates/chart/src/render/table.rs b/crates/chart/src/render/table.rs
+index 25020ba2..7bb81fe9 100644
+--- a/crates/chart/src/render/table.rs
++++ b/crates/chart/src/render/table.rs
+@@ -2,7 +2,7 @@
+ 
+ use super::frame::{Bx, CatAxis, Labels, level_groups};
+ use super::legend::{Swatch, cat_label, draw_swatch};
+-use super::{AXIS, Chart, ChartData, ChartKind, Ctx, Fmt, HAlign, LABEL_SIZE, TEXT, VAlign};
++use super::{AXIS, Chart, ChartData, ChartKind, Ctx, HAlign, LABEL_SIZE, TEXT, VAlign};
+ 
+ pub(super) struct Layout {
+     top: f32,
+@@ -79,7 +79,7 @@ pub(super) fn draw(ctx: &mut Ctx, chart: &Chart, data: &ChartData, plot: Bx, lay
+         }
+         let name = ctx.fit(&series.name, LABEL_SIZE, plot.x - name_x - 4.0);
+         ctx.text(name_x, y, &name, LABEL_SIZE, TEXT, (HAlign::Left, VAlign::Middle));
+-        let fmt = Fmt::new(&series.number_format);
++        let fmt = ctx.fmt(&series.number_format);
+         for j in 0..layout.columns {
+             let value = series.values.get(j).copied().flatten().map(|v| fmt.format(v, None)).unwrap_or_default();
+             let text = ctx.fit(&value, LABEL_SIZE, cw - 4.0);
+diff --git a/crates/chart/src/render/trend.rs b/crates/chart/src/render/trend.rs
+index 75d3aa2f..c0648eb2 100644
+--- a/crates/chart/src/render/trend.rs
++++ b/crates/chart/src/render/trend.rs
+@@ -4,6 +4,7 @@ use super::{
+     ChartKind, Ctx, HAlign, LABEL_SIZE, LineDash, MAX_LINE_PTS, MAX_POINTS, MAX_TRENDLINES, Prim, SeriesData, TEXT, TrendlineKind, VAlign,
+     fit_trendline, moving_average,
+ };
++use crate::axis::with_decimal;
+ 
+ // ---------------------------------------------------------------- trendlines
+ 
+@@ -133,10 +134,10 @@ pub(super) fn draw_trendlines(
+                 // Sample only the part of the forecast that is on the plot.
+                 let (lo, hi) = ((xlo - forecast(spec.backward)).max(window.0), (xhi + forecast(spec.forward)).min(window.1));
+                 if spec.display_equation {
+-                    labels.push(fit.equation());
++                    labels.push(with_decimal(fit.equation(), ctx.labels.region));
+                 }
+                 if spec.display_r_squared {
+-                    labels.push(fit.r_squared());
++                    labels.push(with_decimal(fit.r_squared(), ctx.labels.region));
+                 }
+                 (0..=TREND_STEPS)
+                     .map(|i| {
+diff --git a/crates/chart/src/render_perf_tests.rs b/crates/chart/src/render_perf_tests.rs
+index bb1e77f5..ae61470c 100644
+--- a/crates/chart/src/render_perf_tests.rs
++++ b/crates/chart/src/render_perf_tests.rs
+@@ -102,7 +102,7 @@ fn corpus() -> Vec<String> {
+ }
+ 
+ fn run_fit(m: &dyn Measure) {
+-    let ctx = Ctx { out: vec![], m };
++    let ctx = Ctx { out: vec![], m, labels: ChartLabels::default() };
+     for s in corpus() {
+         for size in [9.0f32, 11.0, 40.0] {
+             for maxw in [-5.0, 0.0, 0.4, 6.0, 25.0, 61.5, 120.0, 800.0, 1e6, f32::INFINITY, f32::NAN] {
+@@ -123,7 +123,7 @@ fn fit_matches_linear_reference() {
+ fn a_multiline_label_keeps_its_fitting_prefix() {
+     // The whole label is 18 wide and "iii…" is 12.5, both too wide for 10.5, but "iiii\n…" is
+     // 10 wide and fits. A binary search that stops at the failing midpoint would return nothing.
+-    let ctx = Ctx { out: vec![], m: &WidestLine };
++    let ctx = Ctx { out: vec![], m: &WidestLine, labels: ChartLabels::default() };
+     let s = "iiii\nMM";
+     let size = 10.0;
+     let maxw = 10.5;
+@@ -136,13 +136,13 @@ fn a_multiline_label_keeps_its_fitting_prefix() {
+ fn fit_measures_logarithmically() {
+     let long = "x".repeat(1000);
+     let c = Counting(&ApproxMeasure, Cell::new(0));
+-    let ctx = Ctx { out: vec![], m: &c };
++    let ctx = Ctx { out: vec![], m: &c, labels: ChartLabels::default() };
+     let r = ctx.fit(&long, 11.0, 60.0);
+     assert!(r.ends_with('…') && r.chars().count() > 3);
+     // 1 whole-string check + ceil(log2(399)) + 1 probes; the old scan needed ~390 here.
+     assert!(c.1.get() <= 12, "{} Measure calls", c.1.get());
+     let c2 = Counting(&ApproxMeasure, Cell::new(0));
+-    let ctx2 = Ctx { out: vec![], m: &c2 };
++    let ctx2 = Ctx { out: vec![], m: &c2, labels: ChartLabels::default() };
+     assert_eq!(ctx2.fit("short", 11.0, 500.0), "short");
+     assert_eq!(c2.1.get(), 1);
+ }
+@@ -153,7 +153,7 @@ fn legend_entries(n: usize, label: &dyn Fn(usize) -> String) -> Vec<(String, Rgb
+ 
+ /// Colour column width as the old code computed it, from the returned remaining area.
+ fn old_colw(m: &dyn Measure, entries: &[(String, Rgba, Swatch)], area: Bx) -> f32 {
+-    let ctx = Ctx { out: vec![], m };
++    let ctx = Ctx { out: vec![], m, labels: ChartLabels::default() };
+     let size = LABEL_SIZE;
+     let s = size * 0.8;
+     entries.iter().map(|e| swatch_w(e.2, s) + 4.0 + ctx.tw(&e.0, size)).fold(0.0f32, f32::max).min(area.w * 0.35)
+@@ -168,7 +168,7 @@ fn side_legend_matches_old_column_width_and_stops_measuring_at_the_cap() {
+         for (k, label) in labels.iter().enumerate() {
+             for n in [0usize, 1, 5, 40] {
+                 let entries = legend_entries(n, label);
+-                let mut ctx = Ctx { out: vec![], m: &ApproxMeasure };
++                let mut ctx = Ctx { out: vec![], m: &ApproxMeasure, labels: ChartLabels::default() };
+                 let rest = draw_legend(&mut ctx, &entries, pos, area);
+                 let colw = old_colw(&ApproxMeasure, &entries, area);
+                 assert!((rest.w - (area.w - (colw + 8.0))).abs() < 1e-4, "{pos:?} labels {k} n {n}");
+@@ -179,7 +179,7 @@ fn side_legend_matches_old_column_width_and_stops_measuring_at_the_cap() {
+     // plus the drawn rows, now only the first entry and the drawn rows are measured.
+     let entries = legend_entries(20_000, &|i| if i == 0 { "w".repeat(200) } else { format!("e{i}") });
+     let c = Counting(&ApproxMeasure, Cell::new(0));
+-    let mut ctx = Ctx { out: vec![], m: &c };
++    let mut ctx = Ctx { out: vec![], m: &c, labels: ChartLabels::default() };
+     let _ = draw_legend(&mut ctx, &entries, LegendPos::Right, area);
+     let drawn = ctx.out.iter().filter(|p| matches!(p, Prim::Text { .. })).count();
+     assert!(c.1.get() <= drawn * 10 + 5, "{} Measure calls for {drawn} drawn entries", c.1.get());
+@@ -194,7 +194,7 @@ fn legend_capacity_is_never_below_the_entries_drawn() {
+     for pos in [LegendPos::Top, LegendPos::Bottom, LegendPos::Left, LegendPos::Right] {
+         for (w, h) in [(40.0, 30.0), (200.0, 120.0), (640.0, 400.0), (1500.0, 900.0), (7_888.777, 40.0)] {
+             let area = Bx { x: 0.0, y: 0.0, w, h };
+-            let mut ctx = Ctx { out: vec![], m: &ApproxMeasure };
++            let mut ctx = Ctx { out: vec![], m: &ApproxMeasure, labels: ChartLabels::default() };
+             let _ = draw_legend(&mut ctx, &boxes, pos, area);
+             let drawn = ctx.out.iter().filter(|p| matches!(p, Prim::Rect { .. })).count();
+             let cap = legend_capacity(pos, area, boxes.len());
+diff --git a/crates/chart/src/resolve.rs b/crates/chart/src/resolve.rs
+index 87041c9d..d3a28fa4 100644
+--- a/crates/chart/src/resolve.rs
++++ b/crates/chart/src/resolve.rs
+@@ -1,10 +1,11 @@
+ //! Pulls chart data (names, categories, values, formats, colours) out of a workbook.
+ 
+ use gridcraft_calc::evaluate;
+-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, category_levels, number_to_text};
++use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Region, Value, category_levels, number_to_text};
+ use gridcraft_model::{Chart, ChartKind, Theme, Workbook, style::apply_tint};
+-use gridcraft_numfmt::{NumberFormat, format_value};
++use gridcraft_numfmt::{NumberFormat, format_value_in};
+ 
++use crate::axis::with_decimal;
+ use crate::{ChartData, Rgba, SeriesData, TrendlineData};
+ 
+ /// Cap on points per series (keeps whole-column references from exploding).
+@@ -434,14 +435,14 @@ fn ref_format(wb: &Workbook, sheet: usize, formula: &str) -> String {
+         .unwrap_or_else(|| "General".into())
+ }
+ 
+-fn value_text(v: &Value) -> String {
++fn value_text(v: &Value, region: &Region) -> String {
+     match v {
+         Value::Empty => String::new(),
+-        Value::Number(n) => number_to_text(*n),
++        Value::Number(n) => with_decimal(number_to_text(*n), region),
+         Value::Text(t) => t.to_string(),
+         Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
+         Value::Error(e) => e.as_str().into(),
+-        Value::Array(a) => a.get(0, 0).map(value_text).unwrap_or_default(),
++        Value::Array(a) => a.get(0, 0).map(|v| value_text(v, region)).unwrap_or_default(),
+     }
+ }
+ 
+@@ -477,7 +478,7 @@ fn category_label(wb: &Workbook, src: Option<(&gridcraft_model::Sheet, RangeRef)
+         if let Some(c) = at {
+             let code = wb.styles.get(s.style_id(c)).num_fmt.as_str();
+             if !code.eq_ignore_ascii_case("general") {
+-                return clip_label(&format_value(v, &NumberFormat::parse_cached(code), wb.date_system).text, room);
++                return clip_label(&format_value_in(v, &NumberFormat::parse_cached(code), wb.date_system, wb.region).text, room);
+             }
+         }
+     }
+@@ -488,7 +489,7 @@ fn category_label(wb: &Workbook, src: Option<(&gridcraft_model::Sheet, RangeRef)
+     }
+     match v {
+         Value::Text(t) => clip_label(t, room),
+-        _ => clip_label(&value_text(v), room),
++        _ => clip_label(&value_text(v, wb.region), room),
+     }
+ }
+ 
+@@ -586,7 +587,7 @@ fn series_name(wb: &Workbook, sheet: usize, name: &str) -> String {
+     }
+     if t.starts_with('=') || parse_ref(wb, sheet, t).is_some() && t.contains('!') || is_defined_name(wb, sheet, t) {
+         let vals = eval_list(wb, sheet, t);
+-        let parts: Vec<String> = vals.iter().map(value_text).filter(|s| !s.is_empty()).take(8).collect();
++        let parts: Vec<String> = vals.iter().map(|v| value_text(v, wb.region)).filter(|s| !s.is_empty()).take(8).collect();
+         return parts.join(" ");
+     }
+     t.to_string()
+diff --git a/crates/chart/src/tests.rs b/crates/chart/src/tests.rs
+index 577df56c..bf355643 100644
+--- a/crates/chart/src/tests.rs
++++ b/crates/chart/src/tests.rs
+@@ -318,7 +318,7 @@ fn pareto_legend_uses_the_supplied_label() {
+     let mut c = chart(ChartKind::Pareto);
+     c.legend = LegendPos::Bottom;
+     let d = sample(ChartKind::Pareto);
+-    let entries = legend_entries_with(&c, &d, &ChartLabels { cumulative: "Kumuliert %" });
++    let entries = legend_entries_with(&c, &d, &ChartLabels { cumulative: "Kumuliert %", ..Default::default() });
+     assert!(entries.iter().any(|(name, _, sw)| name == "Kumuliert %" && *sw == Swatch::Line), "{entries:?}");
+ }
+ 
+@@ -2773,3 +2773,44 @@ fn narrow_style_9_bars_retain_visible_fill() {
+         assert!(narrow_bars.iter().all(Option::is_none), "Narrow style 9 bars must omit the 1 px white outline: {narrow_bars:?}");
+     }
+ }
++
++#[test]
++fn date_labels_follow_the_workbook_date_system() {
++    // Serial 45000 is 2023-03-15 in the 1900 system and 2027-03-16 in the 1904 system.
++    let mut s = series("Days", &[45000.0, 45010.0], [20, 96, 130, 255], ChartKind::Line);
++    s.number_format = "yyyy".into();
++    let d = ChartData { categories: vec!["a".into(), "b".into()], series: vec![s], ..Default::default() };
++    let c = chart(ChartKind::Line);
++    let d1900 = render(&c, &d, 400.0, 300.0, &ApproxMeasure);
++    let labels = ChartLabels { dates: gridcraft_core::DateSystem::D1904, ..Default::default() };
++    let d1904 = render_with_labels(&c, &d, 400.0, 300.0, &ApproxMeasure, &labels);
++    assert!(texts(&d1900).contains(&"2023"), "{:?}", texts(&d1900));
++    assert!(texts(&d1904).contains(&"2027"), "{:?}", texts(&d1904));
++    assert!(!texts(&d1904).contains(&"2023"), "{:?}", texts(&d1904));
++}
++
++#[test]
++fn general_labels_and_numeric_categories_use_the_region_decimal() {
++    let pt = gridcraft_core::region::lookup("pt-BR");
++    // General axis and data labels.
++    let mut s = series("Rate", &[0.5, 1.5, 2.5], [20, 96, 130, 255], ChartKind::Line);
++    s.number_format = "General".into();
++    let d = ChartData { categories: vec!["a".into(), "b".into(), "c".into()], series: vec![s], ..Default::default() };
++    let labels = ChartLabels { region: pt, ..Default::default() };
++    let prims = render_with_labels(&chart(ChartKind::Line), &d, 400.0, 300.0, &ApproxMeasure, &labels);
++    let t = texts(&prims);
++    assert!(t.contains(&"1,5"), "{t:?}");
++    assert!(!t.iter().any(|x| x.contains('.')), "{t:?}");
++    // Numeric categories in General take the workbook region's decimal.
++    let mut wb = Workbook::new();
++    wb.region = pt;
++    if let Some(sh) = wb.sheet_mut(0) {
++        for (r, (x, y)) in [(1.5, 10.0), (2.25, 20.0)].iter().enumerate() {
++            sh.set_value(CellRef::new(r as u32, 0), Value::Number(*x));
++            sh.set_value(CellRef::new(r as u32, 1), Value::Number(*y));
++        }
++    }
++    let mut c = chart(ChartKind::ColumnClustered);
++    c.series = vec![Series { categories: Some("A1:A2".into()), values: "B1:B2".into(), ..Default::default() }];
++    assert_eq!(resolve(&wb, 0, &c).categories, vec!["1,5".to_string(), "2,25".to_string()]);
++}
+diff --git a/crates/engine/src/chart_svg.rs b/crates/engine/src/chart_svg.rs
+index f5f43041..339fc4fe 100644
+--- a/crates/engine/src/chart_svg.rs
++++ b/crates/engine/src/chart_svg.rs
+@@ -2,7 +2,7 @@
+ 
+ use std::fmt::Write as _;
+ 
+-use gridcraft_chart::{HAlign, Prim, Rgba, VAlign};
++use gridcraft_chart::{ChartLabels, HAlign, Prim, Rgba, VAlign};
+ use gridcraft_model::{Chart, Workbook};
+ 
+ use crate::io::esc;
+@@ -30,7 +30,7 @@ pub(crate) fn chart_svg(wb: &Workbook, sheet: usize, chart: &Chart, style: &str,
+         return Ok(None);
+     }
+     let data = gridcraft_chart::resolve(wb, sheet, chart);
+-    let prims = gridcraft_chart::render(chart, &data, w, h, &HelveticaMeasure);
++    let prims = gridcraft_chart::render_with_labels(chart, &data, w, h, &HelveticaMeasure, &ChartLabels::for_workbook(wb));
+     match prims_svg_within(&prims, w, h, style, budget) {
+         Some(svg) => Ok(Some(svg)),
+         None => Err(crate::EngineError::Other(format!(
+diff --git a/crates/engine/src/cmd/print/objects.rs b/crates/engine/src/cmd/print/objects.rs
+index e980115f..e0b1cce2 100644
+--- a/crates/engine/src/cmd/print/objects.rs
++++ b/crates/engine/src/cmd/print/objects.rs
+@@ -230,7 +230,8 @@ pub(super) fn draw_objects(pg: &mut Page, wb: &Workbook, si: usize, sh: &Sheet,
+         // As for pictures, each page gets its own copy of the drawing commands.
+         let prims = pics.chart((si, chi), || {
+             let data = gridcraft_chart::resolve(wb, si, ch);
+-            gridcraft_chart::render(ch, &data, r.2 as f32, r.3 as f32, &PdfMeasure)
++            let labels = gridcraft_chart::ChartLabels::for_workbook(wb);
++            gridcraft_chart::render_with_labels(ch, &data, r.2 as f32, r.3 as f32, &PdfMeasure, &labels)
+         });
+         if let Some(prims) = prims {
+             draw_prims(pg, prims, Xf { ox: x, oy: y, k: b.k });
+diff --git a/crates/ui-egui/src/chartview.rs b/crates/ui-egui/src/chartview.rs
+index 63733fa5..d1b5c486 100644
+--- a/crates/ui-egui/src/chartview.rs
++++ b/crates/ui-egui/src/chartview.rs
+@@ -43,7 +43,7 @@ pub fn paint_chart(p: &Painter, rect: Rect, wb: &Workbook, sheet: usize, chart:
+     let origin = rect.center() - vec2(w * z, h * z) / 2.0;
+     let data = gridcraft_chart::resolve(wb, sheet, chart);
+     let m = EguiMeasure { painter: p, z };
+-    let labels = ChartLabels { cumulative: crate::i18n::current(p.ctx()).tr("Cumulative %") };
++    let labels = ChartLabels { cumulative: crate::i18n::current(p.ctx()).tr("Cumulative %"), ..ChartLabels::for_workbook(wb) };
+     let prims = gridcraft_chart::render_with_labels(chart, &data, w, h, &m, &labels);
+     paint_prims(&p.with_clip_rect(rect.intersect(p.clip_rect())), origin, &prims, z);
+ }
+@@ -259,7 +259,7 @@ fn render_chart(p: &Painter, z: f32, wb: &Workbook, si: usize, ch: &gridcraft_en
+     tests::RENDERS.with(|c| c.set(c.get() + 1));
+     let data = gridcraft_chart::resolve(wb, si, ch);
+     let m = EguiMeasure { painter: p, z };
+-    let labels = ChartLabels { cumulative: crate::i18n::current(p.ctx()).tr("Cumulative %") };
++    let labels = ChartLabels { cumulative: crate::i18n::current(p.ctx()).tr("Cumulative %"), ..ChartLabels::for_workbook(wb) };
+     gridcraft_chart::render_with_labels(ch, &data, ch.anchor.width, ch.anchor.height, &m, &labels)
+ }
+ 

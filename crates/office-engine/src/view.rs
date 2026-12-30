@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::note::Note;
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
@@ -30,13 +31,14 @@ pub struct Place {
 
 pub(crate) enum Content {
     Text(Box<TextView>),
-    Book(BookView),
+    Book(Box<BookView>),
     Slides(Box<SlidesView>),
 }
 
 pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
+    pub note: Option<Note>,
     pub laid_out_for: Option<f64>,
     pub last_step: u64,
     pub can_undo: bool,
@@ -99,50 +101,6 @@ impl View {
         }
     }
 
-    pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
-        match self.content.as_ref() {
-            Content::Text(text) => text.mark(page, x, y),
-            Content::Book(_) | Content::Slides(_) => None,
-        }
-    }
-
-    pub fn point(&self, mark: &Mark) -> Option<(f64, f64)> {
-        match self.content.as_ref() {
-            Content::Text(text) => text.point(mark),
-            Content::Book(_) | Content::Slides(_) => None,
-        }
-    }
-
-    pub fn writing(&self) -> Option<&Writing> {
-        self.passage.as_ref().map(Passage::writing)
-    }
-
-    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
-        let (text, passage) = self.text()?;
-        passage.spot(text, page, (x, y))
-    }
-
-    pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
-        self.text()
-            .map_or_else(Vec::new, |(text, passage)| passage.marks(text, from, to))
-    }
-
-    pub fn selected_text(&self) -> String {
-        self.text()
-            .map_or_else(String::new, |(text, passage)| passage.selected_text(text))
-    }
-
-    pub fn styles(&self) -> Vec<(String, String)> {
-        self.text().map_or_else(Vec::new, |(text, _)| text.styles())
-    }
-
-    fn text(&self) -> Option<(&TextView, &Passage)> {
-        match (self.content.as_ref(), &self.passage) {
-            (Content::Text(text), Some(passage)) => Some((text, passage)),
-            _ => None,
-        }
-    }
-
     pub fn reading(&self, page: usize, x: f64, y: f64) -> recent::Spot {
         let (x, y) = (finite(x), finite(y));
         let spot = match self.content.as_ref() {
@@ -177,6 +135,76 @@ impl View {
             Content::Book(_) | Content::Slides(_) => spot.y,
         };
         Some((spot.page, spot.x, y))
+    }
+
+    pub fn has_notes(&self, page: usize) -> bool {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.has_notes(page),
+            Content::Text(_) | Content::Book(_) => false,
+        }
+    }
+
+    pub fn notes(&self, page: usize) -> Vec<String> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.notes(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn show_from(&self, page: usize) -> Vec<usize> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.show_from(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
+        match self.content.as_ref() {
+            Content::Text(text) => text.mark(page, x, y),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn point(&self, mark: &Mark) -> Option<(f64, f64)> {
+        match self.content.as_ref() {
+            Content::Text(text) => text.point(mark),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn writing(&self) -> Option<&Writing> {
+        self.passage.as_ref().map(Passage::writing)
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let (text, passage) = self.text()?;
+        passage.spot(text, page, (x, y))
+    }
+
+    pub fn reach(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let (text, passage) = self.text()?;
+        passage.reach(text, page, (x, y))
+    }
+
+    pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
+        self.text()
+            .map_or_else(Vec::new, |(text, passage)| passage.marks(text, from, to))
+    }
+
+    pub fn selected_text(&self) -> String {
+        self.text()
+            .map_or_else(String::new, |(text, passage)| passage.selected_text(text))
+    }
+
+    pub fn styles(&self) -> Vec<(String, String)> {
+        self.text().map_or_else(Vec::new, |(text, _)| text.styles())
+    }
+
+    fn text(&self) -> Option<(&TextView, &Passage)> {
+        match (self.content.as_ref(), &self.passage) {
+            (Content::Text(text), Some(passage)) => Some((text, passage)),
+            _ => None,
+        }
     }
 
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {

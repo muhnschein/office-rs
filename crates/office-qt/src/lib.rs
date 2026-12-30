@@ -8,6 +8,7 @@ mod document;
 mod fingers;
 pub mod heap;
 mod keyboard;
+mod locale;
 mod page_view;
 mod paper;
 mod qml_check;

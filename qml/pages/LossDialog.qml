@@ -88,6 +88,9 @@ Dialog {
         case "properties":
             //% "%n document properties"
             return qsTrId("office-lost-properties", count)
+        case "parts":
+            //% "%n pictures, notes or other parts"
+            return qsTrId("office-lost-parts", count)
         case "formatting":
             //% "Some formatting"
             return qsTrId("office-lost-formatting")

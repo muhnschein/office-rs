@@ -16,10 +16,19 @@ Column {
 
     signal chosen(string path, string fileName)
 
+    function tileAt(x, y) {
+        for (var i = 0; i < repeater.count; ++i) {
+            var tile = repeater.itemAt(i)
+            if (tile && tile.contains(tile.mapFromItem(tiles, x, y)))
+                return tile
+        }
+        return null
+    }
+
     function placeAt(item, x, y) {
         var at = mapFromItem(item, x, y)
-        var tile = visible ? tiles.childAt(at.x - tiles.x, at.y - tiles.y) : null
-        return tile ? tile.place : -1
+        var tile = visible ? tileAt(at.x - tiles.x, at.y - tiles.y) : null
+        return tile ? tile.row + touch.above : -1
     }
 
     objectName: "unsaved"
@@ -43,6 +52,8 @@ Column {
         height: Math.ceil(files.count / columns) * cellHeight
 
         Repeater {
+            id: repeater
+
             model: files.count
 
             FileTile {
@@ -52,14 +63,22 @@ Column {
                 height: tiles.cellHeight
                 gap: files.cells ? files.cells.gap : 0
                 wide: files.cells ? files.cells.width / files.cells.columns : 0
+                row: index
                 column: index % tiles.columns
                 fonts: files.cells
                 file: Recent.unsaved[index] || files.none
-                place: index + 1
                 now: files.now
-                drag: files.drag
-                onChosen: files.chosen(path, fileName)
+                touched: touch.highlighted && touch.row === index
+                onChosen: files.chosen(file.path, file.fileName)
             }
+        }
+        TileTouch {
+            id: touch
+
+            objectName: "unsavedTouch"
+            drag: files.drag
+            above: 1
+            tileAt: files.tileAt
         }
     }
 }

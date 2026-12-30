@@ -1,0 +1,25 @@
+diff --git a/crates/engine/src/cf.rs b/crates/engine/src/cf.rs
+index 8129c52..b4f97eb 100644
+--- a/crates/engine/src/cf.rs
++++ b/crates/engine/src/cf.rs
+@@ -17,6 +17,9 @@ pub struct CfLook {
+     pub scale_fill: Option<[u8; 3]>,
+     /// Data bar: fraction 0..=1 of the cell width, colour, gradient.
+     pub bar: Option<(f32, [u8; 3], bool)>,
++    /// A data bar whose range reaches below zero: where zero and where the cell's value lie, as
++    /// fractions 0..=1 of the cell width. The bar runs between the two.
++    pub bar_axis: Option<(f32, f32)>,
+     /// Icon: set name and index (0 = lowest).
+     pub icon: Option<(String, usize)>,
+     pub hide_value: bool,
+@@ -368,6 +371,10 @@ impl CfCache {
+                                 color.resolve(&wb.theme).unwrap_or([0x63, 0x8E, 0xC6]),
+                                 *gradient,
+                             ));
++                            out.bar_axis = (lo < 0.0).then(|| {
++                                let at = |x: f64| ((x - lo) / (hi.max(0.0) - lo)).clamp(0.0, 1.0) as f32;
++                                (at(0.0), at(n))
++                            });
+                             out.hide_value |= !show_value;
+                             any = true;
+                         }

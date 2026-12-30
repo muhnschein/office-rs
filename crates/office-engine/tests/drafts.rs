@@ -3,15 +3,17 @@
 use office_core::drafts::{Draft, Drafts, Kept};
 use office_core::Limits;
 use office_engine::{
-    finish_owed_work, Accepted, Change, Drafting, Engine, Failure, Job, News, Request, SaveProblem, TextStep,
-    View,
+    finish_owed_work, Accepted, Change, Drafting, Engine, Failure, Job, Locale, Loss, News, Request,
+    SaveProblem, TextStep, View,
 };
 use std::fs;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
+use zip::ZipArchive;
 
 const HANG: Duration = Duration::from_secs(120);
 const MIB: u64 = 1024 * 1024;
@@ -33,7 +35,13 @@ impl Place {
     fn new() -> Place {
         let folder = tempfile::tempdir().unwrap();
         let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents");
-        for name in ["budget.xlsx", "letter.docx", "pictures.docx"] {
+        for name in [
+            "budget.xlsx",
+            "letter.docx",
+            "pictures.docx",
+            "notes.odt",
+            "changes.odt",
+        ] {
             fs::copy(samples.join(name), folder.path().join(name)).unwrap();
         }
         let (mut drafts, _) = Drafts::load(Some(folder.path()));
@@ -56,6 +64,8 @@ impl Place {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            heap_taken_here: || 0,
+            locale: Locale::default(),
             drafting: Some(Drafting {
                 draft: self.draft.clone(),
                 pause: HANG,
@@ -230,6 +240,24 @@ fn a_file_saved_from_a_draft_is_the_same_as_one_saved_at_once() {
     }
 }
 
+fn content_of(odt: Vec<u8>) -> String {
+    let mut content = String::new();
+    let mut file = ZipArchive::new(Cursor::new(odt)).unwrap();
+    let mut part = file.by_name("content.xml").unwrap();
+    part.read_to_string(&mut content).unwrap();
+    content
+}
+
+#[test]
+fn an_odt_saved_from_a_draft_has_the_same_content_as_one_saved_at_once() {
+    let at_once = ["Leeks, ", "beans, ", "peas "].map(paste);
+    let one_by_one = ["peas ", "beans, ", "Leeks, "].map(paste);
+    let at_once = content_of(saved_after("notes.odt", at_once.each_ref(), false));
+    let from_draft = content_of(saved_after("notes.odt", one_by_one.each_ref(), true));
+    assert!(at_once.contains("Leeks, beans, peas ") && at_once.contains("text:name=\"Harvest\""));
+    assert_eq!(from_draft, at_once);
+}
+
 #[test]
 fn a_draft_asked_for_is_written_even_when_the_document_closes_at_once() {
     let place = Place::new();
@@ -245,6 +273,31 @@ fn a_draft_asked_for_is_written_even_when_the_document_closes_at_once() {
     assert!(finish_owed_work(HANG));
     drop(news);
     assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
+}
+
+#[test]
+fn what_an_odt_lost_in_its_draft_is_still_asked_about() {
+    let place = with_draft("changes.odt", paste("Leeks "));
+    assert_eq!(place.draft.read().unwrap().source.missing, 1);
+
+    let place = with_draft("notes.odt", paste("Leeks "));
+    let mut kept = place.draft.read().unwrap();
+    assert_eq!(kept.source.missing, 0);
+    kept.source.missing = 2;
+    place
+        .draft
+        .write(&kept.source, &kept.original, &kept.edited)
+        .unwrap();
+    let mut desk = place.open("notes.odt");
+    desk.step(paste("Beans "));
+    assert!(desk.keep_draft());
+    assert_eq!(place.draft.read().unwrap().source.missing, 2);
+    let lost = SaveProblem::Lossy(vec![Loss {
+        kind: "parts",
+        count: 2,
+    }]);
+    assert_eq!(desk.save(Accepted::default()), Err(lost.clone()));
+    assert_eq!(desk.save(Accepted::default().and(lost)), Ok(()));
 }
 
 fn with_draft(name: &str, change: Change) -> Place {

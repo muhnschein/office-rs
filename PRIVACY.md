@@ -5,7 +5,7 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
 
 - **Your documents** stay on your phone. The app can reach the Documents and
   Downloads folders, memory cards and USB drives. It opens the files you pick
-  and changes one only when you save it.
+  or hand to it from another app, and changes one only when you save it.
 - **Recent files:** the app remembers the last 50 files you opened. For each it
   keeps the name and folder, when you opened it, the size and date of the file,
   the place where you stopped, with the heading or sheet name there, and a
@@ -17,8 +17,8 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
   changes, so that the changes survive closing the app. Both are deleted when you
   save or discard the changes, not when you delete the file itself. Files with
   unsaved changes stay in the list, also when you pick "Clear list".
-- **Sharing:** a file leaves the app only when you select it and tap Share. You
-  then choose where it goes.
+- **Sharing:** a file or a passage leaves the app only when you select it and tap
+  Share. You then choose where it goes.
 - **Clipboard:** words and cells you copy go to the phone's clipboard, where
   other apps can read them until you copy something else.
 - **Links:** the About page links to the source code, this page, the list of

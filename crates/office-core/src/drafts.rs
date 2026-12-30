@@ -22,6 +22,8 @@ pub struct Source {
     pub path: String,
     pub stamp: Stamp,
     pub print: u64,
+    #[serde(default)]
+    pub missing: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

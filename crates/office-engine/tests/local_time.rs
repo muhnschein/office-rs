@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::tiles::Tile;
 use office_core::Limits;
-use office_engine::{Change, Engine, Job, News, Request, View};
+use office_engine::{Change, Engine, Job, Locale, News, Request, View};
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -25,9 +25,11 @@ impl Clock {
             path: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents/clock.xlsx"),
             width: 400.0,
             limits: Limits::for_memory(0),
+            locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
             drafting: None,
+            heap_taken_here: || 0,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let clock = Clock { engine, news };

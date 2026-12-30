@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::{name, print, OnDisk, SaveProblem};
 use crate::engine::Request;
-use crate::session::{resave, Failure, Session};
+use crate::session::{format_of, resave, Edited, Failure, Session};
 use keep::{How, Kind};
 use office_core::drafts::Draft;
 use office_core::recent;
-use office_core::{DocumentKind, Parts, Room, LEAST_FOR_COMPARING};
+use office_core::{Format, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -45,30 +45,33 @@ pub(crate) struct Saver {
     heap_used: fn() -> u64,
     draft: Option<Draft>,
     from_draft: bool,
+    missing: usize,
 }
 
 impl Saver {
     pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
         let name = name(&request.path);
-        let kind = DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
+        let kind = format_of(&name)?.kind();
         let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
         if let Some(draft) = draft.as_ref().filter(|draft| is_saved(draft, request)) {
             draft.discard().map_err(|_| Failure::Draft)?;
         }
         let kept = draft.as_ref().filter(|draft| draft.exists()).map(Draft::read);
-        let (disk, original, edited) = match kept.transpose().map_err(|_| Failure::Draft)? {
+        let kept = kept.transpose().map_err(|_| Failure::Draft)?;
+        let missing = kept.as_ref().map_or(0, |kept| kept.source.missing);
+        let (disk, original, edited) = match kept {
             Some(kept) => (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited)),
             None => {
                 let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
                 (disk, keep::transitional(&bytes).unwrap_or(bytes), None)
             }
         };
-        let before = (request.heap_used)();
+        let before = (request.heap_taken_here)();
         let session = match &edited {
-            Some(edited) => Session::from_bytes(&name, edited, request.limits)
+            Some(edited) => Session::from_bytes(&name, edited, request.limits, &request.locale)
                 .map_err(|_| Failure::Draft)?
                 .with_changes(),
-            None => Session::from_bytes(&name, &original, request.limits)?,
+            None => Session::from_bytes(&name, &original, request.limits, &request.locale)?,
         };
         let first = parts_of(&original);
         let room = Room {
@@ -77,7 +80,7 @@ impl Saver {
             first: edited
                 .as_ref()
                 .map_or(first, |edited| parts_of(edited).or_larger(first)),
-            kept: (request.heap_used)().saturating_sub(before),
+            kept: u64::try_from((request.heap_taken_here)() - before).unwrap_or(0),
         };
         let session = session.with_stamp(disk.stamp());
         let saver = Saver {
@@ -91,6 +94,7 @@ impl Saver {
             heap_used: request.heap_used,
             draft,
             from_draft: edited.is_some(),
+            missing,
         };
         Ok((session, saver))
     }
@@ -99,9 +103,10 @@ impl Saver {
         self.from_draft && self.disk.is_changed()
     }
 
-    pub fn write_draft(&self, edited: &[u8]) -> bool {
-        let source = self.disk.source(self.path.clone());
-        let write = |draft: &Draft| draft.write(&source, &self.original, edited).is_ok();
+    pub fn write_draft(&self, edited: &Edited) -> bool {
+        let missing = edited.missing.unwrap_or(0).max(self.missing);
+        let source = self.disk.source(self.path.clone(), missing);
+        let write = |draft: &Draft| draft.write(&source, &self.original, &edited.bytes).is_ok();
         self.draft.as_ref().is_some_and(write)
     }
 
@@ -113,26 +118,41 @@ impl Saver {
         self.disk.stamp()
     }
 
-    pub fn can_write(&mut self, grown: u64) -> bool {
-        let fits = |saver: &Saver| saver.room.can_write(grown, (saver.heap_used)());
+    pub fn original(&self) -> &[u8] {
+        &self.original
+    }
+
+    pub fn can_write(&mut self, format: Format, grown: u64) -> bool {
+        let fits = |saver: &Saver| {
+            let used = (saver.heap_used)();
+            let opens = format != Format::Odt || saver.room.can_open_again(saver.room.first, grown, used);
+            opens && saver.room.can_write(grown, used)
+        };
         fits(self) || {
             self.unedited = None;
             fits(self)
         }
     }
 
-    pub fn save(&mut self, edited: Vec<u8>, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
+    pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
         self.disk.is_writable()?;
-        let (kept, compared) = quietly(|| self.keep(edited, grown)).ok_or(SaveProblem::Refused)?;
-        let lost = losses(&kept, compared);
+        let (bytes, lost) = match edited.missing {
+            Some(missing) => (edited.bytes, parts_lost(missing.max(self.missing))),
+            None => {
+                let kept = quietly(|| self.keep(edited.bytes, grown));
+                let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
+                let lost = losses(&kept, compared);
+                (kept.bytes, lost)
+            }
+        };
         let asked = beyond(&self.already_lost, &lost);
         if !beyond(&accepted.losses, &asked).is_empty() {
             return Err(SaveProblem::Lossy(asked));
         }
         if let Some(draft) = &self.draft {
-            draft.announce(print(&kept.bytes)).unwrap_or_default();
+            draft.announce(print(&bytes)).unwrap_or_default();
         }
-        let written = self.disk.write(&kept.bytes, accepted.changes);
+        let written = self.disk.write(&bytes, accepted.changes);
         match written {
             Ok(()) => self.already_lost = lost,
             Err(SaveProblem::Changed) => self.already_lost.clear(),
@@ -197,6 +217,11 @@ fn is_saved(draft: &Draft, request: &Request) -> bool {
         OnDisk::read(&request.path, request.limits.file_bytes)
             .is_ok_and(|(_, bytes)| print(&bytes) == announced)
     })
+}
+
+fn parts_lost(count: usize) -> Vec<Loss> {
+    let lost = (count > 0).then_some(Loss { kind: "parts", count });
+    lost.into_iter().collect()
 }
 
 fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {
@@ -296,6 +321,7 @@ fn kind_name(kind: Kind) -> &'static str {
 mod tests {
     use super::*;
     use crate::drafting::Drafting;
+    use crate::Locale;
     use office_core::drafts::{Drafts, Source};
     use office_core::Limits;
     use std::fs::File;
@@ -371,6 +397,8 @@ mod tests {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            heap_taken_here: || 0,
+            locale: Locale::default(),
             drafting: Some(Drafting {
                 draft,
                 pause: Duration::ZERO,
