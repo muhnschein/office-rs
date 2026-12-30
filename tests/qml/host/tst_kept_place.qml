@@ -20,14 +20,13 @@ Window {
         if (first === 0) {
             first = wide.revision
             wide.keep(0, 0, 300)
-            same(wide.kept().page, undefined, "place kept without a new width")
             wide.layoutWidth = 60
-            wide.keep(0, 0, 300)
             same(wide.kept().page, 0, "place while the text is laid out anew")
         } else if (wide.revision > first) {
             same(wide.pageWidth(0) > wide.layoutWidth + 1, true, "text wider than the screen")
             same(wide.kept().page, 0, "place after the text was laid out anew")
-            same(wide.kept().page, undefined, "place kept once the new layout is there")
+            wide.keep(7, 0, 300)
+            same(wide.kept().page, undefined, "place on a page that is not there")
             reachedEnd = true
         }
     }

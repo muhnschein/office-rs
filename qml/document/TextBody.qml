@@ -15,7 +15,6 @@ Item {
     readonly property real plainZoom: Theme.fontSizeSmall / 11
     readonly property real asked: width / Math.max(1, document.layoutWidth)
     readonly property real zoom: stretching ? stretchedZoom : asked
-    readonly property real layoutWidth: document.layoutWidth
     property bool stretching
     property real stretchedZoom
     property bool waiting
@@ -47,6 +46,8 @@ Item {
     property int talePlace
     property int origin
     property real originInset
+    property real keptAt: -2
+    property bool gapWasShown
     readonly property real tapReach: Theme.itemSizeExtraSmall / 2
     readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
 
@@ -325,8 +326,8 @@ Item {
         oldGapAt = gapBefore / zoom
         waiting = !undrawn
         if (!stretching) {
-            var away = gapBefore + motion.size <= flick.contentY || gapBefore >= flick.contentY + flick.height
-            if (motion.open && !motion.moving && away)
+            motion.arrive()
+            if (motion.open)
                 motion.cut = gapPlace() / zoom
             putBack(document.kept())
             oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
@@ -352,16 +353,32 @@ Item {
 
     function moveTo(page, x, y) {
         scrollTo(motion.toView(y * zoom))
-        keep()
     }
 
     function putBack(place) {
         if (place.y !== undefined)
             moveTo(place.page, place.x, place.y)
+        if (gapWasShown && motion.open)
+            scrollTo(motion.shownFrom(flick.contentY))
+        keptAt = motion.toPaper(flick.contentY)
+    }
+
+    function isAt(place) {
+        return Math.abs(motion.toPaper(flick.contentY) - place) < 1
     }
 
     function keep() {
+        if (stretching || isAt(keptAt))
+            return
         document.keep(0, 0, position().y)
+        gapWasShown = motion.inSight()
+        keptAt = motion.toPaper(flick.contentY)
+    }
+
+    function noticeScroll() {
+        var end = motion.toPaper(Math.max(0, flick.contentHeight - flick.height))
+        if (keptAt > end && isAt(end))
+            keptAt = end
     }
 
     function scrollTo(y) {
@@ -376,7 +393,7 @@ Item {
     }
 
     onWritingChanged: editing = writing || resting
-    onLayoutWidthChanged: if (!stretching) keep()
+    onWidthChanged: keep()
     onPullingChanged: {
         if (pulling)
             motion.close()
@@ -475,8 +492,12 @@ Item {
             flickableDirection: Flickable.VerticalFlick
             contentWidth: body.stretching ? paper.fullWidth : width
             contentHeight: paper.fullHeight + motion.reserved
-            onHeightChanged: body.reveal()
+            onHeightChanged: {
+                body.keep()
+                body.reveal()
+            }
             onContentYChanged: {
+                body.noticeScroll()
                 if (body.stretching && moving && !pinch.active)
                     pinch.hold(width / 2, height / 2)
             }
@@ -676,6 +697,7 @@ Item {
         inset: Theme.itemSizeMedium
         room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
+        onOpenChanged: body.keptAt = -2
         onMovingChanged: body.reveal()
         onSizeChanged: {
             if (size === 0)

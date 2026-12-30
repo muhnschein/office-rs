@@ -55,13 +55,21 @@ Item {
         return Math.min(at - inset, at + fullSize + Theme.paddingLarge - room)
     }
 
+    function shownFrom(y) {
+        return Math.max(0, lowestView(), Math.min(y, at - inset))
+    }
+
+    function inSight() {
+        return open && at + size > flick.contentY && at < flick.contentY + room
+    }
+
     function moveTo(place) {
         if (next >= 0)
             next = place
         if (!open || Math.abs(place - at) < 1)
             return
         cut = place / zoom
-        var target = Math.max(0, lowestView(), Math.min(flick.contentY, at - inset))
+        var target = shownFrom(flick.contentY)
         if (moving)
             run(fullSize, target)
         else
@@ -106,7 +114,13 @@ Item {
         if (!open)
             return
         reserved = fullSize
-        run(fullSize, Math.max(0, flick.contentY, lowestView()))
+        if (moving || inSight()) {
+            run(fullSize, Math.max(0, flick.contentY, lowestView()))
+            return
+        }
+        var grown = flick.contentY >= at + size ? fullSize - size : 0
+        size = fullSize
+        flick.contentY += grown
     }
 
     ParallelAnimation {
