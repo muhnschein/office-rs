@@ -4,7 +4,7 @@ Name:       harbour-kirjo
 Summary:    An office suite for Sailfish OS
 Version:    0.1.0
 Release:    1
-License:    LGPLv2+
+License:    LGPLv2+ and OFL and ASL 2.0
 URL:        https://github.com/muhnschein/office-rs
 Source0:    %{name}-%{version}.tar.bz2
 ExclusiveArch: aarch64
@@ -42,6 +42,8 @@ install -D -m 0755 prebuilt/%{name} %{buildroot}%{_bindir}/%{name}
 install -d %{buildroot}%{_datadir}/%{name}/translations
 cp -r qml %{buildroot}%{_datadir}/%{name}/
 install -m 0644 translations/*.qm %{buildroot}%{_datadir}/%{name}/translations/
+install -d %{buildroot}%{_datadir}/%{name}/fonts
+cp -r third_party/fonts/caladea third_party/fonts/carlito %{buildroot}%{_datadir}/%{name}/fonts/
 install -m 0644 LICENSE %{buildroot}%{_datadir}/%{name}/LICENSE
 install -d %{buildroot}%{_datadir}/%{name}/licenses
 install -m 0644 prebuilt/licenses/* %{buildroot}%{_datadir}/%{name}/licenses/
