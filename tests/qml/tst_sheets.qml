@@ -112,6 +112,9 @@ Item {
         var field = Find.named(upper, "name")
         Find.same(field.text, "Sheet1", "name to change")
         Find.same(field.maximumLength, 31, "longest name")
+        Find.same(field.selectedText + Qt.colorEqual(field.cursorColor, "transparent"), "Sheet1true", "old name ready to be typed over")
+        field.deselect()
+        Find.same(Qt.colorEqual(field.cursorColor, Theme.primaryColor), true, "caret in the name")
         var before = field.text;
         [["", false, false], ["Rows", false, true], ["a:b", false, true], ["Notes", true, false]].forEach(function(entry) {
             field.text = entry[0]

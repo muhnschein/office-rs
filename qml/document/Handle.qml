@@ -17,6 +17,7 @@ MouseArea {
     property bool dragged
     property bool held
     property bool ringed
+    property point finger
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
     signal taken(real px, real py)
@@ -50,6 +51,7 @@ MouseArea {
             held = true
         }
         var at = line(x, y)
+        finger = mapToItem(space, x, y)
         movedTo(at.x, at.y)
     }
     function click(x, y) {

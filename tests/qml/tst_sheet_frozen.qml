@@ -26,7 +26,7 @@ Item {
         plain, freezing, frozen, unpainted, scrolledDown, scrolledBoth, touching, fingerDown, tappedRow, restingParts,
         typedMeanwhile, fadingOut, fadingIn, shownAgain, tappedColumn, heldCorner, gapInside, gapClosing, besideTheGap, lockedCell, pinching, tooLarge,
         pulledDown, pulledAside, listOfSheets, turned, unfreezing, unfrozen, takenBack, rowsAdded, rowsGone, otherSheet, firstCell, refused,
-        deepCell, wideCell, oneRow, rowsOnly, firstSheetAgain, merged, acrossTheEdge, heldAcross, downOverTheEdge, startOfMerge, deepRow
+        deepCell, wideCell, oneRow, rowsOnly, firstSheetAgain, merged, acrossTheEdge, heldAcross, downOverTheEdge, openInMiddle, belowTheGap, startOfMerge, deepRow
     ]
     property SheetBody body: budget
     readonly property var file: body.document
@@ -123,6 +123,9 @@ Item {
         Find.same(more.cell + " " + more.frozen, "B3 false", "what the page More is told")
         Find.same(Find.named(Find.named(more, "freezePanes"), "name").text, "Freeze panes", "words to freeze")
         Find.same(Find.named(more, "unfreezePanes"), null, "row to unfreeze what is not frozen")
+        motion.arrive()
+        grid.contentX = 50
+        grid.contentY = 100
         Find.named(more, "freezePanes").clicked(null)
         Find.same(body.mode, "", "selection after freezing")
     }
@@ -135,6 +138,7 @@ Item {
         if (file.working || edge("frozenRowsEdge").opacity < 1)
             return false
         motion.arrive()
+        Find.same(grid.contentX + " " + grid.contentY, "0 0", "place that shows the cell next to the new panes")
         Find.same(panes.size.width + " " + panes.size.height, areaOf("B3").x + " " + areaOf("B3").y, "size of the panes")
         Find.same(file.canUndo, true, "undo after freezing")
         Find.same(loaded() + " " + seen(), "3 000", "panes before scrolling")
@@ -648,6 +652,27 @@ Item {
         body.tap(middle("J45").x, middle("A30").y)
         motion.arrive()
         Find.same(body.cell + " " + (grid.contentY >= 1000), "J1 true", "place down after a tap on the scrolling part of a block")
+        body.drop()
+    }
+
+    function openInMiddle() {
+        body.type("I10")
+    }
+
+    function belowTheGap() {
+        if (motion.lift !== 0)
+            return false
+        motion.arrive()
+        grid.contentY = motion.at - 20
+        var before = grid.contentY
+        body.tap(middle("I12").x, middle("I12").y + motion.size)
+        Find.same(body.cell + " " + grid.contentY, "I12 " + (before - motion.size), "place after a tap on a cell below the gap")
+        body.type("I38")
+        motion.arrive()
+        grid.contentY = motion.at - 150
+        before = grid.contentY
+        body.tap(middle("J1").x, middle("A36").y)
+        Find.same(body.cell + " " + grid.contentY, "J1 " + before, "place after a tap on a block that ends below the gap")
         body.drop()
     }
 
