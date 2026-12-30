@@ -1,0 +1,24 @@
+diff --git a/crates/xml/Cargo.toml b/crates/xml/Cargo.toml
+index cc66eb6..1e8f2f4 100644
+--- a/crates/xml/Cargo.toml
++++ b/crates/xml/Cargo.toml
+@@ -12,6 +12,7 @@ repository.workspace = true
+ workspace = true
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ quick-xml = { version = "0.41", default-features = false }
+ thiserror = { workspace = true }
+ serde = { workspace = true, features = ["derive"] }
+diff --git a/crates/xml/src/read.rs b/crates/xml/src/read.rs
+index dc4df28..246cd41 100644
+--- a/crates/xml/src/read.rs
++++ b/crates/xml/src/read.rs
+@@ -582,6 +582,7 @@ impl<'o, 'i> Events<'o, 'i> {
+             return Ok(Some(self.end()));
+         }
+         loop {
++            stop::point();
+             let from = at(self.reader.buffer_position());
+             let ev = match self.reader.read_event() {
+                 Ok(ev) => ev,
