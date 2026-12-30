@@ -51,7 +51,7 @@ impl Clock {
                 }
                 News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
                 News::Failed(failure) => panic!("{failure:?}"),
-                News::Saved(_) => panic!("nothing was to be saved"),
+                News::Saved(_) | News::Counted(_) => panic!("nothing was to be saved or counted"),
             }
         }
     }

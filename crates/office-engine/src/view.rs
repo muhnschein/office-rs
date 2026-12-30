@@ -59,6 +59,7 @@ pub struct View {
     pub can_undo: bool,
     pub can_redo: bool,
     pub unsaved: bool,
+    pub counted: bool,
     pub(crate) content: Arc<Content>,
     pub(crate) passage: Option<Passage>,
 }

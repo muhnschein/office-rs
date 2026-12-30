@@ -5,8 +5,8 @@ use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Question, Refusal, Request, View,
-    PICTURE,
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Question, Refusal, Request, TextStep,
+    View, PICTURE,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -54,7 +54,7 @@ impl Desk {
         match self.next() {
             News::Shown(view) => view,
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => {
+            News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {
                 panic!("expected a view")
             }
         }
@@ -321,7 +321,7 @@ fn answers_in_order(name: &str, expected: &Result<(), Refusal>) {
                 assert!(number <= shown, "answer {number} before the view with it");
                 answered = number;
             }
-            News::Failed(_) | News::Told(..) | News::Copied(..) | News::Saved(_) => {
+            News::Failed(_) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {
                 panic!("expected views and answers")
             }
         }
@@ -718,12 +718,50 @@ fn a_pipe_does_not_keep_the_reader_waiting() {
 }
 
 #[test]
+fn printed_pages_are_counted_for_texts_only() {
+    let letter = Desk::open(sample("letter.docx"));
+    let end = letter.view().reading(0, 0.0, 1e6);
+    assert!(letter.engine.send(Job::CountPages));
+    let News::Counted(pages) = letter.next() else {
+        panic!("expected the printed pages");
+    };
+    assert_eq!(pages.count(), 4);
+    assert_eq!(pages.page_of(&end), 3);
+    let talk = Desk::open(sample("talk.pptx"));
+    talk.view();
+    assert!(talk.engine.send(Job::CountPages));
+    assert!(!talk.step(1, Change::Undo).0.counted);
+}
+
+#[test]
+fn printed_pages_are_counted_again_only_after_a_change_to_the_text() {
+    let letter = Desk::open(sample("letter.docx"));
+    let count = |number: u64, step: TextStep| {
+        assert!(letter.engine.send(Job::Step(number, Change::Text(step))));
+        assert!(letter.engine.send(Job::CountPages));
+        let before = letter.view().counted;
+        assert!(matches!(letter.next(), News::Answered(..)));
+        let News::Counted(pages) = letter.next() else {
+            panic!("expected the printed pages");
+        };
+        (before, pages.count())
+    };
+    assert!(!letter.view().counted);
+    assert_eq!(count(1, TextStep::Copy(String::new())), (false, 4));
+    assert_eq!(count(2, TextStep::Copy(String::new())), (true, 4));
+    let (before, longer) = count(3, TextStep::Paste("Beans\n".repeat(200)));
+    assert!(!before && longer > 4, "{longer}");
+    assert!(letter.engine.send(Job::Width(300.0)));
+    assert!(letter.view().counted);
+}
+
+#[test]
 fn a_crash_while_working_is_told_as_a_damaged_document() {
     let (tell, news) = channel();
     let crash = move |event| match event {
         News::Shown(_) => panic!("made up"),
         News::Failed(failure) => tell.send(failure).unwrap(),
-        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => {}
+        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {}
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));

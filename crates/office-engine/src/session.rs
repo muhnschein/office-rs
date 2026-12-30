@@ -4,8 +4,9 @@ use crate::disk::SaveProblem;
 use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
+use crate::printed::PrintedPages;
 use crate::region::Locale;
-use crate::saving::{quietly, Accepted, Saver};
+use crate::saving::{quietly, Accepted, Loss, Saver};
 use crate::sheet::{edit, BookView, Decoded};
 use crate::slides::SlidesView;
 use crate::text::{Passage, TextStep, TextView, Writer};
@@ -141,7 +142,7 @@ impl Refusal {
 
 pub(crate) struct Edited {
     pub bytes: Vec<u8>,
-    pub missing: Option<usize>,
+    pub lost: Option<Vec<Loss>>,
 }
 
 fn tight(mut bytes: Vec<u8>) -> Vec<u8> {
@@ -205,8 +206,8 @@ impl Open {
             Open::Text(session) if format == Format::Odt => {
                 let written = opendocument::save(&session.doc, original).ok_or(Failure::Refused)?;
                 return Ok(Edited {
+                    lost: Some(written.losses()),
                     bytes: tight(written.bytes),
-                    missing: Some(written.missing),
                 });
             }
             Open::Text(session) => wordcraft_engine::io::save_bytes("document.docx", &session.doc).ok(),
@@ -218,7 +219,7 @@ impl Open {
         };
         Ok(Edited {
             bytes: tight(bytes.ok_or(Failure::Refused)?),
-            missing: None,
+            lost: None,
         })
     }
 
@@ -375,6 +376,7 @@ pub(crate) struct Session {
     last_step: u64,
     highest_sheet_id: u32,
     stamp: Option<Stamp>,
+    printed: Option<(u64, Arc<PrintedPages>)>,
 }
 
 enum Mark {
@@ -444,6 +446,7 @@ impl Session {
             revision: 0,
             last_step: 0,
             stamp: None,
+            printed: None,
         })
     }
 
@@ -491,12 +494,29 @@ impl Session {
             can_undo,
             can_redo,
             unsaved: !self.saved.is_of(&self.open),
+            counted: self.counted().is_some(),
             stamp: self.stamp,
             note: self.note,
             fixed: !self.is_saved_as_itself(),
             laid_out_for: self.open.laid_out_for(),
             content,
             passage,
+        })
+    }
+
+    fn counted(&self) -> Option<Arc<PrintedPages>> {
+        let (edits, pages) = self.printed.as_ref()?;
+        matches!(&self.open, Open::Text(session) if session.rev() == *edits).then(|| Arc::clone(pages))
+    }
+
+    pub fn printed_pages(&mut self) -> Option<Arc<PrintedPages>> {
+        let Open::Text(session) = &self.open else {
+            return None;
+        };
+        self.counted().or_else(|| {
+            let pages = Arc::new(quietly(|| PrintedPages::of(&session.doc)).unwrap_or_default());
+            self.printed = Some((session.rev(), Arc::clone(&pages)));
+            Some(pages)
         })
     }
 
