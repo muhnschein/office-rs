@@ -117,7 +117,7 @@ fn open(path: &Path, limits: Limits, tell: Sender<Event>) -> std::io::Result<Eng
         let outcome = match news {
             News::Shown(view) => Ok(view),
             News::Failed(failure) => Err(failure),
-            News::Changed(..) | News::Saved(_) => return,
+            News::Changed(..) | News::Saved(_) | News::Counted(_) => return,
         };
         tell.send(Event::Opened(outcome)).unwrap_or_default();
     })

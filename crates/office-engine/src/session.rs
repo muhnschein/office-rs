@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::pictures::Pictures;
+use crate::printed::PrintedPages;
 use crate::region::{offered, typed_into, Locale};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
@@ -12,6 +13,7 @@ use serde_json::json;
 use std::fmt::Display;
 use std::fs::File;
 use std::io::Read;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -128,6 +130,7 @@ pub(crate) struct Session {
     pictures: Option<Arc<Pictures>>,
     revision: u64,
     stamp: Option<Stamp>,
+    printed: Option<Arc<PrintedPages>>,
 }
 
 pub(crate) fn read(path: &Path, most: u64) -> Result<(Vec<u8>, Stamp), Failure> {
@@ -185,6 +188,7 @@ impl Session {
             pictures: pictures.map(Arc::new),
             revision: 0,
             stamp: None,
+            printed: None,
         })
     }
 
@@ -225,6 +229,17 @@ impl Session {
             Open::Book(_) | Open::Slides(_) => None,
         };
         Ok(View::new(self.revision, self.stamp, laid_out_for, content))
+    }
+
+    pub fn printed_pages(&mut self) -> Option<Arc<PrintedPages>> {
+        let Open::Text(session) = &self.open else {
+            return None;
+        };
+        if self.printed.is_none() {
+            let pages = catch_unwind(AssertUnwindSafe(|| PrintedPages::of(&session.doc)));
+            self.printed = Some(Arc::new(pages.unwrap_or_default()));
+        }
+        self.printed.clone()
     }
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {

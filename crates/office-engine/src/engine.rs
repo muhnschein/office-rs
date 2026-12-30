@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::painter::STACK_BYTES;
+use crate::printed::PrintedPages;
 use crate::region::Locale;
 use crate::session::{Change, Failure, Saved, Session};
 use crate::view::View;
@@ -25,6 +26,7 @@ pub enum Job {
     Width(f64),
     Change(Change),
     Save,
+    CountPages,
 }
 
 impl Job {
@@ -43,6 +45,7 @@ pub enum News {
     Failed(Failure),
     Changed(Change, Result<(), Failure>),
     Saved(Result<Saved, Failure>),
+    Counted(Arc<PrintedPages>),
 }
 
 pub struct Engine {
@@ -109,6 +112,12 @@ fn run(session: &mut Session, job: Job, tell: &impl Fn(News)) -> bool {
         }
         Job::Save => {
             tell(News::Saved(session.save()));
+            false
+        }
+        Job::CountPages => {
+            if let Some(pages) = session.printed_pages() {
+                tell(News::Counted(pages));
+            }
             false
         }
     }
