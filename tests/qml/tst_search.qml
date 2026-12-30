@@ -11,6 +11,7 @@ GuideWindow {
     property QtObject finder
     property real firstTop
     property int all
+    property var belowTheNote
 
     steps: [
         { until: opened, check: openSearch },
@@ -21,7 +22,8 @@ GuideWindow {
         { until: found, check: nothingFound },
         { until: found, check: hitInNote },
         { until: gapOpen, check: noteOpened },
-        { until: atFirstOfMany, check: noteShutAgain },
+        { until: atFirstOfMany, check: goBelowTheNote },
+        { until: gapOpen, check: noteShutAgain },
         { until: found, check: startsWhereTheWordWas },
         { until: found, check: closeFarFromTheHit },
         { until: wordHeld, check: liftFinger },
@@ -49,11 +51,13 @@ GuideWindow {
         return top >= 0 && top + area.height * body.zoom <= flick.height
     }
 
-    function marksOnHit() {
-        var area = finder.hit.areas[0]
-        return ["otherHits", "currentHit"].map(function(name) {
-            return Find.named(body, name).list.filter(function(mark) { return mark.x === area.x && mark.y === area.y }).length
-        }).join(" ")
+    function marksOn(area) {
+        var y = motion.toView(area.y * body.zoom)
+        var light = Find.named(body, "otherHits").places().filter(function(mark) {
+            return Math.abs(mark.x - area.x * body.zoom) < 0.01 && Math.abs(mark.y - y) < 0.01
+        })
+        var solid = Find.named(body, "currentHit").list.filter(function(mark) { return mark.x === area.x && mark.y === area.y })
+        return light.length + " " + solid.length
     }
 
     function openSearch() {
@@ -71,7 +75,7 @@ GuideWindow {
     }
 
     function manyHits() {
-        Find.same(Find.named(body, "otherHits").list.length > 0, true, "light marks")
+        Find.same(Find.named(body, "otherHits").places().length > 0, true, "light marks")
         field.text = "crossbeams"
     }
 
@@ -82,10 +86,13 @@ GuideWindow {
         Find.same(Find.named(body, "currentHit").list.length, 1, "strong marks")
         firstTop = finder.hit.areas[0].y
         for (var i = 1; i < all; ++i) {
+            var last = finder.hit.areas[0]
             named("nextHit").clicked(null)
             Find.same(finder.at, i + 1, "place after a step")
             Find.same(hitInSight(), true, "hit " + (i + 1) + " in sight")
-            Find.same(marksOnHit(), "0 1", "light and strong marks on hit " + (i + 1))
+            Find.same(marksOn(finder.hit.areas[0]), "0 1", "light and strong marks on hit " + (i + 1))
+            Find.same(marksOn(last), "1 0", "light and strong marks on hit " + i)
+            Find.same(Find.named(body, "otherHits").changes, finder.changes, "changes the light marks know")
         }
         Find.same(flick.contentY > 0, true, "text scrolled to the last hit")
         named("nextHit").clicked(null)
@@ -106,7 +113,7 @@ GuideWindow {
         Find.same(bar.count, "No matches", "count of nothing")
         Find.same([named("nextHit").enabled, named("previousHit").enabled, named("closeSearch").enabled].join(),
                   "false,false,true", "buttons without a hit")
-        Find.same(named("searchWhere").text, " \u00b7 Whole words only", "why nothing is found")
+        Find.same(named("searchWhere").text, "Whole words only", "why nothing is found")
         Find.same(Find.named(body, "currentHit").list.length, 0, "strong marks without a hit")
         named("whole").checked = false
         field.text = "metre"
@@ -122,6 +129,10 @@ GuideWindow {
         Find.same(text.indexOf("<span class=\"here\">metre</span>") > 0, true, "marked word in the note")
         Find.same(hitInSight(), true, "sign of the note in sight")
         Find.same(Find.named(body, "currentHit").list.length, 0, "strong marks on the sign of the note")
+        flick.movementStarted()
+        flick.contentY = 0
+        body.bringFound()
+        Find.same(flick.contentY, 0, "place scrolled to by hand beside an open note")
         field.text = "virtanen"
     }
 
@@ -129,9 +140,18 @@ GuideWindow {
         return found() && finder.count >= 3
     }
 
-    function noteShutAgain() {
-        while (!finder.hit.inNote)
+    function goBelowTheNote() {
+        while (!finder.hit.inNote) {
+            belowTheNote = finder.hit.areas[0]
             finder.step(1)
+        }
+    }
+
+    function noteShutAgain() {
+        Find.same(motion.at > 0 && motion.toView(belowTheNote.y * body.zoom) > belowTheNote.y * body.zoom, true,
+                  "match moved down by the note")
+        Find.same(marksOn(belowTheNote), "1 0", "light and strong marks below the note")
+        Find.same(Find.named(body, "otherHits").gapAt, motion.at, "start of the gap the light marks know")
         Find.same(!!body.tale, true, "note opened on the way")
         finder.step(1)
         Find.same([finder.hit.inNote, finder.hit.paragraph].join(), "true,1", "second hit in the same note")
@@ -187,6 +207,9 @@ GuideWindow {
         bar.close()
         body.searchAsked("larch\nsecond")
         Find.same(field.text, "larch", "first line of the words held")
+        bar.close()
+        body.searchAsked("larch")
+        Find.same(finder.active, true, "search for the same word again")
         return true
     }
 
@@ -198,7 +221,9 @@ GuideWindow {
     function searchShut() {
         Find.same([bar.visible, finder.active].join(), "false,false", "search once writing begins")
         named("search").clicked()
-        Find.same([body.writing, field.text, finder.active].join(), "false,larch,true", "search asked for while writing")
+        Find.same([body.writing, field.text, finder.active].join(), "false,larch,false", "search asked for while writing")
+        field.focus = false
+        named("searchBar").look()
     }
 
     function writeAgain() {
@@ -212,7 +237,7 @@ GuideWindow {
     function searchWithToolsOpen() {
         Find.same([body.caretTools, body.occupied].join(), "true,true", "tools open at the caret")
         named("search").clicked()
-        Find.same([body.caretTools, motion.open, finder.active].join(), "false,false,true", "search asked for over open tools")
+        Find.same([body.caretTools, motion.open, bar.visible].join(), "false,false,true", "search asked for over open tools")
         field.text = "virtanen"
     }
 

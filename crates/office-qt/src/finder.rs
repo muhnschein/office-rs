@@ -3,7 +3,6 @@
 use crate::desk;
 use crate::document::{index, maps, styled, whole};
 use office_core::search::{beside, Query};
-use office_core::tiles::Area;
 use office_engine::{Found, Hit, STACK_BYTES};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -11,6 +10,7 @@ use qttypes::{QVariantList, QVariantMap};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 use stop::Wanted;
 
 thread_local! {
@@ -20,6 +20,8 @@ thread_local! {
 #[derive(QObject, Default)]
 pub struct Finder {
     base: qt_base_class!(trait QObject),
+    number: qt_property!(i32; NOTIFY changed),
+    changes: qt_property!(i32; NOTIFY changed),
     document: qt_property!(i32),
     revision: qt_property!(i32; WRITE setRevision),
     active: qt_property!(bool; NOTIFY changed),
@@ -34,14 +36,12 @@ pub struct Finder {
     search: qt_method!(fn(&mut self, word: QString, matchCase: bool, whole: bool, page: i32, x: f64, y: f64)),
     step: qt_method!(fn(&mut self, by: i32)),
     end: qt_method!(fn(&mut self)),
-    areas: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64, height: f64) -> QVariantList),
     noteTexts: qt_method!(fn(&self) -> QVariantList),
-    number: i32,
     asked: u64,
     query: Query,
     from: Option<(usize, (f64, f64))>,
     wanted: Option<Wanted>,
-    found: Found,
+    found: Arc<Found>,
     place: usize,
 }
 
@@ -118,7 +118,7 @@ impl Finder {
         let from = self.from.take();
         let last = found.hits.len().saturating_sub(1);
         self.place = from.map_or(self.place.min(last), |(page, at)| found.first_from(page, at));
-        self.found = found;
+        self.found = Arc::new(found);
         self.tell(from.is_some());
     }
 
@@ -134,6 +134,9 @@ impl Finder {
         let hit = self.found.hits.get(self.place);
         self.at = hit.map_or(0, |_| whole(self.place + 1));
         self.hit = hit.map_or_else(QVariantMap::default, |hit| self.shown(hit));
+        let number = self.known();
+        desk::publish_found(number, (self.found.clone(), self.place));
+        self.changes += 1;
         self.changed();
         if is_chosen && self.at > 0 {
             self.chosen();
@@ -151,14 +154,6 @@ impl Finder {
         ])
     }
 
-    fn areas(&self, page: i32, x: f64, y: f64, width: f64, height: f64) -> QVariantList {
-        if !self.fresh {
-            return QVariantList::default();
-        }
-        let within = Area::new(x, y, width, height);
-        maps(&self.found.areas(index(page), &within, self.place))
-    }
-
     fn noteTexts(&self) -> QVariantList {
         let Some((paragraphs, hits)) = self.found.note_of(self.place) else {
             return QVariantList::default();
@@ -174,6 +169,7 @@ impl Finder {
 impl Drop for Finder {
     fn drop(&mut self) {
         OPEN.with(|open| open.borrow_mut().remove(&self.number));
+        desk::withdraw_found(self.number);
     }
 }
 

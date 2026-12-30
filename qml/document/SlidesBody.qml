@@ -184,7 +184,7 @@ Item {
     }
 
     function bringNote() {
-        if (noted < 0 || !motion.open || motion.moving)
+        if (noted < 0 || !atHit || !motion.open || motion.moving)
             return
         var line = motion.at + notes.placeOf(finder.hit.paragraph, finder.hit.share)
         flick.contentY = within(flick.contentY, flick.height, line, Theme.itemSizeExtraSmall, flick.contentHeight)
@@ -519,6 +519,9 @@ Item {
                     }
                     Item {
                         id: slideTop
+
+                        readonly property real at: 0
+                        readonly property real size: 0
 
                         objectName: "slideTop"
                         x: -slide.x

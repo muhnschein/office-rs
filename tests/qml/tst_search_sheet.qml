@@ -50,7 +50,7 @@ GuideWindow {
             finder.step(1)
             Find.same([finder.at, body.page, hitInSight()].join(), (i + 1) + ",0,true", "next cell")
         }
-        Find.same(named("searchWhere").text, " \u00b7 " + file.pageName(0), "sheet of the hit")
+        Find.same(named("searchWhere").text, file.pageName(0), "sheet of the hit")
         Find.same(Find.named(body, "currentHit").list.length, 1, "strong mark")
         field.text = "food"
         named("whole").checked = true
@@ -64,7 +64,7 @@ GuideWindow {
 
     function otherSheet() {
         Find.same([finder.count, finder.hit.page, body.page, hitInSight()].join(), "1,1,1,true", "hit in another sheet")
-        Find.same(named("searchWhere").text, " \u00b7 " + file.pageName(1), "name of the other sheet")
+        Find.same(named("searchWhere").text, file.pageName(1), "name of the other sheet")
     }
 
     function typingEndsTheSearch() {

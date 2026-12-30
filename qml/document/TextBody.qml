@@ -194,7 +194,7 @@ Item {
     }
 
     function bringFound() {
-        if (!tale || !tale.found || shownTale !== tale || !motion.open || motion.moving)
+        if (!atHit || !tale || !tale.found || shownTale !== tale || !motion.open || motion.moving)
             return
         var line = gap.y + taleLoader.mapToItem(gap, 0, taleLoader.item.placeOf(finder.hit.paragraph, finder.hit.share)).y
         bringTo(line, line + Theme.itemSizeExtraSmall)

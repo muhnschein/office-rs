@@ -37,6 +37,12 @@ GuideWindow {
         return Find.named(page, name)
     }
 
+    function lightMarksOn(item, slide) {
+        if (item.objectName === "otherHits")
+            return item.page === slide ? item.places().length : 0
+        return Array.prototype.reduce.call(item.children, function(sum, child) { return sum + lightMarksOn(child, slide) }, 0)
+    }
+
     function hitInSight() {
         var area = finder.hit.areas[0]
         var y = body.top(finder.hit.page) + area.y * body.zoom - flick.contentY
@@ -52,10 +58,15 @@ GuideWindow {
     }
 
     function onSlide() {
-        Find.same([bar.count, named("searchWhere").text, hitInSight()].join(), "1 of 3, \u00b7 Slide 2,true", "hit on a slide")
+        Find.same([bar.count, named("searchWhere").text, hitInSight()].join(), "1 of 3,Slide 2,true", "hit on a slide")
+        Find.same(named("searchWhere").parent.columns, 1, "lines side by side in a narrow bar")
+        bar.width = 3 * page.width
+        Find.same([named("searchWhere").text, named("searchWhere").parent.columns].join(), " \u00b7 Slide 2,2", "place in a wide bar")
+        bar.width = page.width
         Find.same(motion.open, false, "gap for a hit on a slide")
+        Find.same([lightMarksOn(body, 1), lightMarksOn(body, 4)].join(), "0,1", "light marks on both slides")
         finder.step(1)
-        Find.same(named("searchWhere").text, " \u00b7 Slide 2, in the notes", "hit in the notes")
+        Find.same(named("searchWhere").text, "Slide 2, in the notes", "hit in the notes")
         Find.same(body.noted, 1, "slide with its notes open")
     }
 
@@ -68,6 +79,10 @@ GuideWindow {
                   "marked word in the notes")
         var line = motion.at + texts.placeOf(finder.hit.paragraph, finder.hit.share) - flick.contentY
         Find.same(line >= 0 && line < flick.height, true, "marked word in sight")
+        flick.movementStarted()
+        flick.contentY = 0
+        body.bringNote()
+        Find.same(flick.contentY, 0, "place scrolled to by hand beside open notes")
         texts.height = body.room - body.step + Theme.paddingLarge
     }
 
@@ -100,7 +115,8 @@ GuideWindow {
 
     function openNotesAgain() {
         named("search").clicked()
-        Find.same(field.text, "larch", "word kept for the next search")
+        Find.same([field.text, finder.active].join(), "larch,false", "word kept for the next search")
+        bar.look()
     }
 
     function findNothing() {
@@ -130,6 +146,7 @@ GuideWindow {
         Find.same(Find.named(body, "gap").visible, true, "tools for the held slide")
         named("search").clicked()
         Find.same(bar.visible, true, "search asked for while a slide is held")
+        bar.look()
     }
 
     function letGo() {

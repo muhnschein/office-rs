@@ -27,11 +27,11 @@ Item {
         if (word !== "") {
             field.text = word
             field.focus = false
+            look()
         } else {
             field.selectAll()
             field.forceActiveFocus()
         }
-        look()
     }
 
     function look() {
@@ -61,7 +61,7 @@ Item {
             //% "No matches"
             count = qsTrId("office-search-none")
         else if (finder.more)
-            //% "%1 of more than %2"
+            //% "%1 of %2+"
             count = qsTrId("office-search-place-more").arg(finder.at).arg(finder.count)
         else
             //% "%1 of %2"
@@ -89,7 +89,11 @@ Item {
     }
 
     visible: open && !away
-    height: open ? (typing ? field.height + (wide ? 0 : matchCase.height) : stepping.height) : 0
+    height: open ? (typing ? field.height + (wide ? 0 : switches.height) : stepping.height) : 0
+    onTypingChanged: {
+        if (!typing && !finder.active)
+            look()
+    }
 
     Connections {
         target: bar.finder
@@ -107,8 +111,7 @@ Item {
         opacity: bar.typing ? 1 : 0
         focusOutBehavior: FocusBehavior.KeepFocus
         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-        //% "Search the text"
-        placeholderText: qsTrId("office-search-text")
+        placeholderText: qsTrId("office-document-search")
         label: bar.wide || bar.count === "" ? " " : bar.count
         labelVisible: !bar.wide
         EnterKey.iconSource: "image://theme/icon-m-search"
@@ -160,6 +163,7 @@ Item {
 
             objectName: "matchCase"
             width: parent.width / 2
+            rightMargin: 0
             //% "Match case"
             text: qsTrId("office-search-case")
             onCheckedChanged: bar.look()
@@ -169,6 +173,7 @@ Item {
 
             objectName: "whole"
             width: parent.width / 2
+            rightMargin: 0
             text: bar.wholeName
             onCheckedChanged: bar.look()
         }
@@ -182,7 +187,7 @@ Item {
 
         objectName: "stepping"
         width: parent.width
-        height: Theme.itemSizeMedium
+        height: Math.max(Theme.itemSizeMedium, words.height + 2 * Theme.paddingSmall)
         visible: !bar.typing
 
         BackgroundItem {
@@ -199,6 +204,7 @@ Item {
             Icon {
                 id: sign
 
+                visible: word.width > 5 * Theme.itemSizeSmall
                 x: Theme.horizontalPageMargin
                 anchors.verticalCenter: parent.verticalCenter
                 source: "image://theme/icon-m-search"
@@ -208,8 +214,8 @@ Item {
                 id: words
 
                 anchors {
-                    left: sign.right
-                    leftMargin: Theme.paddingMedium
+                    left: sign.visible ? sign.right : parent.left
+                    leftMargin: sign.visible ? Theme.paddingMedium : Theme.horizontalPageMargin
                     right: parent.right
                     verticalCenter: parent.verticalCenter
                 }
@@ -220,24 +226,43 @@ Item {
                     textFormat: Text.PlainText
                     text: field.text
                 }
-                Row {
+                Grid {
+                    id: status
+
+                    readonly property string place: bar.open ? bar.where() : ""
+                    readonly property bool inOneLine: counted.implicitWidth + joined.width <= words.width
+
+                    columns: inOneLine ? 2 : 1
+
                     Label {
                         id: counted
 
                         objectName: "searchCount"
+                        width: Math.min(implicitWidth, words.width)
                         font.pixelSize: Theme.fontSizeExtraSmall
+                        truncationMode: TruncationMode.Fade
                         color: Theme.secondaryColor
                         text: bar.count
                     }
                     Label {
                         objectName: "searchWhere"
-                        width: Math.min(implicitWidth, words.width - counted.width)
+                        width: Math.min(implicitWidth, words.width)
+                        visible: text !== ""
                         font.pixelSize: Theme.fontSizeExtraSmall
                         truncationMode: TruncationMode.Fade
                         textFormat: Text.PlainText
                         color: Theme.highlightColor
-                        text: bar.open && bar.where() !== "" ? " \u00b7 " + bar.where() : ""
+                        text: status.place !== "" && status.inOneLine ? joined.text : status.place
                     }
+                }
+                TextMetrics {
+                    id: joined
+
+                    font {
+                        family: Theme.fontFamily
+                        pixelSize: Theme.fontSizeExtraSmall
+                    }
+                    text: status.place !== "" ? " \u00b7 " + status.place : ""
                 }
             }
         }

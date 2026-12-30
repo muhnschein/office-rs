@@ -33,6 +33,11 @@ QtObject {
         interval: 0
         onTriggered: root.advance()
     }
+    property HitMarks marks: HitMarks {
+        finder: root.finder.number
+        changes: root.finder.changes
+        zoom: 1
+    }
     property Finder lonely: Finder { }
     property Document guide: Document {
         path: root.folder + "guide.docx"
@@ -80,10 +85,16 @@ QtObject {
         same([finder.at, finder.more, finder.fresh, chosen].join(), "1,false,true,1", "first hit")
         same([finder.hit.page, finder.hit.inNote, finder.hit.areas.length].join(), "0,false,1", "place of the first hit")
         firstArea = finder.hit.areas[0]
-        same(finder.areas(0, 0, 0, 1e6, 1e6).length, finder.count - 1, "other hits")
-        same(finder.areas(0, 0, 0, 1e6, 1).length, 0, "hits above all")
-        same(finder.areas(1, 0, 0, 1e6, 1e6).length, 0, "hits on another page")
+        same(marksWithin(0, 1e6), finder.count - 1, "other hits")
+        same(marksWithin(0, 1), 0, "hits above all")
+        same(marksWithin(1, 1e6), 0, "hits on another page")
         same(finder.noteTexts().length, 0, "note of a hit in the text")
+    }
+
+    function marksWithin(page, height) {
+        marks.page = page
+        marks.within = Qt.rect(0, 0, 1e6, height)
+        return marks.places().length
     }
 
     function nextHit() {

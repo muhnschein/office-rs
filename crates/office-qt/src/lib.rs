@@ -9,6 +9,7 @@ mod finder;
 mod fingers;
 mod formula;
 pub mod heap;
+mod hit_marks;
 mod keyboard;
 mod locale;
 mod page_view;
@@ -34,6 +35,7 @@ pub fn register_types() {
     qmetaobject::qml_register_type::<document::Document>(QML_URI, 1, 0, c"Document");
     qmetaobject::qml_register_type::<finder::Finder>(QML_URI, 1, 0, c"Finder");
     qmetaobject::qml_register_type::<fingers::Fingers>(QML_URI, 1, 0, c"Fingers");
+    qmetaobject::qml_register_type::<hit_marks::HitMarks>(QML_URI, 1, 0, c"HitMarks");
     qmetaobject::qml_register_type::<keyboard::KeyTarget>(QML_URI, 1, 0, c"KeyTarget");
     qmetaobject::qml_register_type::<page_view::PageView>(QML_URI, 1, 0, c"PageView");
 }

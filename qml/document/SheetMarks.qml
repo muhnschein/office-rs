@@ -43,6 +43,7 @@ Item {
                 motion: sheet.motion
                 paper: index === 0 ? sheet.paper : sheet.panes.papers[index - 1]
                 shown: part.visible
+                lined: 3
             }
         }
     }

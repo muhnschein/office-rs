@@ -985,7 +985,8 @@ Hold it for tools.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-search-place-more">
-        <source>%1 of more than %2</source>
+        <source>%1 of %2+</source>
+        <oldsource>%1 of more than %2</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-search-place">
@@ -998,10 +999,6 @@ Hold it for tools.</source>
     </message>
     <message id="office-search-slide">
         <source>Slide %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-search-text">
-        <source>Search the text</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-search-clear">
