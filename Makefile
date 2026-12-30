@@ -11,12 +11,12 @@ export LUPDATE LRELEASE
 
 export QT_QPA_PLATFORM ?= offscreen
 
-.PHONY: engines check fmt-check comments-check notices-check version-check changelog-check translations translations-check clippy test ci-scripts-check coverage mutants-diff mutants-paths fuzz realfiles realfiles-phone rpm check-rpm clean
+.PHONY: engines check fmt-check comments-check notices-check version-check changelog-check translations translations-check qml-check shell-check clippy rustdoc-check test ci-scripts-check coverage mutants-diff mutants-paths fuzz realfiles realfiles-phone rpm check-rpm clean
 
 engines:
 	./tools/engines.sh
 
-check: fmt-check comments-check notices-check version-check changelog-check translations-check clippy test
+check: fmt-check comments-check notices-check version-check changelog-check translations-check qml-check shell-check clippy rustdoc-check test
 
 fmt-check:
 	$(CARGO) fmt -- --check
@@ -41,8 +41,17 @@ translations:
 translations-check:
 	./tools/translations-check.sh
 
+qml-check:
+	git ls-files -z '*.qml' '*.js' | xargs -0 qmllint
+
+shell-check:
+	git ls-files -z '*.sh' | xargs -0 shellcheck
+
 clippy: engines
 	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
+
+rustdoc-check: engines
+	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --locked --workspace --no-deps
 
 test: engines
 	@if command -v cargo-nextest > /dev/null 2>&1; then \
