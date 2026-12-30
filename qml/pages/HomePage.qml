@@ -13,6 +13,7 @@ Page {
     property bool discarding
     readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
+    property var opening
     property var remorse
     property var sharing
     property date now: new Date()
@@ -37,11 +38,16 @@ Page {
         }
         if (document)
             closeDocument()
-        if (!waiting)
+        var next = waiting || opening
+        if (!next)
             return
-        var next = waiting
-        waiting = undefined
+        if (waiting)
+            waiting = undefined
+        else
+            opening = undefined
         next()
+        if (opening)
+            workLater.restart()
     }
 
     function look() {
@@ -90,7 +96,8 @@ Page {
     }
 
     function openOnceActive(path, fileName, operation) {
-        onceActive(function() { homePage.open(path, fileName, operation) })
+        opening = function() { homePage.open(path, fileName, operation) }
+        workLater.restart()
     }
 
     function choose(path, fileName) {
@@ -211,7 +218,12 @@ Page {
 
     allowedOrientations: Orientation.All
     onSettledChanged: if (settled) lay()
-    onReadingChanged: if (reading) waiting = undefined
+    onReadingChanged: {
+        if (reading) {
+            waiting = undefined
+            opening = undefined
+        }
+    }
     Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()
@@ -249,7 +261,7 @@ Page {
         }
     }
     PageBusyIndicator {
-        running: saveQueue.busy || !!homePage.waiting && !!homePage.document && homePage.document.drafting
+        running: saveQueue.busy || !!(homePage.waiting || homePage.opening) && !!homePage.document && homePage.document.drafting
     }
 
     Notice {

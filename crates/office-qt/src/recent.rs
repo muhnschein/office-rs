@@ -22,7 +22,7 @@ const ROLES: [&str; 11] = [
 
 const PICTURE_BYTES: i64 = 64 * 1024 * 1024;
 
-type Paint = Box<dyn FnOnce() -> Raster + Send>;
+pub type Paint = Box<dyn FnOnce() -> Raster + Send>;
 
 thread_local! {
     static PICTURES: RefCell<Requests<Paint>> = RefCell::default();
@@ -94,8 +94,8 @@ pub fn remember(path: String, spot: Spot, stamp: Option<Stamp>) {
     show_soon();
 }
 
-pub fn take_picture(path: String, paint: impl FnOnce() -> Raster + Send + 'static) {
-    PICTURES.with(|pictures| pictures.borrow_mut().ask(path, Box::new(paint)));
+pub fn take_picture(path: String, paint: Paint) {
+    PICTURES.with(|pictures| pictures.borrow_mut().ask(path, paint));
     start_picture();
 }
 

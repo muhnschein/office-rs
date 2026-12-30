@@ -3,19 +3,13 @@ use crate::disk::{name, print, OnDisk, SaveProblem};
 use crate::engine::Request;
 use crate::session::{format_of, resave, Edited, Failure, Session};
 use keep::{How, Kind};
-use office_core::drafts::Draft;
+use office_core::drafts::{Draft, Loss, Losses};
 use office_core::recent;
 use office_core::{Format, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use zip::ZipArchive;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Loss {
-    pub kind: &'static str,
-    pub count: usize,
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Accepted {
@@ -45,20 +39,24 @@ pub(crate) struct Saver {
     heap_used: fn() -> u64,
     draft: Option<Draft>,
     from_draft: bool,
-    missing: usize,
+    base: Option<Vec<u8>>,
+    lost_in_draft: Vec<Loss>,
 }
 
 impl Saver {
     pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
         let name = name(&request.path);
-        let kind = format_of(&name)?.kind();
+        let format = format_of(&name)?;
         let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
         if let Some(draft) = draft.as_ref().filter(|draft| is_saved(draft, request)) {
             draft.discard().map_err(|_| Failure::Draft)?;
         }
         let kept = draft.as_ref().filter(|draft| draft.exists()).map(Draft::read);
-        let kept = kept.transpose().map_err(|_| Failure::Draft)?;
-        let missing = kept.as_ref().map_or(0, |kept| kept.source.missing);
+        let mut kept = kept.transpose().map_err(|_| Failure::Draft)?;
+        let losses = kept
+            .as_mut()
+            .map(|kept| std::mem::take(&mut kept.losses))
+            .unwrap_or_default();
         let (disk, original, edited) = match kept {
             Some(kept) => (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited)),
             None => {
@@ -75,7 +73,7 @@ impl Saver {
         };
         let first = parts_of(&original);
         let room = Room {
-            kind,
+            kind: format.kind(),
             heap_bytes: request.limits.heap_bytes,
             first: edited
                 .as_ref()
@@ -89,12 +87,13 @@ impl Saver {
             disk,
             original,
             unedited: None,
-            already_lost: Vec::new(),
+            already_lost: losses.accepted,
             room,
             heap_used: request.heap_used,
             draft,
             from_draft: edited.is_some(),
-            missing,
+            base: edited.filter(|_| format == Format::Odt),
+            lost_in_draft: losses.lost,
         };
         Ok((session, saver))
     }
@@ -104,10 +103,13 @@ impl Saver {
     }
 
     pub fn write_draft(&self, edited: &Edited) -> bool {
-        let missing = edited.missing.unwrap_or(0).max(self.missing);
-        let source = self.disk.source(self.path.clone(), missing);
-        let write = |draft: &Draft| draft.write(&source, &self.original, &edited.bytes).is_ok();
-        self.draft.as_ref().is_some_and(write)
+        let source = self.disk.source(self.path.clone());
+        let losses = Losses {
+            lost: added(&self.lost_in_draft, edited.lost.as_deref().unwrap_or_default()),
+            accepted: self.already_lost.clone(),
+        };
+        let write = |draft: &Draft| draft.write(&source, &self.original, &edited.bytes, &losses);
+        self.draft.as_ref().is_some_and(|draft| write(draft).is_ok())
     }
 
     pub fn drop_draft(&self) -> bool {
@@ -118,8 +120,8 @@ impl Saver {
         self.disk.stamp()
     }
 
-    pub fn original(&self) -> &[u8] {
-        &self.original
+    pub fn base(&self) -> &[u8] {
+        self.base.as_ref().unwrap_or(&self.original)
     }
 
     pub fn can_write(&mut self, format: Format, grown: u64) -> bool {
@@ -136,8 +138,8 @@ impl Saver {
 
     pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
         self.disk.is_writable()?;
-        let (bytes, lost) = match edited.missing {
-            Some(missing) => (edited.bytes, parts_lost(missing.max(self.missing))),
+        let (bytes, lost) = match edited.lost {
+            Some(lost) => (edited.bytes, added(&self.lost_in_draft, &lost)),
             None => {
                 let kept = quietly(|| self.keep(edited.bytes, grown));
                 let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
@@ -219,11 +221,6 @@ fn is_saved(draft: &Draft, request: &Request) -> bool {
     })
 }
 
-fn parts_lost(count: usize) -> Vec<Loss> {
-    let lost = (count > 0).then_some(Loss { kind: "parts", count });
-    lost.into_iter().collect()
-}
-
 fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {
     let unsure = kept.how == How::EngineOnly || kept.lost.iter().any(|loss| loss.kind == Kind::Unknown);
     let certain = |loss: &&keep::Loss| match loss.kind {
@@ -232,18 +229,29 @@ fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {
         _ => compared,
     };
     let named = kept.lost.iter().filter(certain).map(|loss| Loss {
-        kind: kind_name(loss.kind),
+        kind: kind_name(loss.kind).into(),
         count: loss.count,
     });
     let rest = unsure.then_some(Loss {
-        kind: kind_name(Kind::Unknown),
+        kind: kind_name(Kind::Unknown).into(),
         count: 1,
     });
     named.chain(rest).collect()
 }
 
+fn added(before: &[Loss], since: &[Loss]) -> Vec<Loss> {
+    let mut all = before.to_vec();
+    for loss in since {
+        match all.iter_mut().find(|known| known.kind == loss.kind) {
+            Some(known) => known.count += loss.count,
+            None => all.push(loss.clone()),
+        }
+    }
+    all
+}
+
 fn beyond(known: &[Loss], lost: &[Loss]) -> Vec<Loss> {
-    let count_known = |kind| {
+    let count_known = |kind: &str| {
         let counts = known
             .iter()
             .filter(|loss| loss.kind == kind)
@@ -252,8 +260,8 @@ fn beyond(known: &[Loss], lost: &[Loss]) -> Vec<Loss> {
     };
     lost.iter()
         .map(|loss| Loss {
-            kind: loss.kind,
-            count: loss.count.saturating_sub(count_known(loss.kind)),
+            kind: loss.kind.clone(),
+            count: loss.count.saturating_sub(count_known(&loss.kind)),
         })
         .filter(|loss| loss.count > 0)
         .collect()
@@ -332,7 +340,7 @@ mod tests {
     use zip::ZipWriter;
 
     fn some(list: &[(&'static str, usize)]) -> Vec<Loss> {
-        list.iter().map(|&(kind, count)| Loss { kind, count }).collect()
+        list.iter().map(|&(kind, count)| Loss::new(kind, count)).collect()
     }
 
     #[test]
@@ -368,6 +376,14 @@ mod tests {
     }
 
     #[test]
+    fn what_was_lost_twice_is_added_up() {
+        let before = some(&[("parts", 2), ("notes", 1)]);
+        let since = some(&[("signatures", 1), ("parts", 3)]);
+        let all = some(&[("parts", 5), ("notes", 1), ("signatures", 1)]);
+        assert_eq!(added(&before, &since), all);
+    }
+
+    #[test]
     fn a_yes_covers_what_was_asked_about_and_no_more() {
         let known = some(&[("notes", 2), ("links", 1), ("notes", 3)]);
         assert_eq!(beyond(&known, &some(&[("links", 1), ("notes", 3)])), []);
@@ -390,7 +406,9 @@ mod tests {
         assert!(once != settled);
 
         let draft = Drafts::load(Some(folder.path())).0.place("").unwrap();
-        draft.write(&Source::default(), &original, &settled).unwrap();
+        draft
+            .write(&Source::default(), &original, &settled, &Losses::default())
+            .unwrap();
         let request = Request {
             path,
             width: 400.0,

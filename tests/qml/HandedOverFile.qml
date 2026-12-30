@@ -62,7 +62,7 @@ Item {
         if (!body(fileName) || !current.shown)
             return false
         Find.same(rent() + " " + current.unsaved, "4000 true", "rent and unsaved after the other file was called off")
-        Find.same(window.pageStack.previousPage().waiting, undefined, "file still waiting after it was called off")
+        Find.same(window.pageStack.previousPage().opening, undefined, "file still waiting after it was called off")
         return true
     }
 

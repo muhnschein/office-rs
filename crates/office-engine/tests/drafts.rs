@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
-use office_core::drafts::{Draft, Drafts, Kept};
+use office_core::drafts::{Draft, Drafts, Kept, Losses};
 use office_core::Limits;
 use office_engine::{
     finish_owed_work, Accepted, Change, Drafting, Engine, Failure, Job, Locale, Loss, News, Request,
@@ -198,7 +198,7 @@ fn another_width_is_no_change_to_keep() {
     };
     place
         .draft
-        .write(&elsewhere.source, b"", &elsewhere.edited)
+        .write(&elsewhere.source, b"", &elsewhere.edited, &elsewhere.losses)
         .unwrap();
     assert!(desk.engine.send(Job::Width(300.0)));
     assert!(desk.keep_draft());
@@ -245,7 +245,7 @@ fn content_of(odt: Vec<u8>) -> String {
     let mut file = ZipArchive::new(Cursor::new(odt)).unwrap();
     let mut part = file.by_name("content.xml").unwrap();
     part.read_to_string(&mut content).unwrap();
-    content
+    content.split_off(content.find("<office:body>").unwrap())
 }
 
 #[test]
@@ -256,6 +256,36 @@ fn an_odt_saved_from_a_draft_has_the_same_content_as_one_saved_at_once() {
     let from_draft = content_of(saved_after("notes.odt", one_by_one.each_ref(), true));
     assert!(at_once.contains("Leeks, beans, peas ") && at_once.contains("text:name=\"Harvest\""));
     assert_eq!(from_draft, at_once);
+}
+
+fn without_the_first_lines(keep: bool) -> String {
+    let place = Place::new();
+    let mut desk = place.open("notes.odt");
+    let view = Arc::clone(&desk.shown);
+    let spot = |y| view.spot(0, 0.0, y).unwrap();
+    for step in [
+        TextStep::Word(spot(0.0)),
+        TextStep::Stretch(spot(60.0)),
+        TextStep::Cut(String::new()),
+    ] {
+        desk.step(Change::Text(step));
+    }
+    if keep {
+        assert!(desk.keep_draft());
+        desk = place.open("notes.odt");
+    }
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
+    content_of(place.bytes("notes.odt"))
+}
+
+#[test]
+fn an_odt_with_lines_deleted_in_its_draft_keeps_its_markup_in_place() {
+    let at_once = without_the_first_lines(false);
+    assert!(
+        !at_once.contains("Beekeeping") && at_once.contains("text:name=\"Harvest\""),
+        "{at_once}"
+    );
+    assert!(without_the_first_lines(true) == at_once);
 }
 
 #[test]
@@ -275,29 +305,47 @@ fn a_draft_asked_for_is_written_even_when_the_document_closes_at_once() {
     assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
 }
 
+fn lost_in(place: &Place) -> Vec<Loss> {
+    place.draft.read().unwrap().losses.lost
+}
+
+fn parts(count: usize) -> SaveProblem {
+    SaveProblem::Lossy(vec![Loss::new("parts", count)])
+}
+
 #[test]
 fn what_an_odt_lost_in_its_draft_is_still_asked_about() {
     let place = with_draft("changes.odt", paste("Leeks "));
-    assert_eq!(place.draft.read().unwrap().source.missing, 1);
+    assert_eq!(lost_in(&place), [Loss::new("parts", 1)]);
 
     let place = with_draft("notes.odt", paste("Leeks "));
     let mut kept = place.draft.read().unwrap();
-    assert_eq!(kept.source.missing, 0);
-    kept.source.missing = 2;
+    assert_eq!(kept.losses, Losses::default());
+    kept.losses.lost = vec![Loss::new("parts", 2)];
     place
         .draft
-        .write(&kept.source, &kept.original, &kept.edited)
+        .write(&kept.source, &kept.original, &kept.edited, &kept.losses)
         .unwrap();
     let mut desk = place.open("notes.odt");
     desk.step(paste("Beans "));
     assert!(desk.keep_draft());
-    assert_eq!(place.draft.read().unwrap().source.missing, 2);
-    let lost = SaveProblem::Lossy(vec![Loss {
-        kind: "parts",
-        count: 2,
-    }]);
-    assert_eq!(desk.save(Accepted::default()), Err(lost.clone()));
-    assert_eq!(desk.save(Accepted::default().and(lost)), Ok(()));
+    assert_eq!(lost_in(&place), [Loss::new("parts", 2)]);
+    assert_eq!(desk.save(Accepted::default()), Err(parts(2)));
+    assert_eq!(desk.save(Accepted::default().and(parts(2))), Ok(()));
+}
+
+#[test]
+fn a_yes_to_a_loss_lasts_over_a_later_draft() {
+    let place = Place::new();
+    let mut desk = place.open("changes.odt");
+    desk.step(paste("Leeks "));
+    assert_eq!(desk.save(Accepted::default()), Err(parts(1)));
+    assert_eq!(desk.save(Accepted::default().and(parts(1))), Ok(()));
+    desk.step(paste("Beans "));
+    assert!(desk.keep_draft());
+    let mut desk = place.open("changes.odt");
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
+    assert!(content_of(place.bytes("changes.odt")).contains("Beans"));
 }
 
 fn with_draft(name: &str, change: Change) -> Place {
@@ -397,7 +445,10 @@ fn a_draft_outlives_its_file() {
 fn a_draft_that_can_not_be_opened_says_so_and_stays() {
     let place = with_draft("letter.docx", paste("Leeks "));
     let kept = place.draft.read().unwrap();
-    place.draft.write(&kept.source, b"", b"no document").unwrap();
+    place
+        .draft
+        .write(&kept.source, b"", b"no document", &kept.losses)
+        .unwrap();
     let failure = |place: &Place| {
         let (_engine, news) = Desk::start(place.request("letter.docx"));
         match news.recv_timeout(HANG).unwrap() {

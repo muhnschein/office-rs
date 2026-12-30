@@ -48,14 +48,9 @@ Item {
                 picture.loaded = status === Image.Ready ? picture.source : ""
         }
     }
-    Rectangle {
+    Shade {
         anchors.fill: parent
         visible: picture.shaded && picture.shown
-        gradient: Gradient {
-            GradientStop { position: 0.48; color: Qt.rgba(0, 0, 0, 0) }
-            GradientStop { position: 0.78; color: Qt.rgba(0, 0, 0, 0.72) }
-            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.92) }
-        }
     }
     Sign {
         objectName: "smallSign"

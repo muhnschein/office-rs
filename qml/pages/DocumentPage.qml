@@ -8,6 +8,8 @@ Page {
     id: documentPage
 
     property alias path: file.path
+    property alias document: file
+    readonly property alias view: body.item
     property string fileName
     readonly property bool unsaved: file.unsaved
     readonly property bool drafting: file.drafting
@@ -20,6 +22,7 @@ Page {
     readonly property bool hidden: file.problem === "unreadable" || file.problem === "missing"
     readonly property string trouble: hidden && !App.reaches(path) ? "out-of-reach" : file.problem
     readonly property real leastTextWidth: 144
+    property bool undrafted
     property real textZoom: Theme.fontSizeSmall / 11
 
     function replaced() {
@@ -148,6 +151,14 @@ Page {
         file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
     }
 
+    function warn() {
+        if (!undrafted || !Qt.application.active || status !== PageStatus.Active)
+            return
+        undrafted = false
+        //% "Kirjo can't keep your changes for now. Save them before you close it."
+        Notices.show(qsTrId("office-document-undrafted"), Notice.Long)
+    }
+
     function recall() {
         var at = file.recall()
         if (at.page !== undefined)
@@ -165,6 +176,7 @@ Page {
     onStatusChanged: {
         if (status === PageStatus.Deactivating)
             leave()
+        warn()
     }
     onFailedChanged: {
         if (failed && (status === PageStatus.Deactivating || status === PageStatus.Inactive))
@@ -174,7 +186,9 @@ Page {
     Connections {
         target: Qt.application
         onActiveChanged: {
-            if (!Qt.application.active)
+            if (Qt.application.active)
+                documentPage.warn()
+            else
                 documentPage.leave()
         }
         onAboutToQuit: file.keepDraft()
@@ -190,8 +204,8 @@ Page {
             Notices.show(qsTrId("office-document-outdated"), Notice.Long)
         }
         onUndrafted: {
-            //% "Kirjo can't keep your changes for now. Save them before you close it."
-            Notices.show(qsTrId("office-document-undrafted"), Notice.Long)
+            documentPage.undrafted = true
+            documentPage.warn()
         }
     }
     Saving {

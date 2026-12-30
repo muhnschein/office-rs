@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::saving::Loss;
 use crate::session::Failure;
-use office_core::drafts::Source;
+use office_core::drafts::{Loss, Source};
 use office_core::recent::{self, Presence};
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata, OpenOptions, Permissions};
@@ -109,12 +108,11 @@ impl OnDisk {
         }
     }
 
-    pub fn source(&self, path: String, missing: usize) -> Source {
+    pub fn source(&self, path: String) -> Source {
         Source {
             path,
             stamp: self.stamp.listed,
             print: self.stamp.print,
-            missing,
         }
     }
 

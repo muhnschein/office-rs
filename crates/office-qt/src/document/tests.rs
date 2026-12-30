@@ -4,8 +4,10 @@ use office_core::drafts::Source;
 use office_core::Limits;
 use office_engine::{view_of, Failure};
 use qmetaobject::{QObjectBox, QObjectPinned};
+use std::ops::Deref;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 use tempfile::TempDir;
 
@@ -15,21 +17,46 @@ static DATA: LazyLock<TempDir> = LazyLock::new(|| {
     data
 });
 
-fn open_letter() -> QObjectBox<Document> {
-    LazyLock::force(&DATA);
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+struct Letter {
+    document: QObjectBox<Document>,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Deref for Letter {
+    type Target = QObjectBox<Document>;
+
+    fn deref(&self) -> &QObjectBox<Document> {
+        &self.document
+    }
+}
+
+fn open_letter() -> Letter {
+    let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    static LETTERS: AtomicUsize = AtomicUsize::new(0);
+    let number = LETTERS.fetch_add(1, Ordering::Relaxed);
+    let path = DATA.path().join(format!("letter {number}.docx"));
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/letter.docx");
+    std::fs::copy(sample, &path).unwrap();
     let document = QObjectBox::new(Document::default());
     document.pinned().get_or_create_cpp_object();
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/letter.docx");
     let view = view_of(
         "letter.docx",
-        &std::fs::read(path).unwrap(),
+        &std::fs::read(&path).unwrap(),
         Limits::for_meminfo(""),
     )
     .unwrap();
-    document.pinned().borrow_mut().setPath(path.into());
+    document
+        .pinned()
+        .borrow_mut()
+        .setPath(path.to_str().unwrap().into());
     document.pinned().borrow_mut().setLayoutWidth(400.0);
     document.pinned().borrow_mut().hear(News::Shown(Arc::new(view)));
-    document
+    Letter {
+        document,
+        _alone: alone,
+    }
 }
 
 #[test]
@@ -131,7 +158,9 @@ fn fail_with_draft(news: &[bool]) -> String {
     let letter = letter.pinned();
     letter.borrow().write(Input::Typed("a".to_owned()));
     let draft = letter.borrow().draft.clone().unwrap();
-    draft.write(&Source::default(), b"", b"").unwrap();
+    draft
+        .write(&Source::default(), b"", b"", &Default::default())
+        .unwrap();
     for kept in news {
         letter.borrow_mut().hear(News::Drafted {
             kept: *kept,
@@ -151,11 +180,52 @@ fn changes_count_as_kept_only_if_the_last_draft_was_written() {
 }
 
 #[test]
+fn a_draft_that_is_gone_is_forgotten_once_the_letter_is_open_or_failed() {
+    let show = |letter: QObjectPinned<Document>| {
+        let view = desk::view(letter.borrow().number).unwrap();
+        letter.borrow_mut().status = OPENING.into();
+        letter.borrow_mut().hear(News::Shown(view));
+    };
+    let fail = |letter: QObjectPinned<Document>| letter.borrow_mut().fail(OUT_OF_MEMORY);
+    let ends: [fn(QObjectPinned<Document>); 2] = [show, fail];
+    for end in ends {
+        let letter = open_letter();
+        let path = letter.pinned().borrow().path.to_string();
+        let draft = letter.pinned().borrow().draft.clone().unwrap();
+        draft
+            .write(&Source::default(), b"", b"", &Default::default())
+            .unwrap();
+        letter.pinned().borrow().note_draft();
+        draft.discard().unwrap();
+        assert_eq!(recent::draft_place(&path), Some(draft.clone()));
+        end(letter.pinned());
+        assert!(recent::draft_place(&path) != Some(draft));
+    }
+}
+
+#[test]
+fn no_picture_is_taken_of_changes_that_were_not_kept() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    letter.borrow().write(Input::Typed("a".to_owned()));
+    letter.borrow_mut().keepDraft();
+    letter.borrow_mut().picture(0, 0.0, 0.0, 400.0);
+    assert!(letter.borrow().held_picture.is_some());
+    letter.borrow_mut().hear(News::Drafted {
+        kept: false,
+        asked: true,
+    });
+    assert!(letter.borrow().held_picture.is_none() && letter.borrow().told_undrafted);
+}
+
+#[test]
 fn a_letter_still_opening_has_nothing_to_keep() {
     let letter = open_letter();
     let letter = letter.pinned();
     let draft = letter.borrow().draft.clone().unwrap();
-    draft.write(&Source::default(), b"", b"").unwrap();
+    draft
+        .write(&Source::default(), b"", b"", &Default::default())
+        .unwrap();
     letter.borrow_mut().status = OPENING.into();
     letter.borrow_mut().keepDraft();
     assert!(!letter.borrow().drafting);

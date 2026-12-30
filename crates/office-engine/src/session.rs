@@ -4,6 +4,7 @@ use crate::disk::SaveProblem;
 use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
+use crate::printed::PrintedPages;
 use crate::region::{offered, typed_into, Locale};
 use crate::saving::{quietly, Accepted, Saver};
 use crate::sheet::BookView;
@@ -12,6 +13,7 @@ use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
 use gridcraft_engine::core::CellRef;
 use gridcraft_engine::model::Workbook;
+use office_core::drafts::Loss;
 use office_core::kind::is_not_yet_readable;
 use office_core::recent::Stamp;
 use office_core::{DocumentKind, Format, Limits};
@@ -132,7 +134,7 @@ impl Refusal {
 
 pub(crate) struct Edited {
     pub bytes: Vec<u8>,
-    pub missing: Option<usize>,
+    pub lost: Option<Vec<Loss>>,
 }
 
 fn tight(mut bytes: Vec<u8>) -> Vec<u8> {
@@ -196,8 +198,8 @@ impl Open {
             Open::Text(session) if format == Format::Odt => {
                 let written = opendocument::save(&session.doc, original).ok_or(Failure::Refused)?;
                 return Ok(Edited {
+                    lost: Some(written.losses()),
                     bytes: tight(written.bytes),
-                    missing: Some(written.missing),
                 });
             }
             Open::Text(session) => wordcraft_engine::io::save_bytes("document.docx", &session.doc).ok(),
@@ -209,7 +211,7 @@ impl Open {
         };
         Ok(Edited {
             bytes: tight(bytes.ok_or(Failure::Refused)?),
-            missing: None,
+            lost: None,
         })
     }
 
@@ -372,6 +374,7 @@ pub(crate) struct Session {
     revision: u64,
     last_step: u64,
     stamp: Option<Stamp>,
+    printed: Option<(u64, Arc<PrintedPages>)>,
 }
 
 pub(crate) enum Mark {
@@ -449,6 +452,7 @@ impl Session {
             revision: 0,
             last_step: 0,
             stamp: None,
+            printed: None,
         })
     }
 
@@ -506,11 +510,28 @@ impl Session {
             can_undo,
             can_redo,
             unsaved: !self.saved.is_of(&self.open),
+            counted: self.counted().is_some(),
             stamp: self.stamp,
             note: self.note,
             laid_out_for: self.open.laid_out_for(),
             content,
             passage,
+        })
+    }
+
+    fn counted(&self) -> Option<Arc<PrintedPages>> {
+        let (edits, pages) = self.printed.as_ref()?;
+        matches!(&self.open, Open::Text(session) if session.rev() == *edits).then(|| Arc::clone(pages))
+    }
+
+    pub fn printed_pages(&mut self) -> Option<Arc<PrintedPages>> {
+        let Open::Text(session) = &self.open else {
+            return None;
+        };
+        self.counted().or_else(|| {
+            let pages = Arc::new(quietly(|| PrintedPages::of(&session.doc)).unwrap_or_default());
+            self.printed = Some((session.rev(), Arc::clone(&pages)));
+            Some(pages)
         })
     }
 
@@ -556,7 +577,7 @@ impl Session {
         if !saver.can_write(self.format, grown) {
             return Err(SaveProblem::Memory);
         }
-        let edited = quietly(|| Some((self.written(saver.original()).ok()?, self.open.version().ok()?)));
+        let edited = quietly(|| Some((self.written(saver.base()).ok()?, self.open.version().ok()?)));
         let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
         saver.save(edited, grown, accepted)?;
         self.saved = version;
@@ -571,7 +592,7 @@ impl Session {
         let grown = self.open.weight().saturating_sub(self.first_weight);
         let edited = saver
             .can_write(self.format, grown)
-            .then(|| quietly(|| self.written(saver.original()).ok()).flatten());
+            .then(|| quietly(|| self.written(saver.base()).ok()).flatten());
         edited.flatten().is_some_and(|edited| saver.write_draft(&edited))
     }
 }
