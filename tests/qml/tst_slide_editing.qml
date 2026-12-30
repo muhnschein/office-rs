@@ -12,6 +12,7 @@ ApplicationWindow {
     property int revisionBefore
     property real viewBefore
     property Item viewerBefore
+    property bool backInFront
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property Item current: pageStack.currentPage
     property Item page
@@ -57,6 +58,9 @@ ApplicationWindow {
         { until: typing, check: titleIsTyped },
         { until: typing, check: bodyIsTapped },
         { until: gapOpen, check: keyboardSwipedAway },
+        { until: typing, check: tapBesideTheCaret },
+        { until: typing, check: toolsByTheCaretHandle },
+        { until: gapOpen, check: openMore },
         { until: moreShown, check: moreWithText },
         { until: placesShown, check: pickLastPlace },
         { until: gapAgain, check: slideMoved },
@@ -388,12 +392,14 @@ ApplicationWindow {
         Find.same(Find.named(current, "clear").visible, false, "text tools on the page with more beside the text")
         Find.same(Find.named(Find.named(current, "move"), "value").text, "2 of 5", "place of the slide")
         viewerBefore = row(1)
+        page.statusChanged.connect(focusNotTaken)
         send(function() { Find.named(current, "new").clicked(null) })
     }
 
     function newSlideAsksForItsTitle() {
         Find.same(body.count, 6, "slides after a new one")
         Find.same(body.held, 2, "place of the new slide")
+        Find.same(backInFront, true, "page back in front before typing")
         Find.same(row(1) === viewerBefore, true, "slide kept on the screen when another is added")
         Find.same(motion.open, false, "gap on a new slide")
         var y = named("keys").mapToItem(flick, 0, 0).y
@@ -418,6 +424,27 @@ ApplicationWindow {
     function keyboardSwipedAway() {
         gapUnder(2, "after the keyboard was swiped away")
         Find.same(named("caret").visible, true, "caret while the tools are open")
+        named("caretHandle").wanted = false
+        Find.same(named("caretHandle").visible, true, "caret handle while the tools are open")
+        clickCaretHandle(named("caretHandle").width / 2, Theme.paddingLarge)
+    }
+
+    function clickCaretHandle(px, py) {
+        named("caretHandle").click(px, py)
+    }
+
+    function tapBesideTheCaret() {
+        Find.same(motion.open, false, "tools shut by a tap on the caret handle")
+        send(function() { clickCaretHandle(named("caretHandle").width - 1, 1) })
+        Find.same(file.moving, true, "tap beside the caret handle goes to the text")
+    }
+
+    function toolsByTheCaretHandle() {
+        clickCaretHandle(named("caretHandle").width / 2, Theme.paddingLarge)
+        Find.same(body.writing, false, "typing after a tap on the caret handle")
+    }
+
+    function openMore() {
         press("more")
     }
 
@@ -523,6 +550,14 @@ ApplicationWindow {
         page.width = 960
         page.height = 540
         viewBefore = flick.contentY
+    }
+
+    function focusNotTaken() {
+        if (page.status !== PageStatus.Active)
+            return
+        page.statusChanged.disconnect(focusNotTaken)
+        backInFront = true
+        Find.same(body.writing, false, "typing while Silica still hands out the focus")
     }
 
     function opening() {
