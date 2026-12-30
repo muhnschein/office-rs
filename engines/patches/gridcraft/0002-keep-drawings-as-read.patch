@@ -1,0 +1,209 @@
+diff --git a/crates/model/src/features.rs b/crates/model/src/features.rs
+index cd608a9..7cc2fff 100644
+--- a/crates/model/src/features.rs
++++ b/crates/model/src/features.rs
+@@ -968,6 +968,35 @@ pub struct Image {
+     pub alt: String,
+ }
+ 
++/// A picture, shape or group of a drawing part as the file has it, for a painter that draws more
++/// than the model holds. Never saved.
++#[derive(Clone, Debug)]
++pub struct DrawnObject {
++    /// The id of the picture or shape read from it. A group has none of its own: this is the id
++    /// the next object got.
++    pub id: u32,
++    pub group: bool,
++    pub anchor: Anchor,
++    /// The object's element, with the prefixes of `craft_xlsx::ns`.
++    pub xml: std::sync::Arc<str>,
++    /// The parts it uses: relationship id, part name and bytes.
++    pub parts: Vec<(String, String, std::sync::Arc<Vec<u8>>)>,
++}
++
++/// The drawn objects of a sheet in file order, with the workbook's theme part. Ignored when
++/// sheets are compared, as what is saved is the model.
++#[derive(Clone, Debug, Default)]
++pub struct DrawnObjects {
++    pub objects: Vec<DrawnObject>,
++    pub theme: std::sync::Arc<Vec<u8>>,
++}
++
++impl PartialEq for DrawnObjects {
++    fn eq(&self, _: &Self) -> bool {
++        true
++    }
++}
++
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ pub enum ShapeKind {
+     #[default]
+diff --git a/crates/model/src/sheet.rs b/crates/model/src/sheet.rs
+index 57d7ad6..b54f9c6 100644
+--- a/crates/model/src/sheet.rs
++++ b/crates/model/src/sheet.rs
+@@ -202,6 +202,9 @@ pub struct Sheet {
+     pub charts: Vec<Chart>,
+     pub images: Vec<Image>,
+     pub shapes: Vec<Shape>,
++    /// The drawing part's pictures, shapes and groups as read.
++    #[serde(skip)]
++    pub drawn: crate::DrawnObjects,
+     pub sparklines: Vec<Sparkline>,
+     /// On-sheet slicer widgets (filter a table column by clicking value tiles).
+     #[serde(default)]
+@@ -286,6 +289,7 @@ impl Sheet {
+             charts: vec![],
+             images: vec![],
+             shapes: vec![],
++            drawn: Default::default(),
+             sparklines: vec![],
+             slicers: vec![],
+             controls: vec![],
+@@ -427,6 +431,7 @@ impl Sheet {
+             .chain(self.shapes.iter().map(|o| &o.anchor))
+             .chain(self.slicers.iter().map(|o| &o.anchor))
+             .chain(self.controls.iter().map(|o| &o.anchor))
++            .chain(self.drawn.objects.iter().map(|o| &o.anchor))
+     }
+ 
+     pub fn object_anchors_mut(&mut self) -> impl Iterator<Item = &mut Anchor> {
+@@ -437,6 +442,7 @@ impl Sheet {
+             .chain(self.shapes.iter_mut().map(|o| &mut o.anchor))
+             .chain(self.slicers.iter_mut().map(|o| &mut o.anchor))
+             .chain(self.controls.iter_mut().map(|o| &mut o.anchor))
++            .chain(self.drawn.objects.iter_mut().map(|o| &mut o.anchor))
+     }
+     /// Displayed value of a cell: its own value, or a spilled value.
+     pub fn value(&self, c: CellRef) -> Value {
+diff --git a/crates/xlsx/src/drawing.rs b/crates/xlsx/src/drawing.rs
+index d43157a..452f2f2 100644
+--- a/crates/xlsx/src/drawing.rs
++++ b/crates/xlsx/src/drawing.rs
+@@ -6,13 +6,16 @@
+ //! text. Both carry the source in `descr="gridcraft:latex:…"`, which wins on reading; without it,
+ //! Office Math in the subset `omml` reads is converted back to LaTeX.
+ 
++use std::collections::HashMap;
+ use std::fmt::Write as _;
++use std::sync::Arc;
+ 
+ use craft_xlsx::{Anchor as CraftAnchor, Drawing as CraftDrawing, Item as CraftItem, Marker as CraftMarker, Placement as CraftPlacement};
+ use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS};
+-use gridcraft_model::{Anchor, AnchorMode, Color, Image, Shape, ShapeFormat, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Theme};
++use gridcraft_model::{Anchor, AnchorMode, Color, DrawnObject, Image, Shape, ShapeFormat, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Theme};
+ 
+ use crate::IoError;
++use crate::package::Rel;
+ use crate::read::Ctx;
+ use crate::tables::EMU_PER_PX;
+ use crate::xml::{El, esc, esc_attr};
+@@ -163,6 +166,8 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
+     };
+     let dr = CraftDrawing::read(&root);
+     let rels = cx.pkg.rels(part)?;
++    let mut parts = Parts::new();
++    sheet.drawn.theme = cx.theme_part.clone();
+     let mut anchors: Vec<&CraftAnchor> = Vec::new();
+     let mut alt_anchors: Vec<CraftAnchor> = Vec::new();
+     for item in &dr.items {
+@@ -205,7 +210,10 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
+                     };
+                     let alt = obj.path(&["nvPicPr", "cNvPr"]).and_then(|c| c.attr("descr")).unwrap_or("").to_string();
+                     let id = cx.next_object_id();
+-                    sheet.images.push(Image { id, anchor, data: data.into(), mime: mime_for(&target).to_string(), alt });
++                    let data: Arc<Vec<u8>> = data.into();
++                    parts.insert(target.clone(), data.clone());
++                    sheet.images.push(Image { id, anchor, data, mime: mime_for(&target).to_string(), alt });
++                    sheet.drawn.objects.extend(drawn_object(cx, craft_a, anchor, id, &rels, &mut parts));
+                 }
+                 "graphicFrame" => {
+                     let Some(gd) = obj.path(&["graphic", "graphicData"]) else { continue };
+@@ -254,9 +262,14 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
+                     if let Some(s) = read_shape(obj, anchor, cx.shape_outline_theme.as_ref()) {
+                         let id = cx.next_object_id();
+                         sheet.shapes.push(Shape { id, ..s });
++                        sheet.drawn.objects.extend(drawn_object(cx, craft_a, anchor, id, &rels, &mut parts));
+                     }
+                 }
+-                "grpSp" => cx.warn(format!("grouped shapes are not supported and were skipped ({part}, object {n})")),
++                "grpSp" => {
++                    let next = cx.next_id;
++                    sheet.drawn.objects.extend(drawn_object(cx, craft_a, anchor, next, &rels, &mut parts));
++                    cx.warn(format!("grouped shapes are not supported and were skipped ({part}, object {n})"));
++                }
+                 _ => {}
+             }
+         }
+@@ -264,6 +277,30 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
+     Ok(())
+ }
+ 
++pub(crate) const MAX_THEME: u64 = 4 << 20;
++/// The largest part read only to be drawn.
++const MAX_DRAWN_PART: u64 = 64 << 20;
++
++/// The parts drawn objects use, by name, so that objects share them.
++type Parts = HashMap<String, Arc<Vec<u8>>>;
++
++/// The object of `a` as the file has it. `None` for alternative content, which has several.
++fn drawn_object(cx: &mut Ctx<'_>, a: &CraftAnchor, anchor: Anchor, id: u32, rels: &[Rel], parts: &mut Parts) -> Option<DrawnObject> {
++    if a.object.name == "mc:AlternateContent" {
++        return None;
++    }
++    let mut used = Vec::new();
++    for rid in craft_drawingml::xmlx::rel_refs(&a.object) {
++        let Some(rel) = rels.iter().find(|r| r.id == rid && !r.external) else { continue };
++        if !parts.contains_key(&rel.target) {
++            let read = cx.pkg.read_optional_limited(&rel.target, MAX_DRAWN_PART).ok().flatten();
++            parts.insert(rel.target.clone(), read.unwrap_or_default().into());
++        }
++        used.extend(parts.get(&rel.target).map(|bytes| (rid, rel.target.clone(), bytes.clone())));
++    }
++    Some(DrawnObject { id, group: a.object.name == "xdr:grpSp", anchor, xml: a.object.to_xml().into(), parts: used })
++}
++
+ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<Shape> {
+     let sp = obj.child("spPr")?;
+     if let Some(shape) = ink::read(obj, anchor) {
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index 71388b2..728e264 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -31,6 +31,8 @@ pub struct Ctx<'a> {
+     pub dxfs: Vec<Style>,
+     pub palette: Vec<u32>,
+     pub(crate) shape_outline_theme: Option<crate::drawing::OutlineTheme>,
++    /// The theme part, for [`gridcraft_model::DrawnObjects`].
++    pub(crate) theme_part: Arc<Vec<u8>>,
+     pub date_system: DateSystem,
+     pub styles: StyleTable,
+     /// Threaded-comment person id → display name.
+@@ -313,6 +315,7 @@ fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) ->
+     {
+         wb.theme = crate::theme::read_theme(&x);
+         cx.shape_outline_theme = crate::theme::read_outline_theme(&x, &wb.theme);
++        cx.theme_part = cx.pkg.read_optional_limited(&r.target, crate::drawing::MAX_THEME).ok().flatten().unwrap_or_default().into();
+     }
+     // Cell checkboxes live in the feature property bags, which styles refer to.
+     let mut checkboxes = Vec::new();
+@@ -443,6 +446,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+         dxfs: vec![],
+         palette: crate::tables::INDEXED.to_vec(),
+         shape_outline_theme: None,
++        theme_part: Default::default(),
+         date_system: DateSystem::D1900,
+         styles: StyleTable::default(),
+         persons: Default::default(),
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 0fb447b..c6ca720 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -1426,6 +1426,7 @@ mod tests {
+             dxfs: vec![],
+             palette: vec![],
+             shape_outline_theme: None,
++            theme_part: Default::default(),
+             date_system: DateSystem::D1900,
+             styles: Default::default(),
+             persons: Default::default(),

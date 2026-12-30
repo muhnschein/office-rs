@@ -25,12 +25,12 @@ QtObject {
             root.same(lastStep >= step, true, "view with step " + step)
             if (step === 3) {
                 root.same(root.told.join(", "), "1 done, 2 refused, 3 done", "answers")
-                root.same(place(0, 0, 0, 150, 45).text, "820.00 €", "rent after the undo")
+                root.same(place(0, 0, 0, 150, 45).text, "820,00 €", "rent after the undo")
                 root.same(canUndo + " " + canRedo, "false true", "history after the undo")
                 root.same(working, false, "work under way after the last answer")
                 redo()
             } else if (step === 4) {
-                root.same(place(0, 0, 0, 150, 45).text, "1,000.00 €", "rent after the redo")
+                root.same(place(0, 0, 0, 150, 45).text, "1\u00a0000,00 €", "rent after the redo")
                 root.reachedEnd = true
             }
         }

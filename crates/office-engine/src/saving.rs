@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::{name, OnDisk, SaveProblem};
 use crate::engine::Request;
-use crate::session::{resave, Failure, Session};
+use crate::session::{format_of, resave, Edited, Failure, Session};
 use keep::{How, Kind};
 use office_core::recent;
-use office_core::{DocumentKind, Parts, Room, LEAST_FOR_COMPARING};
-use std::cell::RefCell;
+use office_core::{Format, Parts, Room, LEAST_FOR_COMPARING};
+use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use zip::ZipArchive;
@@ -16,16 +16,19 @@ pub struct Loss {
     pub count: usize,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Accepted {
     pub changes: bool,
-    pub losses: bool,
+    pub losses: Vec<Loss>,
 }
 
 impl Accepted {
     pub fn and(mut self, problem: SaveProblem) -> Accepted {
-        self.changes |= problem == SaveProblem::Changed;
-        self.losses |= problem == SaveProblem::Lossy;
+        match problem {
+            SaveProblem::Changed => self.changes = true,
+            SaveProblem::Lossy(lost) => self.losses.extend(lost),
+            _ => {}
+        }
         self
     }
 }
@@ -35,7 +38,7 @@ pub(crate) struct Saver {
     disk: OnDisk,
     original: Vec<u8>,
     unedited: Option<Vec<u8>>,
-    losses_accepted: bool,
+    already_lost: Vec<Loss>,
     room: Room,
     heap_used: fn() -> u64,
 }
@@ -43,23 +46,24 @@ pub(crate) struct Saver {
 impl Saver {
     pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
         let name = name(&request.path);
-        let kind = DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
+        let kind = format_of(&name)?.kind();
         let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
         let original = keep::transitional(&bytes).unwrap_or(bytes);
-        let before = (request.heap_used)();
-        let session = Session::from_bytes(&name, &original, request.limits)?.with_stamp(disk.stamp());
+        let before = (request.heap_taken_here)();
+        let session =
+            Session::from_bytes(&name, &original, request.limits, &request.locale)?.with_stamp(disk.stamp());
         let room = Room {
             kind,
             heap_bytes: request.limits.heap_bytes,
             first: parts_of(&original),
-            kept: (request.heap_used)().saturating_sub(before),
+            kept: u64::try_from((request.heap_taken_here)() - before).unwrap_or(0),
         };
         let saver = Saver {
             name,
             disk,
             original,
             unedited: None,
-            losses_accepted: false,
+            already_lost: Vec::new(),
             room,
             heap_used: request.heap_used,
         };
@@ -70,35 +74,47 @@ impl Saver {
         self.disk.stamp()
     }
 
-    pub fn can_write(&mut self, grown: u64) -> bool {
-        let fits = |saver: &Saver| saver.room.can_write(grown, (saver.heap_used)());
+    pub fn original(&self) -> &[u8] {
+        &self.original
+    }
+
+    pub fn can_write(&mut self, format: Format, grown: u64) -> bool {
+        let fits = |saver: &Saver| {
+            let used = (saver.heap_used)();
+            let opens = format != Format::Odt || saver.room.can_open_again(saver.room.first, grown, used);
+            opens && saver.room.can_write(grown, used)
+        };
         fits(self) || {
             self.unedited = None;
             fits(self)
         }
     }
 
-    pub fn save(
-        &mut self,
-        edited: Vec<u8>,
-        grown: u64,
-        accepted: Accepted,
-    ) -> Result<Vec<Loss>, SaveProblem> {
-        let kept = quietly(|| self.keep(edited, grown)).ok_or(SaveProblem::Refused)?;
-        let lossy = may_lose_more_than_told(&kept);
-        if lossy && !accepted.losses && !self.losses_accepted {
-            return Err(SaveProblem::Lossy);
-        }
-        self.disk.write(&kept.bytes, accepted.changes)?;
-        self.losses_accepted |= lossy;
-        let loss = |loss: &keep::Loss| Loss {
-            kind: kind_name(loss.kind),
-            count: loss.count,
+    pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
+        self.disk.is_writable()?;
+        let (bytes, lost) = match edited.missing {
+            Some(missing) => (edited.bytes, parts_lost(missing)),
+            None => {
+                let kept = quietly(|| self.keep(edited.bytes, grown));
+                let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
+                let lost = losses(&kept, compared);
+                (kept.bytes, lost)
+            }
         };
-        Ok(kept.lost.iter().map(loss).collect())
+        let asked = beyond(&self.already_lost, &lost);
+        if !beyond(&accepted.losses, &asked).is_empty() {
+            return Err(SaveProblem::Lossy(asked));
+        }
+        let written = self.disk.write(&bytes, accepted.changes);
+        match written {
+            Ok(()) => self.already_lost = lost,
+            Err(SaveProblem::Changed) => self.already_lost.clear(),
+            Err(_) => {}
+        }
+        written
     }
 
-    fn keep(&mut self, edited: Vec<u8>, grown: u64) -> keep::Saved {
+    fn keep(&mut self, edited: Vec<u8>, grown: u64) -> (keep::Saved, bool) {
         let again = |bytes: &[u8]| {
             let fits = self
                 .room
@@ -109,12 +125,14 @@ impl Saver {
         let room = self.room_beside(&edited, grown);
         let spare = room.filter(|room| room / 2 >= copy);
         let unedited = RefCell::new(self.unedited.take());
+        let compared = Cell::new(false);
         let reopen = |bytes: &[u8]| {
             room?;
             if bytes != self.original {
                 return again(bytes);
             }
             let made = unedited.take().or_else(|| again(bytes));
+            compared.set(made.is_some());
             if spare.is_some() {
                 unedited.replace(made.clone());
             }
@@ -127,7 +145,7 @@ impl Saver {
         let trees = usize::try_from(trees).unwrap_or(usize::MAX);
         let kept = keep::save(&self.original, edited, trees, &reopen);
         self.unedited = unedited.into_inner();
-        kept
+        (kept, compared.get())
     }
 
     fn room_beside(&self, edited: &[u8], grown: u64) -> Option<u64> {
@@ -139,8 +157,44 @@ impl Saver {
     }
 }
 
-fn may_lose_more_than_told(kept: &keep::Saved) -> bool {
-    kept.how == How::EngineOnly || kept.lost.iter().any(|loss| loss.kind == Kind::Unknown)
+fn parts_lost(count: usize) -> Vec<Loss> {
+    let lost = (count > 0).then_some(Loss { kind: "parts", count });
+    lost.into_iter().collect()
+}
+
+fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {
+    let unsure = kept.how == How::EngineOnly || kept.lost.iter().any(|loss| loss.kind == Kind::Unknown);
+    let certain = |loss: &&keep::Loss| match loss.kind {
+        Kind::Unknown => false,
+        Kind::Signatures | Kind::Macros => true,
+        _ => compared,
+    };
+    let named = kept.lost.iter().filter(certain).map(|loss| Loss {
+        kind: kind_name(loss.kind),
+        count: loss.count,
+    });
+    let rest = unsure.then_some(Loss {
+        kind: kind_name(Kind::Unknown),
+        count: 1,
+    });
+    named.chain(rest).collect()
+}
+
+fn beyond(known: &[Loss], lost: &[Loss]) -> Vec<Loss> {
+    let count_known = |kind| {
+        let counts = known
+            .iter()
+            .filter(|loss| loss.kind == kind)
+            .map(|loss| loss.count);
+        counts.max().unwrap_or(0)
+    };
+    lost.iter()
+        .map(|loss| Loss {
+            kind: loss.kind,
+            count: loss.count.saturating_sub(count_known(loss.kind)),
+        })
+        .filter(|loss| loss.count > 0)
+        .collect()
 }
 
 fn parts_of(bytes: &[u8]) -> Parts {
@@ -205,27 +259,49 @@ fn kind_name(kind: Kind) -> &'static str {
 mod tests {
     use super::*;
 
+    fn some(list: &[(&'static str, usize)]) -> Vec<Loss> {
+        list.iter().map(|&(kind, count)| Loss { kind, count }).collect()
+    }
+
     #[test]
-    fn known_losses_are_told_and_others_are_asked_about() {
-        let kept = |how, kinds: &[Kind]| keep::Saved {
-            bytes: Vec::new(),
-            how,
-            lost: kinds
-                .iter()
-                .map(|kind| keep::Loss {
-                    kind: *kind,
-                    count: 1,
-                })
-                .collect(),
+    fn only_what_is_certain_is_named_and_the_rest_once() {
+        let named = |how, compared, kinds: &[Kind]| {
+            let lost = kinds.iter().map(|&kind| keep::Loss { kind, count: 2 }).collect();
+            let kept = keep::Saved {
+                bytes: Vec::new(),
+                how,
+                lost,
+            };
+            losses(&kept, compared)
         };
-        for (how, kinds, asked) in [
-            (How::Untouched, &[][..], false),
-            (How::Woven, &[Kind::Signatures], false),
-            (How::PartsReplaced, &[Kind::Notes, Kind::Formatting], false),
-            (How::PartsReplaced, &[Kind::Notes, Kind::Unknown], true),
-            (How::EngineOnly, &[], true),
-        ] {
-            assert_eq!(may_lose_more_than_told(&kept(how, kinds)), asked, "{how:?}");
-        }
+        let notes = [Kind::Notes, Kind::Unknown];
+        assert_eq!(named(How::Untouched, true, &[]), []);
+        assert_eq!(
+            named(How::PartsReplaced, true, &notes),
+            some(&[("notes", 2), ("unknown", 1)])
+        );
+        assert_eq!(named(How::EngineOnly, true, &notes[1..]), some(&[("unknown", 1)]));
+        assert_eq!(
+            named(How::EngineOnly, true, &notes[..1]),
+            some(&[("notes", 2), ("unknown", 1)])
+        );
+        assert_eq!(
+            named(
+                How::EngineOnly,
+                false,
+                &[Kind::Text, Kind::Macros, Kind::Signatures, Kind::Formatting]
+            ),
+            some(&[("macros", 2), ("signatures", 2), ("unknown", 1)])
+        );
+    }
+
+    #[test]
+    fn a_yes_covers_what_was_asked_about_and_no_more() {
+        let known = some(&[("notes", 2), ("links", 1), ("notes", 3)]);
+        assert_eq!(beyond(&known, &some(&[("links", 1), ("notes", 3)])), []);
+        assert_eq!(
+            beyond(&known, &some(&[("notes", 5), ("links", 1), ("charts", 1)])),
+            some(&[("notes", 2), ("charts", 1)])
+        );
     }
 }

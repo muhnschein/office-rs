@@ -1,0 +1,375 @@
+diff --git a/crates/layout/src/boxes.rs b/crates/layout/src/boxes.rs
+index 933c528..92b26bd 100644
+--- a/crates/layout/src/boxes.rs
++++ b/crates/layout/src/boxes.rs
+@@ -266,6 +266,8 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
+         BoxContext::Other => (false, None, None),
+         BoxContext::Cell { text, left, right, clamp } => (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right))),
+     };
++    let ground = table.and_then(|t| t.ground).or(ctx.ground.filter(|_| in_cell));
++    let outer_ground = std::mem::replace(&mut ctx.ground, ground);
+     // Word 16.113.3: the override applies in modes 11/12/14, but not mode 15.
+     let allow_same_style_space =
+         in_cell && ctx.doc.settings.allow_space_of_same_style_in_table && matches!(ctx.doc.settings.effective_compat_mode(), 11 | 12 | 14);
+@@ -545,6 +547,7 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
+     y = y.max(legacy_header_reach(y, &legacy_reach));
+     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(float_objects_bottom, f32::max);
+     ctx.hide_deleted = outer_hide;
++    ctx.ground = outer_ground;
+     ctx.joined = outer_joined;
+     BoxLayout { items, height: y.max(0.0), reach_above, floats_bottom, last_top: last_top.max(0.0), mark_top, table_areas, page_table_wraps }
+ }
+diff --git a/crates/layout/src/cache.rs b/crates/layout/src/cache.rs
+index fde264b..39d5ffc 100644
+--- a/crates/layout/src/cache.rs
++++ b/crates/layout/src/cache.rs
+@@ -25,6 +25,8 @@ pub(crate) struct Key {
+     pub(crate) fit: bool,
+     /// The web view's indents and tab stops, fitted to the column ([`para::ParaEnv::narrow`]).
+     pub(crate) narrow: bool,
++    /// [`ParaLayout::ground`].
++    pub(crate) ground: Option<wordcraft_doc::props::Rgb>,
+     /// Heights of the paragraph's inline boxes that resize to fit their text.
+     pub(crate) fitted: u64,
+     pub(crate) hide_deleted: HideDeleted,
+diff --git a/crates/layout/src/ctx.rs b/crates/layout/src/ctx.rs
+index 6843f59..a6a8c92 100644
+--- a/crates/layout/src/ctx.rs
++++ b/crates/layout/src/ctx.rs
+@@ -95,6 +95,8 @@ pub(crate) struct Ctx<'a> {
+     /// Items re-placed as repeated table header rows so far, in the whole layout (see
+     /// [`MAX_HEADER_ITEMS`]).
+     pub(crate) header_repeats: usize,
++    /// The shading of the innermost shaded cell being laid out ([`ParaLayout::ground`]).
++    pub(crate) ground: Option<wordcraft_doc::props::Rgb>,
+ }
+ 
+ /// A paragraph going on from the line of the one before, whose mark is hidden (#3986): a copy of
+@@ -359,7 +361,7 @@ impl Ctx<'_> {
+         }
+         self.cache.misses += 1;
+         let typing = key.typing;
+-        let pl = Arc::new(para::layout_para(
++        let mut pl = para::layout_para(
+             p,
+             &self.para_env(ParaEnvInput {
+                 width,
+@@ -372,7 +374,9 @@ impl Ctx<'_> {
+                 fitted: &fitted,
+                 joined: self.shares_line(p),
+             }),
+-        ));
++        );
++        pl.ground = self.ground;
++        let pl = Arc::new(pl);
+         self.cache.paras.insert(key, pl.clone());
+         pl
+     }
+@@ -552,6 +556,7 @@ impl Ctx<'_> {
+             grid: self.grid.key(),
+             fit: self.fit_inline_objects(),
+             narrow: self.opts.view == ViewMode::Web,
++            ground: self.ground,
+             fitted: if fitted.is_empty() { 0 } else { hash_of(&format!("{fitted:?}")) },
+             hide_deleted: self.hide_deleted,
+             section_end: p.section.is_some(),
+@@ -694,6 +699,7 @@ mod tests {
+             hf: Arc::new(HfLinks::new(doc.sections())),
+             alphas: Default::default(),
+             header_repeats: 0,
++            ground: None,
+         };
+ 
+         ctx.fitted_boxes(&p, 400.0);
+diff --git a/crates/layout/src/display/lines.rs b/crates/layout/src/display/lines.rs
+index 6d4b2dd..5758318 100644
+--- a/crates/layout/src/display/lines.rs
++++ b/crates/layout/src/display/lines.rs
+@@ -53,9 +53,14 @@ impl LineContext<'_, '_, '_> {
+     fn ink(&self, color: &TextColor, background: Option<Rgb>) -> Rgb {
+         match (color, self.auto) {
+             (TextColor::Auto, Some(rgb)) => rgb,
+-            _ => text_color(color, background),
++            _ => text_color(color, background.or(self.ground())),
+         }
+     }
++
++    /// What the text stands on below its own shading: its paragraph's, else its cell's.
++    fn ground(&self) -> Option<Rgb> {
++        self.pl.rp.shading.or(self.pl.ground)
++    }
+ }
+ 
+ pub(super) fn lines(input: LineRender<'_, '_, '_>, out: &mut Vec<Draw>) {
+@@ -222,7 +227,7 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+         // Moved text marked (none) is plain text, its colour setting aside (Word for Mac).
+         let plain_move = (moved_from && m.move_from_mark == DeleteMark::None) || (moved_to && m.move_to_mark == InsertMark::None);
+         let color = match (ins, del) {
+-            _ if plain_move => text_color(&rc.color, rc.shading.or(rc.highlight)),
++            _ if plain_move => ctx.ink(&rc.color, rc.shading.or(rc.highlight)),
+             (_, Some(r)) if moved_from => m.move_from_color.unwrap_or_else(|| author(r)),
+             (Some(r), _) if moved_to => m.move_to_color.unwrap_or_else(|| author(r)),
+             (Some(r), _) => m.insert_color.unwrap_or_else(|| author(r)),
+@@ -527,18 +532,15 @@ fn comment_ranges(para: &Paragraph) -> Vec<(usize, usize)> {
+ fn comment_backgrounds(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+     let Some(para) = ctx.para.filter(|_| ctx.opts.markup && ctx.opts.revisions.comments) else { return };
+     let ranges = comment_ranges(para);
++    // Dark where the text over it is light.
++    let color = if text_color(&TextColor::Auto, ctx.ground()) == Rgb::WHITE { Rgb(0x5A, 0x3A, 0x6E) } else { Rgb(0xEF, 0xE3, 0xF7) };
+     for (start, end) in ranges {
+         if end <= ctx.line.start || start >= ctx.line.stop {
+             continue;
+         }
+         for (x0, x1) in ctx.pl.x_spans(ctx.li, start.max(ctx.line.start), end.min(ctx.line.stop)) {
+             if x1 > x0 {
+-                out.push(Draw::Fill {
+-                    rect: Rect::new(ctx.x + x0, ctx.top, x1 - x0, ctx.line.height),
+-                    color: Rgb(0xEF, 0xE3, 0xF7),
+-                    alpha: ctx.alpha,
+-                    text_bg: false,
+-                });
++                out.push(Draw::Fill { rect: Rect::new(ctx.x + x0, ctx.top, x1 - x0, ctx.line.height), color, alpha: ctx.alpha, text_bg: false });
+             }
+         }
+     }
+@@ -873,7 +875,7 @@ fn inline_objects(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+             }
+             Some(o @ InlineObject::Field { .. }) => {
+                 if let Some(wordcraft_doc::legacy_form::LegacyForm::CheckBox { checked, .. }) = o.legacy_form() {
+-                    let color = pl.styles.get(c.style as usize).map_or(Rgb::BLACK, |st| text_color(&st.rc.color, None));
++                    let color = pl.styles.get(c.style as usize).map_or(Rgb::BLACK, |st| ctx.ink(&st.rc.color, None));
+                     let frame = Rect::new(cx, base - c.obj_h.max(0.0), c.adv, c.obj_h + c.obj_d);
+                     check_box(frame, checked, color, alpha, out);
+                 }
+diff --git a/crates/layout/src/para.rs b/crates/layout/src/para.rs
+index 18bc2d6..7910fbe 100644
+--- a/crates/layout/src/para.rs
++++ b/crates/layout/src/para.rs
+@@ -124,6 +124,9 @@ pub struct ParaLayout {
+     /// It goes on from the last line of the paragraph before, whose mark is hidden, and shares
+     /// that line ([`ParaEnv::joined`]).
+     pub joined: bool,
++    /// The shading of the cell it stands in (the innermost shaded one), which its automatic text
++    /// goes by.
++    pub(crate) ground: Option<wordcraft_doc::props::Rgb>,
+     /// How tall the line breaker takes a row to be when it checks it against wrap areas.
+     pub(crate) row_est: f32,
+ }
+diff --git a/crates/layout/src/para/model.rs b/crates/layout/src/para/model.rs
+index 9f8f301..dac4b6a 100644
+--- a/crates/layout/src/para/model.rs
++++ b/crates/layout/src/para/model.rs
+@@ -389,6 +389,8 @@ pub struct Enclosed {
+ pub struct CellText {
+     pub para: ParaProps,
+     pub chr: CharProps,
++    /// The cell's shading, which automatic text goes by.
++    pub ground: Option<wordcraft_doc::props::Rgb>,
+ }
+ 
+ /// Inputs that change a paragraph's layout beyond its own content.
+diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
+index d62723e..642294a 100644
+--- a/crates/layout/src/para/paragraph.rs
++++ b/crates/layout/src/para/paragraph.rs
+@@ -848,6 +848,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
+         enclosures,
+         auto_space,
+         joined: env.joined,
++        ground: None,
+         row_est: 0.0,
+     };
+     let auto = env.doc.settings.auto_hyphenation && !pl.rp.suppress_hyphens;
+diff --git a/crates/layout/src/pass.rs b/crates/layout/src/pass.rs
+index a34147e..4e76cd5 100644
+--- a/crates/layout/src/pass.rs
++++ b/crates/layout/src/pass.rs
+@@ -127,6 +127,7 @@ fn new_ctx<'a>(
+         hf: Arc::new(HfLinks::new(doc.sections())),
+         alphas: Default::default(),
+         header_repeats: 0,
++        ground: None,
+     }
+ }
+ 
+diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
+index e4062bc..2b3f800 100644
+--- a/crates/layout/src/table.rs
++++ b/crates/layout/src/table.rs
+@@ -2,6 +2,8 @@
+ //! table-style conditional formatting. Rows are laid out as free-standing boxes; pagination
+ //! moves whole rows or splits them between lines (`split_row`).
+ 
++use std::borrow::Cow;
++
+ use wordcraft_doc::numbering::Counters;
+ use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
+ use wordcraft_doc::styles::{PartSet, TablePart, TableStyleProps};
+@@ -957,9 +959,9 @@ impl TableLayout {
+                     if let Some(cell) = t.rows.get(ri).and_then(|r| r.cells.get(ci)) {
+                         let mut cpath = path.to_vec();
+                         cpath.extend([ri as u32, ci as u32]);
+-                        let text = self.cell_text.iter().find(|(r, _)| *r == tn.region).map(|(_, c)| c);
++                        let text = on_ground(self.cell_text.iter().find(|(r, _)| *r == tn.region).map(|(_, c)| c), cell);
+                         let now = (std::mem::replace(&mut ctx.counters, tn.snap.0.clone()), std::mem::replace(&mut ctx.eq_count, tn.snap.1));
+-                        let mut b = layout_box(ctx, BoxInput::cell(StoryRef::Body, &cell.blocks, &cpath, new_len, text, 1));
++                        let mut b = layout_box(ctx, BoxInput::cell(StoryRef::Body, &cell.blocks, &cpath, new_len, text.as_deref(), 1));
+                         let across = turned_across(cell, &b);
+                         (ctx.counters, ctx.eq_count) = now;
+                         place_turned(&mut b.items, tn.frame, new_len, across);
+@@ -1069,7 +1071,9 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
+             }
+             let look = looks.iter().find(|(r, _)| *r == region).map(|(_, l)| l);
+             let fill = cell.props.shading.or(look.and_then(|l| l.fill));
+-            let text = cell_text.iter().find(|(r, _)| *r == region).map(|(_, c)| c);
++            let styled = cell_text.iter().find(|(r, _)| *r == region).map(|(_, c)| c);
++            let text = on_ground(styled, cell);
++            let text = text.as_deref();
+             let mut cpath = path.to_vec();
+             cpath.push(ri as u32);
+             cpath.push(ci as u32);
+@@ -1483,10 +1487,10 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
+                     let save = (record_merges && c.vmerge == VMerge::Restart).then(|| tn.snap.clone());
+                     let mut cpath = path.to_vec();
+                     cpath.extend([ri as u32, tn.ci as u32]);
+-                    let text = cell_text.iter().find(|(r, _)| *r == tn.region).map(|(_, c)| c);
++                    let text = on_ground(cell_text.iter().find(|(r, _)| *r == tn.region).map(|(_, c)| c), cell);
+                     // Same list numbers as the first layout: lay it out from the same counters.
+                     let now = (std::mem::replace(&mut ctx.counters, tn.snap.0), std::mem::replace(&mut ctx.eq_count, tn.snap.1));
+-                    let b = layout_box(ctx, BoxInput::cell(story, &cell.blocks, &cpath, len, text, depth));
++                    let b = layout_box(ctx, BoxInput::cell(story, &cell.blocks, &cpath, len, text.as_deref(), depth));
+                     across = turned_across(cell, &b);
+                     cell_items = b.items;
+                     (ctx.counters, ctx.eq_count) = now;
+@@ -2226,7 +2230,15 @@ fn region_text(st: &TableStyleProps, region: Region) -> CellText {
+             para.align = f.align;
+         }
+     }
+-    CellText { para, chr }
++    CellText { para, chr, ground: region_look(st, region).fill }
++}
++
++/// `text` for `cell`, whose own shading goes before its table style's.
++fn on_ground<'a>(text: Option<&'a CellText>, cell: &wordcraft_doc::table::Cell) -> Option<Cow<'a, CellText>> {
++    match cell.props.shading {
++        Some(own) => Some(Cow::Owned(CellText { ground: Some(own), ..text.cloned().unwrap_or_default() })),
++        None => text.map(Cow::Borrowed),
++    }
+ }
+ 
+ /// Each column's narrowest and widest content, cell margins included: its longest word and its
+diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
+index 71c5a15..0ad3999 100644
+--- a/crates/layout/src/tests.rs
++++ b/crates/layout/src/tests.rs
+@@ -4,6 +4,7 @@ use wordcraft_doc::para::InlineObject;
+ use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, ParaProps, TextDirection};
+ use wordcraft_doc::{Pos, Table};
+ 
++mod automatic_colour;
+ mod autospace;
+ mod balanced_tail;
+ mod bidi;
+diff --git a/crates/layout/src/tests/automatic_colour.rs b/crates/layout/src/tests/automatic_colour.rs
+new file mode 100644
+index 0000000..8d3576a
+--- /dev/null
++++ b/crates/layout/src/tests/automatic_colour.rs
+@@ -0,0 +1,97 @@
++//! Automatic text colour goes by what is behind the text: its own shading, then its paragraph's,
++//! then its cell's. Black on light grounds, white on dark ones.
++
++use super::*;
++use crate::display::{DisplayOptions, Draw, page_display};
++use wordcraft_doc::props::{CharProps, TextColor};
++use wordcraft_doc::{Cell, Paragraph};
++
++const NAVY: Rgb = Rgb(0x1F, 0x38, 0x64);
++const PALE: Rgb = Rgb(0xF2, 0xF2, 0xF2);
++const GREEN: Rgb = Rgb(0, 0x80, 0);
++
++fn para(text: &str, shading: Option<Rgb>, props: CharProps) -> Paragraph {
++    let mut p = Paragraph::with_text(text, props);
++    p.props.shading = shading;
++    p
++}
++
++fn block(b: Block) -> Arc<Block> {
++    Arc::new(b)
++}
++
++fn cell(shading: Option<Rgb>, blocks: Vec<Arc<Block>>) -> Cell {
++    let mut cell = Cell { blocks: blocks.into_iter().collect(), ..Default::default() };
++    cell.props.shading = shading;
++    cell
++}
++
++/// The colours the pages of `d` draw glyphs with `text` in, and lines right after them.
++fn drawn(d: &Document, text: &str) -> (Rgb, Vec<Rgb>) {
++    crate::test_fonts();
++    let l = lay(d);
++    let items: Vec<Draw> = l.pages.iter().flat_map(|p| page_display(d, p, &DisplayOptions::default())).collect();
++    let at = items.iter().position(|i| matches!(i, Draw::Glyphs { text: t, .. } if t.contains(text))).unwrap();
++    let Draw::Glyphs { color, .. } = &items[at] else { unreachable!() };
++    let lines = items[at + 1..].iter().map_while(|i| if let Draw::Line { color, .. } = i { Some(*color) } else { None });
++    (*color, lines.collect())
++}
++
++#[test]
++fn automatic_text_is_white_on_a_dark_paragraph_and_its_own_shading_goes_first() {
++    let shaded = |c: Rgb| CharProps { shading: Some(c), ..Default::default() };
++    let mut d = Document::new();
++    d.body = vec![
++        block(Block::Para(para("dark", Some(NAVY), CharProps { underline: Some(wordcraft_doc::props::Underline::Single), ..Default::default() }))),
++        block(Block::Para(para("light", Some(PALE), Default::default()))),
++        block(Block::Para(para("run", Some(NAVY), shaded(PALE)))),
++        block(Block::Para(para("green", Some(NAVY), CharProps { color: Some(TextColor::Rgb(GREEN)), ..Default::default() }))),
++    ];
++    assert_eq!(drawn(&d, "dark"), (Rgb::WHITE, vec![Rgb::WHITE]));
++    assert_eq!(drawn(&d, "light").0, Rgb::BLACK);
++    assert_eq!(drawn(&d, "run").0, Rgb::BLACK);
++    assert_eq!(drawn(&d, "green").0, GREEN);
++}
++
++#[test]
++fn automatic_text_goes_by_the_innermost_shaded_cell() {
++    let table = |cells: Vec<Cell>| {
++        let mut t = Table::new(1, cells.len(), 300.0);
++        t.rows[0].cells = cells;
++        block(Block::Table(t))
++    };
++    let plain = |text: &str| block(Block::Para(para(text, None, Default::default())));
++    let inner = table(vec![cell(None, vec![plain("through")]), cell(Some(PALE), vec![plain("inner")])]);
++    let mut d = Document::new();
++    d.body = vec![
++        table(vec![
++            cell(Some(NAVY), vec![plain("header"), block(Block::Para(para("band", Some(PALE), Default::default()))), inner, plain("last")]),
++            cell(None, vec![plain("bare")]),
++        ]),
++        plain("after"),
++    ];
++    let colours = ["header", "band", "through", "inner", "last", "bare", "after"].map(|t| drawn(&d, t).0);
++    assert_eq!(colours, [Rgb::WHITE, Rgb::BLACK, Rgb::WHITE, Rgb::BLACK, Rgb::WHITE, Rgb::BLACK, Rgb::BLACK]);
++}
++
++#[test]
++fn a_list_number_in_a_dark_paragraph_is_white_like_its_text() {
++    let mut d = Document::new();
++    let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
++    let mut p = para("item", Some(NAVY), Default::default());
++    p.props.numbering = Some(wordcraft_doc::props::NumRef { num, level: 0 });
++    d.body = vec![block(Block::Para(p))];
++    assert_eq!(drawn(&d, "1").0, Rgb::WHITE);
++}
++
++#[test]
++fn a_comment_tints_a_dark_paragraph_darkly_so_its_text_stays_readable() {
++    let mut d = Document::new();
++    d.body = vec![block(Block::Para(para("said", Some(NAVY), Default::default())))];
++    d.insert_object(&Pos::body(0, 0), InlineObject::CommentStart { id: 1 }, &Default::default()).unwrap();
++    let l = lay(&d);
++    let items = page_display(&d, &l.pages[0], &DisplayOptions::default());
++    let fills: Vec<Rgb> = items.iter().filter_map(|i| if let Draw::Fill { color, .. } = i { Some(*color) } else { None }).collect();
++    assert_eq!(fills.len(), 2, "the paragraph's shading and the comment's");
++    assert!(fills.iter().all(|c| display::text_color(&TextColor::Auto, Some(*c)) == Rgb::WHITE), "{fills:?}");
++}

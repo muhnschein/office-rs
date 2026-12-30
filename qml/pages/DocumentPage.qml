@@ -10,18 +10,35 @@ Page {
     property alias path: file.path
     property string fileName
     readonly property bool unsaved: file.unsaved
-    readonly property bool shown: ready && !saving.leaving
+    readonly property bool leaving: saver.leaving
+    readonly property bool saving: saver.busy
+    readonly property bool shown: ready && !leaving
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
+    readonly property bool hidden: file.problem === "unreadable" || file.problem === "missing"
+    readonly property string trouble: hidden && !App.reaches(path) ? "out-of-reach" : file.problem
     readonly property real leastTextWidth: 144
     property real textZoom: Theme.fontSizeSmall / 11
     property Page contents
+
+    function replaced() {
+        return file.replaced()
+    }
 
     function problem(name) {
         switch (name) {
         case "unknown":
             //% "This is not a document Kirjo knows"
             return qsTrId("office-document-unknown")
+        case "not-yet":
+            //% "Presentations from LibreOffice can't be opened yet"
+            return qsTrId("office-document-not-yet")
+        case "empty":
+            //% "This file is empty"
+            return qsTrId("office-document-empty")
+        case "too-old":
+            //% "This file is from an Office version older than 1997"
+            return qsTrId("office-document-too-old")
         case "missing":
             //% "This file is gone"
             return qsTrId("office-document-missing")
@@ -31,6 +48,9 @@ Page {
         case "unreadable":
             //% "This file can't be read"
             return qsTrId("office-document-unreadable")
+        case "out-of-reach":
+            //% "Kirjo isn't allowed to open files in this folder"
+            return qsTrId("office-document-out-of-reach")
         case "too-large":
             //% "This file is too large for this phone"
             return qsTrId("office-document-too-large")
@@ -51,9 +71,36 @@ Page {
 
     function hint(name) {
         switch (name) {
+        case "unknown":
+            //% "Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files"
+            return qsTrId("office-document-unknown-hint")
+        case "not-yet":
+            //% "Save it as pptx in LibreOffice to open it here"
+            return qsTrId("office-document-not-yet-hint")
+        case "unreadable":
+            //% "You may not have permission to read it"
+            return qsTrId("office-document-unreadable-hint")
+        case "empty":
+            //% "If you downloaded it, try the download again"
+            return qsTrId("office-document-empty-hint")
+        case "too-large":
+            //% "Open it on a computer"
+            return qsTrId("office-document-too-large-hint")
+        case "locked":
+            //% "Save it without a password to open it here"
+            return qsTrId("office-document-locked-hint")
+        case "too-old":
+            //% "Save it in a newer format on a computer to open it here"
+            return qsTrId("office-document-too-old-hint")
+        case "out-of-reach":
+            //% "Move the file to Documents, Downloads or a memory card"
+            return qsTrId("office-document-out-of-reach-hint")
         case "missing":
             //% "It was moved, renamed or deleted"
             return qsTrId("office-document-missing-hint")
+        case "card-out":
+            //% "Insert the card and open the file again"
+            return qsTrId("office-document-card-out-hint")
         case "memory":
             //% "Close Kirjo before you open another document"
             return qsTrId("office-document-memory-hint")
@@ -79,7 +126,7 @@ Page {
     }
 
     function saveAndLeave() {
-        saving.saveAndLeave()
+        saver.saveAndLeave()
     }
 
     function remember() {
@@ -91,7 +138,7 @@ Page {
 
     function leave() {
         remember()
-        if (!body.item)
+        if (!body.item || file.unsaved)
             return
         var at = body.item.position()
         file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
@@ -105,9 +152,13 @@ Page {
     }
 
     allowedOrientations: Orientation.All
-    backNavigation: !(body.item && body.item.dragging) && !file.saving
+    backNavigation: !(body.item && body.item.dragging) && !saver.busy
     onShownChanged: attachContents()
 
+    onOrientationTransitionRunningChanged: {
+        if (orientationTransitionRunning && file.kind === "text" && body.item)
+            body.item.turning()
+    }
     onStatusChanged: {
         if (status === PageStatus.Deactivating)
             leave()
@@ -126,10 +177,10 @@ Page {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
-        onSaved: if (!problem) documentPage.leave()
+        onSaved: if (!problem) documentPage.remember()
     }
     Saving {
-        id: saving
+        id: saver
 
         objectName: "saving"
         document: file
@@ -152,15 +203,15 @@ Page {
         }
         BusyLabel {
             objectName: "leaving"
-            running: saving.leaving && file.saving
+            running: saver.leaving && file.saving
             //% "Saving document"
             text: qsTrId("office-document-saving")
         }
         ViewPlaceholder {
             objectName: "problem"
             enabled: documentPage.failed
-            text: documentPage.failed ? documentPage.problem(file.problem) : ""
-            hintText: documentPage.failed ? documentPage.hint(file.problem) : ""
+            text: documentPage.failed ? documentPage.problem(documentPage.trouble) : ""
+            hintText: documentPage.failed ? documentPage.hint(documentPage.trouble) : ""
         }
     }
 
@@ -171,6 +222,7 @@ Page {
             document: file
             title: documentPage.fileName
             leastPageWidth: documentPage.leastTextWidth
+            textZoom: documentPage.textZoom
             onZoomed: documentPage.textZoom = to
         }
     }
@@ -180,6 +232,7 @@ Page {
         SheetBody {
             document: file
             title: documentPage.fileName
+            turned: documentPage.isLandscape
         }
     }
     Component {
@@ -188,6 +241,7 @@ Page {
         SlidesBody {
             document: file
             title: documentPage.fileName
+            turned: documentPage.isLandscape
         }
     }
 

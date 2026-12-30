@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::note::Note;
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
@@ -30,14 +31,14 @@ pub struct Place {
 
 pub(crate) enum Content {
     Text(Box<TextView>),
-    Book(BookView),
+    Book(Box<BookView>),
     Slides(Box<SlidesView>),
 }
 
 pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
-    pub laid_out_for: Option<f64>,
+    pub note: Option<Note>,
     pub last_step: u64,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -99,6 +100,63 @@ impl View {
         }
     }
 
+    pub fn reading(&self, page: usize, x: f64, y: f64) -> recent::Spot {
+        let (x, y) = (finite(x), finite(y));
+        let spot = match self.content.as_ref() {
+            Content::Text(text) => text.reading(page, y),
+            Content::Book(_) | Content::Slides(_) => recent::Spot {
+                page,
+                x,
+                y,
+                name: self.page_name(page).to_owned(),
+                ..recent::Spot::default()
+            },
+        };
+        recent::Spot {
+            pages: self.page_count(),
+            ..spot
+        }
+    }
+
+    pub fn find(&self, spot: &recent::Spot) -> Option<(usize, f64, f64)> {
+        let last = self.page_count().checked_sub(1)?;
+        if let Content::Book(_) = self.content.as_ref() {
+            let named = |page: &usize| !spot.name.is_empty() && self.page_name(*page) == spot.name;
+            if let Some(page) = (0..=last).find(named) {
+                return Some((page, spot.x, spot.y));
+            }
+        }
+        if spot.page > last {
+            return Some((last, 0.0, 0.0));
+        }
+        let y = match self.content.as_ref() {
+            Content::Text(text) => text.find(spot),
+            Content::Book(_) | Content::Slides(_) => spot.y,
+        };
+        Some((spot.page, spot.x, y))
+    }
+
+    pub fn has_notes(&self, page: usize) -> bool {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.has_notes(page),
+            Content::Text(_) | Content::Book(_) => false,
+        }
+    }
+
+    pub fn notes(&self, page: usize) -> Vec<String> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.notes(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn show_from(&self, page: usize) -> Vec<usize> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.show_from(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
     pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
         match self.content.as_ref() {
             Content::Text(text) => text.mark(page, x, y),
@@ -150,6 +208,11 @@ impl View {
         passage.spot(text, page, (x, y))
     }
 
+    pub fn reach(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let (text, passage) = self.text()?;
+        passage.reach(text, page, (x, y))
+    }
+
     pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
         self.text()
             .map_or_else(Vec::new, |(text, passage)| passage.marks(text, from, to))
@@ -169,42 +232,6 @@ impl View {
             (Content::Text(text), Some(passage)) => Some((text, passage)),
             _ => None,
         }
-    }
-
-    pub fn reading(&self, page: usize, x: f64, y: f64) -> recent::Spot {
-        let (x, y) = (finite(x), finite(y));
-        let spot = match self.content.as_ref() {
-            Content::Text(text) => text.reading(page, y),
-            Content::Book(_) | Content::Slides(_) => recent::Spot {
-                page,
-                x,
-                y,
-                name: self.page_name(page).to_owned(),
-                ..recent::Spot::default()
-            },
-        };
-        recent::Spot {
-            pages: self.page_count(),
-            ..spot
-        }
-    }
-
-    pub fn find(&self, spot: &recent::Spot) -> Option<(usize, f64, f64)> {
-        let last = self.page_count().checked_sub(1)?;
-        if let Content::Book(_) = self.content.as_ref() {
-            let named = |page: &usize| !spot.name.is_empty() && self.page_name(*page) == spot.name;
-            if let Some(page) = (0..=last).find(named) {
-                return Some((page, spot.x, spot.y));
-            }
-        }
-        if spot.page > last {
-            return Some((last, 0.0, 0.0));
-        }
-        let y = match self.content.as_ref() {
-            Content::Text(text) => text.find(spot),
-            Content::Book(_) | Content::Slides(_) => spot.y,
-        };
-        Some((spot.page, spot.x, y))
     }
 
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {

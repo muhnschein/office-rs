@@ -3,7 +3,7 @@ use crate::heap;
 use crate::screen::{parts, Part, Screen, TEXT_ZOOM, WIDTH};
 use office_core::drawing::Stamp;
 use office_core::{DocumentKind, Limits};
-use office_engine::{Drawn, Engine, Failure, News, Painter, Request, View};
+use office_engine::{Drawn, Engine, Failure, Locale, News, Painter, Request, View};
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -110,8 +110,10 @@ fn open(path: &Path, limits: Limits, tell: Sender<Event>) -> std::io::Result<Eng
         path: path.to_owned(),
         width: f64::from(WIDTH) / TEXT_ZOOM,
         limits,
+        locale: Locale::default(),
         on_start: heap::limit_document_thread,
         heap_used: heap::used_bytes,
+        heap_taken_here: heap::taken_here,
     };
     Engine::open(request, move |news| {
         let outcome = match news {

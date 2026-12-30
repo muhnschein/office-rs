@@ -13,7 +13,8 @@ Item {
     property int revision
     property real pageWidth
     readonly property real plainZoom: Theme.fontSizeSmall / 11
-    readonly property real asked: width / Math.max(1, document.layoutWidth)
+    property real textZoom: plainZoom
+    readonly property real asked: Math.min(textZoom, width / Math.max(1, leastPageWidth))
     readonly property real zoom: stretching ? stretchedZoom : asked
     property bool stretching
     property real stretchedZoom
@@ -48,10 +49,12 @@ Item {
     property int origin
     property real originInset
     property bool kept
+    property bool placing
     property real insideGap
     property bool gapWasShown
     readonly property real tapReach: Theme.itemSizeExtraSmall / 2
     readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
+    readonly property real layoutWidth: document.layoutWidth
 
     signal zoomed(real to)
 
@@ -254,16 +257,28 @@ Item {
         Qt.inputMethod.hide()
     }
 
+    function reason(problem) {
+        if (problem === "other format") {
+            //% "Kirjo can only change text documents saved as docx or odt"
+            return qsTrId("office-text-other-format")
+        }
+        if (/protected|only comments|is limited|is locked/.test(problem)) {
+            //% "This document is protected"
+            return qsTrId("office-text-protected")
+        }
+        return ""
+    }
+
     function refuse(problem) {
-        if (!/protected|only comments|is limited|is locked/.test(problem))
+        var why = reason(problem)
+        if (!why)
             return
         keys.focus = false
         Qt.inputMethod.hide()
         if (warned)
             return
         warned = true
-        //% "This document is protected"
-        Notices.show(qsTrId("office-text-protected"), Notice.Long)
+        Notices.show(why, Notice.Long)
     }
 
     function holdsWord() {
@@ -369,12 +384,20 @@ Item {
 
     function moveTo(page, x, y) {
         scrollTo(motion.toView(y * zoom))
+        keep()
+    }
+
+    function turning() {
+        if (!stretching)
+            keep()
+        else if (!pinch.active)
+            pinch.hold(0, 0)
     }
 
     function putBack(place) {
         if (place.y !== undefined)
             scrollTo(insideGap > 0 ? motion.at + Math.min(insideGap, motion.size) : motion.toView(place.y * zoom))
-        if (gapWasShown && motion.open && !motion.inSight())
+        if (gapWasShown && motion.open && !(tale && motion.inSight()))
             scrollTo(motion.shownFrom(flick.contentY))
         kept = true
     }
@@ -390,14 +413,19 @@ Item {
 
     function noticeScroll() {
         var end = Math.max(0, flick.contentHeight - flick.height)
-        if (!motion.fitting && Math.abs(flick.contentY - end) >= 1)
-            kept = false
+        if (placing || motion.fitting || Math.abs(flick.contentY - end) < 1)
+            return
+        kept = false
+        if (!arrived())
+            keep()
     }
 
     function scrollTo(y) {
         var end = Math.max(flick.height, Math.ceil(document.pageHeight(0) * zoom)) + motion.reserved - flick.height
         kept = false
+        placing = true
         flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
+        placing = false
     }
 
     function settle() {
@@ -406,6 +434,7 @@ Item {
         refold()
     }
 
+    onLayoutWidthChanged: if (!stretching) keep()
     onWaitingChanged: refold()
     onWritingChanged: editing = writing || resting
     onWidthChanged: {
@@ -459,12 +488,13 @@ Item {
         contentHeight: height
 
         SaveMenu { document: body.document }
-        PageHeader {
+        NotedHeader {
             id: header
 
             objectName: "header"
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
+            note: body.document.note
         }
         EditStrip {
             id: strip
@@ -483,6 +513,7 @@ Item {
         Paper {
             id: paper
 
+            objectName: "paper"
             anchors.fill: flick
             document: body.document
             zoom: body.zoom

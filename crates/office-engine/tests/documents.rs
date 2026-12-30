@@ -5,7 +5,7 @@ use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, News, Place, Refusal, Request, View, PICTURE,
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Refusal, Request, View, PICTURE,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -33,6 +33,8 @@ fn request(path: PathBuf) -> Request {
         limits: Limits::for_memory(0),
         on_start: || {},
         heap_used: || 0,
+        heap_taken_here: || 0,
+        locale: Locale::default(),
     }
 }
 
@@ -236,6 +238,12 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     let letter = Desk::open(sample("letter.docx"));
     letter.view();
     assert_eq!(letter.change(0, "A1", "1").1, Err(Refusal::default()));
+    for name in ["budget.ods", "budget.xls", "hives.csv"] {
+        let desk = Desk::open(sample(name));
+        desk.view();
+        let answer = desk.change(0, "A1", "1").1;
+        assert_eq!(answer, Err(Refusal("other format".to_owned())), "{name}");
+    }
     let slides = Desk::open(sample("talk.pptx"));
     slides.view();
     assert_eq!(slides.step(1, Change::Undo).1, Err(Refusal::default()));
@@ -290,7 +298,7 @@ fn an_unchanged_document_is_written_the_same_each_time() {
             "{name}"
         );
     }
-    assert_eq!(resave("letter.odt", b""), Err(Failure::Unknown));
+    assert_eq!(resave("letter.pdf", b"PDF"), Err(Failure::Unknown));
 }
 
 #[test]
@@ -321,6 +329,32 @@ fn slides_are_pages_of_one_size() {
     let (width, height) = view.page_size(0);
     assert!((width / height - 16.0 / 9.0).abs() < 0.001);
     assert_eq!(view.place(0, (9.0, 9.0), (9.0, 9.0)), None);
+}
+
+#[test]
+fn a_slide_hands_over_its_notes_by_paragraph() {
+    let view = Desk::open(sample("notes.pptx")).view();
+    let notes = view.notes(1);
+    assert_eq!(notes.len(), 8);
+    assert!(notes[0].starts_with("The outer jetty is from 1998."));
+    assert!(notes[1].starts_with("We lift the old deck in April,\nonce the ice is gone."));
+    assert!(notes[4].contains("<b>one</b> open point & a reserve"));
+    assert_eq!(view.notes(3), ["The larch is the largest item."]);
+    assert!(view.has_notes(1) && view.has_notes(3));
+    for without in [0, 4, 99] {
+        assert!(!view.has_notes(without), "{without}");
+        assert!(view.notes(without).is_empty(), "{without}");
+    }
+    assert!(Desk::open(sample("letter.docx")).view().notes(0).is_empty());
+}
+
+#[test]
+fn a_hidden_slide_is_shown_only_when_asked_for() {
+    let view = Desk::open(sample("notes.pptx")).view();
+    assert_eq!(view.page_count(), 5);
+    assert_eq!(view.show_from(0), [0, 1, 3, 4]);
+    assert_eq!(view.show_from(2), [0, 1, 2, 3, 4]);
+    assert!(Desk::open(sample("budget.xlsx")).view().show_from(0).is_empty());
 }
 
 #[test]
@@ -399,8 +433,9 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     }
     assert!(desk.engine.send(Job::Width(200.0)));
     let narrow = desk.view();
+    assert_eq!(narrow.find(&wide.reading(0, 0.0, 0.0)), Some((0, 0.0, 0.0)));
     let mut moved = 0;
-    for y in &spots {
+    for y in &spots[1..] {
         let mut spot = wide.reading(0, 0.0, *y);
         spot.y = 1.0;
         let there = narrow.find(&spot).unwrap().2;
@@ -533,7 +568,7 @@ fn a_picture_of_a_talk_shows_the_slide_and_the_next_one_with_room_between() {
 #[test]
 fn files_that_cannot_be_opened_say_why() {
     let folder = tempfile::tempdir().unwrap();
-    assert_eq!(failure(sample("nothing.odt")), Failure::Unknown);
+    assert_eq!(failure(sample("nothing.pdf")), Failure::Unknown);
     assert_eq!(failure(sample("missing.docx")), Failure::Missing);
     let directory = folder.path().join("folder.docx");
     std::fs::create_dir(&directory).unwrap();
@@ -587,7 +622,17 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
 
 #[test]
 fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
-    for name in ["letter.docx", "budget.xlsx", "talk.pptx"] {
+    for name in [
+        "letter.docx",
+        "notes.odt",
+        "notes.doc",
+        "notes.rtf",
+        "budget.xlsx",
+        "budget.ods",
+        "budget.xls",
+        "talk.pptx",
+        "talk.ppt",
+    ] {
         let whole = std::fs::read(sample(name)).unwrap();
         for part in 0..12 {
             let at = whole.len() * part / 12;

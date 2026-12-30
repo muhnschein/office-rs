@@ -53,7 +53,7 @@ Item {
     }
 
     function lowestView() {
-        return Math.min(at - inset, at + fullSize + Theme.paddingLarge - room)
+        return Math.min(at - Theme.itemSizeExtraSmall, at + fullSize + Theme.paddingLarge - room)
     }
 
     function shownFrom(y) {

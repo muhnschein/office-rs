@@ -25,15 +25,15 @@ doc = false
 bench = false
 
 [[bin]]
-name = "save"
-path = "fuzz_targets/save.rs"
+name = "recent"
+path = "fuzz_targets/recent.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
-name = "recent"
-path = "fuzz_targets/recent.rs"
+name = "save"
+path = "fuzz_targets/save.rs"
 test = false
 doc = false
 bench = false

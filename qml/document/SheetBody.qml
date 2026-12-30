@@ -8,6 +8,7 @@ Item {
 
     property Document document: Document { }
     property string title
+    property bool turned
     property real zoom: plainZoom
     property int page: document.firstPage
     property var held
@@ -63,8 +64,10 @@ Item {
 
         width: parent.width
 
-        PageHeader {
+        NotedHeader {
             title: body.title
+            note: body.document.note
+            sideBySide: body.turned
         }
         ComboBox {
             id: sheets
@@ -102,6 +105,7 @@ Item {
         height: Theme.itemSizeExtraSmall * 0.6
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentX
         current: body.held ? body.held.name.replace(/[0-9]/g, "") : ""
         linesBetween: function(from, to) { return body.document.columns(body.page, from, to) }
@@ -119,6 +123,7 @@ Item {
         upright: true
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentY
         cut: motion.cut
         gapSize: motion.size

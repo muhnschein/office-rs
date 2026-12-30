@@ -3,7 +3,9 @@
 use office_core::drawing::Stamp;
 use office_core::tiles::Tile;
 use office_core::Limits;
-use office_engine::{view_of, Accepted, Change, Drawn, Engine, Job, News, Painter, Raster, Request, View};
+use office_engine::{
+    view_of, Accepted, Change, Drawn, Engine, Job, Locale, News, Painter, Raster, Request, View,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -68,6 +70,8 @@ fn request(path: PathBuf, on_start: fn()) -> Request {
         limits: Limits::for_memory(0),
         on_start,
         heap_used: || 0,
+        heap_taken_here: || 0,
+        locale: Locale::default(),
     }
 }
 
@@ -128,6 +132,31 @@ fn text_with_objects_stops_anywhere_and_leaves_no_trace() {
 fn a_workbook_stops_anywhere_and_leaves_no_trace() {
     let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
     stops_anywhere_and_leaves_no_trace("budget.xlsx", bytes);
+}
+
+#[test]
+fn an_odt_stops_anywhere_and_leaves_no_trace() {
+    let bytes = include_bytes!("../../../tests/documents/notes.odt");
+    stops_anywhere_and_leaves_no_trace("notes.odt", bytes);
+}
+
+#[test]
+fn an_ods_stops_anywhere_and_leaves_no_trace() {
+    let bytes = include_bytes!("../../../tests/documents/budget.ods");
+    stops_anywhere_and_leaves_no_trace("budget.ods", bytes);
+}
+
+#[test]
+fn a_csv_can_stop_at_every_row_it_reads_and_every_cell_it_measures() {
+    let list = |rows: usize| "clover,willow\n".repeat(rows);
+    let opening = |rows: usize| {
+        let list = list(rows);
+        points(|| drop(view_of("a.csv", list.as_bytes(), Limits::for_memory(0)).unwrap()))
+    };
+    let (rows, cells) = (200, 2 * 200);
+    let (read, measured, recalculated) = (rows, cells, cells);
+    assert!(opening(300) - opening(100) >= read + measured + recalculated);
+    stops_anywhere_and_leaves_no_trace("a.csv", list(300).as_bytes());
 }
 
 #[test]

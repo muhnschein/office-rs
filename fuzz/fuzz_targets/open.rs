@@ -4,8 +4,8 @@ mod parts;
 
 use libfuzzer_sys::{fuzz_mutator, fuzz_target};
 use office_core::tiles::Tile;
-use office_core::Limits;
-use office_engine::{view_of, View};
+use office_core::{Format, Limits};
+use office_engine::{resave, view_of, View};
 
 fn look_at(view: &View, page: usize) {
     let (width, height) = view.page_size(page);
@@ -30,8 +30,12 @@ fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
 
 fuzz_target!(|bytes: &[u8]| {
     let limits = Limits::for_memory(0);
-    for name in ["a.docx", "a.xlsx", "a.pptx"] {
-        if let Ok(view) = view_of(name, bytes, limits) {
+    for format in Format::ALL {
+        if format == Format::Odt {
+            resave("a.odt", bytes).ok();
+        }
+        let name = format!("a.{}", format.extension());
+        if let Ok(view) = view_of(&name, bytes, limits) {
             for page in [view.first_page(), view.page_count().saturating_sub(1)] {
                 look_at(&view, page);
             }

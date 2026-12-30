@@ -5,15 +5,15 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
 
 - **Your documents** stay on your phone. The app can reach the Documents and
   Downloads folders, memory cards and USB drives. It opens the files you pick
-  and changes one only when you save it.
+  or hand to it from another app, and changes one only when you save it.
 - **Recent files:** the app remembers the last 50 files you opened. For each it
   keeps the name and folder, when you opened it, the size and date of the file,
   the place where you stopped, with the heading or sheet name there, and a
   picture of that page. This stays in the app's own folder on the phone. An
   entry stays when the file itself is deleted. Hold a file to remove it from the
   list, or pick "Clear list" in the menu; the pictures go with the entries.
-- **Sharing:** a file leaves the app only when you select it and tap Share. You
-  then choose where it goes.
+- **Sharing:** a file or a passage leaves the app only when you select it and tap
+  Share. You then choose where it goes.
 - **Clipboard:** words and cells you copy go to the phone's clipboard, where
   other apps can read them until you copy something else.
 - **Links:** when you tap a web or mail link in a document, Kirjo first shows
