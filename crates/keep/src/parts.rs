@@ -205,13 +205,6 @@ impl Matching {
         last.copied()
     }
 
-    fn slides(&mut self, x: &Side, y: &Side, from: Between) {
-        if from == Between::Session {
-            self.by_shapes(x, y);
-        }
-        self.by_likeness(x, y);
-    }
-
     fn by_likeness(&mut self, x: &Side, y: &Side) {
         let ours: Vec<_> = self.x.iter().map(|i| x.words(*i)).collect();
         let theirs: Vec<_> = self.y.iter().map(|j| y.words(*j)).collect();
@@ -291,7 +284,11 @@ fn pair(x: &mut Side, y: &mut Side, from: Between) -> Pairs {
             m.settled(sheets);
         }
         m.by(|i| x.keys.get(&x.rels[i].id), |j| y.keys.get(&y.rels[j].id));
-        let slides = engine && kind.0 == "slide";
+        let slides = kind.0 == "slide";
+        if slides && from == Between::Result {
+            m.in_order(x, y);
+        }
+        let slides = slides && from == Between::Session;
         if slides {
             m.by(|i| x.deep_print(i), |j| y.deep_print(j));
         }
@@ -306,7 +303,8 @@ fn pair(x: &mut Side, y: &mut Side, from: Between) -> Pairs {
         }
         m.by(|i| x.print(i), |j| y.print(j));
         if slides {
-            m.slides(x, y, from);
+            m.by_shapes(x, y);
+            m.by_likeness(x, y);
         }
         m.in_order(x, y);
         m.by(|i| Some(x.file(i)), |j| Some(y.file(j)));
@@ -786,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn shapes_tell_slides_apart_only_within_a_session() {
+    fn slides_are_known_by_shapes_within_a_session_and_by_place_in_the_result() {
         let numbered =
             |id: u32, text: &str| text.replace("<s>", &format!("<s><cNvPr id=\"{id}\" name=\"Box\"/>"));
         let ours = [("a", "slide", "s1.xml", &*numbered(2, HELLO))];
@@ -795,8 +793,16 @@ mod tests {
             ("e", "slide", "s2.xml", &*turned),
             ("f", "slide", "s3.xml", &*again),
         ];
-        for (from, wanted) in [(Between::Session, "e"), (Between::Result, "f")] {
-            assert_eq!(paired(("", &ours), ("", &theirs), from), pairs(&[("a", wanted)]));
+        let got = paired(("", &ours), ("", &theirs), Between::Session);
+        assert_eq!(got, pairs(&[("a", "e")]));
+        let both = [ours[0], ("b", "slide", "s4.xml", &*again)];
+        let shown = "<sldId r:id=\"f\"/><sldId r:id=\"e\"/>";
+        for (from, wanted) in [
+            (Between::Session, [("a", "e"), ("b", "f")]),
+            (Between::Result, [("a", "f"), ("b", "e")]),
+        ] {
+            let got: BTreeSet<_> = paired(("", &both), (shown, &theirs), from).into_iter().collect();
+            assert_eq!(got, pairs(&wanted).into_iter().collect());
         }
         let unnamed = |text: &str| text.replace("name=\"Box\"", "name=\"\"");
         let (ours, turned) = (unnamed(ours[0].3), unnamed(&turned));
