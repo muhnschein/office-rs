@@ -212,7 +212,7 @@ Item {
         if (warned)
             return
         warned = true
-        //% "Kirjo can only change presentations saved as pptx"
+        //% "Only pptx files can be edited"
         Notices.show(qsTrId("office-slides-other-format"), Notice.Long)
     }
 

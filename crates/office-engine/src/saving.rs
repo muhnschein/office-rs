@@ -92,8 +92,8 @@ impl Saver {
 
     pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
         self.disk.is_writable()?;
-        let (bytes, lost) = match edited.missing {
-            Some(missing) => (edited.bytes, parts_lost(missing)),
+        let (bytes, lost) = match edited.lost {
+            Some(lost) => (edited.bytes, lost),
             None => {
                 let kept = quietly(|| self.keep(edited.bytes, grown));
                 let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
@@ -155,11 +155,6 @@ impl Saver {
         let copies = (result + baseline) as u64;
         self.room.for_comparing(parts, grown, copies, (self.heap_used)())
     }
-}
-
-fn parts_lost(count: usize) -> Vec<Loss> {
-    let lost = (count > 0).then_some(Loss { kind: "parts", count });
-    lost.into_iter().collect()
 }
 
 fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {

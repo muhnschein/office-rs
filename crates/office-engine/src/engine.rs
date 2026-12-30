@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
 use crate::painter::STACK_BYTES;
+use crate::printed::PrintedPages;
 use crate::region::Locale;
 use crate::saving::{Accepted, Saver};
 use crate::session::{Change, Failure, Refusal, Session};
@@ -30,6 +31,7 @@ pub enum Job {
     Width(f64),
     Step(u64, Change),
     Save(Accepted),
+    CountPages,
 }
 
 impl Job {
@@ -48,6 +50,7 @@ pub enum News {
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
     Saved(Result<(), SaveProblem>),
+    Counted(Arc<PrintedPages>),
 }
 
 pub struct Engine {
@@ -105,6 +108,12 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.stale = outcome.is_ok();
                     untold.tell(&mut session, tell)?;
                     tell(News::Saved(outcome));
+                }
+                Job::CountPages => {
+                    untold.tell(&mut session, tell)?;
+                    if let Some(pages) = session.printed_pages() {
+                        tell(News::Counted(pages));
+                    }
                 }
             }
             drop(owed);

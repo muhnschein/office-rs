@@ -8,8 +8,8 @@ use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Change, Engine, Job, Line, Mark, News, Note, Place, Refusal, Request, Spot, TextStep, View,
-    Writing,
+    Accepted, Change, Engine, Job, Line, Mark, News, Note, Place, PrintedPages, Refusal, Request, Spot,
+    TextStep, View, Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -44,7 +44,9 @@ pub struct Document {
     revision: qt_property!(i32; NOTIFY changed),
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
+    printedPages: qt_property!(i32; NOTIFY counted),
     changed: qt_signal!(),
+    counted: qt_signal!(),
     undrawn: qt_signal!(),
     lastStep: qt_property!(i32; NOTIFY stepped),
     canUndo: qt_property!(bool; NOTIFY stepped),
@@ -97,6 +99,8 @@ pub struct Document {
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
     picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
+    countPages: qt_method!(fn(&self)),
+    whereabouts: qt_method!(fn(&self, page: i32, x: f64, y: f64) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&mut self) -> QVariantMap),
     hasNotes: qt_method!(fn(&self, page: i32) -> bool),
@@ -116,6 +120,7 @@ pub struct Document {
     held_save: bool,
     told_unsaved: Cell<bool>,
     held: Option<Reading>,
+    printed: Option<Arc<PrintedPages>>,
 }
 
 impl Document {
@@ -186,7 +191,14 @@ impl Document {
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
             News::Saved(outcome) => self.end_saving(outcome),
+            News::Counted(pages) => self.count(Some(pages)),
         }
+    }
+
+    fn count(&mut self, pages: Option<Arc<PrintedPages>>) {
+        self.printedPages = whole(pages.as_ref().map_or(0, |pages| pages.count()));
+        self.printed = pages;
+        self.counted();
     }
 
     fn undo(&self) -> i32 {
@@ -366,6 +378,7 @@ impl Document {
     fn show(&mut self, view: Arc<View>) {
         let revision = whole(view.revision);
         let new = revision != self.revision;
+        let recount = self.printed.is_some() && !view.counted;
         self.status = READY.into();
         self.note = view.note.map_or("", Note::name).into();
         self.revision = revision;
@@ -385,6 +398,9 @@ impl Document {
         self.send_held_save();
         if new {
             self.changed();
+        }
+        if recount {
+            self.count(None);
         }
         self.stepped();
         self.tell_unsaved();
@@ -490,6 +506,24 @@ impl Document {
 
     fn recall(&self) -> QVariantMap {
         recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn countPages(&self) {
+        let room = heap::has_drawing_room(heap::used());
+        if let Some(engine) = self.engine.as_ref().filter(|_| room) {
+            engine.send(Job::CountPages);
+        }
+    }
+
+    fn whereabouts(&self, page: i32, x: f64, y: f64) -> QVariantMap {
+        self.on_page(page, |view, page| {
+            let spot = view.reading(page, x, y);
+            let printed = self.printed.as_ref().map_or(0, |pages| pages.page_of(&spot));
+            QVariantMap::from([
+                ("name", QString::from(spot.name).into()),
+                ("printed", QVariant::from(whole(printed))),
+            ])
+        })
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {

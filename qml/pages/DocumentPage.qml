@@ -8,6 +8,8 @@ Page {
     id: documentPage
 
     property alias path: file.path
+    property alias document: file
+    readonly property alias view: body.item
     property string fileName
     readonly property bool unsaved: file.unsaved
     readonly property bool leaving: saver.leaving

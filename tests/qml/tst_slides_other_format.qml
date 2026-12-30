@@ -12,7 +12,7 @@ ApplicationWindow {
     property int asked
     property int lookingAt
     readonly property string path: Qt.resolvedUrl("../documents/talk.ppt").toString().replace("file://", "")
-    readonly property string reason: "Kirjo can only change presentations saved as pptx"
+    readonly property string reason: "Only pptx files can be edited"
     readonly property Item page: pageStack.currentPage
     property Item body
     readonly property var stages: [open, findWord, startTyping, write, checkWriting, checkTool]

@@ -674,6 +674,10 @@
         <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-cover-page">
+        <source>Page %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-document-note-values-only">
         <source>Only values are shown, without formulas and formatting</source>
         <translation type="unfinished"></translation>
@@ -812,7 +816,7 @@ Hold it for tools.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-other-format">
-        <source>Kirjo can only change text documents saved as docx or odt</source>
+        <source>Only docx and odt files can be edited</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-parts" numerus="yes">
@@ -823,7 +827,7 @@ Hold it for tools.</source>
         </translation>
     </message>
     <message id="office-slides-other-format">
-        <source>Kirjo can only change presentations saved as pptx</source>
+        <source>Only pptx files can be edited</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
