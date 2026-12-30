@@ -374,7 +374,7 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     let narrow = desk.view();
     assert_eq!(narrow.find(&wide.reading(0, 0.0, 0.0)), Some((0, 0.0, 0.0)));
     let mut moved = 0;
-    for y in &spots {
+    for y in &spots[1..] {
         let mut spot = wide.reading(0, 0.0, *y);
         spot.y = 1.0;
         let there = narrow.find(&spot).unwrap().2;

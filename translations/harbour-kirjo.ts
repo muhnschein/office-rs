@@ -12,11 +12,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source">
-        <source>Source code and licence</source>
+        <source>Source code</source>
+        <oldsource>Source code and licence</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source-description">
-        <source>Kirjo is free software under the LGPL-2.1.</source>
+        <source>Free software, LGPL 2.1 or later</source>
+        <oldsource>Kirjo is free software under the LGPL-2.1.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
@@ -199,6 +201,46 @@
     <message id="office-home-not-saved">
         <source>Couldn&apos;t change the list</source>
         <oldsource>Couldn&apos;t change the list. Is the phone&apos;s storage full?</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-tagline">
+        <source>Office suite for Sailfish OS</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint-title">
+        <source>Tip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint">
+        <source>Touch and hold a word, or tap a cell, to open its tools.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts">
+        <source>Third-party software</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts-description">
+        <source>Licences and source code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy">
+        <source>Privacy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy-description">
+        <source>No data is collected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report">
+        <source>Report a problem</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report-description">
+        <source>Copies the app and system version to the clipboard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-part-source">
+        <source>Source code</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

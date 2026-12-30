@@ -68,6 +68,33 @@ class Printed(unittest.TestCase):
         self.assertEqual([texts.numbered(["a", "b"]), texts.numbered(["b"])], ["1, 2", "2"])
         self.assertEqual(texts.printed(), ["== Text 1\n\na\n", "== Text 2\n\nb\n"])
 
+    def test_an_entry_reads_as_the_app_expects_it(self):
+        self.assertEqual(notices.entry("atom", "1.0.0", "MIT", "https://example.org", "A. Person", "1, 2"),
+                         "== atom 1.0.0\nLicence: MIT\nSource: https://example.org\nAuthors: A. Person\nTexts: 1, 2\n")
+
+
+class Fonts(unittest.TestCase):
+    def test_every_font_we_ship_is_named_with_its_licence(self):
+        texts = notices.Texts()
+        named = [entry.split()[1].lower() for entry in notices.fonts(texts)]
+        self.assertEqual(named, sorted(folder.name for folder in notices.FONTS.iterdir() if folder.is_dir()))
+        printed = "".join(texts.printed())
+        for line in ("Copyright 2012 Huerta Tipografia", "Apache License", "Copyright 2013 The Carlito Project Authors",
+                     "SIL OPEN FONT LICENSE Version 1.1"):
+            self.assertIn(line, printed)
+
+
+class Page(unittest.TestCase):
+    def test_a_page_becomes_plain_paragraphs(self):
+        page = """<html><head><title>Notices</title></head><body><h1>Rust</h1>
+            <p><b>License:</b>
+               MIT &amp; more</p><div><pre>Line one
+  Line two</pre></div><ul><li>First</li><li>Second</li></ul>
+            <details><summary>Crate</summary>Its text</details><div>One</div><div>Two</div></body></html>"""
+        self.assertEqual(str(notices.PageText(page)).split("\n\n"),
+                         ["Rust", "License: MIT & more", "Line one\n  Line two", "First", "Second",
+                          "Crate", "Its text", "One", "Two"])
+
 
 class Linked(unittest.TestCase):
     def test_only_linked_crates_of_others_are_named(self):
