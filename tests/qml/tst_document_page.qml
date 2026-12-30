@@ -75,6 +75,9 @@ Item {
     }
 
     function checkBudget(page, body) {
+        if (!Find.named(body, "sheets").height)
+            return false
+        Find.same(body.headHeight, body.headRoom, "room above a sheet that was just opened")
         comesBack(body, 1, 0, 300, "place on the second sheet")
         stretch(body, 2, 200, 100).ended()
         comesBack(body, 1, 0, 300, "place on a larger sheet")
@@ -493,7 +496,7 @@ Item {
         body.type("B3")
         Find.same(body.mode, "", "typing in a sheet that can't be changed")
         Find.same(Notices._currentNotice.text, "Kirjo can only change spreadsheets saved as xlsx", "words about a sheet that can't be changed")
-        Find.same(Find.named(body, "other").visible, false, "adding and renaming sheets in a sheet that can't be changed")
+        Find.same(Find.named(body, "other").text, "", "adding and renaming sheets in a sheet that can't be changed")
         body.select("B3")
         Find.same(Find.named(body, "tools").fixed + " " + !!Find.named(body, "copy"), "true true", "tools in a sheet that can't be changed")
     }

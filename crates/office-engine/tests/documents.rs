@@ -251,6 +251,12 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
         let (after, answer) = desk.change(0, "A1", "1");
         assert_eq!(answer, Err(Refusal("other format".to_owned())), "{name}");
         assert!(after.fixed && !after.unsaved, "{name}");
+        let sum = Question {
+            page: 0,
+            cell: "Z9".to_owned(),
+            input: "=1+1".to_owned(),
+        };
+        assert!(!desk.engine.ask(1, sum), "{name}");
         let copy = Change::Area {
             page: 0,
             area: "A1".to_owned(),

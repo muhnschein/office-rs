@@ -31,6 +31,7 @@ Item {
     property real pull
     property real pullAside
     property bool late
+    property bool used
     property int patience: 600
     property real touchedAt: -1
     readonly property bool typing: mode === "typing"
@@ -72,6 +73,7 @@ Item {
     function keepInPlace(name, touch) {
         var apart = !!touch && !touch.column && panes.holdsColumn(areaOf(name, revision))
         touchedAt = apart ? touch.x : -1
+        used = true
         if (!touch)
             return
         if (touch.column)
@@ -377,7 +379,11 @@ Item {
             to = name
     }
 
-    Behavior on headHeight { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+    Behavior on headHeight {
+        enabled: body.used
+
+        NumberAnimation { duration: 200; easing.type: Easing.InOutQuad }
+    }
 
     onBlockChanged: if (block.name) shown = block
     Component.onCompleted: showNew()
