@@ -25,15 +25,14 @@ Item {
                                                       : setHeight + Math.ceil(choices.length / columns) * choiceHeight)
     readonly property var actions: [
         //% "Cut"
-        { name: "cut", text: qsTrId("office-sheet-cut"),
-          path: "M8.5 18a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0M20.5 18a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0M8 16L18 4M16 16L6 4" },
+        { name: "cut", text: qsTrId("office-sheet-cut"), sign: "cut" },
         //% "Copy"
-        { name: "copy", text: qsTrId("office-document-copy"), path: "M8 8h12v12H8zM16 8V4H4v12h4" },
+        { name: "copy", text: qsTrId("office-document-copy"), sign: "copy" },
         //% "Paste"
-        { name: "paste", text: qsTrId("office-sheet-paste"), path: "M5 4h14v17H5zM9 4V2h6v2" },
+        { name: "paste", text: qsTrId("office-sheet-paste"), sign: "paste" },
         //% "Clear"
-        { name: "clear", text: qsTrId("office-sheet-clear"), path: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14" },
-        { name: "colour", text: titles.colour, path: "M12 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11z" }
+        { name: "clear", text: qsTrId("office-sheet-clear"), sign: "empty" },
+        { name: "colour", text: titles.colour, sign: "color" }
     ]
     readonly property var titles: ({
         //% "Number"
@@ -150,24 +149,14 @@ Item {
         Repeater {
             model: tools.actions
 
-            BackgroundItem {
-                id: action
-
+            SignButton {
                 objectName: modelData.name
                 width: (tools.width - 2 * actionRow.x) / tools.actions.length
-                height: Theme.itemSizeSmall
                 enabled: modelData.name === "paste" ? tools.pasting
                                                     : tools.filled || modelData.name !== "copy" && modelData.name !== "cut"
-                opacity: enabled ? 1 : Theme.opacityLow
-                Accessible.role: Accessible.Button
-                Accessible.name: modelData.text
+                name: modelData.text
+                sign: "../icons/" + modelData.sign + ".svg"
                 onClicked: tools.pick(modelData.name, "")
-
-                StrokeIcon {
-                    anchors.centerIn: parent
-                    color: action.highlighted ? Theme.highlightColor : Theme.primaryColor
-                    path: modelData.path
-                }
             }
         }
     }

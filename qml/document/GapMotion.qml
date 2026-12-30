@@ -139,7 +139,7 @@ Item {
             return
         if (moving || inSight()) {
             reserved = fullSize
-            run(fullSize, openView())
+            run(fullSize, moving ? Math.max(contentAnimation.to, lowestView()) : openView())
             return
         }
         var grown = flick.contentY >= at + size ? fullSize - size : 0

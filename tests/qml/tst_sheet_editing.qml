@@ -605,6 +605,8 @@ Item {
         var to = middle("C4")
         moveTo(handle, to.x, to.y)
         Find.same(body.block.name, "B3:C4", "cells under the held handle")
+        grid.contentX = grid.contentWidth - grid.width - 200
+        grid.contentY = grid.contentHeight - grid.height - 200
         moveTo(handle, grid.contentX + grid.width - 5, grid.contentY + grid.height - 5)
         Find.same(body.pull + " " + (body.pullAside > 0.5), "1 true", "way the sheet goes under the finger")
     }
