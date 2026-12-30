@@ -113,7 +113,7 @@ Window {
             window.same(pageName(1), "Rows", "second sheet")
             window.same(columns(0, 0, 10)[0].name, "A", "first column")
             window.same(rows(0, 50, 60)[0].name, "3", "third row")
-            window.same(place(0, 0, 0, 150, 45).text, "820.00 €", "rent")
+            window.same(place(0, 0, 0, 150, 45).text, "820,00 €", "rent")
             window.look()
         }
     }

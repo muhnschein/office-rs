@@ -1,0 +1,236 @@
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index d4f923e..856470c 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -34,7 +34,7 @@ pub use style::{
+ };
+ pub use workbook::{
+     CalcMode, CalcSettings, DefinedName, DefinedNames, DocProps, EQUATION_BUDGET_MESSAGE, IndirectReferenceSyntax, MAX_EQUATION_LAYOUT_BYTES,
+-    NamesMut, PhoneticProps, PhoneticRun, PhoneticString, RefHost, ScriptDefault, ShowObjects, TextDefaults, Workbook, WorkbookView,
++    NamesMut, PhoneticProps, PhoneticRun, PhoneticString, RefHost, RichText, ScriptDefault, ShowObjects, TextDefaults, TextRun, Workbook, WorkbookView,
+     WriteReservation,
+ };
+ 
+diff --git a/crates/model/src/workbook.rs b/crates/model/src/workbook.rs
+index c19c5e2..3322c0a 100644
+--- a/crates/model/src/workbook.rs
++++ b/crates/model/src/workbook.rs
+@@ -437,6 +437,41 @@ pub struct PhoneticString {
+     pub props: Option<PhoneticProps>,
+ }
+ 
++/// A stretch of a string item and the font its `<rPr>` states; `None` is the cell's own font.
++#[derive(Clone, Debug)]
++pub struct TextRun {
++    /// Length of the stretch in bytes of the item's text.
++    pub bytes: usize,
++    pub font: Option<crate::Font>,
++}
++
++/// The formatting inside strings, by string item: a cell shows its string so when it holds the
++/// very `Arc` that was read for the item, not only an equal text. Kept for painting only: it is
++/// neither written nor compared.
++#[derive(Clone, Debug, Default)]
++pub struct RichText(Arc<std::collections::HashMap<usize, (Arc<str>, Vec<TextRun>)>>);
++
++impl RichText {
++    /// The address of the item's text, which stays its own while the map holds the `Arc`.
++    fn key(text: &Arc<str>) -> usize {
++        Arc::as_ptr(text).cast::<u8>() as usize
++    }
++
++    pub fn insert(&mut self, text: &Arc<str>, runs: Vec<TextRun>) {
++        Arc::make_mut(&mut self.0).insert(Self::key(text), (text.clone(), runs));
++    }
++
++    pub fn runs(&self, text: &Arc<str>) -> Option<&[TextRun]> {
++        self.0.get(&Self::key(text)).map(|(_, runs)| runs.as_slice())
++    }
++}
++
++impl PartialEq for RichText {
++    fn eq(&self, _: &RichText) -> bool {
++        true
++    }
++}
++
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ pub struct Workbook {
+     pub sheets: Vec<Arc<Sheet>>,
+@@ -488,6 +523,8 @@ pub struct Workbook {
+     /// which holds unmodelled parts), so it is saved to JSON as well as to XLSX.
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub phonetics: Vec<PhoneticString>,
++    #[serde(skip)]
++    pub rich_text: RichText,
+     /// VBA project (`xl/vbaProject.bin`) carried through unchanged. GridCraft does not run
+     /// macros; the blob is preserved so that saving a macro-enabled workbook never destroys the
+     /// macros it arrived with. base64 in JSON. `None` = the workbook has no macros. Shared, so a
+@@ -878,6 +915,7 @@ impl Workbook {
+             cell_styles: vec![],
+             preserved_table_styles: None,
+             phonetics: vec![],
++            rich_text: RichText::default(),
+             vba_project: None,
+             csv_delimiter: None,
+             macros: crate::macros::Macros::default(),
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index 09a0e03..b239160 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -5,12 +5,12 @@ use std::sync::Arc;
+ 
+ use gridcraft_core::{DateSystem, RangeRef};
+ use gridcraft_model::{
+-    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, Sheet, ShowObjects, Style, StyleId, StyleTable, Visibility,
+-    Workbook, WorkbookView,
++    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, RichText, Sheet, ShowObjects, Style, StyleId, StyleTable,
++    TextRun, Visibility, Workbook, WorkbookView,
+ };
+ 
+ use crate::package::{Package, Rel};
+-use crate::styles::{StylesIn, read_styles};
++use crate::styles::{StylesIn, read_font, read_styles};
+ use crate::xml::{self, El};
+ use crate::{IoError, ReadReport};
+ 
+@@ -26,6 +26,8 @@ pub struct Ctx<'a> {
+     pub long_strings: std::collections::HashSet<usize>,
+     /// Phonetic (furigana) data of the shared strings, one entry per base text.
+     pub phonetics: Vec<PhoneticString>,
++    /// Formatting inside the shared strings, and inside the inline ones read so far.
++    pub rich_text: RichText,
+     /// Cell format index → model style.
+     pub xf_map: Vec<StyleId>,
+     pub dxfs: Vec<Style>,
+@@ -198,6 +200,20 @@ pub fn find_rel<'r>(rels: &'r [Rel], kind: &str) -> Option<&'r Rel> {
+ /// out and counts in a warning, and drops the rest.
+ const STRING_CHILDREN: &[(&str, usize)] = &[("t", usize::MAX), ("phoneticPr", 1), ("r", usize::MAX), ("rPh", usize::MAX)];
+ 
++/// The runs of a string item that formats a part of its text.
++fn text_runs(si: &El, text: &str) -> Option<Vec<TextRun>> {
++    if !si.kids("r").any(|r| r.child("rPr").is_some()) {
++        return None;
++    }
++    let mut runs = Vec::new();
++    for r in si.children.iter().filter(|c| matches!(c.name.as_str(), "t" | "r")) {
++        let bytes = if r.name == "t" { xml::decode_xstring(&r.text).len() } else { xml::rich_text(r).len() };
++        runs.push(TextRun { bytes, font: r.child("rPr").map(|p| read_font(p, &crate::tables::INDEXED)) });
++    }
++    // Escapes split over two runs decode only together.
++    (runs.iter().map(|r| r.bytes).sum::<usize>() == text.len()).then_some(runs)
++}
++
+ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError> {
+     // Shared strings, streamed item by item. Phonetic (furigana) runs are kept next to the text
+     // they annotate, so an open + save does not delete them.
+@@ -206,6 +222,7 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+             Some(b) => {
+                 let mut sst = Vec::new();
+                 let mut phonetics = Vec::new();
++                let mut formatted = RichText::default();
+                 let mut dropped = 0usize;
+                 let mut long_strings = std::collections::HashSet::new();
+                 let mut cut = 0usize;
+@@ -253,7 +270,11 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+                             phonetics.push(PhoneticString { text: text.clone(), runs, props });
+                         }
+                     }
+-                    sst.push(Some(Arc::from(text)));
++                    let text: Arc<str> = Arc::from(text);
++                    if let Some(runs) = text_runs(&si, &text) {
++                        formatted.insert(&text, runs);
++                    }
++                    sst.push(Some(text));
+                     Ok(())
+                 });
+                 let (dropped_elements, ignored) = match res {
+@@ -297,6 +318,7 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+                         "shared strings: {cut} string(s) were being read when the part reached its element limit; each lost, whole, the parts that did not fit within that limit{missing}{phonetic}{props}"
+                     ));
+                 }
++                cx.rich_text = formatted;
+                 cx.sst = sst;
+                 cx.long_strings = long_strings;
+                 cx.keep_phonetics(phonetics);
+@@ -443,6 +465,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+         sst: vec![],
+         long_strings: Default::default(),
+         phonetics: vec![],
++        rich_text: RichText::default(),
+         xf_map: vec![],
+         dxfs: vec![],
+         palette: crate::tables::INDEXED.to_vec(),
+@@ -709,6 +732,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+     crate::array_formula::apply_legacy(&mut wb, legacy_formulas, functions);
+     wb.styles = cx.styles;
+     wb.phonetics = cx.phonetics;
++    wb.rich_text = cx.rich_text;
+     crate::pivot::recover_cache_texts(&mut wb, functions.cell_text);
+     if let Some(warning) = cx.google_sheets_fallbacks.warning() {
+         // The file-open notice displays the first ordinary reader warning.
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 51d55a5..e2c95a3 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -13,7 +13,7 @@ use gridcraft_formula::Expr;
+ use gridcraft_model::{
+     AutoFilter, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, EditRange, ErrorStyle, FilterCriterion, Formula, Hyperlink, LineInfo,
+     NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection, Sparkline, SparklineAxis, SparklineEmpty,
+-    SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation, ValidationKind, XmlColumnPr,
++    SparklineGroup, SparklineKind, Style, Table, TableColumn, TextRun, TotalsFn, Validation, ValidationKind, XmlColumnPr,
+ };
+ 
+ use crate::IoError;
+@@ -915,6 +915,17 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
+     Ok(())
+ }
+ 
++/// The runs of an inline string that formats a part of its text.
++fn inline_runs(s: &craft_xlsx::StringItem) -> Option<Vec<TextRun>> {
++    if !s.runs.iter().any(|r| r.font.is_some()) {
++        return None;
++    }
++    let font = |f| crate::styles::model_font(f, &crate::tables::INDEXED);
++    let runs: Vec<TextRun> = s.runs.iter().map(|r| TextRun { bytes: r.text.len(), font: r.font.as_ref().map(font) }).collect();
++    // Text beside the runs, or an escape split over two of them, belongs to none.
++    (runs.iter().map(|r| r.bytes).sum::<usize>() == s.text.len()).then_some(runs)
++}
++
+ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &craft_xlsx::Cell, pos: CellRef) {
+     let style = cx.style((c.style != 0).then_some(c.style));
+     // Text longer than Excel allows is kept whole, since cutting it would lose the user's data at
+@@ -940,7 +951,11 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
+         }
+         CraftValue::Inline(s) => {
+             long = xml::exceeds_cell_text(&s.text);
+-            Value::Text(s.text.as_ref().into())
++            let text: Arc<str> = s.text.as_ref().into();
++            if let Some(runs) = inline_runs(s) {
++                cx.rich_text.insert(&text, runs);
++            }
++            Value::Text(text)
+         }
+         CraftValue::Bool(b) => Value::Bool(*b),
+         CraftValue::Error(e) => Value::Error(map_craft_error(*e)),
+@@ -1429,6 +1444,7 @@ mod tests {
+             sst: vec![],
+             long_strings: Default::default(),
+             phonetics: vec![],
++            rich_text: Default::default(),
+             xf_map: vec![],
+             dxfs: vec![],
+             palette: vec![],
+diff --git a/crates/xlsx/src/styles.rs b/crates/xlsx/src/styles.rs
+index 78f3cf3..23382d4 100644
+--- a/crates/xlsx/src/styles.rs
++++ b/crates/xlsx/src/styles.rs
+@@ -65,7 +65,7 @@ pub fn read_font(e: &El, palette: &[u32]) -> Font {
+ 
+ /// The format reader owns SpreadsheetML spelling and presence; the app owns its font limits,
+ /// palette and theme defaults, and conversion to the model's enums.
+-fn model_font(f: &craft_xlsx::Font, palette: &[u32]) -> Font {
++pub(crate) fn model_font(f: &craft_xlsx::Font, palette: &[u32]) -> Font {
+     let def = Font::default();
+     let color = match f.color.map(|c| (c.source, c.tint)) {
+         Some((craft_xlsx::ColorSource::Theme(t), tint)) if t <= 11 => Color::Theme(t as u8, (tint * 1000.0).round().clamp(-1000.0, 1000.0) as i16),
