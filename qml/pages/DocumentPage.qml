@@ -12,8 +12,8 @@ Page {
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
     readonly property string trouble: file.problem === "unreadable" && !App.reaches(path) ? "out-of-reach" : file.problem
-    readonly property real textZoom: Theme.fontSizeSmall / 11
-    readonly property real sheetZoom: Theme.fontSizeMedium / (11 * 96 / 72)
+    readonly property real leastTextWidth: 144
+    property real textZoom: Theme.fontSizeSmall / 11
 
     function replaced() {
         return file.replaced()
@@ -67,7 +67,7 @@ Page {
     Document {
         id: file
 
-        layoutWidth: documentPage.width / documentPage.textZoom
+        layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
     }
 
     SilicaFlickable {
@@ -97,7 +97,8 @@ Page {
         TextBody {
             document: file
             title: documentPage.fileName
-            zoom: documentPage.textZoom
+            leastPageWidth: documentPage.leastTextWidth
+            onZoomed: documentPage.textZoom = to
         }
     }
     Component {
@@ -106,7 +107,6 @@ Page {
         SheetBody {
             document: file
             title: documentPage.fileName
-            zoom: documentPage.sheetZoom
         }
     }
     Component {
