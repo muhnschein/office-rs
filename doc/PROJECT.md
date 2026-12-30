@@ -53,7 +53,7 @@ Text:
 ## New files
 
 - `Files` (QML singleton) + `office_core::names`: which names work, next free one, making blank file on thread of its own. Checked while typing; checked again by `create_new` when made, so nothing is ever replaced. Name whose file is gone but whose draft still waits counts as taken: else old draft would open on top of new file.
-- Folder in memory only (`statfs` says tmpfs) → refused: sandbox puts empty home around whitelisted folders and drops it when app closes. Not tried on phone.
+- Folder in memory only (`statfs` says tmpfs) → refused: sandbox puts empty home around whitelisted folders and drops it when app closes. Seen on phone, 5.2: home tmpfs, Documents and Downloads ext4.
 - Written like a save: whole into `.kirjo-saving`, synced, then name reserved and renamed over. App waits for it on closing, as for a save (5 s at most).
 - "Create" writes file at once, into Documents unless other folder picked. Blank file = engine's own model written by engine: docx, xlsx, pptx. No templates.
 - Paper (A4, Letter; texts and sheets) and language (texts and slides) from phone's region. Font Calibri in all three (Office has it, we ship look-alike); engines would name Inter, which neither has.
