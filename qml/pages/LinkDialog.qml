@@ -24,15 +24,24 @@ Dialog {
 
     function target() {
         if (mail)
-            return link.recipients
+            return link.to
         return opens ? link.host : ""
     }
 
     function details() {
         if (!mail)
             return link.address || ""
-        //% "Subject: %1"
-        return link.subject ? qsTrId("office-link-subject").arg(link.subject) : ""
+        var lines = []
+        if (link.cc)
+            //% "Cc: %1"
+            lines.push(qsTrId("office-link-cc").arg(link.cc))
+        if (link.bcc)
+            //% "Bcc: %1"
+            lines.push(qsTrId("office-link-bcc").arg(link.bcc))
+        if (link.subject)
+            //% "Subject: %1"
+            lines.push(qsTrId("office-link-subject").arg(link.subject))
+        return lines.join("\n")
     }
 
     function warning() {
@@ -46,6 +55,10 @@ Dialog {
             //% "The real site comes after the @: %1"
             return qsTrId("office-link-hidden-plain").arg(link.host)
         return ""
+    }
+
+    function copied() {
+        return (mail ? link.to : link.address) || ""
     }
 
     function filled(text, parts) {
@@ -140,6 +153,7 @@ Dialog {
             }
             Button {
                 objectName: "linkCopy"
+                visible: question.copied().length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: question.mail
                       //% "Copy address"
@@ -147,7 +161,7 @@ Dialog {
                       //% "Copy link"
                       : qsTrId("office-link-copy")
                 onClicked: {
-                    Clipboard.text = question.mail ? question.link.recipients : question.link.address
+                    Clipboard.text = question.copied()
                     question.reject()
                 }
             }

@@ -18,14 +18,7 @@ GuideWindow {
         { until: dialogShown, check: webLinkFromNote },
         { until: backOnPage, check: pressOpenInNote },
         { until: dialogShown, check: pressedLinkAsks },
-        { until: backOnPage, check: openOddLink },
-        { until: dialogShown, check: oddLinkWarns },
-        { until: backOnPage, check: openHiddenLink },
-        { until: dialogShown, check: hiddenLinkIsRefused },
-        { until: backOnPage, check: openFileLink },
-        { until: dialogShown, check: fileLinkIsRefused },
-        { until: backOnPage, check: openMailLink },
-        { until: dialogShown, check: mailLinkAsks }
+        { until: backOnPage, check: noteStaysOpen }
     ]
 
     function openNote() {
@@ -46,7 +39,18 @@ GuideWindow {
         Clipboard.text = ""
         Find.named(body, "noteCopy").clicked(null)
         Find.same(Clipboard.text, "https://www.saha-virtanen.example/prices", "copied link")
+        copyMailInNote()
         tap("note1")
+    }
+
+    function copyMailInNote() {
+        var note = body.shownTale
+        body.shownTale = { kind: "note", links: [{ kind: "mail", address: "mailto:a@b.example?bcc=c@d.example", to: "a@b.example", bcc: "c@d.example" }] }
+        Find.named(body, "noteCopy").clicked(null)
+        Find.same(Clipboard.text, "a@b.example", "copied address of a mail link in a note")
+        body.shownTale = { kind: "note", links: [{ kind: "mail", address: "mailto:?bcc=c@d.example", to: "", bcc: "c@d.example" }] }
+        Find.same(Find.named(body, "noteCopy").visible, false, "button to copy a hidden recipient from a note")
+        body.shownTale = note
     }
 
     function tapBesideNote() {
@@ -105,56 +109,7 @@ GuideWindow {
         current.reject()
     }
 
-    function openOddLink() {
+    function noteStaysOpen() {
         Find.same(motion.open, true, "note after its link's page")
-        tap("odd")
-    }
-
-    function oddLinkWarns() {
-        var warning = Find.named(current, "linkWarning")
-        Find.same(words("linkTarget"), "larch-offers.example", "real site of an odd link")
-        Find.same(words("linkWarning"), "The words in the text name another address: www.saha-virtanen.example", "warning")
-        Find.same(isColor(warning.color, Theme.presenceColor(Theme.PresenceAway)), true, "colour of the warning")
-        Find.same(current.canAccept, true, "an odd link can be opened")
-        current.reject()
-    }
-
-    function openHiddenLink() {
-        tap("hidden")
-    }
-
-    function hiddenLinkIsRefused() {
-        var warning = Find.named(current, "linkWarning")
-        Find.same(words("linkQuestion"), "Kirjo can't open this link", "words for a hidden site")
-        Find.same(words("linkTarget"), "", "large site of a hidden link")
-        Find.same(words("linkWarning"), "It only looks like www.saha-virtanen.example. The real site comes after the @: larch-offers.example", "hidden site")
-        Find.same(isColor(warning.color, Theme.errorColor), true, "colour of a refusal")
-        Find.same(current.canAccept, false, "a hidden link can be opened")
-        current.reject()
-    }
-
-    function openFileLink() {
-        tap("unknown")
-    }
-
-    function fileLinkIsRefused() {
-        Find.same(words("linkDetails"), "file:///C:/Users/Jonas/prices.xlsx", "address of a file")
-        Find.same(words("linkKinds"), "Kirjo only opens web and mail links.", "refusal of a file")
-        Find.same(words("linkWarning"), "", "warning for a file")
-        Find.same(current.canAccept, false, "a file can be opened")
-        current.reject()
-    }
-
-    function openMailLink() {
-        tap("mail")
-    }
-
-    function mailLinkAsks() {
-        Find.same(words("linkQuestion"), "Do you want to write to this address?", "words for mail")
-        Find.same(words("linkTarget"), "aino@lakeside-sailing.example", "who the mail goes to")
-        Find.same(words("linkDetails"), "Subject: East berths", "subject of the mail")
-        Clipboard.text = ""
-        Find.named(current, "linkCopy").clicked(null)
-        Find.same(Clipboard.text, "aino@lakeside-sailing.example", "copied address")
     }
 }

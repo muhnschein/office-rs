@@ -9,6 +9,7 @@ Column {
     property var paragraphs: []
     property var links: []
     readonly property var only: links.length === 1 ? links[0] : null
+    readonly property string copied: !only ? "" : (only.kind === "mail" ? only.to : only.address) || ""
     readonly property bool beside: Math.max(open.wanted, copy.wanted) <= width / 2
 
     signal opened(var link)
@@ -71,10 +72,11 @@ Column {
 
             objectName: "noteCopy"
             width: note.width / 2
+            visible: note.copied.length > 0
             beside: note.beside
             sign: "../icons/copy.svg"
             name: note.only && note.only.kind === "mail" ? qsTrId("office-link-copy-address") : qsTrId("office-link-copy")
-            onClicked: Clipboard.text = note.only.kind === "mail" ? note.only.recipients : note.only.address
+            onClicked: Clipboard.text = note.copied
         }
     }
 }

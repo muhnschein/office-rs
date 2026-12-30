@@ -752,5 +752,13 @@
         <source>Source code</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-link-cc">
+        <source>Cc: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-bcc">
+        <source>Bcc: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

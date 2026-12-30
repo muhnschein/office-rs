@@ -125,23 +125,19 @@ fn a_place_in_the_document_is_its_name() {
 }
 
 #[test]
-fn a_mail_link_shows_everyone_it_goes_to_and_leaves_out_what_is_not_asked() {
+fn a_mail_link_keeps_open_and_hidden_recipients_apart_and_leaves_out_what_is_not_asked() {
     let link = Link::read(
         "MAILTO:aino@lake.example,%20b%2Cc@d.example?Subject=East%20berths+1&cc=eve@evil.example&bcc=x@y.example&to=z@y.example&body=a%0Ab&attach=/etc/passwd&x",
         "",
     );
-    let recipients = [
-        "aino@lake.example",
-        "b,c@d.example",
-        "eve@evil.example",
-        "x@y.example",
-        "z@y.example",
-    ];
+    let to = ["aino@lake.example", "b,c@d.example", "z@y.example"];
     assert_eq!(
         link,
         Link::Mail {
             address: "mailto:aino@lake.example,%20b%2Cc@d.example?subject=East%20berths+1&cc=eve@evil.example&bcc=x@y.example&to=z@y.example&body=a%0Ab".to_owned(),
-            recipients: recipients.map(str::to_owned).to_vec(),
+            to: to.map(str::to_owned).to_vec(),
+            cc: vec!["eve@evil.example".to_owned()],
+            bcc: vec!["x@y.example".to_owned()],
             subject: "East berths+1".to_owned(),
             named: None,
         }
@@ -150,6 +146,11 @@ fn a_mail_link_shows_everyone_it_goes_to_and_leaves_out_what_is_not_asked() {
         panic!("not a mail link");
     };
     assert_eq!((address.as_str(), subject.as_str()), ("mailto:a@b.example", ""));
+    let hidden = Link::read("mailto:?bcc=x@y.example", "");
+    assert!(
+        matches!(&hidden, Link::Mail { to, cc, bcc, .. } if to.is_empty() && cc.is_empty() && bcc == &["x@y.example"]),
+        "{hidden:?}"
+    );
 }
 
 #[test]
@@ -256,12 +257,13 @@ fn other_words_are_no_reason_to_warn() {
 
 #[test]
 fn words_that_name_another_mail_address_are_told() {
-    let target = "mailto:Eve@evil.example?cc=aino@lake.example";
+    let target = "mailto:Eve@evil.example?cc=aino@lake.example&bcc=x@y.example";
     for words in [
         "eve@evil.example",
         "aino@LAKE.example",
         "www.evil.example",
         "lake.example",
+        "x@y.example",
         "Write to us",
     ] {
         assert_eq!(named(target, words), None, "{words}");
@@ -295,14 +297,15 @@ fn a_mail_address_is_shown_as_the_letters_it_goes_to() {
     let mail = |target: &str| match Link::read(target, "info@bücher.example") {
         Link::Mail {
             address,
-            recipients,
+            to,
             subject,
             named,
-        } => (address, recipients.join(" "), subject, named),
+            ..
+        } => (address, to.join(" "), subject, named),
         other => panic!("{target}: {other:?}"),
     };
-    let (_, recipients, _, named) = mail("mailto:info@b%C3%BCcher.example");
-    assert_eq!((recipients.as_str(), named), ("info@xn--bcher-kva.example", None));
+    let (_, to, _, named) = mail("mailto:info@b%C3%BCcher.example");
+    assert_eq!((to.as_str(), named), ("info@xn--bcher-kva.example", None));
     let (address, _, subject, _) = mail("mailto:a@b.example?subject=One&body=x&Subject=Two&body=y");
     assert_eq!(
         (address.as_str(), subject.as_str()),
