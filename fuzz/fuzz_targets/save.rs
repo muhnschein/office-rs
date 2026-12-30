@@ -7,7 +7,9 @@ use libfuzzer_sys::fuzz_target;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-const TYPES: &[u8] = b"<Types xmlns=\"t\"/>";
+const TYPES: &[u8] = b"<Types><Default Extension=\"rels\" ContentType=\"r\"/>\
+<Default Extension=\"xml\" ContentType=\"x\"/>\
+<Override PartName=\"/xl/chart.xml\" ContentType=\"chart\"/></Types>";
 const KINDS: [(&str, &str, &str); 3] = [
     ("word", "document", "styles"),
     ("xl", "workbook", "worksheet"),
@@ -24,6 +26,7 @@ fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> 
         link(1, second, "second.xml"),
         link(2, "styles", "styles.xml"),
         link(3, "sharedStrings", "strings.xml"),
+        link(4, "chart", "chart.xml"),
     ];
     let list = |links: &str, more: &[u8]| {
         let head = format!("<Relationships xmlns=\"r\">{links}").into_bytes();
@@ -37,6 +40,7 @@ fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> 
         (format!("{folder}/second.xml"), next().to_vec()),
         (format!("{folder}/styles.xml"), next().to_vec()),
         (format!("{folder}/strings.xml"), next().to_vec()),
+        (format!("{folder}/chart.xml"), next().to_vec()),
         (
             format!("{folder}/_rels/{main_name}.xml.rels"),
             list(&links.concat(), next()),

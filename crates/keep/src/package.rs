@@ -54,8 +54,7 @@ struct Types {
 }
 
 impl Types {
-    fn read(bytes: Vec<u8>) -> Result<Types, Error> {
-        let tree = Tree::parse(bytes)?;
+    fn read(tree: &Tree) -> Types {
         let mut types = Types::default();
         for k in tree.kids(ROOT) {
             let kind = tree.get(k, "ContentType").unwrap_or_default().into_owned();
@@ -67,7 +66,7 @@ impl Types {
                     .insert(part.trim_start_matches('/').to_lowercase(), kind);
             }
         }
-        Ok(types)
+        types
     }
 
     fn of(&self, part: &str) -> Option<&String> {
@@ -151,7 +150,12 @@ impl<'a> Package<'a> {
             types: Types::default(),
             most,
         };
-        package.types = Types::read(package.read(TYPES)?)?;
+        let links = package.stored.iter().filter(|(name, _)| name.ends_with(".rels"));
+        let links = links.fold(0, |all: u64, (_, own)| all.saturating_add(own.print.1));
+        if links > most as u64 {
+            return Err(Error::TooLarge);
+        }
+        package.types = Types::read(&package.tree(TYPES)?);
         Ok(package)
     }
 
@@ -227,6 +231,11 @@ impl<'a> Package<'a> {
             }
         }
         seen
+    }
+
+    pub fn hides_links(&self) -> bool {
+        let mut parts = self.reach().into_keys().chain([String::new()]);
+        parts.any(|part| self.has(&rels_name(&part)) && self.read_rels(&part).is_err())
     }
 
     fn read_rels(&self, part: &str) -> Result<Vec<Rel>, Error> {
@@ -344,6 +353,36 @@ pub mod tests {
         assert_eq!(package.read_within("a.txt", 5), Ok(b"four".to_vec()));
         assert_eq!(package.read_within("a.txt", 3), Err(Error::TooLarge));
         assert_eq!(package.read("b.txt"), Err(Error::NotAPackage));
+    }
+
+    #[test]
+    fn links_and_types_are_read_only_within_the_limit() {
+        let links = "<Relationships><Relationship Id=\"a\" Target=\"b.xml\"/></Relationships>";
+        let bytes = zipped(&[
+            NO_TYPES,
+            ("_rels/.rels", links),
+            ("_rels/b.xml.rels", links),
+            ("b.xml", links),
+        ]);
+        let refused = |most: usize| Package::open(&bytes, most).err();
+        assert_eq!(refused(links.len() * 2), None);
+        assert_eq!(refused(links.len() * 2 - 1), Some(Error::TooLarge));
+        let types = zipped(&[("[Content_Types].xml", links)]);
+        assert_eq!(Package::open(&types, 10).err(), Some(Error::TooLarge));
+    }
+
+    #[test]
+    fn links_that_cannot_be_read_are_told() {
+        let good = "<Relationships><Relationship Id=\"a\" Target=\"b.xml\"/></Relationships>";
+        let hides = |links: &[(&str, &str)]| {
+            let all = [&[NO_TYPES, ("b.xml", "<b/>")], links].concat();
+            opened(&zipped(&all)).hides_links()
+        };
+        assert!(!hides(&[]));
+        assert!(!hides(&[("_rels/.rels", good)]));
+        assert!(hides(&[("_rels/.rels", "<a")]));
+        assert!(hides(&[("_rels/.rels", good), ("_rels/b.xml.rels", "<a")]));
+        assert!(!hides(&[("_rels/.rels", good), ("_rels/c.xml.rels", "<a")]));
     }
 
     #[test]

@@ -96,7 +96,7 @@ pub fn settled(tree: &Tree, changed: &Changed) -> Result<Option<Tree>, Error> {
     }
     edits.reverse();
     if changed.rules {
-        split_rules(tree, &mut edits);
+        split_rules(tree, &mut edits)?;
     }
     if changed.choices {
         clear_choices(tree, &mut edits);
@@ -127,7 +127,10 @@ fn clear_choices(tree: &Tree, edits: &mut Edits) {
     );
 }
 
-fn split_rules(tree: &Tree, edits: &mut Edits) {
+const COPIES: usize = 1 << 20;
+
+fn split_rules(tree: &Tree, edits: &mut Edits) -> Result<(), Error> {
+    let mut left = tree.src().len().saturating_mul(8).max(COPIES);
     for group in tree
         .kids(ROOT)
         .filter(|k| tree.local(*k) == "conditionalFormatting")
@@ -135,10 +138,12 @@ fn split_rules(tree: &Tree, edits: &mut Edits) {
         let open = &tree.src()[tree.open(group)];
         let close = format!("</{}>", tree.qname(group));
         for rule in tree.kids(group).filter(|k| tree.local(*k) == "cfRule").skip(1) {
+            left = left.checked_sub(open.len()).ok_or(Error::TooLarge)?;
             let at = tree.whole(rule).start;
             edits.push((at..at, format!("{close}{open}")));
         }
     }
+    Ok(())
 }
 
 const BLOCK_LEVEL: &[&str] = &[
@@ -220,16 +225,40 @@ pub fn unshared(o: &Tree, b: &Tree, n: &Tree) -> Result<Option<Tree>, Error> {
 
 impl Weave<'_> {
     pub fn cell(&mut self, o: Id, b: Option<Id>, n: Id) -> Result<(), Error> {
+        let same = b.is_some_and(|b| self.same_content(b, n));
+        let home = self.refs.home(self.n, n).filter(|_| !same);
+        match home {
+            Some(home) => self.put_style(o, &home),
+            None => self.style(o, b, n)?,
+        }
+        if same {
+            return Ok(());
+        }
+        self.fill_cell(o, b, n)
+    }
+
+    fn put_style(&mut self, o: Id, home: &str) {
+        let known = self.o.attrs(o).iter().find(|a| self.o.attr_name(a) == "s");
+        let edit = match known {
+            Some(a) if home == "0" => (self.o.attr_whole(a), String::new()),
+            Some(a) => (self.o.attr_inside(a), home.to_string()),
+            None if home == "0" => return,
+            None => {
+                let at = self.o.name_end(o);
+                (at..at, format!(" s=\"{home}\""))
+            }
+        };
+        self.edits.push(edit);
+    }
+
+    fn style(&mut self, o: Id, b: Option<Id>, n: Id) -> Result<(), Error> {
         let style = self.n.attrs(n).iter().find(|a| self.n.attr_name(a) == "s");
         match style {
             Some(a) if b.is_none_or(|b| !self.same_attr(b, n, a)) => self.set_attr(o, n, a)?,
             None if b.is_some_and(|b| self.b.get(b, "s").is_some()) => self.drop_attr(o, "s"),
             _ => {}
         }
-        if b.is_some_and(|b| self.same_content(b, n)) {
-            return Ok(());
-        }
-        self.fill_cell(o, b, n)
+        Ok(())
     }
 
     fn same_content(&self, b: Id, n: Id) -> bool {
