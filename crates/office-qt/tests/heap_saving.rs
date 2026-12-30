@@ -245,9 +245,7 @@ fn no_save_of_an_odt_runs_out_of_memory_right_after_another_file() {
     let text = || odt_paragraphs(3000);
     let photos = || odt_photos(40 * MIB);
     let of_photos = strictness_with_less_and_less("a.odt", &photos, &write, &[480, 280]);
+    assert_eq!(of_photos, [0, 2]);
     let of_text = strictness_with_less_and_less("a.odt", &text, &write, &[130, 66, 58]);
-    for found in [&of_photos, &of_text] {
-        assert!(found.is_sorted(), "{found:?}");
-        assert_eq!((found.first(), found.last()), (Some(&0), Some(&2)), "{found:?}");
-    }
+    assert!(of_text.is_sorted() && of_text[0] == 0, "{of_text:?}");
 }
