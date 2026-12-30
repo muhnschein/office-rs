@@ -6,6 +6,7 @@ use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -15,7 +16,7 @@ use zip::{ZipArchive, ZipWriter};
 
 const HANG: Duration = Duration::from_secs(120);
 
-type Outcome = Result<Vec<Loss>, SaveProblem>;
+type Outcome = Result<(), SaveProblem>;
 
 struct Desk {
     engine: Engine,
@@ -125,11 +126,11 @@ fn a_saved_change_is_there_when_the_file_is_opened_again() {
     desk.set_rent("1000");
     assert!(desk.shown.unsaved);
     assert_eq!(rent_on_disk(path.clone()), "820");
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
     assert!(!desk.shown.unsaved);
     assert_eq!(rent_on_disk(path.clone()), "1000");
     desk.set_rent("1001");
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1001");
     assert_eq!(names_in(&folder), ["budget.xlsx"]);
 }
@@ -143,7 +144,7 @@ fn an_unchanged_document_keeps_its_bytes_however_often_it_is_saved() {
         let before = fs::read(&path).unwrap();
         let mut desk = Desk::open(path.clone());
         for _ in 0..2 {
-            assert_eq!(desk.save(), Ok(vec![]), "{name}");
+            assert_eq!(desk.save(), Ok(()), "{name}");
             assert!(fs::read(&path).unwrap() == before, "{name}");
         }
     }
@@ -201,7 +202,7 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
                 told.push(format!("answer {number}"));
             }
             News::Saved(outcome) => {
-                assert_eq!(outcome, Ok(vec![]));
+                assert_eq!(outcome, Ok(()));
                 told.push("saved".to_owned());
             }
             News::Failed(failure) => panic!("{failure:?}"),
@@ -232,7 +233,7 @@ fn a_file_changed_by_someone_else_is_only_replaced_when_asked() {
     assert!(desk.shown.unsaved);
     assert_eq!(names_in(&folder), ["budget.xlsx", "letter.docx"]);
     let accepted = Accepted::default().and(SaveProblem::Changed);
-    assert_eq!(desk.save_with(accepted), Ok(vec![]));
+    assert_eq!(desk.save_with(accepted), Ok(()));
     assert_eq!(rent_on_disk(path), "1000");
 }
 
@@ -255,7 +256,7 @@ fn a_change_that_keeps_the_length_is_noticed_and_a_new_date_alone_is_none() {
     theirs[40] ^= 1;
     fs::write(&path, &theirs).unwrap();
     touch();
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
 }
 
 #[test]
@@ -268,7 +269,7 @@ fn a_deleted_file_is_written_again_but_its_folder_is_not() {
     let mut desk = Desk::open(path.clone());
     desk.set_rent("1000");
     fs::remove_file(&path).unwrap();
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1000");
     desk.set_rent("1001");
     fs::remove_dir_all(&inner).unwrap();
@@ -278,8 +279,8 @@ fn a_deleted_file_is_written_again_but_its_folder_is_not() {
 
 #[test]
 fn a_read_only_file_or_folder_is_left_alone() {
-    let folder = folder_with(&["budget.xlsx"]);
-    let path = folder.path().join("budget.xlsx");
+    let folder = folder_with(&["signed.xlsx"]);
+    let path = folder.path().join("signed.xlsx");
     let before = fs::read(&path).unwrap();
     let mut desk = Desk::open(path.clone());
     desk.set_rent("1000");
@@ -289,9 +290,9 @@ fn a_read_only_file_or_folder_is_left_alone() {
         fs::set_permissions(place, Permissions::from_mode(open)).unwrap();
         assert_eq!(outcome, Err(SaveProblem::ReadOnly), "{}", place.display());
         assert!(fs::read(&path).unwrap() == before);
-        assert_eq!(names_in(&folder), ["budget.xlsx"]);
+        assert_eq!(names_in(&folder), ["signed.xlsx"]);
     }
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Err(losing(&["signatures"])));
 }
 
 #[test]
@@ -315,7 +316,7 @@ fn a_link_stays_a_link_and_its_target_gets_the_change() {
     symlink(&target, &link).unwrap();
     let mut desk = Desk::open(link.clone());
     desk.set_rent("1000");
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
     assert_eq!(fs::read_link(&link).unwrap(), target);
     assert_eq!(rent_on_disk(target), "1000");
     assert_eq!(names_in(&elsewhere), ["target.xlsx"]);
@@ -327,11 +328,15 @@ fn what_an_interrupted_save_left_behind_goes_with_the_next_one() {
     fs::write(folder.path().join(".kirjo-saving"), "half a file").unwrap();
     let mut desk = Desk::open(folder.path().join("budget.xlsx"));
     desk.set_rent("1000");
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
     assert_eq!(names_in(&folder), ["budget.xlsx"]);
 }
 
 const MIB: u64 = 1024 * 1024;
+
+fn losing(kinds: &[&'static str]) -> SaveProblem {
+    SaveProblem::Lossy(kinds.iter().map(|&kind| Loss { kind, count: 1 }).collect())
+}
 
 fn no_room_to_compare() -> u64 {
     191 * MIB
@@ -344,19 +349,70 @@ fn a_save_that_may_lose_parts_waits_for_a_yes_and_a_yes_lasts() {
     let before = fs::read(&path).unwrap();
     let mut desk = Desk::open_with(path.clone(), no_room_to_compare);
     desk.set_rent("1000");
-    assert_eq!(desk.save(), Err(SaveProblem::Lossy));
+    let lossy = losing(&["unknown"]);
+    assert_eq!(desk.save(), Err(lossy.clone()));
     assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
     assert_eq!(names_in(&folder), ["budget.xlsx", "letter.docx"]);
     fs::copy(folder.path().join("letter.docx"), &path).unwrap();
-    let mut accepted = Accepted::default().and(SaveProblem::Lossy);
-    assert_eq!(desk.save_with(accepted), Err(SaveProblem::Changed));
+    let mut accepted = Accepted::default().and(lossy);
+    assert_eq!(desk.save_with(accepted.clone()), Err(SaveProblem::Changed));
     accepted = accepted.and(SaveProblem::Changed);
-    let lost = ["unknown", "formatting"].map(|kind| Loss { kind, count: 1 });
-    assert_eq!(desk.save_with(accepted), Ok(lost.to_vec()));
+    assert_eq!(desk.save_with(accepted), Ok(()));
     assert_eq!(rent_on_disk(path.clone()), "1000");
     desk.set_rent("1001");
-    assert_eq!(desk.save(), Ok(lost.to_vec()));
+    assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1001");
+}
+
+#[test]
+fn a_signature_goes_only_after_a_yes_to_losing_it() {
+    let folder = folder_with(&["signed.xlsx"]);
+    let path = folder.path().join("signed.xlsx");
+    let before = fs::read(&path).unwrap();
+    let mut desk = Desk::open(path.clone());
+    desk.set_rent("1000");
+    assert_eq!(desk.save(), Err(losing(&["signatures"])));
+    let accepted = Accepted::default().and(losing(&["notes"]));
+    assert_eq!(desk.save_with(accepted), Err(losing(&["signatures"])));
+    assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
+    let accepted = Accepted::default().and(losing(&["signatures"]));
+    assert_eq!(desk.save_with(accepted), Ok(()));
+    assert_eq!(rent_on_disk(path.clone()), "1000");
+    desk.set_rent("1001");
+    assert_eq!(desk.save(), Ok(()));
+    assert_eq!(rent_on_disk(path.clone()), "1001");
+    fs::write(&path, before).unwrap();
+    let accepted = Accepted::default().and(desk.save().unwrap_err());
+    assert_eq!(desk.save_with(accepted), Err(losing(&["signatures"])));
+}
+
+static HEAP_USED: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn after_a_yes_only_further_losses_are_asked_about() {
+    let folder = folder_with(&["signed.xlsx"]);
+    let path = folder.path().join("signed.xlsx");
+    let mut desk = Desk::open_with(path.clone(), || HEAP_USED.load(Ordering::Relaxed));
+    desk.set_rent("1000");
+    let accepted = Accepted::default().and(losing(&["signatures"]));
+    assert_eq!(desk.save_with(accepted), Ok(()));
+    HEAP_USED.store(no_room_to_compare(), Ordering::Relaxed);
+    desk.set_rent("1001");
+    assert_eq!(desk.save(), Err(losing(&["unknown"])));
+    assert_eq!(rent_on_disk(path), "1000");
+}
+
+#[test]
+fn words_deleted_on_purpose_are_not_asked_about_again_and_again() {
+    let folder = folder_with(&["letter.docx"]);
+    let mut desk = Desk::open_with(folder.path().join("letter.docx"), || 184 * MIB);
+    let mut accepted = Accepted::default().and(losing(&["unknown"]));
+    for _ in 0..3 {
+        let start = desk.shown.spot(0, 0.0, 0.0).unwrap();
+        desk.step(Change::Text(TextStep::Word(start)));
+        desk.step(Change::Text(TextStep::Cut(String::new())));
+        assert_eq!(desk.save_with(std::mem::take(&mut accepted)), Ok(()));
+    }
 }
 
 #[test]
@@ -368,7 +424,7 @@ fn a_document_too_large_to_be_written_stays_open_and_whole() {
     desk.set_rent("1000");
     let accepted = Accepted {
         changes: true,
-        losses: true,
+        losses: Vec::new(),
     };
     assert_eq!(desk.save_with(accepted), Err(SaveProblem::Memory));
     assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
@@ -382,12 +438,15 @@ fn text_written_since_the_opening_counts_as_memory_needed() {
     let mut desk = Desk::open_with(folder.path().join("letter.docx"), || 180 * MIB);
     let paste = |lines: usize| Change::Text(TextStep::Paste("Leeks\n".repeat(lines)));
     desk.step(paste(1000));
-    let accepted = Accepted::default().and(SaveProblem::Lossy);
-    assert!(desk.save_with(accepted).is_ok());
+    let Err(lossy @ SaveProblem::Lossy(_)) = desk.save() else {
+        panic!("a comparison doesn't fit any more");
+    };
+    let accepted = Accepted::default().and(lossy);
+    assert_eq!(desk.save_with(accepted.clone()), Ok(()));
     desk.step(paste(1500));
-    assert_eq!(desk.save_with(accepted), Err(SaveProblem::Memory));
+    assert_eq!(desk.save_with(accepted.clone()), Err(SaveProblem::Memory));
     desk.step(Change::Undo);
-    assert!(desk.save_with(accepted).is_ok());
+    assert_eq!(desk.save_with(accepted), Ok(()));
 }
 
 fn make_strict(from: &Path, to: &Path) {
@@ -423,6 +482,6 @@ fn a_file_in_the_strict_dialect_loses_nothing_either() {
     make_strict(&folder.path().join("budget.xlsx"), &path);
     let mut desk = Desk::open(path.clone());
     desk.set_rent("1000");
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1000");
 }

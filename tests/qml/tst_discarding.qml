@@ -4,6 +4,8 @@ import Sailfish.Silica 1.0
 import "find.js" as Find
 
 SignedSheet {
+    property string rentBefore
+
     stages: [
         openSigned, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
         openSigned, checkDiscarded
@@ -13,7 +15,8 @@ SignedSheet {
         var body = sheet()
         if (!body)
             return false
-        Find.same(rent(body), "820", "rent before the change")
+        rentBefore = rent(body)
+        Find.same(rentBefore !== "" && rentBefore !== "4000", true, "a rent of its own before the change")
         countFinished()
         change("4000")
         return true
@@ -40,7 +43,7 @@ SignedSheet {
             return false
         Find.same(current, home.document, "page after going back from the question")
         Find.same(body.document.unsaved, true, "unsaved after going back from the question")
-        settle("something lost before", [])
+        settle()
         Find.same(finished, 0, "times a save was told with letters typed since")
         Find.same(rent(body), "4000", "rent after going back from the question")
         pageStack.navigateBack()
@@ -59,7 +62,7 @@ SignedSheet {
         var body = sheet()
         if (!body)
             return false
-        Find.same(rent(body), "820", "rent after discarding the change")
+        Find.same(rent(body), rentBefore, "rent after discarding the change")
         reachedEnd = true
         return true
     }

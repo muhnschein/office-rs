@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
 use crate::pictures::Pictures;
-use crate::saving::{quietly, Accepted, Loss, Saver};
+use crate::saving::{quietly, Accepted, Saver};
 use crate::sheet::BookView;
 use crate::slides::{Deck, Edited, SlideStep, SlidesView};
 use crate::text::{Passage, TextStep, TextView, Writer};
@@ -407,16 +407,16 @@ impl Session {
         self.open.run(command)
     }
 
-    pub fn save(&mut self, saver: &mut Saver, accepted: Accepted) -> Result<Vec<Loss>, SaveProblem> {
+    pub fn save(&mut self, saver: &mut Saver, accepted: &Accepted) -> Result<(), SaveProblem> {
         let grown = self.open.weight().saturating_sub(self.first_weight);
         if !saver.can_write(grown) {
             return Err(SaveProblem::Memory);
         }
         let edited = quietly(|| Some((self.open.to_bytes().ok()?, self.open.version().ok()?)));
         let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
-        let lost = saver.save(edited, grown, accepted)?;
+        saver.save(edited, grown, accepted)?;
         self.saved = version;
-        Ok(lost)
+        Ok(())
     }
 }
 

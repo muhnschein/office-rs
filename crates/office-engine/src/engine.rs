@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
-use crate::saving::{Accepted, Loss, Saver};
+use crate::saving::{Accepted, Saver};
 use crate::session::{Change, Failure, Refusal, Session};
 use crate::text::TextStep;
 use crate::view::View;
@@ -45,7 +45,7 @@ pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
-    Saved(Result<Vec<Loss>, SaveProblem>),
+    Saved(Result<(), SaveProblem>),
 }
 
 pub struct Engine {
@@ -99,7 +99,7 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                 }
                 Job::Save(accepted) => {
                     untold.tell(&mut session, tell)?;
-                    let outcome = session.save(&mut saver, accepted);
+                    let outcome = session.save(&mut saver, &accepted);
                     untold.stale = outcome.is_ok();
                     untold.tell(&mut session, tell)?;
                     tell(News::Saved(outcome));
