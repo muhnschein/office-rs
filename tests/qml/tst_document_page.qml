@@ -10,11 +10,11 @@ Item {
     property bool reachedEnd
     property var turned: null
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx"]
-    readonly property var checks: ({ places: checkPlaces, letter: checkLetter, larger: checkLargerText, turned: checkTurnedText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    readonly property var pageOf: ({ places: 0, letter: 0, larger: 0, turned: 0, largest: 0, budget: 1, talk: 2, locked: 3 })
+    readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.docx"]
+    readonly property var checks: ({ places: checkPlaces, letter: checkLetter, larger: checkLargerText, turned: checkTurnedText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, largerNotes: checkLargerNotes })
+    readonly property var pageOf: ({ places: 0, letter: 0, larger: 0, turned: 0, largest: 0, budget: 1, talk: 2, locked: 3, notes: 4, largerNotes: 4 })
     property var seen: ({})
-    property var waiting: ["places", "letter", "larger", "turned", "largest", "budget", "talk", "locked"]
+    property var waiting: ["places", "letter", "larger", "turned", "largest", "budget", "talk", "locked", "notes", "largerNotes"]
 
     function comesBack(body, page, x, y, what) {
         body.moveTo(page, x, y)
@@ -591,6 +591,66 @@ Item {
         Find.same(body, null, "body of a locked document")
         Find.same(Find.named(page, "problem").text, "Documents with a password can't be opened yet", "problem shown")
         Find.same(Find.named(page, "opening").running, false, "opening sign after a failure")
+    }
+
+    function checkNotes(page, body) {
+        var gap = Find.named(body, "gap")
+        var bottom = body.document.pageHeight(0) - 44
+        body.hold(120 * body.zoom, bottom * body.zoom)
+        Find.named(body, "endHandle").movedTo(20 * body.zoom, 40 * body.zoom)
+        Find.same(gap.copied.indexOf("Its lamp") >= 0 && gap.copied.indexOf("\n") < 0, true, "last note reached from its middle")
+        body.drop()
+        checkKept(body, "endHandle", [40, 40], [120, bottom])
+        checkKept(body, "startHandle", [120, bottom], [20, 40])
+    }
+
+    function checkKept(body, name, held, other) {
+        var gap = Find.named(body, "gap")
+        var handle = Find.named(body, name)
+        body.hold(held[0] * body.zoom, held[1] * body.zoom)
+        var word = gap.copied
+        Find.same(word.length > 0, true, "word held before " + name + " leaves its text")
+        handle.grabbed()
+        handle.movedTo(other[0] * body.zoom, other[1] * body.zoom)
+        Find.same(gap.copied.length > word.length, true, "passage grows after " + name + " left its text")
+        var kept = handle.above ? gap.copied.slice(-word.length) : gap.copied.slice(0, word.length)
+        Find.same(kept, word, "held word after " + name + " left its text")
+        var passage = gap.copied
+        Find.named(body, handle.above ? "endHandle" : "startHandle").grabbed()
+        Find.same(gap.copied, passage, "passage after the handle opposite " + name + " was grabbed")
+        body.drop()
+    }
+
+    function checkLargerNotes(page, body) {
+        var gap = Find.named(body, "gap")
+        if (seen.sizes === undefined)
+            seen.sizes = [1.4, 0.7]
+        var size = seen.sizes[0]
+        if (seen.kept === undefined) {
+            var text = [60, 40]
+            var note = [90, body.document.pageHeight(0) - 44]
+            var held = size > 1 ? text : note
+            var other = size > 1 ? note : text
+            var handle = Find.named(body, size > 1 ? "endHandle" : "startHandle")
+            body.hold(held[0] * body.zoom, held[1] * body.zoom)
+            var word = gap.copied
+            handle.grabbed()
+            handle.movedTo(other[0] * body.zoom, other[1] * body.zoom)
+            Find.same(gap.copied.length > word.length, true, "passage grows before the pinch to " + size)
+            seen.kept = gap.copied
+            seen.noteZoom = body.zoom
+            stretch(body, size, 100, 200).ended()
+        }
+        if (body.stretching || !body.arrived())
+            return false
+        Find.named(body, "view").whole(body.revision)
+        near(body.zoom / seen.noteZoom * 100, size * 100, "text size after the pinch over notes, in percent")
+        Find.same(gap.copied, seen.kept, "passage after the pinch to " + size)
+        body.drop()
+        Find.named(body, "motion").reset()
+        seen.kept = undefined
+        seen.sizes.shift()
+        return seen.sizes.length === 0
     }
 
     function look() {
