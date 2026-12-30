@@ -17,6 +17,7 @@ GuideWindow {
         { until: shown, check: openSearch },
         { until: found, check: inFrozenColumn },
         { until: covered, check: marksInColumn },
+        { until: covered, check: markCutOff },
         { until: found, check: inFrozenRow },
         { until: covered, check: upAgain },
         { until: found, check: belowFrozenRow }
@@ -41,7 +42,12 @@ GuideWindow {
     }
 
     function strong(name) {
-        return part(name).visible ? Find.named(part(name), "currentHit").list.length : 0
+        var mark = markIn(name)
+        return !!mark && part(name).visible && mark.visible
+    }
+
+    function markIn(name) {
+        return Find.named(part(name), "currentHit").itemAt(0)
     }
 
     function openSearch() {
@@ -66,8 +72,20 @@ GuideWindow {
         var area = finder.hit.areas[0]
         var top = area.y * body.zoom - grid.contentY
         Find.same(top >= panes.rowsTaken && top + area.height * body.zoom <= grid.height, true, "hit between the frozen row and the bar")
-        Find.same(["marksInColumns", "marksInCorner"].map(strong).join(), "1,1", "strong marks in the frozen parts")
+        Find.same(["marksOnSheet", "marksInRows", "marksInColumns", "marksInCorner"].map(strong).join(), "false,false,true,false",
+                  "parts with the strong mark")
+        var mark = markIn("marksInColumns")
+        Find.same(Math.abs(mark.mapToItem(grid, 0, 0).y - top) < 0.01, true, "top of the strong mark")
+        Find.same(Math.abs(mark.height - area.height * body.zoom) < 0.01, true, "height of the strong mark")
+        Find.same(Math.abs(mark.source.sourceRect.y - (top - panes.rowsSolid)) < 0.01, true, "what is drawn in the strong mark")
         Find.same(part("marksInColumns").y, panes.rowsSolid, "top of the marks beside the frozen row")
+        grid.contentY = area.y * body.zoom - panes.rowsSolid + 10
+    }
+
+    function markCutOff() {
+        var mark = markIn("marksInColumns")
+        Find.same(Math.abs(mark.height - (finder.hit.areas[0].height * body.zoom - 10)) < 1, true, "strong mark half under the frozen row")
+        Find.same(mark.source.sourceRect.y, 0, "strong mark draws only what is in sight")
         down = grid.contentY
         grid.contentX = 1
         field.text = "head 12"
@@ -78,7 +96,7 @@ GuideWindow {
         var left = area.x * body.zoom - grid.contentX
         Find.same(grid.contentY, down, "way down for a hit in the frozen row")
         Find.same(left >= panes.columnsKept && left + area.width * body.zoom <= grid.width, true, "hit beside the frozen column")
-        Find.same(strong("marksInRows"), 1, "strong mark in the frozen row")
+        Find.same(strong("marksInRows"), true, "strong mark in the frozen row")
     }
 
     function upAgain() {

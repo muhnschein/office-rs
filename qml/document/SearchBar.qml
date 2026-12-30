@@ -10,6 +10,7 @@ Item {
     property string kind
     property bool wide
     property bool open
+    property bool away
     property var nameOf: function(page) { return "" }
     property var start: ({ page: 0, x: 0, y: 0 })
     property string count
@@ -46,15 +47,15 @@ Item {
     }
 
     function close() {
+        finder.end()
         open = false
         field.focus = false
-        finder.end()
     }
 
     function tellCount() {
         if (finder.searching)
             return
-        if (field.text.trim() === "")
+        if (!finder.active || field.text.trim() === "")
             count = ""
         else if (finder.count === 0)
             //% "No matches"
@@ -87,7 +88,7 @@ Item {
         return matchCase.checked ? matchCase.text : ""
     }
 
-    visible: open
+    visible: open && !away
     height: open ? (typing ? field.height + (wide ? 0 : matchCase.height) : stepping.height) : 0
 
     Connections {

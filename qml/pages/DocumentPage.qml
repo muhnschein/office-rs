@@ -248,6 +248,7 @@ Page {
         finder: searcher
         kind: file.kind
         wide: documentPage.isLandscape
+        away: !documentPage.shown
         nameOf: function(page) { return file.pageCount > 1 ? file.pageName(page) : "" }
     }
 }

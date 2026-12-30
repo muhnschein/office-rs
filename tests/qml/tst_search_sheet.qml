@@ -45,6 +45,7 @@ GuideWindow {
 
     function firstCell() {
         Find.same([finder.at, finder.hit.page, hitInSight()].join(), "1,0,true", "first cell")
+        Find.same(finder.count > 2, true, "several cells")
         for (var i = 1; finder.at < finder.count - 1; ++i) {
             finder.step(1)
             Find.same([finder.at, body.page, hitInSight()].join(), (i + 1) + ",0,true", "next cell")
@@ -67,7 +68,12 @@ GuideWindow {
     }
 
     function typingEndsTheSearch() {
+        body.show(0)
+        grid.anchors.bottomMargin = 40
+        Find.same(body.page, 0, "sheet picked by hand once its room changes")
+        grid.anchors.bottomMargin = 0
         body.type("A2")
+        Find.same([body.page, body.mode, body.cell].join(), "0,typing,A2", "cell tapped while the hit is on another sheet")
         Find.same([bar.visible, finder.active].join(), "false,false", "search once a cell is written in")
         named("search").clicked()
         Find.same([body.mode, bar.visible].join(), ",true", "search asked for while typing")

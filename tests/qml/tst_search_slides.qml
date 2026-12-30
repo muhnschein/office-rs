@@ -13,6 +13,7 @@ GuideWindow {
         { until: shown, check: openSearch },
         { until: found, check: onSlide },
         { until: gapOpen, check: inNotes },
+        { until: longNotesOpen, check: aboveLongNotes },
         { until: gapShut, check: lastSlide },
         { until: found, check: noteEndsWithTheSearch },
         { until: gapOpen, check: closeSearch },
@@ -20,7 +21,8 @@ GuideWindow {
         { until: gapOpen, check: findNothing },
         { until: nothing, check: notesGone },
         { until: found, check: holdSlide },
-        { until: held, check: searchShut }
+        { until: held, check: searchShut },
+        { until: letGo, check: stillSearching }
     ]
 
     function found() {
@@ -66,6 +68,15 @@ GuideWindow {
                   "marked word in the notes")
         var line = motion.at + texts.placeOf(finder.hit.paragraph, finder.hit.share) - flick.contentY
         Find.same(line >= 0 && line < flick.height, true, "marked word in sight")
+        texts.height = body.room - body.step + Theme.paddingLarge
+    }
+
+    function longNotesOpen() {
+        return gapOpen() && !body.toolsFit
+    }
+
+    function aboveLongNotes() {
+        Find.same(body.coveredAt(motion.at - 1), false, "slide above long notes can be tapped")
         finder.step(1)
         Find.same(body.noted, -1, "notes once the search went on")
     }
@@ -104,7 +115,7 @@ GuideWindow {
         var marks = Find.named(body, "slideTop")
         Find.same(marks.parent.x + marks.x, 0, "marks start where the zoomed slide starts")
         body.enlarged = 1
-        field.text = "april"
+        field.text = "larch"
     }
 
     function holdSlide() {
@@ -116,5 +127,13 @@ GuideWindow {
         Find.same(Find.named(body, "gap").visible, true, "tools for the held slide")
         named("search").clicked()
         Find.same(bar.visible, true, "search asked for while a slide is held")
+    }
+
+    function letGo() {
+        return body.held < 0
+    }
+
+    function stillSearching() {
+        Find.same([bar.visible, finder.active].join(), "true,true", "search once the slide is let go")
     }
 }

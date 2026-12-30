@@ -13,7 +13,11 @@ impl BookView {
                 continue;
             };
             for at in self.cells_with(sheet, search) {
-                if let Some(area) = area_of(&kept.axes, sheet, at) {
+                stop::point();
+                if search.is_over() {
+                    return;
+                }
+                if let Some(area) = area_of(&kept.axes, &kept.merges, at) {
                     search.add(Hit {
                         page,
                         areas: vec![area],
@@ -44,8 +48,8 @@ impl BookView {
     }
 }
 
-fn area_of(axes: &Axes, sheet: &Sheet, at: CellRef) -> Option<Area> {
-    let merge = sheet.merges.iter().find(|merge| merge.contains(at));
+fn area_of(axes: &Axes, merges: &[RangeRef], at: CellRef) -> Option<Area> {
+    let merge = merges.iter().find(|merge| merge.contains(at));
     let range = merge.copied().unwrap_or(RangeRef::new(at, at));
     let rect = axes.rect(range);
     let is_shown = range.start == at && rect.width() > 0.0 && rect.height() > 0.0;

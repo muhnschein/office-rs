@@ -81,9 +81,16 @@ pub fn beside(at: usize, by: i32, count: usize) -> usize {
 }
 
 pub fn marked<'a>(text: &'a str, marks: &[(Range<usize>, bool)]) -> Vec<(&'a str, Option<bool>)> {
-    let byte = |letter: usize| text.char_indices().nth(letter).map_or(text.len(), |(at, _)| at);
     let mut parts = Vec::new();
     let mut done = 0;
+    let mut place = (0, 0);
+    let mut byte = |letter: usize| {
+        let (counted, at) = if place.0 <= letter { place } else { (0, 0) };
+        let rest = &text[at..];
+        let ahead = rest.char_indices().nth(letter - counted);
+        place = (letter, at + ahead.map_or(rest.len(), |(ahead, _)| ahead));
+        place.1
+    };
     for (range, is_current) in marks {
         let (start, end) = (byte(range.start).max(done), byte(range.end));
         if start >= end {

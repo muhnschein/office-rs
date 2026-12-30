@@ -51,9 +51,10 @@ Sheets don't show yet: right-to-left order of columns (Hebrew, Arabic text in su
 - `View::search(&Query) -> Found` reads a finished `View`, so it waits for no edit and holds none up. Runs on thread of its own per query (`Finder`, `office-qt/src/finder.rs`); newer query or closed bar ends it at next stop point. New `revision` → searched again, place kept.
 - Matching: craft-libs' `craft_text::find`, literal. `office_core::search::Letters` first makes curly quotes, no-break spaces plain and leaves soft hyphens out; hits lead back to places in document.
 - `Hit` = page, areas in page units, or note plus paragraph. Order: text, then its notes; sheet by sheet, row by row; each slide, then its notes. First hit = first one from top of screen on; wraps. At most 10,000 hits, then "of more than".
-- Sheets: cell found by what it shows, not by its formula. Hidden rows, columns, sheets left out. "Whole cell" instead of "Whole words".
+- Sheets: cell found by what it shows, not by its formula: "5831" doesn't find 5,831.00. Hidden rows, columns, sheets left out. "Whole cell" instead of "Whole words".
 - Slides: tables, groups, SmartArt too (its shapes are locked, not skipped). Hidden slides count.
-- Marks are QML rectangles over tiles (`SearchMarks.qml`), only for what is near the screen; nothing is painted again. Notes: words marked in their rich text (`Finder.noteTexts()`).
+- Marks lie over tiles (`SearchMarks.qml`), only near the screen, neighbours joined into one; tiles aren't painted again. Current hit: `SolidHit.qml`, a shader that redraws that piece of `Paper` in highlight colour, its letters black or white. Sheets: one set per frozen part (`SheetMarks.qml`). Notes: words marked in their rich text (`Finder.noteTexts()`).
+- Page follows hit when keyboard or rotation changes its room, until finger scrolls or picks another sheet (`atHit`).
 - Hit in a note opens note's gap, in slide notes a gap below slide with plain notes; shuts when search goes on.
 - Searching and writing exclude each other: typing, marking words, holding slide closes bar; opening bar takes typed cell over first, stays shut when that has a mistake.
 - Words held while reading: Copy, Search, Share.

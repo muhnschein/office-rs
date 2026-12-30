@@ -41,18 +41,21 @@ impl Found {
         self.hits.iter().position(is_after).unwrap_or(0)
     }
 
-    pub fn areas(&self, page: usize, from: f64, to: f64, but: usize) -> Vec<Area> {
+    pub fn areas(&self, page: usize, within: &Area, but: usize) -> Vec<Area> {
         let current = self.hits.get(but).map_or(&[][..], |hit| &hit.areas);
         let others = self.hits.iter().enumerate();
         let others = others.filter(|(at, hit)| *at != but && hit.page == page);
-        let seen = |area: &&Area| area.bottom() > from && area.y < to && !current.contains(area);
-        let mut areas: Vec<Area> = others
-            .flat_map(|(_, hit)| &hit.areas)
-            .filter(seen)
-            .cloned()
-            .collect();
-        areas.dedup();
-        areas
+        let across = |area: &Area| area.right() > within.x && area.x < within.right();
+        let down = |area: &Area| area.bottom() > within.y && area.y < within.bottom();
+        let seen = |area: &&Area| across(area) && down(area) && !current.contains(area);
+        let mut joined: Vec<Area> = Vec::new();
+        for area in others.flat_map(|(_, hit)| &hit.areas).filter(seen) {
+            match joined.last_mut() {
+                Some(last) if is_beside(last, area) => last.width = area.right() - last.x,
+                _ => joined.push(*area),
+            }
+        }
+        joined
     }
 
     pub fn way_into_note(&self, hit: &Hit) -> Option<(usize, f64)> {
@@ -71,6 +74,11 @@ impl Found {
         });
         Some((self.notes.get(here.note)?, same.collect()))
     }
+}
+
+fn is_beside(last: &Area, next: &Area) -> bool {
+    let same_line = (last.y, last.height) == (next.y, next.height);
+    same_line && next.x >= last.x && next.right() >= last.right() && next.x - last.right() < 0.01
 }
 
 pub(crate) struct Search {

@@ -6,6 +6,7 @@ ShaderEffect {
     id: hit
 
     property Item paper
+    property rect place
     readonly property real viewX: paper ? paper.viewX : 0
     readonly property real viewY: paper ? paper.viewY : 0
     property color hue: Theme.highlightBackgroundColor
@@ -15,6 +16,12 @@ ShaderEffect {
         sourceItem: hit.paper
         sourceRect: Qt.rect(hit.x - hit.viewX, hit.y - hit.viewY, hit.width, hit.height)
     }
+
+    x: Math.max(place.x, viewX)
+    y: Math.max(place.y, viewY)
+    width: paper ? Math.max(0, Math.min(place.x + place.width, viewX + paper.width) - x) : 0
+    height: paper ? Math.max(0, Math.min(place.y + place.height, viewY + paper.height) - y) : 0
+    visible: width > 0 && height > 0
 
     fragmentShader: "
         varying highp vec2 qt_TexCoord0;

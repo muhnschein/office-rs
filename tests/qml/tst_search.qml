@@ -23,7 +23,10 @@ GuideWindow {
         { until: gapOpen, check: noteOpened },
         { until: atFirstOfMany, check: noteShutAgain },
         { until: found, check: startsWhereTheWordWas },
-        { until: found, check: heldWords },
+        { until: found, check: closeFarFromTheHit },
+        { until: wordHeld, check: liftFinger },
+        { until: gapOpen, check: searchHeldWord },
+        { until: found, check: heldWordIsTheFirstHit },
         { until: found, check: writingEndsTheSearch },
         { until: writing, check: searchShut }
     ]
@@ -137,18 +140,50 @@ GuideWindow {
     function startsWhereTheWordWas() {
         while (finder.at < all)
             finder.step(1)
+        flick.contentY = 0
+        flick.anchors.bottomMargin = 40
+        Find.same(hitInSight(), true, "hit in sight once the room changes")
+        flick.movementStarted()
+        flick.contentY = 0
+        flick.anchors.bottomMargin = 0
+        Find.same(flick.contentY, 0, "place scrolled to by hand once the room changes")
         named("searchWord").clicked(null)
         Find.same(field.focus, true, "focus after a tap on the word")
         field.text = "crossbeam"
         Find.same(finder.searching, true, "searching for the changed word")
     }
 
-    function heldWords() {
+    function closeFarFromTheHit() {
         Find.same(finder.at, all, "place after the word was changed")
+        var area = finder.hit.areas[0]
+        flick.contentY = 0
         bar.close()
         Find.same([bar.visible, finder.active, finder.count].join(), "false,false,0", "search once closed")
+        Find.same(flick.contentY, 0, "place of the text after closing the search")
+        body.hold((area.x + area.width / 2) * body.zoom, (area.y + area.height / 2) * body.zoom)
+    }
+
+    function wordHeld() {
+        return body.selecting
+    }
+
+    function liftFinger() {
+        body.letGo()
+    }
+
+    function searchHeldWord() {
+        Find.named(body, "searchWords").clicked(null)
+        Find.same([field.text, bar.typing, body.occupied].join(), "crossbeams,false,true", "word held in the text")
+    }
+
+    function heldWordIsTheFirstHit() {
+        if (body.selecting)
+            return false
+        Find.same([finder.at, bar.visible, motion.open].join(), all + ",true,false", "search for the held word")
+        bar.close()
         body.searchAsked("larch\nsecond")
-        Find.same([field.text, bar.typing].join(), "larch,false", "words held in the text")
+        Find.same(field.text, "larch", "first line of the words held")
+        return true
     }
 
     function writingEndsTheSearch() {

@@ -3,6 +3,7 @@
 use crate::desk;
 use crate::document::{index, maps, styled, whole};
 use office_core::search::{beside, Query};
+use office_core::tiles::Area;
 use office_engine::{Found, Hit, STACK_BYTES};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -33,7 +34,7 @@ pub struct Finder {
     search: qt_method!(fn(&mut self, word: QString, matchCase: bool, whole: bool, page: i32, x: f64, y: f64)),
     step: qt_method!(fn(&mut self, by: i32)),
     end: qt_method!(fn(&mut self)),
-    areas: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
+    areas: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64, height: f64) -> QVariantList),
     noteTexts: qt_method!(fn(&self) -> QVariantList),
     number: i32,
     asked: u64,
@@ -122,6 +123,9 @@ impl Finder {
     }
 
     fn step(&mut self, by: i32) {
+        if !self.fresh {
+            return;
+        }
         self.place = beside(self.place, by, self.found.hits.len());
         self.tell(true);
     }
@@ -147,11 +151,12 @@ impl Finder {
         ])
     }
 
-    fn areas(&self, page: i32, from: f64, to: f64) -> QVariantList {
+    fn areas(&self, page: i32, x: f64, y: f64, width: f64, height: f64) -> QVariantList {
         if !self.fresh {
             return QVariantList::default();
         }
-        maps(&self.found.areas(index(page), from, to, self.place))
+        let within = Area::new(x, y, width, height);
+        maps(&self.found.areas(index(page), &within, self.place))
     }
 
     fn noteTexts(&self) -> QVariantList {

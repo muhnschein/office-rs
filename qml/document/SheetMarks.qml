@@ -36,8 +36,9 @@ Item {
                 y: -part.viewY - part.y
                 finder: sheet.finder
                 page: sheet.page
-                from: (Math.floor(part.viewY / sheet.height) - 1) * sheet.height / sheet.zoom
-                to: from + 3 * sheet.height / sheet.zoom
+                within: Qt.rect((Math.floor(part.viewX / sheet.width) - 1) * sheet.width / sheet.zoom,
+                                (Math.floor(part.viewY / sheet.height) - 1) * sheet.height / sheet.zoom,
+                                3 * sheet.width / sheet.zoom, 3 * sheet.height / sheet.zoom)
                 zoom: sheet.zoom
                 motion: sheet.motion
                 paper: index === 0 ? sheet.paper : sheet.panes.papers[index - 1]

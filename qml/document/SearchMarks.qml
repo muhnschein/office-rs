@@ -8,8 +8,7 @@ Item {
 
     property Finder finder: Finder { }
     property int page
-    property real from
-    property real to
+    property rect within
     property real zoom
     property Item motion
     property Item paper
@@ -19,7 +18,7 @@ Item {
 
     Areas {
         objectName: "otherHits"
-        list: marks.found && marks.finder.at > 0 ? marks.finder.areas(marks.page, marks.from, marks.to) : []
+        list: marks.found && marks.finder.at > 0 ? marks.finder.areas(marks.page, marks.within.x, marks.within.y, marks.within.width, marks.within.height) : []
         zoom: marks.zoom
         motion: marks.motion
         color: Theme.rgba(Theme.highlightBackgroundColor, 0.3)
@@ -31,10 +30,8 @@ Item {
         model: list
 
         SolidHit {
-            x: modelData.x * marks.zoom
-            y: marks.motion.toView(modelData.y * marks.zoom)
-            width: modelData.width * marks.zoom
-            height: modelData.height * marks.zoom
+            place: Qt.rect(modelData.x * marks.zoom, marks.motion.toView(modelData.y * marks.zoom),
+                           modelData.width * marks.zoom, modelData.height * marks.zoom)
             paper: marks.paper
         }
     }

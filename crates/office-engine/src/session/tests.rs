@@ -368,6 +368,23 @@ fn pictures_stay_decoded_after_a_change() {
 }
 
 #[test]
+fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
+    let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
+    let limits = Limits::for_memory(0);
+    let mut session = Session::from_bytes("budget.xlsx", bytes, limits, &Locale::default()).unwrap();
+    let mut points = |cell: &str| {
+        let change = Change::Cell {
+            page: 1,
+            cell: cell.to_owned(),
+            input: "7".to_owned(),
+        };
+        stop::testing::points(|| session.step(1, &change).unwrap())
+    };
+    assert_eq!(points("H40"), 0);
+    assert!(points("A2") > 0);
+}
+
+#[test]
 fn an_open_sheet_keeps_no_second_copy_of_its_file() {
     let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
     let Open::Book(book) = Open::from_bytes("budget.xlsx", bytes, &Locale::default()).unwrap() else {

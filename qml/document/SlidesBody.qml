@@ -43,6 +43,7 @@ Item {
     property bool resting
     property var fixedEnd
     readonly property var movingEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
+    property bool atHit
 
     signal searchAsked(string words)
 
@@ -108,6 +109,7 @@ Item {
     function goToHit() {
         var hit = finder.hit
         shownLast = -1
+        atHit = true
         if (hit.inNote) {
             openNotes(hit.page)
             return
@@ -142,6 +144,15 @@ Item {
         motion.reset()
     }
 
+    function keepNotes() {
+        if (noted < 0)
+            return
+        if (finder.count > 0 && finder.hit.inNote && finder.hit.page === noted)
+            notes.paragraphs = finder.noteTexts()
+        else
+            closeNotes()
+    }
+
     function clearGap() {
         if (motion.size === 0 && noted < 0)
             gap.holdsNotes = false
@@ -163,6 +174,7 @@ Item {
     function show(slide) {
         var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
         page.currentChanged.connect(function() {
+            atHit = false
             shownLast = page.current
             reveal(shownLast)
         })
@@ -183,7 +195,7 @@ Item {
     }
 
     function coveredAt(y) {
-        return motion.covers(y) || motion.size > 0 && y >= toolsAt && y < toolsAt + motion.size
+        return motion.covers(y) || !gap.holdsNotes && motion.size > 0 && y >= toolsAt && y < toolsAt + motion.size
     }
 
     function wordBottom() {
@@ -358,8 +370,8 @@ Item {
         target: body.finder
         onChosen: body.goToHit()
         onChanged: {
-            if (body.finder.fresh && body.finder.count === 0)
-                body.closeNotes()
+            if (body.finder.active && body.finder.fresh)
+                body.keepNotes()
         }
         onActiveChanged: {
             if (body.finder.active || body.noted < 0)
@@ -417,13 +429,14 @@ Item {
             onContentHeightChanged: body.putBack()
             onMovementStarted: {
                 body.shownLast = -1
+                body.atHit = false
                 hint.putAway()
             }
             onHeightChanged: {
                 if (body.shownLast >= 0)
                     body.reveal(body.shownLast)
                 body.revealCaret()
-                if (body.finder.fresh && body.finder.count > 0)
+                if (body.atHit && !body.occupied && body.finder.fresh && body.finder.count > 0)
                     body.goToHit()
             }
 
@@ -486,7 +499,7 @@ Item {
                         SearchMarks {
                             finder: body.finder
                             page: slide.number
-                            to: body.document.revision > 0 ? body.document.pageHeight(slide.number) : 0
+                            within: Qt.rect(0, 0, body.slideWidth / body.zoom, body.slideHeight / body.zoom)
                             zoom: body.zoom
                             motion: slideTop
                             paper: paper

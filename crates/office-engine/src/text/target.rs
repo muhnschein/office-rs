@@ -120,7 +120,14 @@ impl TextView {
         let InlineObject::NoteRef { kind, id, custom } = paragraph.object_at(off)? else {
             return None;
         };
-        let story = StoryRef::Part(*id);
+        Some(Target::Note {
+            label: self.label(*kind, *id, custom),
+            paragraphs: self.note_text(*id),
+        })
+    }
+
+    pub(super) fn note_text(&self, id: u32) -> Vec<Vec<Piece>> {
+        let story = StoryRef::Part(id);
         let mut room = Room {
             letters: LONGEST_NOTE,
             links: LINKS_IN_NOTE,
@@ -138,10 +145,7 @@ impl TextView {
                 paragraphs.push(pieces);
             }
         }
-        Some(Target::Note {
-            label: self.label(*kind, *id, custom),
-            paragraphs,
-        })
+        paragraphs
     }
 
     fn label(&self, kind: NoteKind, id: u32, custom: &str) -> String {

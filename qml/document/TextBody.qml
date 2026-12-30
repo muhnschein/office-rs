@@ -51,6 +51,7 @@ Item {
     readonly property real tapReach: Theme.itemSizeExtraSmall / 2
     readonly property bool occupied: writing || selecting
     readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
+    property bool atHit
 
     signal zoomed(real to)
     signal searchAsked(string words)
@@ -139,6 +140,7 @@ Item {
 
     function goToHit() {
         var area = finder.hit.areas[0]
+        atHit = true
         if (finder.hit.inNote && openFoundNote(area))
             return
         forgetFound()
@@ -146,7 +148,7 @@ Item {
     }
 
     function keepHit() {
-        if (finder.fresh && finder.count > 0)
+        if (atHit && !occupied && finder.fresh && finder.count > 0)
             goToHit()
     }
 
@@ -488,7 +490,7 @@ Item {
         target: body.finder
         onChosen: body.goToHit()
         onChanged: {
-            if (body.finder.fresh && body.finder.count === 0)
+            if (body.finder.active && body.finder.fresh && body.finder.count === 0)
                 body.forgetFound()
         }
         onActiveChanged: {
@@ -561,6 +563,7 @@ Item {
             flickableDirection: Flickable.VerticalFlick
             contentWidth: body.stretching ? paper.fullWidth : width
             contentHeight: paper.fullHeight + motion.reserved
+            onMovementStarted: body.atHit = false
             onHeightChanged: {
                 body.reveal()
                 body.keepHit()
@@ -587,8 +590,7 @@ Item {
                 }
                 SearchMarks {
                     finder: body.finder
-                    from: body.firstBand * body.band
-                    to: (body.firstBand + 3) * body.band
+                    within: Qt.rect(0, body.firstBand * body.band, paper.fullWidth / body.zoom, 3 * body.band)
                     zoom: body.zoom
                     motion: motion
                     paper: paper

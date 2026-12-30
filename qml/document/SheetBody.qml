@@ -49,6 +49,7 @@ Item {
 
     property real headHeight: headRoom
     property var shown: ({})
+    property bool atHit
 
     signal searchAsked(string words)
 
@@ -118,6 +119,7 @@ Item {
         var area = finder.hit.areas[0]
         if (finder.hit.page !== page)
             show(finder.hit.page)
+        atHit = true
         grid.contentX = beyond(panes.columnsKept, grid.contentX, grid.width, area.x * zoom, area.width * zoom, grid.contentWidth)
         grid.contentY = beyond(panes.rowsKept, grid.contentY, grid.height, area.y * zoom, area.height * zoom, grid.contentHeight)
     }
@@ -278,6 +280,7 @@ Item {
         field.finish()
         mode = ""
         motion.reset()
+        atHit = false
         page = sheet
         sheets.currentIndex = sheet
         grid.contentX = 0
@@ -682,9 +685,10 @@ Item {
         interactive: !pinch.active
         contentWidth: paper.fullWidth
         contentHeight: paper.fullHeight + motion.reserved
+        onMovementStarted: body.atHit = false
         onSeenHeightChanged: {
             motion.keepInSight()
-            if (body.finder.fresh && body.finder.count > 0)
+            if (body.atHit && !body.occupied && body.finder.fresh && body.finder.count > 0)
                 body.goToHit()
         }
         onSeenWidthChanged: if (body.typing && body.cellArea) body.showCell()

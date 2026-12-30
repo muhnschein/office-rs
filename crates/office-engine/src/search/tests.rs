@@ -65,7 +65,7 @@ fn a_search_starts_at_the_place_in_view_and_goes_round() {
 #[test]
 fn only_other_hits_in_view_are_marked_lightly() {
     let found = sample();
-    let seen = |from, to, but| found.areas(0, from, to, but);
+    let seen = |from, to, but| found.areas(0, &Area::new(0.0, from, 1000.0, to - from), but);
     assert_eq!(
         seen(0.0, 1000.0, 0),
         [area(50.0, 100.0), area(0.0, 300.0), area(80.0, 100.0)]
@@ -76,7 +76,40 @@ fn only_other_hits_in_view_are_marked_lightly() {
     );
     assert_eq!(seen(110.0, 300.0, 0), []);
     assert_eq!(seen(109.0, 301.0, 1).len(), 3);
-    assert_eq!(found.areas(2, 0.0, 9.0, 0), [area(0.0, 0.0)]);
+    let top = Area::new(0.0, 0.0, 9.0, 9.0);
+    assert_eq!(found.areas(2, &top, 0), [area(0.0, 0.0)]);
+    let columns = |x, width| found.areas(0, &Area::new(x, 0.0, width, 200.0), 99);
+    assert_eq!(columns(10.0, 40.0), []);
+    assert_eq!(columns(9.0, 42.0), [area(0.0, 100.0), area(50.0, 100.0)]);
+}
+
+#[test]
+fn hits_side_by_side_share_one_mark() {
+    let places = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (20.0, 0.0),
+        (30.0, 0.0),
+        (41.0, 0.0),
+        (51.0, 9.0),
+        (0.0, 9.0),
+    ];
+    let found = Found {
+        hits: places.iter().map(|(x, y)| hit(0, *x, *y)).collect(),
+        ..Found::default()
+    };
+    let wide = |x, width| Area::new(x, 0.0, width, 10.0);
+    let all = Area::new(0.0, 0.0, 100.0, 100.0);
+    assert_eq!(
+        found.areas(0, &all, 1),
+        [
+            wide(0.0, 10.0),
+            wide(20.0, 20.0),
+            wide(41.0, 10.0),
+            area(51.0, 9.0),
+            area(0.0, 9.0)
+        ]
+    );
 }
 
 #[test]

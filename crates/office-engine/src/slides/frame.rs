@@ -135,27 +135,42 @@ impl<'a> Stage<'a> {
     pub fn search(&self, mut ranges: impl FnMut(&Letters) -> Vec<Range<usize>>) -> Vec<Vec<Area>> {
         let mut found = Vec::new();
         for placed in &self.all {
-            let mut areas = |body: &TextBody, cell: CellPlace| {
-                self.search_text(placed, body, cell, &mut ranges, &mut found);
-            };
             match &placed.shape.kind {
                 ShapeKind::Table(table) => {
-                    for (row, column, rect) in self.cells_with_words(table) {
+                    for (row, column, rect) in self.cells_with(table, &mut ranges) {
                         if let Some(cell) = table.cell(row, column) {
-                            areas(&cell.text, Some((row, column, rect)));
+                            self.search_text(
+                                placed,
+                                &cell.text,
+                                Some((row, column, rect)),
+                                &mut ranges,
+                                &mut found,
+                            );
                         }
                     }
                 }
-                ShapeKind::Shape => areas(placed.shape.text.as_ref().unwrap_or(&TextBody::default()), None),
+                ShapeKind::Shape => {
+                    if let Some(body) = &placed.shape.text {
+                        self.search_text(placed, body, None, &mut ranges, &mut found);
+                    }
+                }
                 _ => {}
             }
         }
         found
     }
 
-    fn cells_with_words(&self, table: &Table) -> Vec<(usize, usize, Rect)> {
-        let is_written = |cell: &TableCell| !cell.text.is_empty();
-        if !table.rows.iter().flat_map(|row| &row.cells).any(is_written) {
+    fn cells_with(
+        &self,
+        table: &Table,
+        ranges: &mut impl FnMut(&Letters) -> Vec<Range<usize>>,
+    ) -> Vec<(usize, usize, Rect)> {
+        let mut has_hit = |cell: &TableCell| {
+            stop::point();
+            let mut paragraphs = cell.text.paragraphs.iter();
+            paragraphs.any(|paragraph| !ranges(&self.letters(paragraph)).is_empty())
+        };
+        if !table.rows.iter().flat_map(|row| &row.cells).any(&mut has_hit) {
             return Vec::new();
         }
         cells(&self.ctx, table)
@@ -173,6 +188,7 @@ impl<'a> Stage<'a> {
         let mut frame = None;
         for (number, paragraph) in body.paragraphs.iter().enumerate() {
             for hit in ranges(&self.letters(paragraph)) {
+                stop::point();
                 if frame.is_none() {
                     frame = self.frame_in(placed, cell);
                 }

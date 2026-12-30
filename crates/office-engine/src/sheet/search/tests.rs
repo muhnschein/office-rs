@@ -4,7 +4,7 @@ use crate::search::Search;
 use crate::sheet::BookView;
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::model::{LineInfo, Sheet, Visibility, Workbook};
-use office_core::search::Query;
+use office_core::search::{Query, MOST_HITS};
 use std::sync::Arc;
 
 fn view(fill: impl FnOnce(&mut Workbook)) -> BookView {
@@ -113,4 +113,39 @@ fn cells_out_of_sight_are_passed_over_and_merged_ones_are_marked_whole() {
         found(&view, "ice", false),
         names(&[(0, "A1"), (0, "B1"), (0, "E5")])
     );
+}
+
+#[test]
+fn cells_of_merges_that_overlap_are_marked_as_they_are_drawn() {
+    let view = view(|book| {
+        let sheet = book.sheet_mut(0).unwrap();
+        write(sheet, &[("A1", "ice"), ("B2", "ice"), ("C3", "ice")]);
+        for range in ["A1:B2", "B2:C3"] {
+            sheet.merges.push(RangeRef::parse(range).unwrap());
+        }
+    });
+    let drawn = |at: &str| {
+        let at = CellRef::parse(at).unwrap();
+        let area = view.page(0).unwrap().0.axes.rect(RangeRef::new(at, at));
+        view.place(0, area.x0 + 1.0, area.y0 + 1.0).unwrap().name
+    };
+    let shown = ["A1", "B2", "C3"].into_iter().filter(|at| drawn(at) == *at);
+    let shown: Vec<_> = shown.map(|at| (0, at)).collect();
+    assert_eq!(found(&view, "ice", false), names(&shown));
+}
+
+#[test]
+fn a_sheet_full_of_hits_is_cut_off_and_says_so() {
+    let view = view(|book| {
+        let sheet = book.sheet_mut(0).unwrap();
+        for row in 0..=MOST_HITS as u32 {
+            sheet.set_value(CellRef::new(row, 0), Value::Number(1.0));
+        }
+    });
+    let mut search = Search::of(&Query {
+        word: "1".to_owned(),
+        ..Query::default()
+    });
+    view.search(&mut search);
+    assert_eq!((search.found.hits.len(), search.found.more), (MOST_HITS, true));
 }
