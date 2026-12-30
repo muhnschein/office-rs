@@ -8,26 +8,53 @@ Item {
 
     property Document document: Document { }
     property string title
-    property real zoom
+    readonly property int heldMark: 0
+    readonly property int startMark: 1
+    readonly property int endMark: 2
+    property real leastPageWidth
+    property int revision
+    property real pageWidth
+    readonly property real plainZoom: Theme.fontSizeSmall / 11
+    readonly property real asked: width / Math.max(1, document.layoutWidth)
+    readonly property real zoom: stretching ? stretchedZoom : asked
+    property bool stretching
+    property real stretchedZoom
+    property bool waiting
+    property real oldGapAt
+    readonly property real shownGapAt: waiting ? oldGapAt * zoom : motion.at
     property var from
     property var to
     readonly property var held: from && to ? document.place(0, from.x, from.y, to.x, to.y) : null
     readonly property var marks: held && held.areas ? held.areas : []
     readonly property var firstMark: marks.length > 0 ? marks[0] : null
     readonly property var lastMark: marks.length > 0 ? marks[marks.length - 1] : null
-    readonly property bool dragging: startHandle.pressed || endHandle.pressed
+    readonly property bool handled: startHandle.pressed || endHandle.pressed
+    readonly property bool handleDragged: startHandle.dragged || endHandle.dragged
+    readonly property bool dragging: handled || pinch.active
+
+    signal zoomed(real to)
 
     function spot(px, py) {
         return { x: px / zoom, y: motion.toPaper(py) / zoom }
     }
 
+    function lineOf(y) {
+        var best = Infinity
+        for (var i = 0; i < marks.length; ++i) {
+            var middle = marks[i].y + marks[i].height / 2
+            if (Math.abs(middle - y) < Math.abs(best - y))
+                best = middle
+        }
+        return best
+    }
+
     function tap(py) {
-        if (!motion.covers(py))
+        if (!waiting && !motion.covers(py))
             drop()
     }
 
     function hold(px, py) {
-        if (motion.covers(py))
+        if (waiting || motion.covers(py))
             return
         var at = spot(px, py)
         if (!document.place(0, at.x, at.y, at.x, at.y).text)
@@ -37,8 +64,12 @@ Item {
         openGap()
     }
 
+    function gapPlace() {
+        return (lastMark.y + lastMark.height) * zoom + Theme.paddingSmall * Math.min(1, zoom / plainZoom)
+    }
+
     function openGap() {
-        motion.openAt((lastMark.y + lastMark.height) * zoom + Theme.paddingSmall)
+        motion.openAt(gapPlace())
     }
 
     function drop() {
@@ -55,16 +86,89 @@ Item {
         }
     }
 
-    onDraggingChanged: {
-        if (dragging)
-            motion.close()
-        else if (lastMark)
+    function placeGap() {
+        if (lastMark && !handled && !stretching && !waiting)
             openGap()
+    }
+
+    function arrived() {
+        return Math.abs(pageWidth / document.layoutWidth - 1) < 0.001
+    }
+
+    function wrapped(width) {
+        pageWidth = width
+        if (!stretching && !arrived() && pinch.held) {
+            stretchedZoom = asked
+            stretching = true
+            pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
+        }
+        var gapBefore = shownGapAt
+        var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
+        var start = document.marked(startMark)
+        var end = document.marked(endMark)
+        if (held && start.y !== undefined && end.y !== undefined) {
+            from = start
+            to = end
+            motion.cut = gapPlace() / zoom
+        }
+        oldGapAt = gapBefore / zoom
+        waiting = true
+        if (!stretching)
+            return
+        var spot = document.marked(heldMark)
+        if (spot.y !== undefined)
+            pinch.held = spot
+        flick.cancelFlick()
+        scrollTo(pinch.toContent(pinch.held).y - pinch.seenAt)
+        oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
+        if (!pinch.active && arrived())
+            rest()
+    }
+
+    function scrollTo(y) {
+        var end = header.height + Math.ceil(document.pageHeight(0) * zoom) + motion.reserved - flick.height
+        flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
+    }
+
+    function rest() {
+        stretching = false
+        flick.contentX = 0
+        placeGap()
+    }
+
+    onHandledChanged: if (!handled) released.start()
+    onHandleDraggedChanged: if (handleDragged) motion.close()
+    onWaitingChanged: placeGap()
+    onMarksChanged: {
+        if (marks.length === 0)
+            return
+        document.mark(startMark, 0, from.x, lineOf(from.y))
+        document.mark(endMark, 0, to.x, lineOf(to.y))
+    }
+    Component.onCompleted: {
+        revision = document.revision
+        pageWidth = document.pageWidth(0)
+    }
+
+    Timer {
+        id: released
+
+        interval: 1
+        onTriggered: body.placeGap()
     }
 
     Connections {
         target: body.document
-        onRevisionChanged: body.drop()
+        onRevisionChanged: {
+            if (body.document.revision === body.revision)
+                return
+            body.revision = body.document.revision
+            var width = body.document.pageWidth(0)
+            if (width === body.pageWidth)
+                body.drop()
+            else
+                body.wrapped(width)
+        }
     }
 
     Paper {
@@ -73,9 +177,17 @@ Item {
         anchors.fill: parent
         document: body.document
         zoom: body.zoom
+        zooming: body.stretching
+        wide: true
+        viewX: flick.contentX
         viewY: flick.contentY - header.height
         gapAt: motion.at
         gapSize: motion.size
+        shownGapAt: body.shownGapAt
+        onWhole: {
+            if (revision >= body.revision)
+                body.waiting = false
+        }
     }
 
     SilicaFlickable {
@@ -83,18 +195,27 @@ Item {
 
         objectName: "flick"
         anchors.fill: parent
+        interactive: !pinch.active
+        flickableDirection: Flickable.VerticalFlick
+        onContentYChanged: {
+            if (body.stretching && moving && !pinch.active)
+                pinch.hold(width / 2, height / 2)
+        }
+        contentWidth: body.stretching ? paper.fullWidth : width
         contentHeight: header.height + paper.fullHeight + motion.reserved
 
         PageHeader {
             id: header
 
+            x: flick.contentX
+            width: flick.width
             title: body.title
         }
         Item {
             id: space
 
             y: header.height
-            width: parent.width
+            width: flick.width
             height: paper.fullHeight + motion.size
 
             Touch {
@@ -107,6 +228,7 @@ Item {
                 model: body.marks
 
                 Rectangle {
+                    visible: !body.waiting
                     x: modelData.x * body.zoom
                     y: motion.toView(modelData.y * body.zoom)
                     width: modelData.width * body.zoom
@@ -116,7 +238,8 @@ Item {
             }
             Gap {
                 objectName: "gap"
-                y: motion.at
+                x: flick.contentX
+                y: body.shownGapAt
                 width: parent.width
                 height: motion.size
                 visible: height > 0
@@ -131,6 +254,7 @@ Item {
                 space: space
                 above: true
                 visible: !!body.firstMark
+                opacity: body.waiting ? 0 : 1
                 x: visible ? body.firstMark.x * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.firstMark.y * body.zoom) - height : 0
                 onGrabbed: body.straighten()
@@ -142,6 +266,7 @@ Item {
                 objectName: "endHandle"
                 space: space
                 visible: !!body.lastMark
+                opacity: body.waiting ? 0 : 1
                 x: visible ? (body.lastMark.x + body.lastMark.width) * body.zoom - width / 2 : 0
                 y: visible ? motion.toView(body.lastMark.y * body.zoom) + body.lastMark.height * body.zoom : 0
                 onGrabbed: body.straighten()
@@ -152,11 +277,40 @@ Item {
         VerticalScrollDecorator { }
     }
 
+    PinchZoom {
+        id: pinch
+
+        objectName: "pinch"
+        anchors.fill: flick
+        flick: flick
+        floats: true
+        zoom: body.zoom
+        least: body.plainZoom * 0.6
+        most: Math.min(body.plainZoom * 3, body.width / body.leastPageWidth)
+        toPaper: function(x, y) { return { x: x / body.zoom, y: motion.toPaper(y - header.height) / body.zoom } }
+        toContent: function(spot) { return { x: spot.x * body.zoom, y: header.height + motion.toView(spot.y * body.zoom) } }
+        onHeldChanged: if (held) body.document.mark(body.heldMark, 0, held.x, held.y)
+        onActiveChanged: {
+            if (!active)
+                return
+            motion.arrive()
+            body.stretchedZoom = body.zoom
+            body.stretching = true
+        }
+        onStretched: body.stretchedZoom = to
+        onFinished: {
+            body.zoomed(body.stretchedZoom)
+            if (body.arrived())
+                body.rest()
+        }
+    }
+
     GapMotion {
         id: motion
 
         objectName: "motion"
         flick: flick
+        zoom: body.zoom
         offset: header.height
         paperHeight: paper.fullHeight
     }
