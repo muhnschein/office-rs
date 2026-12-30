@@ -63,6 +63,15 @@ Item {
         checkPart(shown[binding], pushed[1])
     }
 
+    function checkHeight() {
+        var entry = Find.named(about, "partsEntry")
+        var shown = entry.height
+        Find.same(shown > Theme.itemSizeSmall, true, "an entry has room for two lines")
+        about.visible = false
+        Find.same(entry.height, shown, "height of an entry while another page is open")
+        about.visible = true
+    }
+
     function checkPart(wanted, properties) {
         var part = partPage.createObject(root, properties)
         var header = Find.named(part, "text").headerItem
@@ -83,6 +92,7 @@ Item {
             console.error("FAILED: kingfisher does not load")
         if (pictureStatus === Image.Ready) {
             checkLayout()
+            checkHeight()
             reachedEnd = true
         }
     }

@@ -91,7 +91,7 @@ Page {
                 text: qsTrId("office-about-hint")
             }
 
-            ValueButton {
+            AboutEntry {
                 objectName: "sourceEntry"
                 width: parent.width
                 //% "Source code"
@@ -101,7 +101,7 @@ Page {
                 onClicked: Qt.openUrlExternally(page.sourceUrl)
             }
 
-            ValueButton {
+            AboutEntry {
                 objectName: "partsEntry"
                 width: parent.width
                 //% "Third-party software"
@@ -111,7 +111,7 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("PartsPage.qml"))
             }
 
-            ValueButton {
+            AboutEntry {
                 objectName: "privacyEntry"
                 width: parent.width
                 //% "Privacy"
@@ -121,7 +121,7 @@ Page {
                 onClicked: Qt.openUrlExternally(page.sourceUrl + "/blob/main/PRIVACY.md")
             }
 
-            ValueButton {
+            AboutEntry {
                 objectName: "reportEntry"
                 width: parent.width
                 //% "Report a problem"
