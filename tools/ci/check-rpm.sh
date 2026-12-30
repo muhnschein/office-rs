@@ -14,7 +14,9 @@ if [ "${1:-}" != --in-sdk ]; then
     git -C "$work/.validator" checkout -q "$VALIDATOR_COMMIT"
     (cd "$root" && cp -r --parents "RPMS/$newest" qml tests/qml tests/documents tools/ci doc/harbour-warnings.md "$work/")
     chmod -R a+rwX "$work"
-    docker run --rm ${DOCKER_ARGS:-} -e TARGET -e SDK_IMAGE -v "$work:/home/mersdk/src" -w /home/mersdk/src \
+    set --
+    for arg in ${DOCKER_ARGS:-}; do set -- "$@" "$arg"; done
+    docker run --rm "$@" -e TARGET -e SDK_IMAGE -v "$work:/home/mersdk/src" -w /home/mersdk/src \
         "$SDK_IMAGE" bash -euc "${SDK_PREPARE:-true}; sh tools/ci/check-rpm.sh --in-sdk"
     exit 0
 fi
@@ -26,7 +28,10 @@ fail() {
 }
 
 set -- RPMS/"$name"-*.aarch64.rpm
-[ $# -eq 1 ] && [ -f "$1" ] || { echo "FAIL: want one RPM in RPMS, found: $*"; exit 1; }
+if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+    echo "FAIL: want one RPM in RPMS, found: $*"
+    exit 1
+fi
 rpm=$1
 echo "== $rpm"
 rpm -qp --requires "$rpm" | sed 's/^/  requires: /'
@@ -80,8 +85,11 @@ qml_check() {
         dbus-run-session "/usr/bin/$name" --qml-check "$@"
 }
 mkdir -p "$work/home"
-shipped=$(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name '*.qml' | sort | sed 's|^|/|')
-qml_check $shipped || fail "shipped QML does not load on the target"
+set --
+for page in $(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name '*.qml' | sort | sed 's|^|/|'); do
+    set -- "$@" "$page"
+done
+qml_check "$@" || fail "shipped QML does not load on the target"
 qml_check "$PWD"/tests/qml/tst_*.qml || fail "QML tests fail on the target"
 for canary in "$PWD"/tests/qml/canary/tst_*.qml; do
     if qml_check "$canary" > /dev/null 2>&1; then
