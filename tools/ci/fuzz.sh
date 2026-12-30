@@ -1,7 +1,7 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # SPDX-License-Identifier: LGPL-2.1-or-later
 set -eu
-nightly=nightly-2026-12-28
+nightly="nightly-2026-12-28"
 cargo_fuzz=0.13.2
 
 usage() {
@@ -25,7 +25,7 @@ try_target() {
 
 part_of() {
     document=$1 inside=$2
-    [ -z "$inside" ] || unzip -p "$document" "$inside"
+    [[ -z "$inside" ]] || unzip -p "$document" "$inside"
     printf '\0'
 }
 
@@ -52,12 +52,12 @@ seeds() {
         > fuzz/seeds/save/budget
     save_seed 2 tests/documents/talk.pptx ppt/presentation.xml ppt/slides/slide1.xml "" "" "" > fuzz/seeds/save/talk
     for document in tests/documents/*; do
-        [ "$(wc -c < "$document")" -gt "$save_most" ] || cp "$document" fuzz/seeds/save/
+        [[ "$(wc -c < "$document")" -gt "$save_most" ]] || cp "$document" fuzz/seeds/save/
     done
 }
 
 save_most=40000
-[ $# -ge 1 ] || usage
+[[ $# -ge 1 ]] || usage
 seconds=$1
 shift
 case "$seconds" in
@@ -71,8 +71,10 @@ cargo "+$nightly" install --locked "cargo-fuzz@$cargo_fuzz"
 seeds
 ulimit -s 32768
 status=0
-[ $# -gt 0 ] || set -- $(cargo "+$nightly" fuzz list)
-[ $# -gt 0 ] || { echo "fuzz.sh: no target to run" >&2; exit 1; }
+if [[ $# -eq 0 ]]; then
+    for target in $(cargo "+$nightly" fuzz list); do set -- "$@" "$target"; done
+fi
+[[ $# -gt 0 ]] || { echo "fuzz.sh: no target to run" >&2; exit 1; }
 for target in "$@"; do
     echo "== $target"
     case "$target" in
