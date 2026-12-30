@@ -1,0 +1,47 @@
+diff --git a/crates/fonts/src/fontdb.rs b/crates/fonts/src/fontdb.rs
+index b2bb63c..b9c9b7a 100644
+--- a/crates/fonts/src/fontdb.rs
++++ b/crates/fonts/src/fontdb.rs
+@@ -41,6 +41,14 @@ use names::{MAX_FILE_FACES, enumerate_faces, make_face};
+ use names::{MAX_NAME_CHARS, file_face_names, font_faces, mini_font, name};
+ 
+ static GLOBAL: std::sync::OnceLock<FontDb> = std::sync::OnceLock::new();
++static APP_FONT_DIRS: std::sync::OnceLock<Vec<std::path::PathBuf>> = std::sync::OnceLock::new();
++
++/// Font folders of the application itself, scanned by [`FontDb::global`] with the platform's.
++/// Call before any global font lookup: returns false, and changes nothing, once the global
++/// database exists or folders were set.
++pub fn set_app_font_dirs(dirs: Vec<std::path::PathBuf>) -> bool {
++    GLOBAL.get().is_none() && APP_FONT_DIRS.set(dirs).is_ok()
++}
+ 
+ /// Fixed-capacity FIFO cache shared by outline and hinting tables so old zoom/script entries evict
+ /// incrementally instead of wiping the whole table at once.
+@@ -226,7 +234,11 @@ impl FontDb {
+     /// first time a lookup by family name needs them (or ahead of time by
+     /// [`FontDb::scan_in_background`]).
+     pub fn global() -> &'static FontDb {
+-        GLOBAL.get_or_init(|| FontDb::with_font_dirs(system_font_dirs()))
++        GLOBAL.get_or_init(|| {
++            let mut dirs = system_font_dirs();
++            dirs.extend(APP_FONT_DIRS.get().into_iter().flatten().cloned());
++            FontDb::with_font_dirs(dirs)
++        })
+     }
+ 
+     /// Global database if already initialized, without initializing it.
+diff --git a/crates/fonts/src/lib.rs b/crates/fonts/src/lib.rs
+index d128309..225c27e 100644
+--- a/crates/fonts/src/lib.rs
++++ b/crates/fonts/src/lib.rs
+@@ -17,8 +17,8 @@ pub mod word;
+ 
+ pub use fontdb::{
+     FALLBACK_FAMILY, FONT_FILE_EXTS, FaceRef, FontDb, FontFace, FontFormat, Installed, LocalName, MAX_FONT_FILE_BYTES, UnscaledMetrics, UserFont,
+-    UserFontError, base_style, bundled, bundled_inter, decode_font_file, is_font_file_name, legacy_family, name_language_matches, sniff,
+-    system_font_dirs,
++    UserFontError, base_style, bundled, bundled_inter, decode_font_file, is_font_file_name, legacy_family, name_language_matches, set_app_font_dirs,
++    sniff, system_font_dirs,
+ };
+ pub use harfrust::Feature;
+ use harfrust::{Buffer, Direction, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, Tag};
