@@ -274,6 +274,26 @@ fn a_handle_moves_its_end_and_keeps_the_other() {
 }
 
 #[test]
+fn a_selection_that_starts_behind_a_line_looks_like_its_first_letter() {
+    let mut desk = Desk::open("notes.pptx");
+    desk.hold(1, FIRST_LINE);
+    let height = desk.writing().end.height;
+    desk.hold(1, (FIRST_LINE.0, FIRST_LINE.1 + 1.2 * height));
+    desk.step(TextStep::Grab { end: false });
+    desk.drag(1, (800.0, FIRST_LINE.1));
+    desk.step(TextStep::Drop);
+    desk.step(TextStep::Grab { end: true });
+    desk.drag(1, (0.0, FIRST_LINE.1 + 2.4 * height));
+    desk.step(TextStep::Drop);
+    assert_eq!(desk.view.selected_text(), "\nEast berths closed since October\n");
+    assert!(!desk.look().bold);
+    desk.format(Format::Bold);
+    assert!(desk.look().bold);
+    desk.format(Format::Bold);
+    assert!(!desk.look().bold);
+}
+
+#[test]
 fn a_tap_moves_the_caret_to_another_box_and_beside_the_text_it_ends_writing() {
     let mut desk = Desk::open("notes.pptx");
     desk.hold(1, FIRST_LINE);

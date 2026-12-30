@@ -161,9 +161,26 @@ fn paragraph(body: &TextBody, selected: &TextSel) -> Paragraph {
     }
 }
 
+fn first_letter(body: &TextBody, from: Place, to: Place) -> Place {
+    let ends_here = |place: Place| {
+        body.paragraphs
+            .get(place.0)
+            .is_some_and(|words| words.char_len() <= place.1)
+    };
+    let mut before = from;
+    while before.0 < to.0 && ends_here(before) {
+        before = (before.0 + 1, 0);
+    }
+    (before.0, before.1 + 1)
+}
+
 pub fn look(ctx: &Ctx, frame: &Frame, from: Place, to: Place) -> Look {
-    let first = if from == to { from } else { (from.0, from.1 + 1) };
-    let Some(paragraph) = frame.body.paragraphs.get(from.0) else {
+    let first = if from == to {
+        from
+    } else {
+        first_letter(&frame.body, from, to)
+    };
+    let Some(paragraph) = frame.body.paragraphs.get(first.0) else {
         return Look::default();
     };
     let shown = resolve::run(ctx, &frame.shape, paragraph, &props_at(&frame.body, first));
