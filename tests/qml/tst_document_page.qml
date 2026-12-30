@@ -10,11 +10,11 @@ Item {
     property bool reachedEnd
     property var turned: null
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.docx"]
-    readonly property var checks: ({ places: checkPlaces, letter: checkLetter, larger: checkLargerText, turned: checkTurnedText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, largerNotes: checkLargerNotes })
-    readonly property var pageOf: ({ places: 0, letter: 0, larger: 0, turned: 0, largest: 0, budget: 1, talk: 2, locked: 3, notes: 4, largerNotes: 4 })
+    readonly property var files: ["letter.docx", "budget.xlsx", "talk.pptx", "locked.docx", "notes.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx"]
+    readonly property var checks: ({ places: checkPlaces, letter: checkLetter, larger: checkLargerText, turned: checkTurnedText, largest: checkLargestText, budget: checkBudget, talk: checkTalk, locked: checkLocked, notes: checkNotes, largerNotes: checkLargerNotes, hidden: checkHidden, values: checkValues, old: checkOld, damaged: checkDamaged })
+    readonly property var pageOf: ({ places: 0, letter: 0, larger: 0, turned: 0, largest: 0, budget: 1, talk: 2, locked: 3, notes: 4, largerNotes: 4, hidden: 5, values: 6, old: 7, damaged: 8 })
     property var seen: ({})
-    property var waiting: ["places", "letter", "larger", "turned", "largest", "budget", "talk", "locked", "notes", "largerNotes"]
+    property var waiting: ["places", "letter", "larger", "turned", "largest", "budget", "talk", "locked", "notes", "largerNotes", "hidden", "values", "old", "damaged"]
 
     function comesBack(body, page, x, y, what) {
         body.moveTo(page, x, y)
@@ -651,6 +651,49 @@ Item {
         seen.kept = undefined
         seen.sizes.shift()
         return seen.sizes.length === 0
+    }
+
+    function checkHidden(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text, "Comments, headers and footers of this file are not shown", "note on a text")
+        Find.same(note.height > note.implicitHeight, true, "room for the note")
+        var end = note.mapToItem(body, 0, note.height).y
+        Find.same(Find.named(body, "touch").mapToItem(body, 0, 0).y, end, "text starts below the note")
+        Find.same(-Find.named(body, "paper").viewY, end, "drawing starts below the note")
+        var touch = Find.named(body, "touch")
+        var gap = Find.named(body, "gap")
+        touch.press(20 * body.zoom, 15 * body.zoom)
+        touch.hold(20 * body.zoom, 15 * body.zoom)
+        Find.same(gap.copied, "Beekeeping", "word under the finger below a note")
+    }
+
+    function checkValues(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text.indexOf("Only values"), 0, "note on an ods")
+        Find.same(note.height > note.implicitHeight, true, "room for the note on an ods")
+        var letters = Find.named(body, "letters")
+        Find.same(letters.y >= note.mapToItem(body, 0, note.height).y, true, "sheet starts below the note")
+        var head = note.parent
+        var title = head.children[0]
+        Find.same(title.title, "budget.ods", "title above the note")
+        Find.same(head.height, title.height + note.height, "header with the note below the title")
+        body.turned = true
+        Find.same(head.height, Math.max(title.height, note.height), "header with the note beside the title")
+        Find.same(title.x, note.x + note.width, "title starts after the note")
+        Find.same(title.x + title.width, head.width, "title ends at the edge")
+        Find.same(note.y >= 0 && note.y + note.implicitHeight <= head.height, true, "whole note in the header")
+    }
+
+    function checkOld(page, body) {
+        Find.same(body.count, 2, "slides of an old presentation")
+        var note = Find.named(body, "note")
+        Find.same(note.text + note.height, "0", "note on slides that are shown whole")
+    }
+
+    function checkDamaged(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text, "Some parts of this file can't be shown", "note on slides")
+        Find.same(note.height > note.implicitHeight, true, "room for a note on slides")
     }
 
     function look() {

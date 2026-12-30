@@ -27,6 +27,15 @@ Page {
         case "unknown":
             //% "This is not a document Kirjo knows"
             return qsTrId("office-document-unknown")
+        case "not-yet":
+            //% "Presentations from LibreOffice can't be opened yet"
+            return qsTrId("office-document-not-yet")
+        case "empty":
+            //% "This file is empty"
+            return qsTrId("office-document-empty")
+        case "too-old":
+            //% "This file is from an Office version older than 1997"
+            return qsTrId("office-document-too-old")
         case "missing":
             //% "This file is gone"
             return qsTrId("office-document-missing")
@@ -56,12 +65,36 @@ Page {
 
     function hint(name) {
         switch (name) {
+        case "unknown":
+            //% "Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files"
+            return qsTrId("office-document-unknown-hint")
+        case "not-yet":
+            //% "Save it as pptx in LibreOffice to open it here"
+            return qsTrId("office-document-not-yet-hint")
+        case "unreadable":
+            //% "You may not have permission to read it"
+            return qsTrId("office-document-unreadable-hint")
+        case "empty":
+            //% "If you downloaded it, try the download again"
+            return qsTrId("office-document-empty-hint")
+        case "too-large":
+            //% "Open it on a computer"
+            return qsTrId("office-document-too-large-hint")
+        case "locked":
+            //% "Save it without a password to open it here"
+            return qsTrId("office-document-locked-hint")
+        case "too-old":
+            //% "Save it in a newer format on a computer to open it here"
+            return qsTrId("office-document-too-old-hint")
         case "out-of-reach":
             //% "Move the file to Documents, Downloads or a memory card"
             return qsTrId("office-document-out-of-reach-hint")
         case "missing":
             //% "It was moved, renamed or deleted"
             return qsTrId("office-document-missing-hint")
+        case "card-out":
+            //% "Insert the card and open the file again"
+            return qsTrId("office-document-card-out-hint")
         case "memory":
             //% "Close Kirjo before you open another document"
             return qsTrId("office-document-memory-hint")
@@ -159,6 +192,7 @@ Page {
         SheetBody {
             document: file
             title: documentPage.fileName
+            turned: documentPage.isLandscape
         }
     }
     Component {
@@ -167,6 +201,7 @@ Page {
         SlidesBody {
             document: file
             title: documentPage.fileName
+            turned: documentPage.isLandscape
         }
     }
 

@@ -219,6 +219,7 @@ Item {
     Paper {
         id: paper
 
+        objectName: "paper"
         anchors.fill: parent
         document: body.document
         zoom: body.zoom
@@ -246,13 +247,14 @@ Item {
         contentWidth: body.stretching ? paper.fullWidth : width
         contentHeight: header.height + paper.fullHeight + motion.reserved
 
-        PageHeader {
+        NotedHeader {
             id: header
 
             objectName: "header"
             x: flick.contentX
             width: flick.width
             title: body.title
+            note: body.document.note
         }
         Item {
             id: space
