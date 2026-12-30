@@ -14,10 +14,6 @@ Page {
     signal chosen(int index)
 
     allowedOrientations: Orientation.All
-    onVisibleChanged: {
-        if (visible && current >= 0)
-            list.positionViewAtIndex(current, ListView.Center)
-    }
 
     SilicaListView {
         id: list
@@ -25,6 +21,11 @@ Page {
         objectName: "titles"
         anchors.fill: parent
         model: contents.titles
+        onModelChanged: {
+            var now = contents.text ? contents.text.titleInView(contents.titles) : -1
+            if (now >= 0)
+                positionViewAtIndex(now, ListView.Center)
+        }
         header: PageHeader {
             //% "Contents"
             title: qsTrId("office-contents")
@@ -36,6 +37,7 @@ Page {
             readonly property bool lit: highlighted || index === contents.current
             readonly property int depth: Math.min(modelData.level - contents.leastLevel, 4)
 
+            objectName: "title" + index
             onClicked: contents.chosen(index)
 
             Label {

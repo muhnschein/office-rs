@@ -11,8 +11,9 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
   read them until you copy something else.
 - **Links:** when you tap a web or mail link in a document, Kirjo first shows
   you where it leads. Only if you accept does your browser or mail app open it.
-  The About page links to the source code in the same careful way: your browser
-  opens it when you tap it, not before.
+  You can also copy the address instead.
+  The About page links to the source code: your browser opens it when you tap
+  it, not before.
 - **None of these:** adverts, accounts, usage statistics, crash reports.
 
 Jolla's own [privacy policy](https://jolla.com/privacy-policy/) covers what the

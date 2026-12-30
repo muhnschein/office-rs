@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::text::headings::{headings, Heading};
+use crate::text::words::Words;
 use crate::text::{Mark, TextView};
 use office_core::tiles::Area;
 use office_core::Link;
@@ -11,6 +12,7 @@ use wordcraft_engine::doc::{Pos, StoryRef};
 use wordcraft_layout::{note_info, HideDeleted};
 
 const LONGEST_NOTE: usize = 20_000;
+const LONGEST_NAMES: usize = 20_000;
 const LINK_REACH: f64 = 0.3;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,6 +41,7 @@ struct Candidate {
     distance: f64,
     at: Pos,
     range: Range<usize>,
+    address: Option<String>,
 }
 
 impl TextView {
@@ -54,12 +57,14 @@ impl TextView {
         let best = near.min_by(|a, b| a.distance.total_cmp(&b.distance))?;
         let paragraph = self.document.para_at(&best.at)?;
         let mark = Mark::exactly(best.at);
-        if let Some(note) = self.note(paragraph, mark.at.off) {
-            return Some((note, mark));
-        }
-        let address = link_of(paragraph, mark.at.off)?;
-        let words = plain(paragraph, &best.range);
-        Some((Target::Link(Link::read(&address, &words)), mark))
+        let target = match best.address {
+            None => self.note(paragraph, mark.at.off)?,
+            Some(address) => {
+                let words = Words::of(&self.document, paragraph);
+                Target::Link(read(&words, &best.range, &address))
+            }
+        };
+        Some((target, mark))
     }
 
     fn before(&self, at: &Pos) -> Pos {
@@ -69,7 +74,8 @@ impl TextView {
 
     fn linked_object(&self, page: usize, at: (f64, f64)) -> Option<(Target, Mark)> {
         let object = self.layout.object_at(page, at.0 as f32, at.1 as f32, 0.0)?;
-        let address = link_of(self.document.para_at(&object.pos())?, object.off)?;
+        let links = links_in(self.document.para_at(&object.pos())?);
+        let (_, address) = links.into_iter().find(|(range, _)| range.contains(&object.off))?;
         Some((
             Target::Link(Link::read(&address, "")),
             Mark::exactly(object.pos()),
@@ -85,12 +91,12 @@ impl TextView {
             .skip_while(|(off, _)| *off < shown.start)
             .take_while(|(off, _)| *off < shown.end)
             .filter(|(_, object)| matches!(object, InlineObject::NoteRef { .. }))
-            .map(|(off, _)| (off..off + OBJ.len_utf8(), reach));
+            .map(|(off, _)| (off..off + OBJ.len_utf8(), None, reach));
         let links = links_in(paragraph)
             .into_iter()
-            .filter(|range| range.start < shown.end && range.end > shown.start)
-            .map(|range| (range, reach * LINK_REACH));
-        let candidates = notes.chain(links).filter_map(|(range, reach)| {
+            .filter(|(range, _)| range.start < shown.end && range.end > shown.start)
+            .map(|(range, address)| (range, Some(address), reach * LINK_REACH));
+        let candidates = notes.chain(links).filter_map(|(range, address, reach)| {
             let part = range.start.max(shown.start)..range.end.min(shown.end);
             let areas = self.areas(page, &moved(line, part.start), &moved(line, part.end));
             let distances = areas.iter().map(|area| distance(area, at));
@@ -99,6 +105,7 @@ impl TextView {
                 distance,
                 at: moved(line, range.start),
                 range,
+                address,
             })
         });
         candidates.min_by(|a, b| a.distance.total_cmp(&b.distance))
@@ -112,8 +119,13 @@ impl TextView {
         let mut room = LONGEST_NOTE;
         let mut paragraphs = Vec::new();
         for path in self.document.para_paths(story) {
-            let pieces = self.document.para(story, &path).map(pieces).unwrap_or_default();
-            let pieces = shortened(pieces, &mut room);
+            if room == 0 {
+                break;
+            }
+            let Some(paragraph) = self.document.para(story, &path) else {
+                continue;
+            };
+            let pieces = pieces(&Words::of(&self.document, paragraph), paragraph, &mut room);
             if !pieces.is_empty() {
                 paragraphs.push(pieces);
             }
@@ -151,6 +163,14 @@ impl TextView {
     }
 
     pub fn shown_at(&self, mark: &Mark) -> Vec<Area> {
+        let areas = self.areas_around(mark);
+        if areas.is_empty() && self.layout.caret(&mark.at).is_some() {
+            return vec![self.bar(&mark.at)];
+        }
+        areas
+    }
+
+    fn areas_around(&self, mark: &Mark) -> Vec<Area> {
         let Some(paragraph) = self.document.para_at(&mark.at) else {
             return Vec::new();
         };
@@ -208,96 +228,64 @@ fn distance(area: &Area, at: (f64, f64)) -> f64 {
     beside.hypot(above)
 }
 
-fn link_of(paragraph: &Paragraph, off: usize) -> Option<String> {
-    let link = paragraph.props_of_char(off).link.clone();
-    link.filter(|address| !address.trim().is_empty())
-        .or_else(|| reference(paragraph.object_at(off)?))
-}
-
 fn reference(object: &InlineObject) -> Option<String> {
     let InlineObject::Field { instr, .. } = object else {
         return None;
     };
     let code = FieldCode::parse(instr);
-    let leads = matches!(code.name.as_str(), "REF" | "PAGEREF") && code.has('h');
+    let leads = matches!(code.name.as_str(), "REF" | "PAGEREF" | "NOTEREF") && code.has('h');
     let name = code.args.first().filter(|name| leads && !name.is_empty())?;
     Some(format!("#{name}"))
 }
 
-fn links_in(paragraph: &Paragraph) -> Vec<Range<usize>> {
-    let mut found: Vec<(Range<usize>, String)> = Vec::new();
-    let mut add = |range: Range<usize>, address: String| match found.last_mut() {
-        Some((last, same)) if last.end == range.start && *same == address => last.end = range.end,
-        _ => found.push((range, address)),
-    };
-    for (range, props) in paragraph.run_ranges() {
-        if let Some(address) = props.link.as_ref().filter(|address| !address.trim().is_empty()) {
-            add(range, address.clone());
-        }
-    }
-    let fields = paragraph.objects_with_offsets().filter_map(|(off, object)| {
-        let address = reference(object)?;
-        paragraph
-            .props_of_char(off)
-            .link
-            .is_none()
-            .then(|| (off..off + OBJ.len_utf8(), address))
-    });
-    found.extend(fields);
-    let mut ranges: Vec<Range<usize>> = found.into_iter().map(|(range, _)| range).collect();
-    ranges.sort_by_key(|range| range.start);
-    ranges
-}
-
-fn plain(paragraph: &Paragraph, range: &Range<usize>) -> String {
-    let mut words = String::new();
-    let mut objects = paragraph
-        .objects_with_offsets()
-        .skip_while(|(off, _)| *off < range.start);
-    for c in paragraph.text.get(range.clone()).unwrap_or_default().chars() {
-        if c == OBJ {
-            words.push_str(objects.next().map_or("", |(_, object)| object.plain_text()));
-        } else {
-            words.push(c);
-        }
-    }
-    words
-}
-
-fn pieces(paragraph: &Paragraph) -> Vec<Piece> {
-    let links = links_in(paragraph);
-    let mut pieces = Vec::new();
+fn links_in(paragraph: &Paragraph) -> Vec<(Range<usize>, String)> {
+    let mut links: Vec<(Range<usize>, String)> = Vec::new();
     let mut from = 0;
+    let mut objects = paragraph.objects_with_offsets().peekable();
+    for (range, props) in paragraph.run_ranges() {
+        let named = props.link.as_ref().filter(|address| !address.trim().is_empty());
+        if let Some(address) = named {
+            match links.last_mut() {
+                Some((last, same)) if last.end == range.start && same == address => last.end = range.end,
+                _ => links.push((range.clone(), address.clone())),
+            }
+        }
+        from = range.end.max(from);
+        while let Some((off, object)) = objects.next_if(|(off, _)| *off < from) {
+            if let (None, Some(address)) = (named, reference(object)) {
+                links.push((off..off + OBJ.len_utf8(), address));
+            }
+        }
+    }
+    links
+}
+
+fn read(words: &Words, range: &Range<usize>, address: &str) -> Link {
+    let whole = words.whole_names(range);
+    Link::read(address, &words.between(&whole, LONGEST_NAMES))
+}
+
+fn pieces(words: &Words, paragraph: &Paragraph, room: &mut usize) -> Vec<Piece> {
+    let mut pieces: Vec<Piece> = Vec::new();
     let mut put = |range: Range<usize>, address: Option<String>| {
-        let words = plain(paragraph, &range);
-        if !words.is_empty() {
-            let link = address.map(|address| Link::read(&address, &words));
-            pieces.push(Piece { words, link });
+        let mut text = words.between(&range, *room);
+        if pieces.is_empty() {
+            text = text.trim_start().to_owned();
+        }
+        *room -= text.chars().count();
+        if !text.is_empty() {
+            let link = address.map(|address| read(words, &range, &address));
+            pieces.push(Piece { words: text, link });
         }
     };
-    for link in links {
-        put(from..link.start, None);
-        from = link.end;
-        let address = link_of(paragraph, link.start);
-        put(link, address);
+    let mut from = 0;
+    for (range, address) in links_in(paragraph) {
+        put(from..range.start, None);
+        from = range.end;
+        put(range, Some(address));
     }
     put(from..paragraph.text.len(), None);
     pieces
-}
-
-fn shortened(pieces: Vec<Piece>, room: &mut usize) -> Vec<Piece> {
-    let mut kept: Vec<Piece> = Vec::new();
-    for mut piece in pieces {
-        if kept.is_empty() {
-            piece.words = piece.words.trim_start().to_owned();
-        }
-        piece.words = piece.words.chars().take(*room).collect();
-        *room -= piece.words.chars().count();
-        if !piece.words.is_empty() {
-            kept.push(piece);
-        }
-    }
-    kept
 }
 
 #[cfg(test)]

@@ -103,7 +103,7 @@ Item {
             return
         }
         origin = from
-        originInset = start ? motion.toView(start.y * zoom) - flick.contentY : 0
+        originInset = start ? Math.max(0, motion.toView(start.y * zoom) - flick.contentY) : 0
         forgetAtOnce()
         show(name, motion.inset)
         tell({ kind: "back", title: document.titleAbove(from) }, name)
@@ -123,9 +123,10 @@ Item {
     function goToTitle(index) {
         var title = titles()[index]
         rest()
-        forgetAtOnce()
+        if (tale)
+            forgetAtOnce()
         if (title)
-            scrollTo(title.y * zoom - Theme.paddingLarge)
+            scrollTo(motion.toView(title.y * zoom) - motion.inset)
     }
 
     function titles() {
@@ -410,7 +411,11 @@ Item {
             y: header.topMargin + (header.titleHeight - height) / 2
             document: body.document
             writing: body.writing
-            onUsed: body.seeking = true
+            onUsed: {
+                if (body.tale)
+                    body.forget()
+                body.seeking = true
+            }
         }
         Paper {
             id: paper
@@ -528,15 +533,22 @@ Item {
 
                         objectName: "tools"
                         width: parent.width
-                        height: visible ? implicitHeight : 0
+                        height: body.shownTale ? 0 : implicitHeight
                         visible: !body.shownTale
                         document: body.document
                         onWrite: body.type()
                     }
-                    Loader {
-                        objectName: "tale"
+                    Item {
                         width: parent.width
-                        sourceComponent: ({ note: noteTools, back: backTools })[body.told.kind] || null
+                        height: taleLoader.item ? taleLoader.item.height : 0
+
+                        Loader {
+                            id: taleLoader
+
+                            objectName: "tale"
+                            width: parent.width
+                            sourceComponent: ({ note: noteTools, back: backTools })[body.told.kind] || null
+                        }
                     }
                 }
                 Handle {

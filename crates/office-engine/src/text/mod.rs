@@ -4,6 +4,7 @@ mod passage;
 mod shift;
 mod step;
 mod target;
+mod words;
 mod writer;
 
 pub use passage::Passage;

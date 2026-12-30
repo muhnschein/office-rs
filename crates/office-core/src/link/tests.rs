@@ -170,6 +170,18 @@ fn words_that_name_another_site_are_told() {
         ("p\u{430}ypal.com", "xn--pypal-4ve.com"),
         ("пример.рф", "xn--e1afmkfd.xn--p1ai"),
         ("www.saha.museum", "www.saha.museum"),
+        ("saha\u{2024}example", "saha.example"),
+        ("saha\u{fe52}example", "saha.example"),
+        ("saha。example", "saha.example"),
+        ("sa\u{e0041}ha.example\u{fe0f}", "saha.example"),
+        ("\u{202e}elpmaxe.ahas\u{202c}", "saha.example"),
+        ("saha.c\u{43e}m", "saha.xn--cm-fmc"),
+        ("saha.\u{441}\u{43e}\u{43c}", "saha.xn--l1adi"),
+        ("Saha’s saha.example’s", "saha.example"),
+        ("offers.example–saha.example", "saha.example"),
+        ("詳細はsaha.exampleを", "saha.example"),
+        ("SAHA.FI", "saha.fi"),
+        ("Saha.Fi", "saha.fi"),
     ] {
         assert_eq!(named(target, words).as_deref(), Some(name), "{words}");
     }
@@ -181,6 +193,15 @@ fn other_words_are_no_reason_to_warn() {
     for words in [
         "",
         "price list",
+        "詳細はoffers.exampleを",
+        "offers.example’s",
+        "これです。それは",
+        "Конец.Начало",
+        "ends here.It goes on",
+        "archive.tar.gz",
+        "main.go",
+        "ASP.NET",
+        "offers.example,other",
         "offers.example",
         "WWW.Offers.Example.",
         "https://offers.example/other",
@@ -214,5 +235,63 @@ fn words_that_name_another_mail_address_are_told() {
     }
     for words in ["anna@evil.example", "bank.example"] {
         assert_eq!(named(target, words).as_deref(), Some(words));
+    }
+}
+
+#[test]
+fn a_name_behind_many_unseen_letters_is_still_read() {
+    let words = "\u{200b}".repeat(LONGEST_WORDS) + "saha.example";
+    assert_eq!(
+        named("https://evil.example/", &words).as_deref(),
+        Some("saha.example")
+    );
+}
+
+#[test]
+fn a_part_of_the_named_site_is_that_site() {
+    assert_eq!(named("https://en.lake.example/", "lake.example"), None);
+    assert_eq!(
+        named("https://evillake.example/", "lake.example").as_deref(),
+        Some("lake.example")
+    );
+    assert_eq!(named("mailto:a@post.lake.example", "lake.example"), None);
+}
+
+#[test]
+fn a_mail_address_is_shown_as_the_letters_it_goes_to() {
+    let mail = |target: &str| match Link::read(target, "info@bücher.example") {
+        Link::Mail {
+            address,
+            recipients,
+            subject,
+            named,
+        } => (address, recipients.join(" "), subject, named),
+        other => panic!("{target}: {other:?}"),
+    };
+    let (_, recipients, _, named) = mail("mailto:info@b%C3%BCcher.example");
+    assert_eq!((recipients.as_str(), named), ("info@xn--bcher-kva.example", None));
+    let (address, _, subject, _) = mail("mailto:a@b.example?subject=One&body=x&Subject=Two&body=y");
+    assert_eq!(
+        (address.as_str(), subject.as_str()),
+        ("mailto:a@b.example?subject=One&body=x", "One")
+    );
+    assert_eq!(
+        mail("mailto:a@b.example?subject=%E2%9D%A4%EF%B8%8F").2,
+        "❤\u{fe0f}"
+    );
+}
+
+#[test]
+fn a_mail_link_with_strange_addresses_is_not_opened() {
+    for target in [
+        "mailto:a@b.example@c.example",
+        "mailto:a",
+        "mailto:@b.example",
+        "mailto:%22a%20b%22@c.example",
+        "mailto:a%20eve@b.example",
+        "mailto:a@b.example?cc=eve",
+        "mailto:a@b.example?subject=%E2%80%AEa",
+    ] {
+        assert_eq!(unknown(target), target);
     }
 }

@@ -3,26 +3,14 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import "find.js" as Find
 
-ApplicationWindow {
-    id: window
-
-    property bool reachedEnd
-    property int done
-    readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property Item current: pageStack.currentPage
-    property Item page
-    property Item body
-    property Item motion
-    property Item flick
-    property QtObject file
-    property var spots: ({})
-    property real scrollBefore
-    property real cutBefore
-    readonly property var steps: [
+GuideWindow {
+    steps: [
         { until: opened, check: openNote },
         { until: gapOpen, check: noteShown },
         { until: gapShut, check: openNoteAgain },
         { until: gapOpen, check: tapBesideNote },
+        { until: gapShut, check: openNoteAgain },
+        { until: gapOpen, check: undoWithNote },
         { until: gapShut, check: openSecondNote },
         { until: gapOpen, check: narrowThePage },
         { until: laidOutAgain, check: gapFollowsNarrowPage },
@@ -32,6 +20,8 @@ ApplicationWindow {
         { until: gapOpen, check: swapNotes },
         { until: gapOpen, check: notesSwapped },
         { until: dialogShown, check: webLinkFromNote },
+        { until: backOnPage, check: pressOpenInNote },
+        { until: dialogShown, check: pressedLinkAsks },
         { until: backOnPage, check: openOddLink },
         { until: dialogShown, check: oddLinkWarns },
         { until: backOnPage, check: openHiddenLink },
@@ -39,88 +29,8 @@ ApplicationWindow {
         { until: backOnPage, check: openFileLink },
         { until: dialogShown, check: fileLinkIsRefused },
         { until: backOnPage, check: openMailLink },
-        { until: dialogShown, check: mailLinkAsks },
-        { until: backOnPage, check: jump },
-        { until: gapOpen, check: jumpArrived },
-        { until: gapShut, check: jumpNowhere },
-        { until: gapShut, check: openContents },
-        { until: contentsShown, check: chooseTitle },
-        { until: backOnPage, check: titleInView },
-        { until: gapShut, check: tapText },
-        { until: writing, check: tapLinkWhileWriting },
-        { until: writing, check: stillWriting }
+        { until: dialogShown, check: mailLinkAsks }
     ]
-
-    function opened() {
-        var found = current ? Find.named(current, "body") : null
-        if (!found || !found.item || !found.item.document.writing || pageStack.busy)
-            return false
-        page = current
-        body = found.item
-        motion = Find.named(body, "motion")
-        flick = Find.named(body, "flick")
-        file = body.document
-        findSpots()
-        return true
-    }
-
-    function findSpots() {
-        var found = {}
-        for (var y = 2; y < file.pageHeight(0); y += 8) {
-            for (var x = 4; x < file.pageWidth(0); x += 10) {
-                var one = file.target(9, x, y, 4)
-                var key = one.kind === "note" ? "note" + one.label : one.kind === "web" && one.named ? "odd" : one.kind
-                if (key === "place")
-                    key += one.place
-                if (one.kind && !found[key])
-                    found[key] = { x: x, y: y }
-            }
-        }
-        spots = found
-    }
-
-    function tap(name) {
-        if (!spots[name])
-            console.error("FAILED: nothing found to tap for " + name)
-        body.tap(spots[name].x * body.zoom, motion.toView(spots[name].y * body.zoom))
-    }
-
-    function gapOpen() {
-        return motion.open && !motion.moving && motion.size === motion.fullSize
-    }
-
-    function gapShut() {
-        return !motion.open && !motion.moving && motion.reserved === 0
-    }
-
-    function dialogShown() {
-        return current !== page && !!Find.named(current, "linkQuestion") && !pageStack.busy
-    }
-
-    function backOnPage() {
-        return current === page && !pageStack.busy
-    }
-
-    function contentsShown() {
-        return current !== page && !!Find.named(current, "titles") && !pageStack.busy
-    }
-
-    function writing() {
-        return body.writing && !file.moving && gapShut()
-    }
-
-    function laidOutAgain() {
-        return Math.abs(file.pageWidth(0) - file.layoutWidth) < 1 && !body.waiting && !motion.moving
-    }
-
-    function words(name) {
-        var found = Find.named(current, name)
-        return found && found.visible ? found.text : ""
-    }
-
-    function isColor(one, other) {
-        return String(one) === String(other)
-    }
 
     function openNote() {
         Find.same(file.titleAbove(1), "", "heading above a place nobody marked")
@@ -143,17 +53,16 @@ ApplicationWindow {
         tap("note1")
     }
 
-    function openNoteAgain() {
-        Find.same(body.tale, null, "note once its gap is shut")
-        Find.same(body.taleAreas.length, 0, "marks once the gap is shut")
-        Find.same(body.shownTale, null, "note kept once its gap is shut")
-        tap("note1")
-    }
-
     function tapBesideNote() {
         body.tap(40 * body.zoom, 30 * body.zoom)
         Find.same(motion.open, false, "gap after a tap beside")
         Find.same(body.writing, false, "writing after a tap that shut the note")
+    }
+
+    function undoWithNote() {
+        Find.named(body, "strip").used()
+        Find.same(body.tale, null, "note after Undo")
+        Find.same(motion.open, false, "gap after Undo")
     }
 
     function openSecondNote() {
@@ -212,6 +121,15 @@ ApplicationWindow {
         Find.same(Clipboard.text, "https://www.saha-virtanen.example/prices", "link copied on its page")
     }
 
+    function pressOpenInNote() {
+        Find.named(body, "noteOpen").clicked(null)
+    }
+
+    function pressedLinkAsks() {
+        Find.same(words("linkTarget"), "www.saha-virtanen.example", "site of the note's only link")
+        current.reject()
+    }
+
     function openOddLink() {
         Find.same(motion.open, true, "note after its link's page")
         tap("odd")
@@ -263,92 +181,5 @@ ApplicationWindow {
         Clipboard.text = ""
         Find.named(current, "linkCopy").clicked(null)
         Find.same(Clipboard.text, "aino@lakeside-sailing.example", "copied address")
-    }
-
-    function jump() {
-        flick.contentY = 60
-        body.forgetAtOnce()
-        scrollBefore = flick.contentY
-        tap("placeCosts")
-        Find.same(flick.contentY > scrollBefore + 300, true, "text scrolled by a jump")
-    }
-
-    function jumpArrived() {
-        var heading = file.titles().filter(function(title) { return /Costs$/.test(title.text) })[0]
-        var y = heading.y * body.zoom - flick.contentY
-        Find.same(y >= 0 && y < flick.height / 3, true, "heading near the top after a jump")
-        Find.same(motion.at > heading.y * body.zoom, true, "gap below the heading")
-        Find.same(Find.named(body, "backWords").text, "Back", "words on the way back from above the first heading")
-        Find.same(body.writing, false, "writing after a jump")
-        Find.same(body.titleInView(body.titles()), 5, "current heading after a jump")
-        Find.named(body, "tale").item.clicked(null)
-        Find.same(Math.abs(flick.contentY - scrollBefore) < 2, true, "place after going back")
-    }
-
-    function jumpNowhere() {
-        scrollBefore = flick.contentY
-        tap("placeGone")
-        Find.same(flick.contentY, scrollBefore, "place after a link to nowhere")
-        Find.same(body.tale, null, "way back from nowhere")
-    }
-
-    function openContents() {
-        Find.same(page.forwardNavigation, true, "swipe to the contents")
-        pageStack.navigateForward()
-    }
-
-    function chooseTitle() {
-        var titles = Find.named(current, "titles")
-        Find.same(titles.count, 7, "headings")
-        Find.same(current.titles[0].text, "1 Why now", "first heading")
-        Find.same(current.current, -1, "current heading above the first one")
-        Find.same(Find.named(titles, "noTitles").enabled, false, "words for a document without headings")
-        current.chosen(3)
-    }
-
-    function titleInView() {
-        var top = file.titles()[3].y * body.zoom - flick.contentY
-        Find.same(top >= 0 && top <= Theme.itemSizeMedium, true, "chosen heading at the top")
-        Find.same(body.titleInView(body.titles()), 3, "current heading after choosing it")
-        Find.same(motion.open, false, "gap after choosing a heading")
-    }
-
-    function tapText() {
-        flick.contentY = 0
-        body.tap(20 * body.zoom, 20 * body.zoom)
-    }
-
-    function tapLinkWhileWriting() {
-        tap("mail")
-        tap("note1")
-    }
-
-    function stillWriting() {
-        Find.same(current, page, "page after a tap on a link while writing")
-        Find.same(body.tale, null, "note after a tap on its number while writing")
-    }
-
-    function look() {
-        if (body && body.waiting)
-            Find.named(body, "view").whole(body.revision)
-        if (!steps[done].until() || steps[done].check() === false)
-            return
-        done += 1
-        reachedEnd = done === steps.length
-    }
-
-    initialPage: Qt.resolvedUrl("../../qml/pages/DocumentPage.qml")
-    Component.onCompleted: {
-        pageStack.currentPage.width = 540
-        pageStack.currentPage.height = 960
-        pageStack.currentPage.fileName = "guide.docx"
-        pageStack.currentPage.path = folder + "guide.docx"
-    }
-
-    Timer {
-        interval: 20
-        repeat: true
-        running: !window.reachedEnd
-        onTriggered: window.look()
     }
 }

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::text::words::Words;
 use std::collections::HashMap;
-use wordcraft_engine::doc::numbering::{Counters, LevelSuffix};
+use wordcraft_engine::doc::numbering::{Counters, LevelSuffix, NumberingIndex};
 use wordcraft_engine::doc::props::NumRef;
 use wordcraft_engine::doc::section::NumFormat;
 use wordcraft_engine::doc::{Document, ParaProps, Paragraph, Path, StoryRef};
 
 const LONGEST: usize = 200;
+const LONGEST_READ: usize = 2000;
 
 pub struct Heading {
     pub path: Path,
@@ -22,6 +24,7 @@ struct Styled {
 
 pub fn headings(document: &Document) -> Vec<Heading> {
     let mut counters = Counters::default();
+    let lists = NumberingIndex::new(&document.numbering);
     let mut styles: HashMap<Option<&str>, Styled> = HashMap::new();
     let mut found = Vec::new();
     let mut section_ended = false;
@@ -41,7 +44,7 @@ pub fn headings(document: &Document) -> Vec<Heading> {
             .numbering
             .or(style.numbering)
             .filter(|list| list.num != 0)
-            .and_then(|list| counters.next_label(&document.numbering, list.num, list.level))
+            .and_then(|list| counters.next_label_indexed(&lists, list.num, list.level))
             .filter(|(_, level)| !matches!(level.format, NumFormat::Bullet | NumFormat::None));
         let level = props
             .outline_level
@@ -49,7 +52,7 @@ pub fn headings(document: &Document) -> Vec<Heading> {
         let (Some(level), false) = (level, style.is_contents) else {
             continue;
         };
-        let words = words(paragraph);
+        let words = words(document, paragraph);
         if words.is_empty() {
             continue;
         }
@@ -76,8 +79,8 @@ fn styled(document: &Document, props: &ParaProps) -> Styled {
     }
 }
 
-fn words(paragraph: &Paragraph) -> String {
-    let text = paragraph.plain_text();
+fn words(document: &Document, paragraph: &Paragraph) -> String {
+    let text = Words::of(document, paragraph).between(&(0..paragraph.text.len()), LONGEST_READ);
     let words: Vec<&str> = text.split_whitespace().collect();
     words.join(" ").chars().take(LONGEST).collect()
 }
