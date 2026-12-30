@@ -8,6 +8,7 @@ members = [
     "crates/stop",
     "crates/harbour-kirjo",
     "crates/realfiles",
+    "crates/servers",
     "fuzz",
 ]
 exclude = ["engines/src"]
@@ -19,6 +20,9 @@ edition = "2021"
 rust-version = "1.95"
 license = "LGPL-2.1-or-later"
 publish = false
+
+[workspace.dependencies]
+netvfs-bridge-proto = { git = "https://github.com/muhnschein/netvfs", rev = "6975c4a5c7821e1b0e5612ea187a9340566b56e6" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

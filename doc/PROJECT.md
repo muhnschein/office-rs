@@ -207,6 +207,19 @@ Known gaps, text and slides:
 - Paragraph moved and changed in one session can lose text looks wordcraft does not know; not reported.
 - Many floating shapes: wordcraft renumbers `relativeHeight` of all; some edits end in `EngineOnly`.
 
+## Servers
+
+`crates/servers`: opens and saves files on servers through user's own netvfs (`org.netvfs.Bridge1`, D-Bus over socket in app's data folder). Not joined with app yet.
+
+- App never sees passwords, never goes online, takes only id and name of a server: bridge does the rest, app hands it open files. No netvfs → `Trouble::NoNetvfs`, app works as without it.
+- One `Bridge` per piece of work, dropped after it: bridge ends itself 30 s after its last client. Calls block: never from interface thread. Bridge that stops answering → given up after 2 minutes; after `Stop`, 10 s.
+- `fetch`: version before and after must be equal, else fetched anew, three times at most. So `Known` belongs to very bytes on screen.
+- `save` goes only over the version in `Known`; bridge compares (feature `replace-if-unchanged`). Someone else's change or deletion → `Changed`, `Deleted`, nothing written. Nextcloud compares and replaces in one step; elsewhere a change in last few requests before the end is lost. Change that leaves etag, date and size as they were is not seen.
+- `OnlyAsCopy`: server can't replace in one step or tells no version, file is a link, or bridge too old. Plain write into the file never happens: cut halfway, it damages the file.
+- `Unclear`: answer got lost or work didn't stop in time; new content may be there or come later. `Known` keeps digests of such tries and of last save; one of them found on server counts as ours, not as someone else's. So `save` may simply be called again, also over next `Bridge`. Successful save forgets older ones: old version someone brings back is theirs.
+- `create` writes hidden `.saving-<random>.partial` beside target, checks its size, renames without replacing: nobody sees half a file. FTPS has no such rename: bridge looks first, file that appears right then is replaced. Lost answer to rename → looked for, else `Unclear`.
+- Bridge1 promises no compatibility: `netvfs-bridge-proto` pinned by commit in `Cargo.toml`; release with matching netvfs. Its fake bridge stands in for netvfs in tests.
+
 ## Sandbox
 
 | Permission | Why |

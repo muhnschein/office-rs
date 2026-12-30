@@ -10,5 +10,5 @@ failure-output = "immediate-final"
 fail-fast = true
 
 [[profile.mutants.overrides]]
-filter = "package(keep)"
+filter = "package(keep) | package(servers)"
 slow-timeout = { period = "5s", terminate-after = 2 }
