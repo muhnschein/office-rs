@@ -94,6 +94,7 @@ Item {
         near(motion.at, (body.lastMark.y + body.lastMark.height) * body.zoom + Theme.paddingSmall, "gap below the held word")
         Find.same(Math.abs(body.firstMark.y * body.zoom - flick.contentY - seen.place) < 40 * body.zoom, true, "held word stays near its place on screen")
         Find.same(page.backNavigation, true, "back swipe after the pinch")
+        checkGrip(body, motion, Find.named(body, "endHandle"))
         return true
     }
 
@@ -103,6 +104,7 @@ Item {
         var view = Find.named(body, "view")
         near(gap.y - Find.named(body, "flick").contentY, seen.gapPlace, "gap on screen while the old picture is shown")
         Find.same(handle.opacity, 0, "handle on the old picture")
+        Find.same(motion.moving, false, "gap moving on the old picture")
         body.tap(1)
         body.hold(60 * body.zoom, 20 * body.zoom)
         Find.same(gap.copied, seen.word, "word held after a tap and a hold on the old picture")
@@ -111,6 +113,34 @@ Item {
         view.whole(body.revision)
         Find.same(handle.opacity, 1, "handle once the new picture is there")
         near(gap.y, motion.at, "gap once the new picture is there")
+    }
+
+    function checkGrip(body, motion, handle) {
+        motion.arrive()
+        Find.same(motion.open, true, "gap open before a finger is on the handle")
+        var gap = Find.named(body, "gap")
+        var words = gap.copied
+        var x = body.lastMark.x * body.zoom
+        var y = body.lastMark.y * body.zoom
+        handle.press(x, y)
+        handle.move(x + Theme.startDragDistance - 1, y + Theme.startDragDistance - 1)
+        Find.same(motion.open, true, "gap open while a finger rests on the handle")
+        Find.same(gap.copied, words, "words held while a finger rests on the handle")
+        handle.move(x + Theme.startDragDistance, y)
+        Find.same(handle.dragged, true, "handle dragged sideways")
+        handle.press(x, y)
+        handle.move(x, y + Theme.startDragDistance)
+        Find.same(handle.dragged, true, "handle dragged down")
+        Find.same(motion.open, false, "gap open while the handle is dragged")
+        Find.same(gap.copied !== words, true, "other words held after dragging the handle")
+        motion.arrive()
+        body.waiting = true
+        handle.dragged = false
+        body.placeGap()
+        Find.same(motion.open, false, "gap opened on the old picture")
+        body.waiting = false
+        motion.arrive()
+        Find.same(motion.open, true, "gap open again on the new picture")
     }
 
     function checkTurnedText(page, body) {
@@ -154,6 +184,7 @@ Item {
             return false
         near(body.zoom / seen.zoom * 100, 70, "size of smaller text, in percent")
         Find.same(flick.contentY <= flick.contentHeight - flick.height, true, "place inside the smaller text")
+        near(body.gapPlace() * 10, ((body.lastMark.y + body.lastMark.height) * body.zoom + Theme.paddingSmall * 0.7) * 10, "gap close below smaller text, in tenths")
         var pinch = Find.named(body, "pinch")
         var place = pinch.toContent(pinch.held).y - pinch.seenAt
         near(flick.contentY, Math.min(place, flick.contentHeight - flick.height), "place of the held line in smaller text")
