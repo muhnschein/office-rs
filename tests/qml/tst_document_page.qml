@@ -303,6 +303,44 @@ Item {
         checkRowNames(body, grid, motion, numbers, "far down in the first size")
         Find.same(textsIn(numbers), made, "texts for row numbers after a pinch")
         fingers.ended()
+        checkFarPinch(body, grid, numbers)
+    }
+
+    function checkFarPinch(body, grid, numbers) {
+        var asked = []
+        grid.contentY = grid.contentHeight - 2 * grid.height
+        numbers.linesBetween = function(from, to) {
+            asked.push(from)
+            return body.document.rows(body.page, from, to)
+        }
+        var fingers = stretch(body, 1.1, 100, 100)
+        for (var by = 1.2; by < 2; by += 0.1)
+            fingers.moved(by, 100, 100)
+        fingers.ended()
+        Find.same(asked.filter(function(from, i) { return asked.indexOf(from) !== i }).join(), "", "row numbers far down worked out twice in one pinch")
+        asked = []
+        grid.contentY = 0
+        Find.same(asked.length > 0, true, "row numbers worked out after a jump to the top")
+    }
+
+    function shownTimes(item, text) {
+        var times = item.text === text && item.visible ? 1 : 0
+        for (var i = 0; i < item.children.length; ++i)
+            times += shownTimes(item.children[i], text)
+        return times
+    }
+
+    function checkLetters(body, grid) {
+        var letters = Find.named(body, "letters")
+        for (grid.contentX = 0; grid.contentX < 1500; grid.contentX += 45) {
+            var middle = (grid.contentX + grid.width / 2) / body.zoom
+            var wanted = body.document.columns(body.page, middle, middle)[0].name
+            var letter = label(letters, wanted)
+            Find.same(!!letter, true, "letter of the wide column " + wanted + " at " + grid.contentX)
+            var x = letter.mapToItem(letters, 0, 0).x
+            Find.same(x >= 0 && x + letter.width <= letters.width, true, "letter of column " + wanted + " in sight at " + grid.contentX)
+            Find.same(shownTimes(letters, wanted), 1, "letters " + wanted + " shown at " + grid.contentX)
+        }
     }
 
     function checkLargerSheet(body, grid, motion, numbers) {
@@ -315,6 +353,8 @@ Item {
         near(motion.at, at * zoom * 2, "gap at its row in the larger sheet")
         Find.same(motion.size, motion.fullSize, "height of the gap in the larger sheet")
         near(grid.contentX, 100, "sideways place that keeps the cell under the fingers")
+        fingers.moved(100, numbers.width + 100, 100)
+        checkLetters(body, grid)
         fingers.moved(0.01, numbers.width + 100, 100)
         near(body.zoom * 100, body.plainZoom * 40, "smallest sheet, in percent")
         checkRowNames(body, grid, motion, numbers, "of the smallest sheet")
