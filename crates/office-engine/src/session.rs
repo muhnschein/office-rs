@@ -61,6 +61,11 @@ pub enum Change {
         tool: String,
         value: String,
     },
+    Sheets {
+        page: usize,
+        tool: String,
+        value: String,
+    },
     Undo,
     Redo,
     Text(TextStep),
@@ -370,6 +375,9 @@ impl Session {
                 tool,
                 value,
             } => edit::use_tool(self.open.book()?, *page, area, tool, value).map_err(Refusal),
+            Change::Sheets { page, tool, value } => {
+                edit::change_sheets(self.open.book()?, *page, tool, value).map_err(Refusal)
+            }
             Change::Undo => self.run("edit.undo"),
             Change::Redo => self.run("edit.redo"),
             Change::Text(step) => match &mut self.open {

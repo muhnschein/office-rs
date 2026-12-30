@@ -113,7 +113,7 @@ Item {
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
         Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")
-        Find.named(body, "sheets").currentIndex = 1
+        Find.named(body, "sheets").menu._contentColumn.children[1].clicked()
         Find.same(motion.moving, false, "gap moving after another sheet was chosen")
         Find.same(motion.reserved, 0, "room for the gap on another sheet")
         Find.same(grid.contentY, 0, "scroll position on another sheet")

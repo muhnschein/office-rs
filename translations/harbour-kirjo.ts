@@ -702,5 +702,33 @@
         <source>The rows and columns to freeze don&apos;t fit on the screen</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-sheets-title">
+        <source>Sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-taken">
+        <source>Another sheet has this name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-refused">
+        <source>This name can&apos;t be used. Leave out : \ / ? * [ ] and don&apos;t start or end with &apos;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-rename">
+        <source>Rename</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-name">
+        <source>Sheet name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-new">
+        <source>New sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-delete">
+        <source>Delete</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

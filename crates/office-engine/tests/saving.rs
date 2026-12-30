@@ -142,6 +142,47 @@ fn a_saved_change_is_there_when_the_file_is_opened_again() {
     assert_eq!(names_in(&folder), ["budget.xlsx"]);
 }
 
+fn sheets(page: usize, tool: &str, value: &str) -> Change {
+    Change::Sheets {
+        page,
+        tool: tool.to_owned(),
+        value: value.to_owned(),
+    }
+}
+
+fn sheet_names(view: &View) -> Vec<String> {
+    (0..view.page_count())
+        .map(|page| view.page_name(page).to_owned())
+        .collect()
+}
+
+#[test]
+fn sheets_added_renamed_and_deleted_are_so_in_the_file() {
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("budget.xlsx");
+    let on_disk = || Desk::open(path.clone()).shown;
+    let mut desk = Desk::open(path.clone());
+    let rent = rent_in(&desk.shown);
+    for (change, names) in [
+        (sheets(0, "add", ""), vec!["Budget", "Sheet1", "Rows"]),
+        (
+            sheets(1, "rename", "Notes & more"),
+            vec!["Budget", "Notes & more", "Rows"],
+        ),
+        (sheets(2, "delete", ""), vec!["Budget", "Notes & more"]),
+        (Change::Undo, vec!["Budget", "Notes & more", "Rows"]),
+        (sheets(0, "rename", "2027"), vec!["2027", "Notes & more", "Rows"]),
+    ] {
+        desk.step(change);
+        assert!(desk.shown.unsaved);
+        assert_eq!(desk.save(), Ok(vec![]), "{names:?}");
+        assert_eq!(sheet_names(&on_disk()), names);
+        assert_eq!(rent_in(&on_disk()), rent, "{names:?}");
+    }
+    let rows = |view: &View| view.page_size(2);
+    assert_eq!(rows(&on_disk()), rows(&desk.shown));
+}
+
 #[test]
 fn frozen_panes_stay_in_the_file_until_they_are_unfrozen() {
     let folder = folder_with(&["budget.xlsx"]);

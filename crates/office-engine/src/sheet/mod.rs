@@ -208,6 +208,10 @@ impl BookView {
         self.page(page).map_or("", |(_, sheet)| sheet.name.as_str())
     }
 
+    pub fn page_id(&self, page: usize) -> Option<u64> {
+        self.page(page).map(|(_, sheet)| sheet.uid.get())
+    }
+
     pub fn page_size(&self, page: usize) -> (f64, f64) {
         self.page(page).map_or((0.0, 0.0), |(page, _)| {
             let axes = &page.axes;
@@ -665,6 +669,8 @@ mod edit_tests;
 mod frozen_tests;
 #[cfg(test)]
 mod select_tests;
+#[cfg(test)]
+mod sheets_tests;
 #[cfg(test)]
 mod sketch_tests;
 #[cfg(test)]

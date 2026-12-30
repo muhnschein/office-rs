@@ -67,6 +67,7 @@ Sheets:
 - `commit()` takes typed text over, or refuses and names mistake. Save, undo, other cell, other sheet all go through it. Text not taken over yet counts as unsaved.
 - Copied text (`News::Copied`) comes from document thread, so results in it are right even in a slow sheet; written in phone's region, because paste reads it that way. Page remembers it: same text back from clipboard → `pasteOwn`, engine pastes its own copy with formulas and formats.
 - Cell with a format ending in `%`: offered as `12.5%`, because engine reads a bare 1 or more there as percent, less as fraction.
+- Sheets added, renamed, deleted on `SheetsPage` (pull-down menu; `Change::Sheets`). Each is one undo step, so no remorse timer. `SheetBody.follow()` knows sheets by `pageId` (gridcraft's `SheetUid`): stays on sheet shown when others come or go, opens one that is new or back. `ComboBox` only offers sheets, never holds the choice: Silica resets its index when items change.
 - Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
 
 ## Limits

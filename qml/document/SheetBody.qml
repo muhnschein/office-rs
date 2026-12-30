@@ -11,6 +11,7 @@ Item {
     property bool wide
     property real zoom: plainZoom
     property int page: document.firstPage
+    property var pageIds: []
     property string mode
     property string cell
     property string original
@@ -224,12 +225,49 @@ Item {
     function show(sheet) {
         if (!commit())
             return
+        open(sheet)
+    }
+
+    function open(sheet) {
         field.finish()
         mode = ""
         motion.reset()
         page = sheet
         grid.contentX = 0
         grid.contentY = 0
+    }
+
+    function follow() {
+        var before = pageIds
+        var shown = before[page]
+        var now = []
+        for (var sheet = 0; sheet < document.pageCount; ++sheet)
+            now.push(document.pageId(sheet))
+        pageIds = now
+        if (now.length === 0 || now.join() === before.join())
+            return
+        var added = now.filter(function(id) { return before.indexOf(id) < 0 })
+        if (before.length === 0)
+            open(document.firstPage)
+        else if (added.length > 0)
+            open(now.indexOf(added[0]))
+        else if (now.indexOf(shown) >= 0)
+            page = now.indexOf(shown)
+        else
+            open(Math.min(page, now.length - 1))
+    }
+
+    function changeSheets(sheet, tool, value) {
+        wait(document.changeSheets(sheet, tool, value))
+    }
+
+    function listSheets() {
+        if (!commit())
+            return
+        drop()
+        var list = pageStack.push(Qt.resolvedUrl("SheetsPage.qml"), { document: document, current: page })
+        list.picked.connect(show)
+        list.changed.connect(changeSheets)
     }
 
     function wait(step) {
@@ -313,7 +351,12 @@ Item {
     Behavior on headHeight { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
 
     onBlockChanged: if (block.name) shown = block
-    onRevisionChanged: if (selecting && !handled) add()
+    Component.onCompleted: follow()
+    onRevisionChanged: {
+        follow()
+        if (selecting && !handled)
+            add()
+    }
     onHandledChanged: {
         pull = 0
         pullAside = 0
@@ -404,19 +447,17 @@ Item {
             visible: body.document.pageCount > 1
             //% "Sheet"
             label: qsTrId("office-document-sheet")
-            currentIndex: body.page
+            value: body.revision > 0 ? body.document.pageName(body.page) : ""
+            onPressed: currentIndex = body.page
             menu: ContextMenu {
                 Repeater {
                     model: body.document.pageCount
 
                     MenuItem {
-                        text: body.document.pageName(index)
+                        text: body.revision > 0 ? body.document.pageName(index) : ""
+                        onClicked: if (index !== body.page) body.show(index)
                     }
                 }
-            }
-            onCurrentIndexChanged: {
-                if (currentIndex >= 0 && currentIndex !== body.page)
-                    body.show(currentIndex)
             }
         }
     }
@@ -582,6 +623,10 @@ Item {
             document: body.document
             pending: body.pending
             ready: body.commit
+            //% "Sheets"
+            other: qsTrId("office-sheets-title")
+            otherEnabled: !body.blocked
+            onOtherChosen: body.listSheets()
         }
         Item {
             id: space
@@ -611,7 +656,7 @@ Item {
                 model: body.typing ? body.references.slice(0, 60) : []
 
                 CellFrame {
-                    readonly property bool here: modelData.sheet === "" || modelData.sheet === body.document.pageName(body.page)
+                    readonly property bool here: modelData.sheet === "" || body.revision > 0 && modelData.sheet === body.document.pageName(body.page)
 
                     objectName: "reference"
                     area: here && body.revision > 0

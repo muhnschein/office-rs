@@ -72,6 +72,31 @@ pub fn use_tool(
     on_area(session, page, area, command, with).map(drop)
 }
 
+pub fn change_sheets(session: &mut Session, page: usize, tool: &str, value: &str) -> Result<(), String> {
+    let sheet = sheet_index(book(session)?, page).ok_or(NO_SHEET)?;
+    let (command, with) = match tool {
+        "add" => ("home.insertSheet", json!({"before": sheet.saturating_add(1)})),
+        "rename" => ("sheet.rename", json!({"sheet": sheet, "name": value})),
+        "delete" => ("home.deleteSheet", json!({"sheet": sheet})),
+        _ => return Err(NO_TOOL.to_owned()),
+    };
+    run(session, command, with).map(drop)
+}
+
+pub fn sheet_name_problem(book: &Workbook, page: usize, name: &str) -> &'static str {
+    let name = name.trim();
+    let own = sheet_index(book, page);
+    if name.is_empty() {
+        "blank"
+    } else if book.sheet_index(name).is_some_and(|other| Some(other) != own) {
+        "taken"
+    } else if book.check_sheet_name(name, own).is_err() {
+        "refused"
+    } else {
+        ""
+    }
+}
+
 fn given(
     session: &Session,
     page: usize,

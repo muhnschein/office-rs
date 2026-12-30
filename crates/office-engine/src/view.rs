@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::raster::Raster;
+use crate::sheet::edit::sheet_name_problem;
 use crate::sheet::{BookView, Decoded};
 use crate::slides::SlidesView;
 use crate::text::{Mark, Passage, Spot, TextView, Writing};
@@ -81,6 +82,15 @@ impl View {
             Content::Book(book) => book.page_name(page),
             Content::Text(_) | Content::Slides(_) => "",
         }
+    }
+
+    pub fn page_id(&self, page: usize) -> Option<u64> {
+        self.book()?.page_id(page)
+    }
+
+    pub fn sheet_name_problem(&self, page: usize, name: &str) -> &'static str {
+        self.book()
+            .map_or("", |book| sheet_name_problem(book.workbook(), page, name))
     }
 
     pub fn page_size(&self, page: usize) -> (f64, f64) {
