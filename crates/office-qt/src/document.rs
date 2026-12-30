@@ -3,7 +3,8 @@ mod finding;
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, text};
+use crate::{desk, recent, text};
+use office_core::recent::Spot as Reading;
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
@@ -18,6 +19,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
@@ -93,6 +95,11 @@ pub struct Document {
     shownAt: qt_method!(fn(&self, name: i32) -> QVariantList),
     titles: qt_method!(fn(&self) -> QVariantList),
     titleAbove: qt_method!(fn(&self, name: i32) -> QString),
+    remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
+    picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
+    recall: qt_method!(fn(&self) -> QVariantMap),
+    keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
+    kept: qt_method!(fn(&mut self) -> QVariantMap),
     places: BTreeMap<i32, Mark>,
     engine: Option<Engine>,
     sent: Cell<u64>,
@@ -103,6 +110,7 @@ pub struct Document {
     accepted: Accepted,
     held_save: bool,
     told_unsaved: Cell<bool>,
+    held: Option<Reading>,
 }
 
 impl Document {
@@ -455,6 +463,59 @@ impl Document {
 
     fn styles(&self) -> QVariantList {
         desk::view(self.number).map_or_else(QVariantList::default, |view| text::styles(view.styles()))
+    }
+
+    fn remember(&self, page: i32, x: f64, y: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::remember(self.path.to_string(), view.reading(page, x, y), view.stamp);
+        }
+    }
+
+    fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::take_picture(self.path.to_string(), move || view.picture(page, x, y, width));
+        }
+    }
+
+    fn recall(&self) -> QVariantMap {
+        recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn keep(&mut self, page: i32, x: f64, y: f64) {
+        if self.held.is_none() && self.awaits_layout() {
+            self.held = desk::view(self.number)
+                .zip(usize::try_from(page).ok())
+                .map(|(view, page)| view.reading(page, x, y));
+        }
+    }
+
+    fn kept(&mut self) -> QVariantMap {
+        let Some(spot) = self.held.take() else {
+            return QVariantMap::default();
+        };
+        let place = self.find(&spot);
+        if self.awaits_layout() {
+            self.held = Some(spot);
+        }
+        place
+    }
+
+    fn awaits_layout(&self) -> bool {
+        desk::view(self.number)
+            .and_then(|view| view.laid_out_for)
+            .is_some_and(|width| (width - self.layoutWidth).abs() > SAME_WIDTH)
+    }
+
+    fn find(&self, spot: &Reading) -> QVariantMap {
+        desk::view(self.number)
+            .and_then(|view| view.find(spot))
+            .map_or_else(QVariantMap::default, |(page, x, y)| {
+                QVariantMap::from([
+                    ("page", QVariant::from(whole(page))),
+                    ("x", x.into()),
+                    ("y", y.into()),
+                ])
+            })
     }
 
     fn on_page<T: Default>(&self, page: i32, ask: impl FnOnce(&View, usize) -> T) -> T {

@@ -13,9 +13,9 @@ mod view;
 
 pub use disk::SaveProblem;
 pub use engine::{Engine, Job, News, Request};
-pub use painter::{Drawn, Painter};
+pub use painter::{Drawn, Painter, STACK_BYTES};
 pub use raster::Raster;
 pub use saving::{Accepted, Loss};
 pub use session::{resave, view_of, Change, Failure, Refusal};
 pub use text::{Align, Format, Look, Mark, Piece, Row, Spot, Target, TextStep, Title, Writing};
-pub use view::{Line, Place, View};
+pub use view::{Line, Place, View, PICTURE};

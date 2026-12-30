@@ -101,7 +101,7 @@ index 7c6d4b9..27909da 100644
 +    pub shrink: f32,
  }
 diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
-index de710e9..a90ea44 100644
+index 0183bb4..261fd55 100644
 --- a/crates/layout/src/para/paragraph.rs
 +++ b/crates/layout/src/para/paragraph.rs
 @@ -18,11 +18,15 @@ struct Resolver<'a> {
@@ -131,8 +131,8 @@ index de710e9..a90ea44 100644
      // An empty paragraph that ends a section shows no shading and no borders, whether the next
      // section is continuous or starts a new page; one with text shows both, as does any other
      // empty paragraph (measured in Word for Windows, #3975).
-@@ -752,7 +759,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
- pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts::FontDb) -> ParaLayout {
+@@ -753,7 +760,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
+     stop::point();
      let doc = env.doc;
      let rp = paragraph_props(p, env);
 -    let res = Resolver { doc, style: p.props.style.as_deref(), table: env.table.map(|t| &t.chr) };

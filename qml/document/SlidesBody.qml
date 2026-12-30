@@ -51,6 +51,19 @@ Item {
         remember()
     }
 
+    function position() {
+        var slide = at(flick.contentY)
+        var above = flick.contentY - top(slide)
+        var shown = step - above
+        var next = slide + 1 < count && above > step / 2 && Math.min(step, height - shown) >= shown
+        return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
+    }
+
+    function moveTo(slide, x, y) {
+        var wanted = slide === 0 && y <= 0 ? 0 : top(slide) + y * zoom
+        flick.contentY = Math.max(0, Math.min(wanted, flick.contentHeight - flick.height))
+    }
+
     function top(slide) {
         return header.height + slide * step
     }

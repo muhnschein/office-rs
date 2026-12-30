@@ -6,6 +6,7 @@ use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
+use office_core::recent::Stamp;
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -18,6 +19,8 @@ const BYTES_PER_LETTER: u64 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unknown,
+    Missing,
+    CardOut,
     Unreadable,
     TooLarge,
     Locked,
@@ -29,6 +32,8 @@ impl Failure {
     pub fn name(self) -> &'static str {
         match self {
             Failure::Unknown => "unknown",
+            Failure::Missing => "missing",
+            Failure::CardOut => "card-out",
             Failure::Unreadable => "unreadable",
             Failure::TooLarge => "too-large",
             Failure::Locked => "locked",
@@ -119,6 +124,13 @@ impl Open {
             bytes
         })
         .ok_or(Failure::Refused)
+    }
+
+    fn laid_out_for(&self) -> Option<f64> {
+        match self {
+            Open::Text(session) => Some(session.view.web_width.into()),
+            Open::Book(_) | Open::Slides(_) => None,
+        }
     }
 
     fn weight(&self) -> u64 {
@@ -231,6 +243,7 @@ pub(crate) struct Session {
     shown: Option<(Mark, Arc<Content>)>,
     pictures: Option<Arc<Pictures>>,
     revision: u64,
+    stamp: Option<Stamp>,
     last_step: u64,
 }
 
@@ -297,7 +310,15 @@ impl Session {
             pictures: pictures.map(Arc::new),
             revision: 0,
             last_step: 0,
+            stamp: None,
         })
+    }
+
+    pub fn with_stamp(self, stamp: Stamp) -> Session {
+        Session {
+            stamp: Some(stamp),
+            ..self
+        }
     }
 
     pub fn set_width(&mut self, points: f64) -> bool {
@@ -336,6 +357,8 @@ impl Session {
             can_undo,
             can_redo,
             unsaved: !self.saved.is_of(&self.open),
+            stamp: self.stamp,
+            laid_out_for: self.open.laid_out_for(),
             content,
             passage,
         })
@@ -368,6 +391,7 @@ impl Session {
         let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
         let lost = saver.save(edited, grown, accepted)?;
         self.saved = version;
+        self.stamp = Some(saver.stamp());
         Ok(lost)
     }
 }
@@ -400,6 +424,22 @@ mod tests {
     }
 
     #[test]
+    fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
+        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
+        let mut session = Session::from_bytes("budget.xlsx", bytes, Limits::for_memory(0)).unwrap();
+        let mut points = |cell: &str| {
+            let change = Change::Cell {
+                page: 1,
+                cell: cell.to_owned(),
+                input: "7".to_owned(),
+            };
+            stop::testing::points(|| session.step(1, &change).unwrap())
+        };
+        assert_eq!(points("H40"), 0);
+        assert!(points("A2") > 0);
+    }
+
+    #[test]
     fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {
         let bytes = include_bytes!("../../../tests/documents/letter.docx");
         let mut session = Session::from_bytes("letter.docx", bytes, Limits::for_memory(0)).unwrap();
@@ -429,6 +469,8 @@ mod tests {
         let page = include_str!("../../../qml/pages/DocumentPage.qml");
         for failure in [
             Failure::Unknown,
+            Failure::Missing,
+            Failure::CardOut,
             Failure::Unreadable,
             Failure::TooLarge,
             Failure::Locked,
