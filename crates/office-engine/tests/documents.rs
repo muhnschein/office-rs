@@ -294,6 +294,32 @@ fn slides_are_pages_of_one_size() {
 }
 
 #[test]
+fn a_slide_hands_over_its_notes_by_paragraph() {
+    let view = Desk::open(sample("notes.pptx")).view();
+    let notes = view.notes(1);
+    assert_eq!(notes.len(), 8);
+    assert!(notes[0].starts_with("The outer jetty is from 1998."));
+    assert!(notes[1].starts_with("We lift the old deck in April,\nonce the ice is gone."));
+    assert!(notes[4].contains("<b>one</b> open point & a reserve"));
+    assert_eq!(view.notes(3), ["The larch is the largest item."]);
+    assert!(view.has_notes(1) && view.has_notes(3));
+    for without in [0, 4, 99] {
+        assert!(!view.has_notes(without), "{without}");
+        assert!(view.notes(without).is_empty(), "{without}");
+    }
+    assert!(Desk::open(sample("letter.docx")).view().notes(0).is_empty());
+}
+
+#[test]
+fn a_hidden_slide_is_shown_only_when_asked_for() {
+    let view = Desk::open(sample("notes.pptx")).view();
+    assert_eq!(view.page_count(), 5);
+    assert_eq!(view.show_from(0), [0, 1, 3, 4]);
+    assert_eq!(view.show_from(2), [0, 1, 2, 3, 4]);
+    assert!(Desk::open(sample("budget.xlsx")).view().show_from(0).is_empty());
+}
+
+#[test]
 fn colours_land_where_the_file_puts_them() {
     let book = Desk::open(sample("budget.xlsx")).view();
     let near_corner = |name: &str| {
