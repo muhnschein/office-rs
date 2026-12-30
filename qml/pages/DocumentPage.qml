@@ -115,6 +115,10 @@ Page {
         if (status === PageStatus.Deactivating)
             leave()
     }
+    onFailedChanged: {
+        if (failed && (status === PageStatus.Deactivating || status === PageStatus.Inactive))
+            Notices.show(problem(file.problem), Notice.Long)
+    }
 
     Connections {
         target: Qt.application
@@ -132,6 +136,10 @@ Page {
         onOutdated: {
             //% "This file was changed by something else. You see your version, which is not saved yet."
             Notices.show(qsTrId("office-document-outdated"), Notice.Long)
+        }
+        onUndrafted: {
+            //% "Kirjo can't keep your changes for now. Save them before you close it."
+            Notices.show(qsTrId("office-document-undrafted"), Notice.Long)
         }
     }
     Saving {

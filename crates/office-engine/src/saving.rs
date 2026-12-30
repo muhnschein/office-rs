@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::disk::{name, OnDisk, SaveProblem};
+use crate::disk::{name, print, OnDisk, SaveProblem};
 use crate::engine::Request;
 use crate::session::{resave, Failure, Session};
 use keep::{How, Kind};
@@ -49,6 +49,9 @@ impl Saver {
         let name = name(&request.path);
         let kind = DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
         let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
+        if let Some(draft) = draft.as_ref().filter(|draft| is_saved(draft, request)) {
+            draft.discard().map_err(|_| Failure::Draft)?;
+        }
         let kept = draft.as_ref().filter(|draft| draft.exists()).map(Draft::read);
         let (disk, original, edited) = match kept.transpose().map_err(|_| Failure::Draft)? {
             Some(kept) => (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited)),
@@ -126,6 +129,9 @@ impl Saver {
         if lossy && !accepted.losses && !self.losses_accepted {
             return Err(SaveProblem::Lossy);
         }
+        if let Some(draft) = &self.draft {
+            draft.announce(print(&kept.bytes)).unwrap_or_default();
+        }
         self.disk.write(&kept.bytes, accepted.changes)?;
         self.losses_accepted |= lossy;
         let loss = |loss: &keep::Loss| Loss {
@@ -182,6 +188,13 @@ impl Saver {
         let copies = (result + baseline) as u64;
         self.room.for_comparing(parts, grown, copies, (self.heap_used)())
     }
+}
+
+fn is_saved(draft: &Draft, request: &Request) -> bool {
+    draft.announced().is_some_and(|announced| {
+        OnDisk::read(&request.path, request.limits.file_bytes)
+            .is_ok_and(|(_, bytes)| print(&bytes) == announced)
+    })
 }
 
 fn may_lose_more_than_told(kept: &keep::Saved) -> bool {

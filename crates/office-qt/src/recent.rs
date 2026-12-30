@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::heap;
-use office_core::drafts::Draft;
+use office_core::drafts::{self, Draft};
 use office_core::recent::{data_folder, Difference, Found, Presence, RecentFile, RecentFiles, Spot, Stamp};
 use office_core::requests::Requests;
 use office_core::DocumentKind;
@@ -10,6 +10,7 @@ use qmetaobject::{queued_callback, QByteArray, QModelIndex, QPointer, QSingleton
 use qttypes::{QVariantList, QVariantMap};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -29,11 +30,16 @@ thread_local! {
     static SHOWN: RefCell<QPointer<Recent>> = RefCell::default();
 }
 
+fn folder() -> Option<PathBuf> {
+    let variable = |name| std::env::var_os(name).map(PathBuf::from);
+    data_folder(variable("XDG_DATA_HOME"), variable("HOME"))
+}
+
+pub fn wait_for_the_app_before(within: Duration) -> Option<File> {
+    drafts::wait_for_the_app_before(&folder()?, within)
+}
+
 fn with_files<T>(work: impl FnOnce(&mut RecentFiles) -> T) -> T {
-    let folder = || {
-        let variable = |name| std::env::var_os(name).map(PathBuf::from);
-        data_folder(variable("XDG_DATA_HOME"), variable("HOME"))
-    };
     FILES.with(|files| {
         work(
             files
@@ -59,8 +65,9 @@ pub fn draft_place(path: &str) -> Option<Draft> {
 }
 
 pub fn note_draft(path: &str, draft: &Draft) {
-    with_files(|files| files.note_draft(path, draft));
-    show_soon();
+    if with_files(|files| files.note_draft(path, draft)) {
+        show_soon();
+    }
 }
 
 pub fn renew(path: &str, stamp: Option<Stamp>) {

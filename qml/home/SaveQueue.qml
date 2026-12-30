@@ -6,6 +6,7 @@ Item {
     id: queue
 
     property var paths: []
+    property var losses: []
     property int failed
     property Document current: null
     readonly property bool busy: paths.length > 0
@@ -14,26 +15,39 @@ Item {
 
     function start(list) {
         failed = 0
+        losses = []
         paths = list
-        next()
+        next.restart()
     }
 
-    function next() {
-        var before = current
-        current = busy ? file.createObject(queue, { path: paths[0], layoutWidth: 400 }) : null
-        if (before)
-            before.destroy()
-        if (!busy)
-            done()
+    function open() {
+        current = file.createObject(queue, { layoutWidth: 400 })
+        current.path = paths[0]
     }
 
-    function end(document, problem) {
+    function end(document, problem, lost) {
         if (document !== current)
             return
         if (problem)
             ++failed
+        if (lost.length > 0)
+            losses = losses.concat({ fileName: paths[0].split("/").pop(), lost: lost })
+        current = null
+        document.destroy()
         paths = paths.slice(1)
-        next()
+        next.restart()
+    }
+
+    Timer {
+        id: next
+
+        interval: 0
+        onTriggered: {
+            if (queue.busy)
+                queue.open()
+            else
+                queue.done()
+        }
     }
 
     Component {
@@ -46,9 +60,9 @@ Item {
                 if (status === "ready" && !saving)
                     save()
                 else if (status === "failed")
-                    queue.end(document, problem)
+                    queue.end(document, problem, [])
             }
-            onSaved: queue.end(document, problem)
+            onSaved: queue.end(document, problem, lost)
         }
     }
 }

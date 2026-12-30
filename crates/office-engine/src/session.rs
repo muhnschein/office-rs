@@ -507,6 +507,7 @@ mod tests {
             Failure::Unreadable,
             Failure::TooLarge,
             Failure::Locked,
+            Failure::Draft,
         ] {
             assert!(
                 page.contains(&format!("case \"{}\":", failure.name())),

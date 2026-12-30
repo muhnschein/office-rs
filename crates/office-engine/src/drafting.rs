@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 const REST_PER_WORK: u32 = 20;
+const LONGEST_WITHOUT_PAUSE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug)]
 pub struct Drafting {
@@ -17,6 +18,7 @@ pub(crate) struct Drafter {
     pause: Option<Duration>,
     work: Duration,
     seen: Option<Mark>,
+    due_since: Option<Instant>,
     kept: bool,
 }
 
@@ -26,15 +28,18 @@ impl Drafter {
             pause: drafting.map(|drafting| drafting.pause),
             work: Duration::ZERO,
             seen: session.mark(),
+            due_since: None,
             kept: true,
         }
     }
 
-    pub fn wait<T>(&self, orders: &Receiver<T>, session: &Session) -> Result<T, RecvTimeoutError> {
-        match self.pause {
-            Some(pause) if self.is_due(session) => orders.recv_timeout(rest(pause, self.work)),
-            _ => orders.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        }
+    pub fn wait<T>(&mut self, orders: &Receiver<T>, session: &Session) -> Result<T, RecvTimeoutError> {
+        let Some(pause) = self.pause.filter(|_| self.is_due(session)) else {
+            self.due_since = None;
+            return orders.recv().map_err(|_| RecvTimeoutError::Disconnected);
+        };
+        let due_for = self.due_since.get_or_insert_with(Instant::now).elapsed();
+        orders.recv_timeout(time_left(pause, self.work, due_for))
     }
 
     pub fn keep(&mut self, session: &mut Session, saver: &mut Saver) -> bool {
@@ -42,6 +47,7 @@ impl Drafter {
             let started = Instant::now();
             self.kept = session.keep_draft(saver);
             self.work = started.elapsed();
+            self.due_since = None;
             self.seen = session.mark();
         }
         self.kept
@@ -60,8 +66,12 @@ impl Drafter {
     }
 }
 
-fn rest(pause: Duration, work: Duration) -> Duration {
-    pause.saturating_add(work.saturating_mul(REST_PER_WORK))
+fn time_left(pause: Duration, work: Duration, due_for: Duration) -> Duration {
+    let rest = work.saturating_mul(REST_PER_WORK);
+    let at_the_latest = rest.saturating_add(LONGEST_WITHOUT_PAUSE);
+    rest.saturating_sub(due_for)
+        .max(pause)
+        .min(at_the_latest.saturating_sub(due_for))
 }
 
 #[cfg(test)]
@@ -69,10 +79,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn long_work_is_followed_by_a_long_rest() {
+    fn a_draft_waits_for_a_pause_and_a_rest_but_not_for_ever() {
         let ms = Duration::from_millis;
-        assert_eq!(rest(ms(1000), Duration::ZERO), ms(1000));
-        assert_eq!(rest(ms(1000), ms(300)), ms(7000));
-        assert_eq!(rest(Duration::MAX, Duration::MAX), Duration::MAX);
+        let pause = ms(1000);
+        assert_eq!(time_left(pause, ms(0), ms(0)), pause);
+        assert_eq!(time_left(pause, ms(0), ms(500)), pause);
+        assert_eq!(time_left(pause, ms(300), ms(0)), ms(6000));
+        assert_eq!(time_left(pause, ms(300), ms(4000)), ms(2000));
+        assert_eq!(time_left(pause, ms(300), ms(5500)), pause);
+        assert_eq!(time_left(pause, ms(300), ms(65_800)), ms(200));
+        assert_eq!(time_left(pause, ms(300), ms(70_000)), ms(0));
+        assert_eq!(time_left(pause, Duration::MAX, ms(0)), Duration::MAX);
     }
 }

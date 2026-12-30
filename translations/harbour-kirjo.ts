@@ -662,10 +662,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-discard-text" numerus="yes">
-        <source>The unsaved changes in %n files are gone for good. The files stay as you last saved them.</source>
+        <source>The unsaved changes in %n files will be gone for good. The files stay as you last saved them.</source>
         <translation type="unfinished">
-            <numerusform>The unsaved changes in %n file are gone for good. The file stays as you last saved it.</numerusform>
-            <numerusform>The unsaved changes in %n files are gone for good. The files stay as you last saved them.</numerusform>
+            <numerusform>The unsaved changes in %n file will be gone for good. The file stays as you last saved it.</numerusform>
+            <numerusform>The unsaved changes in %n files will be gone for good. The files stay as you last saved them.</numerusform>
         </translation>
     </message>
     <message id="office-discard-accept">
@@ -678,6 +678,14 @@
             <numerusform>%n file is not saved. Open it and save there to see why.</numerusform>
             <numerusform>%n files are not saved. Open them and save there to see why.</numerusform>
         </translation>
+    </message>
+    <message id="office-document-undrafted">
+        <source>Kirjo can&apos;t keep your changes for now. Save them before you close it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-not-discarded">
+        <source>Couldn&apos;t discard the changes. Is the phone&apos;s storage full?</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>

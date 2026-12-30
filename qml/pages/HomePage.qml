@@ -58,7 +58,7 @@ Page {
         var closed = document
         document = null
         if (discarding)
-            report(Recent.discard([closed.path]))
+            discardDrafts([closed.path])
         discarding = false
         closed.destroy()
     }
@@ -83,7 +83,8 @@ Page {
     }
 
     function discard() {
-        discarding = !!pageStack.pop(homePage)
+        if (pageStack.pop(homePage))
+            discarding = true
     }
 
     function openOnceActive(path, fileName) {
@@ -179,13 +180,30 @@ Page {
         confirm({
             //% "Discard changes?"
             title: qsTrId("office-discard-title"),
-            //% "The unsaved changes in %n files are gone for good. The files stay as you last saved them."
+            //% "The unsaved changes in %n files will be gone for good. The files stay as you last saved them."
             text: qsTrId("office-discard-text", paths.length),
             //% "Discard"
             acceptText: qsTrId("office-discard-accept")
         }, function() {
             Recent.unselect()
-            homePage.report(Recent.discard(paths))
+            homePage.discardDrafts(paths)
+        })
+    }
+
+    function discardDrafts(paths) {
+        if (!Recent.discard(paths))
+            //% "Couldn't discard the changes. Is the phone's storage full?"
+            Notices.show(qsTrId("office-home-not-discarded"), Notice.Long)
+    }
+
+    function tellLosses(losses) {
+        var next = waiting
+        onceActive(function() {
+            pageStack.push(losses.map(function(loss) {
+                return { page: Qt.resolvedUrl("LossPage.qml"), properties: loss }
+            }))
+            if (next)
+                homePage.onceActive(next)
         })
     }
 
@@ -231,13 +249,15 @@ Page {
         onDone: {
             homePage.look()
             workLater.restart()
+            if (losses.length > 0)
+                homePage.tellLosses(losses)
             if (failed > 0)
                 //% "%n files are not saved. Open them and save there to see why."
                 Notices.show(qsTrId("office-home-save-failed", failed), Notice.Long)
         }
     }
     PageBusyIndicator {
-        running: saveQueue.busy
+        running: saveQueue.busy || !!homePage.waiting && !!homePage.document && homePage.document.drafting
     }
 
     Notice {
@@ -424,6 +444,7 @@ Page {
         readonly property Item view: item ? item.view : null
 
         anchors.fill: parent
+        enabled: !saveQueue.busy
         onLoaded: item.view.row = row
     }
 

@@ -201,14 +201,16 @@ fn another_width_is_no_change_to_keep() {
     assert!(place.draft.read().unwrap() != elsewhere);
 }
 
-fn saved_after(name: &str, change: &Change, rounds: usize) -> Vec<u8> {
+fn saved_after(name: &str, changes: [&Change; 3], keep: bool) -> Vec<u8> {
     let place = Place::new();
     add_mixed_runs(&place.path("pictures.docx"));
     let mut desk = place.open(name);
-    desk.step(change.clone());
-    for _ in 0..rounds {
-        assert!(desk.keep_draft());
-        desk = place.open(name);
+    for change in changes {
+        desk.step(change.clone());
+        if keep {
+            assert!(desk.keep_draft());
+            desk = place.open(name);
+        }
     }
     assert_eq!(desk.save(Accepted::default()), Ok(0), "{name}");
     place.bytes(name)
@@ -216,14 +218,19 @@ fn saved_after(name: &str, change: &Change, rounds: usize) -> Vec<u8> {
 
 #[test]
 fn a_file_saved_from_a_draft_is_the_same_as_one_saved_at_once() {
-    for (name, change) in [
-        ("budget.xlsx", rent("1000")),
-        ("letter.docx", paste("Leeks and ")),
-        ("pictures.docx", paste("Leeks and ")),
+    let leeks = ["Leeks, ", "beans, ", "peas "].map(paste);
+    let backwards = ["peas ", "beans, ", "Leeks, "].map(paste);
+    let rents = ["1000", "1001", "1002"].map(rent);
+    for (name, at_once, one_by_one) in [
+        ("budget.xlsx", &rents, &rents),
+        ("letter.docx", &leeks, &backwards),
+        ("pictures.docx", &leeks, &backwards),
     ] {
-        let at_once = saved_after(name, &change, 0);
-        assert!(saved_after(name, &change, 1) == at_once, "{name}");
-        assert!(saved_after(name, &change, 3) == at_once, "{name} over and over");
+        let at_once = saved_after(name, at_once.each_ref(), false);
+        assert!(
+            saved_after(name, one_by_one.each_ref(), true) == at_once,
+            "{name}"
+        );
     }
 }
 
@@ -305,6 +312,49 @@ fn a_file_only_touched_since_the_draft_counts_as_the_same() {
     let mut desk = place.open("budget.xlsx");
     assert!(desk.keep_draft());
     assert_eq!(desk.save(Accepted::default()), Ok(0));
+}
+
+#[test]
+fn a_draft_already_saved_when_the_app_died_is_not_offered_again() {
+    let place = with_draft("budget.xlsx", rent("1000"));
+    let old = place.draft.read().unwrap();
+    let mut desk = place.open("budget.xlsx");
+    desk.step(rent("1001"));
+    fs::rename(place.path("drafts"), place.path("aside")).unwrap();
+    fs::create_dir(place.path("drafts")).unwrap();
+    assert_eq!(desk.save(Accepted::default()), Ok(0));
+    drop(desk);
+    let saved = place.bytes("budget.xlsx");
+    fs::remove_dir(place.path("drafts")).unwrap();
+    fs::rename(place.path("aside"), place.path("drafts")).unwrap();
+    assert_eq!(place.draft.read().unwrap(), old);
+
+    assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
+    place.draft.announce(fnv(&saved)).unwrap();
+    let desk = place.open("budget.xlsx");
+    assert_eq!(rent_in(&desk.shown), "1001");
+    assert!(!desk.shown.unsaved && !place.draft.exists());
+}
+
+#[test]
+fn a_save_that_fails_leaves_the_draft_in_force() {
+    let place = with_draft("budget.xlsx", rent("1000"));
+    fs::copy(place.path("letter.docx"), place.path("budget.xlsx")).unwrap();
+    let mut desk = place.open("budget.xlsx");
+    assert!(matches!(desk.next(), News::Outdated));
+    assert_eq!(desk.save(Accepted::default()), Err(SaveProblem::Changed));
+    drop(desk);
+    assert!(place.draft.announced().is_some());
+    assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    let mut print = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in bytes {
+        print ^= u64::from(*byte);
+        print = print.wrapping_mul(0x100_0000_01b3);
+    }
+    print
 }
 
 #[test]

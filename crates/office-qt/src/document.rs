@@ -90,6 +90,7 @@ pub struct Document {
     drafted: qt_property!(bool; NOTIFY savingChanged),
     keepDraft: qt_method!(fn(&mut self)),
     outdated: qt_signal!(),
+    undrafted: qt_signal!(),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -113,6 +114,9 @@ pub struct Document {
     accepted: Accepted,
     held_save: bool,
     held_draft: bool,
+    drafts_asked: usize,
+    draft_failed: bool,
+    told_undrafted: bool,
     draft: Option<Draft>,
     told_unsaved: Cell<bool>,
     held: Option<Reading>,
@@ -397,7 +401,7 @@ impl Document {
         if self.status.to_string() == FAILED {
             return;
         }
-        let problem = match (self.isUnsaved(), self.has_draft()) {
+        let problem = match (self.isUnsaved(), self.has_draft() && !self.draft_failed) {
             (false, _) => problem,
             (true, true) => CHANGES_KEPT,
             (true, false) => CHANGES_LOST,

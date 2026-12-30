@@ -187,8 +187,8 @@ impl RecentFiles {
         self.drafts.place(path)
     }
 
-    pub fn note_draft(&mut self, path: &str, draft: &Draft) {
-        self.drafts.note(path, draft);
+    pub fn note_draft(&mut self, path: &str, draft: &Draft) -> bool {
+        self.drafts.note(path, draft)
     }
 
     pub fn renew(&mut self, path: &str, stamp: Option<Stamp>) {
@@ -205,8 +205,9 @@ impl RecentFiles {
         }
         if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
             file.picture = 0;
+            self.save();
         }
-        self.save()
+        true
     }
 
     pub fn put_picture(&mut self, path: &str, number: u64, jpeg: &[u8]) -> bool {

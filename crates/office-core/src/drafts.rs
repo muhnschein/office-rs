@@ -5,14 +5,18 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Result, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 const FOLDER: &str = "drafts";
 const SOURCE: &str = "source.json";
 const ORIGINAL: &str = "original";
 const EDITED: &str = "edited";
+const SAVING: &str = "saving";
+const LOCK: &str = "lock";
 const HALF_WRITTEN: &str = "new";
 const HALF_GONE: &str = "gone";
+
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
@@ -47,10 +51,11 @@ impl Draft {
     }
 
     pub fn write(&self, source: &Source, original: &[u8], edited: &[u8]) -> Result<()> {
-        if self.exists() {
+        if self.source().is_ok_and(|kept| kept == *source) {
             let new = self.folder.join(EDITED).with_extension(HALF_WRITTEN);
             return clean_up(&new, put(&new, edited, &self.folder.join(EDITED)));
         }
+        self.discard()?;
         let new = self.folder.with_extension(HALF_WRITTEN);
         remove(&new)?;
         clean_up(&new, self.create(&new, source, original, edited))
@@ -64,6 +69,19 @@ impl Draft {
         sync_folder(&new.join(EDITED))?;
         fs::rename(new, &self.folder)?;
         sync_folder(&self.folder)
+    }
+
+    pub fn announce(&self, print: u64) -> Result<()> {
+        if !self.exists() {
+            return Ok(());
+        }
+        let new = self.folder.join(SAVING).with_extension(HALF_WRITTEN);
+        let print = serde_json::to_vec(&print)?;
+        clean_up(&new, put(&new, &print, &self.folder.join(SAVING)))
+    }
+
+    pub fn announced(&self) -> Option<u64> {
+        serde_json::from_slice(&fs::read(self.folder.join(SAVING)).ok()?).ok()
     }
 
     pub fn discard(&self) -> Result<()> {
@@ -128,6 +146,19 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
+pub fn wait_for_the_app_before(data: &Path, within: Duration) -> Option<File> {
+    DirBuilder::new().recursive(true).mode(0o700).create(data).ok()?;
+    let lock = File::create(data.join(LOCK)).ok()?;
+    let started = Instant::now();
+    while lock.try_lock().is_err() {
+        if started.elapsed() >= within {
+            return None;
+        }
+        std::thread::sleep(LOOK_AGAIN);
+    }
+    Some(lock)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsaved {
     pub path: String,
@@ -187,17 +218,19 @@ impl Drafts {
         Some(Draft { folder })
     }
 
-    pub fn note(&mut self, path: &str, draft: &Draft) {
+    pub fn note(&mut self, path: &str, draft: &Draft) -> bool {
+        let was_known = self.has(path);
         self.known.retain(|(known, _)| known != path);
         if draft.exists() {
             self.known.push((path.to_owned(), draft.clone()));
         }
+        self.has(path) != was_known
     }
 
     pub fn discard(&mut self, path: &str) -> Result<()> {
-        if let Some(draft) = self.find(path).cloned() {
-            draft.discard()?;
-            self.note(path, &draft);
+        while let Some(at) = self.known.iter().position(|(known, _)| known == path) {
+            self.known.get(at).map_or(Ok(()), |(_, draft)| draft.discard())?;
+            self.known.remove(at);
         }
         Ok(())
     }
@@ -291,12 +324,13 @@ mod tests {
         let (mut drafts, _) = Drafts::load(Some(data.path()));
         let first = drafts.place("/a").unwrap();
         first.write(&source("/a"), b"", b"1").unwrap();
-        drafts.note("/a", &first);
-        drafts.note("/a", &first);
+        assert!(drafts.note("/a", &first));
+        assert!(!drafts.note("/a", &first));
         assert_eq!(drafts.known.len(), 1);
         first.discard().unwrap();
         first.discard().unwrap();
-        drafts.note("/a", &first);
+        assert!(drafts.note("/a", &first));
+        assert!(!drafts.note("/a", &first));
         assert!(!drafts.has("/a"));
     }
 
@@ -353,6 +387,68 @@ mod tests {
         fs::create_dir_all(edited.join("in the way")).unwrap();
         assert!(draft.write(&source("/a"), b"", b"after").is_err());
         assert_eq!(names(&draft.folder), [EDITED, ORIGINAL, SOURCE]);
+        fs::remove_dir_all(&edited).unwrap();
+        fs::rename(data.path().join("aside"), &edited).unwrap();
+        fs::create_dir(draft.folder.join("edited.new")).unwrap();
+        assert!(draft.write(&source("/a"), b"", b"after").is_err());
+        assert_eq!(draft.read().unwrap().edited, b"before");
+    }
+
+    #[test]
+    fn a_draft_of_a_file_saved_since_begins_anew() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut drafts, _) = Drafts::load(Some(data.path()));
+        let draft = drafts.place("/a").unwrap();
+        draft.announce(5).unwrap();
+        assert!(!draft.exists());
+        draft.write(&source("/a"), b"first", b"").unwrap();
+        assert_eq!(draft.announced(), None);
+        draft.announce(5).unwrap();
+        draft.announce(u64::MAX).unwrap();
+        assert_eq!(draft.announced(), Some(u64::MAX));
+        assert_eq!(names(&draft.folder), [EDITED, ORIGINAL, SAVING, SOURCE]);
+        let source = Source {
+            print: 8,
+            ..source("/a")
+        };
+        draft.write(&source, b"second", b"after").unwrap();
+        let kept = Kept {
+            source,
+            original: b"second".to_vec(),
+            edited: b"after".to_vec(),
+        };
+        assert_eq!(draft.read().unwrap(), kept);
+        assert_eq!(draft.announced(), None);
+    }
+
+    #[test]
+    fn all_drafts_of_a_file_go_together() {
+        let data = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            let (mut drafts, _) = Drafts::load(Some(data.path()));
+            drafts.known.clear();
+            drafts
+                .place("/a")
+                .unwrap()
+                .write(&source("/a"), b"", b"")
+                .unwrap();
+        }
+        let (mut drafts, unsaved) = Drafts::load(Some(data.path()));
+        assert_eq!(unsaved.len(), 2);
+        drafts.discard("/a").unwrap();
+        assert!(!drafts.has("/a"));
+        assert_eq!(Drafts::load(Some(data.path())).1, []);
+    }
+
+    #[test]
+    fn the_app_waits_until_the_one_before_is_done() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = folder.path().join("data");
+        let before = wait_for_the_app_before(&data, Duration::ZERO).unwrap();
+        assert!(wait_for_the_app_before(&data, Duration::ZERO).is_none());
+        let next = std::thread::spawn(move || wait_for_the_app_before(&data, Duration::MAX).is_some());
+        drop(before);
+        assert!(next.join().unwrap());
     }
 
     #[test]

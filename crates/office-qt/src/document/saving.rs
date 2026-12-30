@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use super::{whole, Document, OUT_OF_MEMORY};
+use super::{whole, Document, OUT_OF_MEMORY, READY};
 use crate::{desk, recent};
 use office_core::drafts::Draft;
 use office_engine::{Accepted, Job, Loss, SaveProblem};
@@ -27,8 +27,8 @@ impl Document {
     }
 
     pub(super) fn keepDraft(&mut self) {
-        let wanted = self.engine.is_some() && (self.isUnsaved() || self.has_draft());
-        if self.drafting || !wanted {
+        let ready = self.engine.is_some() && self.status.to_string() == READY;
+        if !ready || !(self.isUnsaved() || self.has_draft()) {
             return;
         }
         self.drafting = true;
@@ -47,6 +47,7 @@ impl Document {
         }
         if std::mem::take(&mut self.held_draft) {
             engine.send(Job::KeepDraft);
+            self.drafts_asked += 1;
         }
     }
 
@@ -56,10 +57,15 @@ impl Document {
 
     pub(super) fn end_draft(&mut self, kept: bool, asked: bool) {
         self.note_draft();
+        self.draft_failed = !kept;
         if asked {
-            self.drafting = false;
-            self.drafted = kept;
+            self.drafts_asked = self.drafts_asked.saturating_sub(1);
+            self.drafting = self.held_draft || self.drafts_asked > 0;
+            self.drafted = kept && !self.drafting;
             self.savingChanged();
+        } else if !kept && !self.told_undrafted {
+            self.told_undrafted = true;
+            self.undrafted();
         }
     }
 
@@ -90,6 +96,7 @@ impl Document {
         self.edited = false;
         self.held_save = false;
         self.held_draft = false;
+        self.drafts_asked = 0;
         self.drafting = false;
         self.tell_unsaved();
         self.savingChanged();

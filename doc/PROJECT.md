@@ -121,13 +121,15 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 
 ### Drafts
 
-- Draft = folder `drafts/<number>/` in app's data folder, readable by user only: `source.json` (path of the file, its stamp and fingerprint), `original` (bytes `keep` works from), `edited` (engine's own output). Made whole under another name, then renamed; later writes replace only `edited`. Leftovers of a crash go at next start.
-- Engine thread writes it: 1 s + 20 × length of last write after the last change, so big documents don't spend the battery; also on `Document.keepDraft()` (page left, app in background or closing). Job survives closing of the document, like a save.
+- Draft = folder `drafts/<number>/` in app's data folder, readable by user only: `source.json` (path of the file, its stamp and fingerprint), `original` (bytes `keep` works from), `edited` (engine's own output). Made whole under another name, then renamed; later writes replace only `edited`. Leftovers of a crash go at next start; start waits up to 6 s for an app just closed that still writes (`lock`).
+- Engine thread writes it in a pause of 1 s, at the earliest 20 × length of last write after the first unwritten change (big documents don't spend the battery), at the latest a minute later without any pause; also on `Document.keepDraft()` (page left, app in background or closing). Job survives closing of the document, like a save.
 - Gone after saving, after undo back to saved state, after "Discard changes". "Clear list" and the limit of 50 leave files with a draft alone.
 - Opening a file with a draft opens the draft: unsaved from the start, no undo from before. Saving then goes through `keep` with the draft's `original`; result is the same file as if saved at once. Needs `reopen` twice: engines settle some files only in second round.
+- Before a save, fingerprint of the new file is noted in the draft (`saving`): app killed between writing file and removing draft → next opening sees file is the newer one, drops draft.
+- Draft can't be written → notice, once per document.
 - File changed by something else since the draft → notice on opening, `changed` on saving. File gone → written anew. Draft that can't be opened → page says so; file itself opens after discarding.
 - Folders are the truth: list takes files with a draft from there, also ones `recent.json` lost.
-- Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so.
+- Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so. Losses told afterwards, a page per file.
 
 ## Sandbox
 
