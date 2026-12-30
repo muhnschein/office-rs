@@ -106,12 +106,12 @@ Page {
 
     allowedOrientations: Orientation.All
     backNavigation: !(body.item && body.item.dragging) && !file.saving
-    onStatusChanged: attachContents()
     onShownChanged: attachContents()
 
     onStatusChanged: {
         if (status === PageStatus.Deactivating)
             leave()
+        attachContents()
     }
 
     Connections {
@@ -204,8 +204,10 @@ Page {
         anchors.fill: parent
         active: documentPage.ready
         visible: documentPage.shown
-        onLoaded: documentPage.attachContents()
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
-        onLoaded: documentPage.recall()
+        onLoaded: {
+            documentPage.recall()
+            documentPage.attachContents()
+        }
     }
 }

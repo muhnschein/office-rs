@@ -34,8 +34,7 @@ ApplicationWindow {
         if (current !== home)
             return false
         Find.same(home.document, null, "document left behind on the first page")
-        home.picked = { fileName: "signed.xlsx", filePath: signed }
-        home.settle()
+        home.choose(signed, "signed.xlsx")
         return true
     }
 
