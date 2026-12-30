@@ -42,7 +42,8 @@ impl Found {
     }
 
     pub fn areas(&self, page: usize, within: &Area, but: usize) -> Vec<Area> {
-        let current = self.hits.get(but).map_or(&[][..], |hit| &hit.areas);
+        let current = self.hits.get(but).filter(|hit| hit.page == page);
+        let current = current.map_or(&[][..], |hit| &hit.areas);
         let others = self.hits.iter().enumerate();
         let others = others.filter(|(at, hit)| *at != but && hit.page == page);
         let across = |area: &Area| area.right() > within.x && area.x < within.right();

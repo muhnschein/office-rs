@@ -84,6 +84,20 @@ fn only_other_hits_in_view_are_marked_lightly() {
 }
 
 #[test]
+fn a_hit_at_the_same_spot_of_another_page_keeps_its_mark() {
+    let found = Found {
+        hits: vec![hit(0, 5.0, 7.0), hit(1, 5.0, 7.0), hit(1, 5.0, 7.0)],
+        ..Found::default()
+    };
+    let marked = |page, but| found.areas(page, &Area::new(0.0, 0.0, 100.0, 100.0), but);
+    assert_eq!(
+        [marked(1, 0), marked(0, 1)],
+        [[area(5.0, 7.0)], [area(5.0, 7.0)]].map(Vec::from)
+    );
+    assert_eq!(marked(1, 1), []);
+}
+
+#[test]
 fn hits_side_by_side_share_one_mark() {
     let places = [
         (0.0, 0.0),
