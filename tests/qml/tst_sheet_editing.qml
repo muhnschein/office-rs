@@ -465,6 +465,7 @@ Item {
         body.late = true
         Find.same(sign.running, true, "busy sign after long work")
         Find.same(body.mode + clear(sign), "true", "busy sign in sight while taps are held back")
+        near(sign.y + sign.height / 2, strip.y + strip.height / 2, "height of the busy sign beside undo")
         body.late = false
     }
 
@@ -610,8 +611,9 @@ Item {
 
     function scrolling() {
         var grid = Find.named(body, "grid")
-        if (grid.contentY === 0 || grid.contentX === 0)
+        if (!grid.atYEnd || !grid.atXEnd)
             return false
+        Find.same(body.to, body.nameAt(grid.contentX + grid.width - 5, grid.contentY + grid.height - 5), "cell under the finger at the end of the sheet")
         lift(Find.named(body, "endHandle"))
         Find.same(body.pull + " " + body.pullAside, "0 0", "way the sheet goes after the finger left")
         Find.same(page.backNavigation, true, "way back after the finger left")
