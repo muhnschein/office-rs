@@ -22,15 +22,13 @@ use std::sync::{Arc, OnceLock};
 use wordcraft_engine::doc::para::OBJ;
 use wordcraft_engine::doc::props::TextDirection;
 use wordcraft_engine::doc::styles::{Style, StyleKind};
-use wordcraft_engine::doc::{Block, Document, InlineObject, Paragraph, PartKind, Path, Pos, StoryRef};
+use wordcraft_engine::doc::{Document, InlineObject, PartKind, Path, Pos, StoryRef};
 use wordcraft_geom::Rect;
 use wordcraft_layout::{DocLayout, Page, ParaLayout, Placed};
 use wordcraft_render::{render_area_to, RenderOptions};
 
 const REACH: f32 = 60.0;
 const STYLES: usize = 60;
-const BODY_LEVEL: u8 = 9;
-const HEADING_CHARACTERS: usize = 80;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
@@ -123,14 +121,12 @@ impl TextView {
         let Some(caret) = self.layout.caret(&hit) else {
             return start;
         };
-        let name = self.heading_before(&hit.path).unwrap_or_default();
         if y <= 0.0 {
-            return recent::Spot { name, ..start };
+            return start;
         }
         recent::Spot {
             y: y - f64::from(caret.top),
             letter: hit.off,
-            name,
             paragraph: hit.path.0,
             ..start
         }
@@ -155,30 +151,6 @@ impl TextView {
             .map(line)
             .find_map(|line| line)
             .map_or(0.0, |line| line.top.into())
-    }
-
-    fn heading_before(&self, path: &Path) -> Option<String> {
-        let last = usize::try_from(*path.0.first()?).ok()?;
-        let blocks = self.document.body.get(..=last)?;
-        blocks.iter().rev().find_map(|block| match &**block {
-            Block::Para(paragraph) => self.heading(paragraph),
-            Block::Table(_) => None,
-        })
-    }
-
-    fn heading(&self, paragraph: &Paragraph) -> Option<String> {
-        let props = &paragraph.props;
-        if props.outline_level.is_none() && props.style.is_none() {
-            return None;
-        }
-        let level = self.document.styles.resolve_para(props).outline_level?;
-        let text: String = paragraph
-            .plain_text()
-            .trim()
-            .chars()
-            .take(HEADING_CHARACTERS)
-            .collect();
-        (level < BODY_LEVEL && !text.is_empty()).then_some(text)
     }
 
     pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {

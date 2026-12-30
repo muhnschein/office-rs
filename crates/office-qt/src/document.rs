@@ -36,6 +36,7 @@ pub struct Document {
     base: qt_base_class!(trait QObject),
     path: qt_property!(QString; WRITE setPath NOTIFY changed),
     layoutWidth: qt_property!(f64; WRITE setLayoutWidth NOTIFY changed),
+    headroom: qt_property!(f64),
     number: qt_property!(i32; NOTIFY changed),
     kind: qt_property!(QString; NOTIFY changed),
     status: qt_property!(QString; NOTIFY changed),
@@ -480,13 +481,21 @@ impl Document {
 
     fn remember(&self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
-            let mut spot = view.reading(page, x, y);
+            let mut spot = self.named(&view, page, (x, y));
             let path = self.path.to_string();
             if self.isUnsaved() {
                 spot.name = recent::find(&path).map_or_else(String::new, |known| known.name);
             }
             recent::remember(path, spot, view.stamp);
         }
+    }
+
+    fn named(&self, view: &View, page: usize, (x, y): (f64, f64)) -> Reading {
+        let mut spot = view.reading(page, x, y);
+        if let Some(title) = view.title_in_view(y + self.headroom) {
+            spot.name = title;
+        }
+        spot
     }
 
     fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
@@ -508,7 +517,7 @@ impl Document {
 
     fn whereabouts(&self, page: i32, x: f64, y: f64) -> QVariantMap {
         self.on_page(page, |view, page| {
-            let spot = view.reading(page, x, y);
+            let spot = self.named(view, page, (x, y));
             let printed = self.printed.as_ref().map_or(0, |pages| pages.page_of(&spot));
             QVariantMap::from([
                 ("name", QString::from(spot.name).into()),

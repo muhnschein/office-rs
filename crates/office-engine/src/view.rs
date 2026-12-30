@@ -185,6 +185,10 @@ impl View {
             .map_or_else(Vec::new, |text| text.shown_at(mark))
     }
 
+    pub fn title_in_view(&self, y: f64) -> Option<String> {
+        self.wrapped_text()?.title_in_view(finite(y))
+    }
+
     pub fn titles(&self) -> Vec<Title> {
         self.wrapped_text().map_or_else(Vec::new, TextView::titles)
     }

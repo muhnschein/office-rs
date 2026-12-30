@@ -141,7 +141,7 @@ Item {
     }
 
     function titleInView(titles) {
-        var top = motion.toPaper(flick.contentY + motion.inset + Theme.paddingLarge) / zoom
+        var top = position().y + document.headroom
         return titles.filter(function(title) { return title.y <= top }).length - 1
     }
 
@@ -749,6 +749,12 @@ Item {
                     body.settle()
             }
         }
+    }
+
+    Binding {
+        target: body.document
+        property: "headroom"
+        value: (motion.inset + Theme.paddingLarge) / body.zoom
     }
 
     GapMotion {

@@ -12,6 +12,7 @@ use wordcraft_engine::doc::{Pos, StoryRef};
 use wordcraft_layout::{note_info, HideDeleted};
 
 const LONGEST_NOTE: usize = 20_000;
+const LONGEST_PLACE_NAME: usize = 80;
 const LINKS_IN_NOTE: usize = 500;
 const LINK_REACH: f64 = 0.3;
 
@@ -207,6 +208,11 @@ impl TextView {
             })
         });
         titles.collect()
+    }
+
+    pub fn title_in_view(&self, y: f64) -> Option<String> {
+        let title = self.titles().into_iter().rfind(|title| title.y <= y)?;
+        Some(title.text.chars().take(LONGEST_PLACE_NAME).collect())
     }
 
     pub fn title_above(&self, mark: &Mark) -> &str {

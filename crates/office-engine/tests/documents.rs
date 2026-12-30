@@ -451,14 +451,17 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
 }
 
 #[test]
-fn a_place_is_named_after_the_heading_above_it() {
+fn a_place_is_named_after_the_heading_in_view() {
     let view = Desk::open(sample("letter.docx")).view();
     let height = view.page_size(0).1;
     let mut names: Vec<String> = (0..height as u32)
-        .map(|y| view.reading(0, 0.0, y.into()).name)
+        .map(|y| view.title_in_view(y.into()).unwrap_or_default())
         .collect();
     names.dedup();
     assert_eq!(names, ["", "What to sow"]);
+    let title = &view.titles()[0];
+    assert_eq!(view.title_in_view(title.y).unwrap(), title.text);
+    assert_eq!(view.title_in_view(title.y - 0.1), None);
 }
 
 #[test]
