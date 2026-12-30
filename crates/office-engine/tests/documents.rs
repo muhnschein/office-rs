@@ -192,7 +192,7 @@ fn words_in_many_narrow_columns_stay_whole_in_smaller_letters() {
         let found = points.find_map(|at| view.place(0, at, at).filter(|place| place.text == word));
         found.unwrap().areas
     };
-    let sizes = [900.0, 300.0].map(|width| {
+    let sizes = [900.0, 300.0, 188.5].map(|width| {
         assert!(desk.engine.send(Job::Width(width)));
         let view = desk.view();
         for word in ["September", "January", "1390", "1836"] {
@@ -201,7 +201,7 @@ fn words_in_many_narrow_columns_stay_whole_in_smaller_letters() {
         word_in(&view, "September")[0].height
     });
     assert!(
-        sizes[1] < sizes[0] * 0.8 && sizes[1] > sizes[0] * 0.5,
+        sizes[1] < sizes[0] * 0.8 && sizes[1] > sizes[0] * 0.5 && sizes[2] > sizes[0] * 0.35,
         "{sizes:?}"
     );
 }

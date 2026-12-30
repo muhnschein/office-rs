@@ -485,7 +485,9 @@ impl Document {
     }
 
     fn kept(&self) -> QVariantMap {
-        self.held.as_ref().map_or_else(QVariantMap::default, |spot| self.find(spot))
+        self.held
+            .as_ref()
+            .map_or_else(QVariantMap::default, |spot| self.find(spot))
     }
 
     fn find(&self, spot: &Reading) -> QVariantMap {
