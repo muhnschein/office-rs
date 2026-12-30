@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 
 use keep::{How, Kind, Saved};
@@ -98,6 +98,7 @@ pub struct Engine {
     drops: Vec<String>,
     cuts: Vec<(String, String)>,
     adds: Vec<(String, String, String)>,
+    unlike: bool,
 }
 
 fn cut(text: String, from: &str, to: &str) -> String {
@@ -107,6 +108,37 @@ fn cut(text: String, from: &str, to: &str) -> String {
     out
 }
 
+fn tell_shapes_apart(parts: &mut Parts) {
+    const SHAPE: &str = "cNvPr id=\"";
+    let mut free = 100..;
+    let mut taken = BTreeSet::new();
+    let main = text_of(parts, "ppt/presentation.xml");
+    let links = text_of(parts, "ppt/_rels/presentation.xml.rels");
+    let target = |id: &str| {
+        let link = links.split_once(&format!("Id=\"{id}\"")).unwrap().1;
+        let target = link.split_once("Target=\"").unwrap().1;
+        format!("ppt/{}", target.split('"').next().unwrap())
+    };
+    let shown = main.split("r:id=\"").skip(1);
+    let slides: Vec<String> = shown
+        .map(|rest| target(rest.split('"').next().unwrap()))
+        .collect();
+    for name in slides {
+        let text = text_of(parts, &name).to_string();
+        let mut pieces = text.split(SHAPE);
+        let mut out = pieces.next().unwrap().to_string();
+        for piece in pieces {
+            let (id, rest) = piece.split_once('"').unwrap();
+            let mut id = id.parse().unwrap();
+            if !taken.insert(id) {
+                id = free.next().unwrap();
+            }
+            out += &format!("{SHAPE}{id}\"{rest}");
+        }
+        put(parts, &name, &out);
+    }
+}
+
 impl Engine {
     pub fn new(forgets: &[&str]) -> Engine {
         Engine {
@@ -114,6 +146,7 @@ impl Engine {
             drops: Vec::new(),
             cuts: Vec::new(),
             adds: Vec::new(),
+            unlike: false,
         }
     }
 
@@ -130,6 +163,11 @@ impl Engine {
     pub fn adding(mut self, main: &str, kind: &str, text: &str) -> Engine {
         self.adds
             .push((main.to_string(), kind.to_string(), text.to_string()));
+        self
+    }
+
+    pub fn telling_shapes_apart(mut self) -> Engine {
+        self.unlike = true;
         self
     }
 
@@ -168,6 +206,9 @@ impl Engine {
     pub fn resave(&self, parts: &Parts) -> Parts {
         let mut out = self.kept(parts);
         self.add(&mut out);
+        if self.unlike {
+            tell_shapes_apart(&mut out);
+        }
         out
     }
 
