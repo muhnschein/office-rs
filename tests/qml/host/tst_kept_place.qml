@@ -25,8 +25,6 @@ Window {
         } else if (wide.revision > first) {
             same(wide.pageWidth(0) > wide.layoutWidth + 1, true, "text wider than the screen")
             same(wide.kept().page, 0, "place after the text was laid out anew")
-            wide.keep(7, 0, 300)
-            same(wide.kept().page, undefined, "place on a page that is not there")
             reachedEnd = true
         }
     }

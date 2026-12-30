@@ -14,6 +14,7 @@ Item {
     property real size
     property real reserved
     property bool open
+    property bool fitting
     property real next: -1
     property real inset
     property real room: flick ? flick.height : 0
@@ -113,14 +114,18 @@ Item {
     onFullSizeChanged: {
         if (!open)
             return
-        reserved = fullSize
         if (moving || inSight()) {
+            reserved = fullSize
             run(fullSize, Math.max(0, flick.contentY, lowestView()))
             return
         }
         var grown = flick.contentY >= at + size ? fullSize - size : 0
+        fitting = true
+        reserved = Math.max(reserved, fullSize)
         size = fullSize
         flick.contentY += grown
+        reserved = fullSize
+        fitting = false
     }
 
     ParallelAnimation {

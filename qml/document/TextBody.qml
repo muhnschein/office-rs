@@ -46,7 +46,8 @@ Item {
     property int talePlace
     property int origin
     property real originInset
-    property real keptAt: -2
+    property bool kept
+    property real insideGap
     property bool gapWasShown
     readonly property real tapReach: Theme.itemSizeExtraSmall / 2
     readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
@@ -357,32 +358,30 @@ Item {
 
     function putBack(place) {
         if (place.y !== undefined)
-            moveTo(place.page, place.x, place.y)
-        if (gapWasShown && motion.open)
+            scrollTo(insideGap > 0 ? motion.at + Math.min(insideGap, motion.size) : motion.toView(place.y * zoom))
+        if (gapWasShown && motion.open && !motion.inSight())
             scrollTo(motion.shownFrom(flick.contentY))
-        keptAt = motion.toPaper(flick.contentY)
-    }
-
-    function isAt(place) {
-        return Math.abs(motion.toPaper(flick.contentY) - place) < 1
+        kept = true
     }
 
     function keep() {
-        if (stretching || isAt(keptAt))
+        if (stretching || kept)
             return
         document.keep(0, 0, position().y)
+        insideGap = motion.covers(flick.contentY) ? flick.contentY - motion.at : 0
         gapWasShown = motion.inSight()
-        keptAt = motion.toPaper(flick.contentY)
+        kept = true
     }
 
     function noticeScroll() {
-        var end = motion.toPaper(Math.max(0, flick.contentHeight - flick.height))
-        if (keptAt > end && isAt(end))
-            keptAt = end
+        var end = Math.max(0, flick.contentHeight - flick.height)
+        if (!motion.fitting && Math.abs(flick.contentY - end) >= 1)
+            kept = false
     }
 
     function scrollTo(y) {
         var end = Math.ceil(document.pageHeight(0) * zoom) + motion.reserved - flick.height
+        kept = false
         flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
     }
 
@@ -393,7 +392,12 @@ Item {
     }
 
     onWritingChanged: editing = writing || resting
-    onWidthChanged: keep()
+    onWidthChanged: {
+        if (!stretching)
+            pinch.held = undefined
+        keep()
+        turned.restart()
+    }
     onPullingChanged: {
         if (pulling)
             motion.close()
@@ -697,7 +701,7 @@ Item {
         inset: Theme.itemSizeMedium
         room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
-        onOpenChanged: body.keptAt = -2
+        onOpenChanged: body.kept = false
         onMovingChanged: body.reveal()
         onSizeChanged: {
             if (size === 0)
@@ -720,6 +724,15 @@ Item {
         BackTools {
             title: body.told.title || ""
             onClicked: body.goBack()
+        }
+    }
+    Timer {
+        id: turned
+
+        interval: 1
+        onTriggered: {
+            if (body.kept && !body.stretching && body.arrived())
+                body.putBack(body.document.kept())
         }
     }
     Timer {
