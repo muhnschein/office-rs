@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used)]
 use office_core::Limits;
-use office_engine::{add_fonts, Engine, Job, News, Request, View};
+use office_engine::{add_fonts, Engine, Job, Locale, News, Request, View};
 use std::path::Path;
 use std::sync::mpsc::channel;
 use std::time::Duration;
@@ -27,6 +27,7 @@ fn words_in_many_narrow_columns_stay_whole_in_smaller_letters() {
     let request = Request {
         path: repository.join("tests/documents/guide.docx"),
         width: 400.0,
+        locale: Locale::default(),
         limits: Limits::for_memory(0),
         on_start: || {},
         heap_used: || 0,
