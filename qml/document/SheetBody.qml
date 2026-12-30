@@ -89,6 +89,7 @@ Item {
         height: Theme.itemSizeExtraSmall * 0.6
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentX
         current: body.held ? body.held.name.replace(/[0-9]/g, "") : ""
         linesBetween: function(from, to) { return body.document.columns(body.page, from, to) }
@@ -106,6 +107,7 @@ Item {
         upright: true
         zoom: body.zoom
         leastZoom: pinch.least
+        unsettled: pinch.stepping
         view: grid.contentY
         cut: motion.cut
         gapSize: motion.size
