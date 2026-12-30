@@ -70,7 +70,7 @@ index d0c48a1a..0bc8e7d0 100644
      fn tiny_data_keeps_its_own_scale() {
          let (min, max, step) = axis_scale(1e-13, 5e-13, None, None, None, 8, true);
 diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
-index 8d80f8c3..b151a007 100644
+index e3171cb2..aca81b8e 100644
 --- a/crates/render/src/chart.rs
 +++ b/crates/render/src/chart.rs
 @@ -188,20 +188,6 @@ pub(crate) fn series_line(ctx: &Ctx, c: &Chart, i: usize, s: &deckcraft_model::c
@@ -94,7 +94,7 @@ index 8d80f8c3..b151a007 100644
  /// How the category names under a plot are set so that none prints over its neighbour.
  #[derive(Clone, Copy, Debug, PartialEq)]
  struct NameLayout {
-@@ -1746,9 +1732,10 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
+@@ -1744,9 +1730,10 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
      if total <= 0.0 {
          return;
      }
@@ -107,7 +107,7 @@ index 8d80f8c3..b151a007 100644
      let mut a0 = -std::f64::consts::FRAC_PI_2;
      for (i, v) in vals.iter().enumerate() {
          let sweep = v / total * std::f64::consts::TAU;
-@@ -1765,63 +1752,173 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
+@@ -1763,63 +1750,173 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
          ctx.set_paint(color(Rgba::WHITE, 1.0));
          ctx.set_stroke(kurbo::Stroke::new(1.0));
          ctx.stroke_path(&p);
@@ -333,7 +333,7 @@ index 8d80f8c3..b151a007 100644
  }
  
  /// `v` kept within `lo..=hi` without `f64::clamp`'s panic when `lo > hi` (a chart smaller than
-@@ -2197,6 +2294,45 @@ mod tests {
+@@ -2199,6 +2296,45 @@ mod tests {
          assert_eq!(apart(&[at(10.0), at(10.1), at(50.0), at(12.0), at(50.0)], 2.5), [at(10.0), at(50.0), at(12.0)]);
      }
  

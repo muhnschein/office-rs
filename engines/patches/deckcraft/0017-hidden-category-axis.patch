@@ -42,7 +42,7 @@ index d78f008b..278b60fe 100644
          y2_min: c.y2_min,
          y2_max: c.y2_max,
 diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
-index b151a007..a7d42855 100644
+index aca81b8e..9decfc0a 100644
 --- a/crates/render/src/chart.rs
 +++ b/crates/render/src/chart.rs
 @@ -320,6 +320,9 @@ impl<'a, 'ctx> Names<'a, 'ctx> {
@@ -55,7 +55,7 @@ index b151a007..a7d42855 100644
          if count == 0 || value_x_scale(self.chart, 2).is_some() {
              return NameLayout { every: 1, room: Some(band), drop: 1.8 };
          }
-@@ -764,7 +767,9 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+@@ -762,7 +765,9 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
      // the value-axis tick count and plot area reflect the real remaining width.
      let category_names = Names::of(rctx, c, base);
      let beside = category_names.beside(area.height());
@@ -66,7 +66,7 @@ index b151a007..a7d42855 100644
          let max_w =
              (0..c.categories.len()).step_by(beside.every).map(|i| category_names.beside_bar(i, beside.room.unwrap_or(0.0)).1).fold(0.0_f64, f64::max);
          clamp_soft(max_w + base * 0.8, base * 4.5, area.width() * 0.5)
-@@ -1232,6 +1237,9 @@ struct CategoryLabelDrawing<'a, 'ctx> {
+@@ -1230,6 +1235,9 @@ struct CategoryLabelDrawing<'a, 'ctx> {
  fn draw_category_labels(ctx: &mut RenderContext, draw: &CategoryLabelDrawing<'_, '_>) {
      let rctx = draw.rctx;
      let c = draw.chart;

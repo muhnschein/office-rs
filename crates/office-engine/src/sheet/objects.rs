@@ -365,4 +365,25 @@ mod tests {
         let decimals = labels(&book, 0);
         assert!(decimals.contains(&"0,4".to_owned()), "{decimals:?}");
     }
+
+    #[test]
+    fn labels_of_a_scatter_chart_show_the_x_values_of_their_own_series() {
+        let mut book = book();
+        let chart = &mut book.sheet_mut(0).unwrap().charts[0];
+        chart.kind = gridcraft_engine::model::ChartKind::Scatter;
+        for (series, x) in chart
+            .series
+            .iter_mut()
+            .zip(["Meals!$B$2:$B$4", "Meals!$D$2:$D$4"])
+        {
+            series.categories = Some(x.to_owned());
+        }
+        let mut asked = chart.series[0].labels.unwrap();
+        (asked.series_name, asked.category_name) = (true, true);
+        chart.series[1].labels = Some(asked);
+        let shown = labels(&book, 0);
+        for label in ["Soup, 2027", "Soup, 2028", "Soup, 2029"] {
+            assert!(shown.contains(&label.to_owned()), "{shown:?}");
+        }
+    }
 }

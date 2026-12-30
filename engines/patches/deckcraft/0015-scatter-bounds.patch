@@ -1,8 +1,8 @@
 diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
-index 44fbc739..8d80f8c3 100644
+index 44fbc739..e3171cb2 100644
 --- a/crates/render/src/chart.rs
 +++ b/crates/render/src/chart.rs
-@@ -513,13 +513,69 @@ fn value_x_scale(c: &Chart, max_intervals: usize) -> Option<(f64, f64, f64)> {
+@@ -513,13 +513,67 @@ fn value_x_scale(c: &Chart, max_intervals: usize) -> Option<(f64, f64, f64)> {
      Some(axis_scale(lo, hi, c.x_min, c.x_max, c.x_major, max_intervals, false))
  }
  
@@ -29,21 +29,19 @@ index 44fbc739..8d80f8c3 100644
 +const MAX_LINE_POINTS: usize = 2_000;
 +const MIN_LINE_POINTS: usize = 48;
 +
-+/// `pts` at about `most` points for a line: of each run of neighbours the first, the lowest, the
-+/// highest and the last, so no peak is lost.
++/// `pts` at about `most` points for a line: of each run of neighbours the first, the last and the
++/// farthest to each of the four sides, so no peak is lost whichever way the line runs.
 +fn thinned(pts: &[Point], most: usize) -> Vec<Point> {
 +    if pts.len() <= most {
 +        return pts.to_vec();
 +    }
-+    let run = pts.len().div_ceil((most / 4).max(1));
++    let run = pts.len().div_ceil((most / 6).max(1));
 +    let kept = |run: &[Point]| {
-+        let mut at = [0, 0, 0, run.len() - 1];
++        let mut at = [0, 0, 0, 0, 0, run.len() - 1];
 +        for (i, p) in run.iter().enumerate() {
-+            if p.y < run[at[1]].y {
-+                at[1] = i;
-+            }
-+            if p.y > run[at[2]].y {
-+                at[2] = i;
++            let farther = [p.y < run[at[1]].y, p.y > run[at[2]].y, p.x < run[at[3]].x, p.x > run[at[4]].x];
++            for (kept, _) in at[1..5].iter_mut().zip(farther).filter(|(_, farther)| *farther) {
++                *kept = i;
 +            }
 +        }
 +        at.sort_unstable();
@@ -74,7 +72,7 @@ index 44fbc739..8d80f8c3 100644
          kurbo::PathEl::MoveTo(p) => {
              cur = Some(p);
              end = None;
-@@ -1365,6 +1421,7 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+@@ -1365,6 +1419,7 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
      let zero = draw.zero;
      let base = draw.base;
      let err_marks = &mut draw.error_marks;
@@ -82,7 +80,7 @@ index 44fbc739..8d80f8c3 100644
      let mut acc = vec![0.0; ncat];
      for (si, s) in c.series.iter().enumerate() {
          let kind = c.series_kind(s);
-@@ -1404,7 +1461,9 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+@@ -1404,7 +1459,9 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
                  }
                  _ => plot.x0 + band * (slot(i) + 0.5),
              };
@@ -93,7 +91,7 @@ index 44fbc739..8d80f8c3 100644
                  err_marks.push((x, to_axis(sec, lo), to_axis(sec, hi), base * 0.4, s.error_bars.as_ref().is_some_and(|e| e.end_cap)));
              }
              // A scatter point keeps its true place, so its line can be cut at the plot's edge.
-@@ -1421,18 +1480,21 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
+@@ -1421,18 +1478,21 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
              // stop at the plot's edge: the x axis' bounds (#2829) and the y axis' cut them off.
              ctx.set_transform(m);
              if c.scatter_series_line(s) && pts.len() > 1 {
@@ -118,7 +116,7 @@ index 44fbc739..8d80f8c3 100644
                      ctx.fill_path(&kurbo::Circle::new(*q, r).to_path(0.1));
                  }
              }
-@@ -2115,6 +2177,51 @@ mod tests {
+@@ -2115,6 +2175,55 @@ mod tests {
          });
      }
  
@@ -127,11 +125,15 @@ index 44fbc739..8d80f8c3 100644
 +        let mut pts: Vec<Point> = (0..8_000).map(|i| Point::new(i as f64, 5.0)).collect();
 +        pts[3_001].y = 90.0;
 +        pts[3_003].y = -90.0;
-+        let thin = thinned(&pts, 2_000);
-+        assert!((500..=2_000).contains(&thin.len()), "{}", thin.len());
-+        assert!(thin.contains(&pts[3_001]) && thin.contains(&pts[3_003]));
-+        assert_eq!((thin[0].x, thin[thin.len() - 1].x), (0.0, 7_999.0));
-+        assert!(thin.windows(2).all(|w| w[0].x < w[1].x));
++        let turned: Vec<Point> = pts.iter().map(|p| Point::new(p.y, p.x)).collect();
++        for pts in [&pts, &turned] {
++            let thin = thinned(pts, 2_000);
++            assert!((500..=2_000).contains(&thin.len()), "{}", thin.len());
++            assert!(thin.contains(&pts[3_001]) && thin.contains(&pts[3_003]));
++            assert_eq!((thin[0], thin[thin.len() - 1]), (pts[0], pts[7_999]));
++            let at: Vec<_> = thin.iter().map(|p| pts.iter().position(|q| q == p)).collect();
++            assert!(at.windows(2).all(|w| w[0] < w[1]));
++        }
 +        assert_eq!(thinned(&pts[..2_000], 2_000).len(), 2_000);
 +        assert!(thinned(&[], 2_000).is_empty());
 +    }

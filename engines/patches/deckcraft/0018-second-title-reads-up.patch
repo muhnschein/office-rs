@@ -1,8 +1,8 @@
 diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
-index a7d42855..863b5b4b 100644
+index 9decfc0a..66a9f2a3 100644
 --- a/crates/render/src/chart.rs
 +++ b/crates/render/src/chart.rs
-@@ -1352,7 +1352,7 @@ fn draw_axis_titles(ctx: &mut RenderContext, rctx: &Ctx, draw: &AxisTitleDrawing
+@@ -1350,7 +1350,7 @@ fn draw_axis_titles(ctx: &mut RenderContext, rctx: &Ctx, draw: &AxisTitleDrawing
          && let Some(t) = c.y2_title.as_deref().filter(|t| !t.is_empty())
      {
          let (cx, cy) = (area.x1 - band_h / 2.0, (area.y0 + area.y1) / 2.0);

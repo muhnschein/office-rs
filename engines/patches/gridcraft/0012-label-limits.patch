@@ -1,5 +1,37 @@
+diff --git a/crates/chart/src/lib.rs b/crates/chart/src/lib.rs
+index 49ed4cdc..51dc7cff 100644
+--- a/crates/chart/src/lib.rs
++++ b/crates/chart/src/lib.rs
+@@ -155,6 +155,9 @@ pub struct SeriesData {
+     pub values: Vec<Option<f64>>,
+     /// Numeric X values (scatter, bubble).
+     pub x: Option<Vec<Option<f64>>>,
++    /// Number format code of the X values, for labels that show them.
++    #[serde(default = "general")]
++    pub x_format: String,
+     /// Bubble sizes.
+     pub sizes: Option<Vec<Option<f64>>>,
+     pub color: Rgba,
+@@ -182,12 +185,17 @@ pub struct TrendlineData {
+     pub color: Rgba,
+ }
+ 
++fn general() -> String {
++    "General".into()
++}
++
+ impl Default for SeriesData {
+     fn default() -> Self {
+         SeriesData {
+             name: String::new(),
+             values: vec![],
+             x: None,
++            x_format: general(),
+             sizes: None,
+             color: [0x15, 0x60, 0x82, 0xFF],
+             kind: ChartKind::ColumnClustered,
 diff --git a/crates/chart/src/render.rs b/crates/chart/src/render.rs
-index 8119f71f..0680f182 100644
+index 8119f71f..fc3767da 100644
 --- a/crates/chart/src/render.rs
 +++ b/crates/chart/src/render.rs
 @@ -45,6 +45,9 @@ pub(crate) const MAX_LINE_PTS: usize = 2000;
@@ -12,8 +44,16 @@ index 8119f71f..0680f182 100644
  /// Columns and bars narrower than this (in pixels) are merged per pixel column into one rectangle.
  pub(crate) const MIN_BAR_PX: f32 = 0.25;
  /// Most wedges a doughnut draws for the whole chart. The per-series point budget does not bound
+@@ -151,6 +154,7 @@ pub(crate) fn sanitize(d: &ChartData) -> ChartData {
+                 name: s.name.clone(),
+                 values: sanitize_vals(&s.values),
+                 x: s.x.as_deref().map(sanitize_vals),
++                x_format: s.x_format.clone(),
+                 sizes: s.sizes.as_deref().map(sanitize_vals),
+                 color: s.color,
+                 // `resolve` gives each series the kind it is drawn as (`Chart::series_kind`); a
 diff --git a/crates/chart/src/render/cartesian.rs b/crates/chart/src/render/cartesian.rs
-index 564868a9..47e6fd64 100644
+index 564868a9..400f425a 100644
 --- a/crates/chart/src/render/cartesian.rs
 +++ b/crates/chart/src/render/cartesian.rs
 @@ -3,8 +3,8 @@ use super::legend::cat_label;
@@ -36,17 +76,25 @@ index 564868a9..47e6fd64 100644
      // Area labels wait until every area is filled, so a later (stacked) area can't paint over them.
      let mut area_labels = Vec::new();
  
-@@ -559,7 +559,7 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
+@@ -559,10 +559,12 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
                  draw_markers(ctx, px.iter().flatten().copied(), 3.5, s.color);
              }
          }
 -        if let Some(l) = series_labels(chart, s).filter(|_| pts.len() <= MAX_LABELS) {
+-            for (j, (p, raw)) in px.iter().zip(pts).enumerate() {
+-                if let (Some(p), Some((_, y))) = (p, raw) {
+-                    let t = label_text(&l, s, &cat_label(data, j), &fy.format(*y, None));
 +        if let Some(l) = series_labels(chart, s).filter(|_| pts.len() <= MAX_LABELS && pts.len() * data.series.len() <= MAX_CHART_LABELS) {
-             for (j, (p, raw)) in px.iter().zip(pts).enumerate() {
-                 if let (Some(p), Some((_, y))) = (p, raw) {
-                     let t = label_text(&l, s, &cat_label(data, j), &fy.format(*y, None));
++            // Each series has X values of its own; the chart's categories are the first one's.
++            let own_x = ctx.fmt(&s.x_format);
++            for (p, raw) in px.iter().zip(pts) {
++                if let (Some(p), Some((x, y))) = (p, raw) {
++                    let t = label_text(&l, s, &own_x.format(*x, None), &fy.format(*y, None));
+                     draw_point_label(ctx, &t, [p[0], p[1] - 1.0], l.position, l.rotation);
+                 }
+             }
 diff --git a/crates/chart/src/resolve.rs b/crates/chart/src/resolve.rs
-index d3a28fa4..38f05cff 100644
+index d3a28fa4..1422d541 100644
 --- a/crates/chart/src/resolve.rs
 +++ b/crates/chart/src/resolve.rs
 @@ -605,7 +605,12 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
@@ -63,11 +111,43 @@ index d3a28fa4..38f05cff 100644
          let color = s
              .color
              .as_ref()
+@@ -630,6 +635,7 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
+                 category_levels = outer;
+             }
+         }
++        let x_format = s.categories.as_deref().filter(|_| x.is_some()).map_or_else(|| "General".into(), |f| ref_format(wb, sheet, f));
+         let sizes = s.bubble_sizes.as_deref().map(|f| nums(wb, sheet, f, limit));
+         let trendlines = s
+             .trendlines
+@@ -645,6 +651,7 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
+             name,
+             values,
+             x,
++            x_format,
+             sizes,
+             color,
+             kind,
 diff --git a/crates/chart/src/tests.rs b/crates/chart/src/tests.rs
-index bf355643..96a812a3 100644
+index bf355643..4da70133 100644
 --- a/crates/chart/src/tests.rs
 +++ b/crates/chart/src/tests.rs
-@@ -2814,3 +2814,28 @@ fn general_labels_and_numeric_categories_use_the_region_decimal() {
+@@ -70,6 +70,7 @@ fn series(name: &str, values: &[f64], color: Rgba, kind: ChartKind) -> SeriesDat
+         name: name.into(),
+         values: values.iter().map(|v| Some(*v)).collect(),
+         x: Some(values.iter().enumerate().map(|(i, _)| Some(i as f64 * 1.5 + 2.0)).collect()),
++        x_format: "General".into(),
+         sizes: Some(values.iter().map(|v| Some(v.abs() + 1.0)).collect()),
+         color,
+         kind,
+@@ -1168,6 +1169,7 @@ fn fuzz_random_data_and_sizes() {
+                 name: format!("S{i}"),
+                 values: (0..npts).map(|_| val(&mut r)).collect(),
+                 x: if r.next().is_multiple_of(2) { Some((0..npts).map(|_| val(&mut r)).collect()) } else { None },
++                x_format: "General".into(),
+                 sizes: if r.next().is_multiple_of(2) { Some((0..npts).map(|_| val(&mut r)).collect()) } else { None },
+                 color: [(r.next() % 256) as u8, 100, 50, 255],
+                 kind: ALL_KINDS[(r.next() % ALL_KINDS.len() as u64) as usize],
+@@ -2814,3 +2816,58 @@ fn general_labels_and_numeric_categories_use_the_region_decimal() {
      c.series = vec![Series { categories: Some("A1:A2".into()), values: "B1:B2".into(), ..Default::default() }];
      assert_eq!(resolve(&wb, 0, &c).categories, vec!["1,5".to_string(), "2,25".to_string()]);
  }
@@ -95,6 +175,36 @@ index bf355643..96a812a3 100644
 +        texts(&render(&c, &d, 400.0, 300.0, &ApproxMeasure)).iter().filter(|t| **t == "Many").count()
 +    };
 +    assert_eq!((labelled(20), labelled(21)), (2_000, 0));
++}
++
++#[test]
++fn scatter_and_bubble_labels_show_each_series_own_x_values() {
++    let mut wb = Workbook::new();
++    let one_decimal = wb.styles.intern(Style { num_fmt: gridcraft_model::NumFmt::new("0.0"), ..Style::default() });
++    if let Some(sh) = wb.sheet_mut(0) {
++        for (row, values) in [[10.0, 15.25, 7.0], [20.0, 25.25, 8.0]].into_iter().enumerate() {
++            for (col, v) in values.into_iter().enumerate() {
++                sh.set_value(CellRef::new(row as u32, col as u32), Value::Number(v));
++            }
++            sh.set_style(CellRef::new(row as u32, 1), one_decimal);
++        }
++    }
++    for kind in [ChartKind::Scatter, ChartKind::ScatterLines, ChartKind::Bubble] {
++        let mut c = chart(kind);
++        let shown = gridcraft_model::SeriesLabels { category_name: true, series_name: true, ..Default::default() };
++        c.series = ["A1:A2", "B1:B2"]
++            .map(|x| Series {
++                name: Some("\"at\"".into()),
++                categories: Some(x.into()),
++                values: "C1:C2".into(),
++                labels: Some(shown),
++                ..Default::default()
++            })
++            .into();
++        let prims = render(&c, &resolve(&wb, 0, &c), 400.0, 300.0, &ApproxMeasure);
++        let labels: Vec<&str> = texts(&prims).into_iter().filter(|t| t.starts_with("at, ")).collect();
++        assert_eq!(labels, ["at, 10", "at, 20", "at, 15.3", "at, 25.3"], "{kind:?}");
++    }
 +}
 diff --git a/crates/xlsx/src/chart.rs b/crates/xlsx/src/chart.rs
 index 35e8159f..f02931ec 100644

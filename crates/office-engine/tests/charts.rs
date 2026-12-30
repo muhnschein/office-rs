@@ -135,3 +135,9 @@ fn a_hidden_axis_leaves_its_names_out_and_its_room_to_the_columns() {
     assert!(sold.count(0..800, 410..418, column) > 1000);
     assert_eq!(sold.count(60..800, 424..450, dark), 0);
 }
+
+#[test]
+fn a_long_scatter_line_keeps_a_peak_to_the_side() {
+    let depth = Picture::of_slide(9);
+    assert!(depth.count(600..760, 0..450, |p| p[0] > 0xB0 && p[1] < 0x60) > 100);
+}
