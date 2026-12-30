@@ -645,6 +645,11 @@ fn empty_boxes_are_outlined_only_on_the_held_slide() {
     desk.hold(1, NOWHERE);
     let kinds: Vec<&str> = desk.slide().blanks.iter().map(|blank| blank.kind).collect();
     assert_eq!(kinds, ["title", "text"]);
+    let deck = made(&[("slide.new", json!({"layout": "Title Slide"}))]);
+    let mut first = Desk::with(&deck, Limits::for_memory(0));
+    first.hold(1, NOWHERE);
+    let kinds: Vec<&str> = first.slide().blanks.iter().map(|blank| blank.kind).collect();
+    assert_eq!(kinds, ["title", "subtitle"]);
     assert_ne!(desk.shows(1), plain);
     desk.change(SlideStep::Leave);
     assert_eq!(desk.shows(1), plain);
@@ -919,6 +924,40 @@ fn an_empty_box_whose_file_has_no_text_part_takes_text() {
 }
 
 #[test]
+fn backspace_takes_the_letter_before_the_caret() {
+    let mut desk = Desk::open("notes.pptx");
+    desk.hold(1, FIRST_LINE);
+    desk.change(SlideStep::Type);
+    desk.step(TextStep::Edit(Edit::Backspace));
+    assert_eq!(desk.paragraph(), ("Buil in 1998", 4));
+    desk.undo();
+    assert_eq!(desk.paragraph().0, "Built in 1998");
+    assert!(!desk.view.can_undo);
+}
+
+#[test]
+fn a_composed_word_that_is_taken_back_is_one_step() {
+    let mut desk = Desk::open("notes.pptx");
+    desk.hold(1, FIRST_LINE);
+    desk.change(SlideStep::Type);
+    let compose = |back: usize, text: &str, composed: usize| {
+        TextStep::Edit(Edit::Replace {
+            back,
+            ahead: 0,
+            text: text.to_owned(),
+            composed,
+        })
+    };
+    desk.step(compose(0, "ya", 2));
+    desk.step(compose(2, "", 0));
+    desk.step(compose(0, "s", 0));
+    assert_eq!(desk.paragraph(), ("Builts in 1998", 6));
+    desk.undo();
+    assert_eq!(desk.paragraph().0, "Built in 1998");
+    assert!(!desk.view.can_undo);
+}
+
+#[test]
 fn backspace_at_the_very_start_changes_nothing() {
     let mut desk = Desk::open("notes.pptx");
     desk.hold(1, TITLE);
@@ -1102,6 +1141,34 @@ fn steps_kept_for_undo_have_a_limit() {
         steps += 1;
     }
     assert!((1..12).contains(&steps), "{steps} steps");
+}
+
+#[test]
+fn a_large_table_counts_in_every_step_kept_for_undo() {
+    let table = json!({"rows": 2, "cols": 2, "rect": [100, 100, 400, 100]});
+    let deck = changed(&[("insert.table", table)], |deck| {
+        let slide = Arc::make_mut(&mut deck.slides[0]);
+        for shape in &mut slide.shapes {
+            if let ShapeKind::Table(table) = &mut shape.kind {
+                table.cell_mut(1, 1).unwrap().text = TextBody::from_text(&"Boats ".repeat(5000));
+            }
+        }
+    });
+    let limits = Limits {
+        heap_bytes: 16 * 100_000,
+        ..Limits::for_memory(0)
+    };
+    let mut desk = Desk::with(&deck, limits);
+    desk.hold(0, NOWHERE);
+    for color in ["#112233", "#223344", "#334455", "#445566", "#556677", "#667788"] {
+        desk.change(SlideStep::Background(color.to_owned()));
+    }
+    let mut steps = 0;
+    while desk.view.can_undo {
+        desk.undo();
+        steps += 1;
+    }
+    assert!((1..5).contains(&steps), "{steps} steps");
 }
 
 #[test]

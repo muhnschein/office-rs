@@ -95,7 +95,10 @@ impl DrawnFields {
 
 #[cfg(test)]
 mod tests {
-    use super::{DrawnFields, Field};
+    use super::{DrawnFields, Field, PageFields};
+    use deckcraft_engine::model::{Presentation, Slide};
+    use deckcraft_text::Fields;
+    use std::sync::Arc;
 
     fn field(start: usize, stored: usize, drawn: usize) -> Field {
         Field { start, stored, drawn }
@@ -117,5 +120,19 @@ mod tests {
     fn a_place_inside_a_field_goes_to_its_nearer_end() {
         let fields = DrawnFields(vec![vec![field(2, 1, 4)]]);
         assert_eq!([3, 4, 5, 6].map(|at| fields.stored((0, at)).1), [2, 3, 3, 3]);
+    }
+
+    #[test]
+    fn a_page_knows_its_number_its_footer_and_the_day() {
+        let mut deck = Presentation {
+            slides: vec![Arc::new(Slide::default()), Arc::new(Slide::default())],
+            ..Presentation::default()
+        };
+        deck.header_footer.footer_text = "Harbour".to_owned();
+        let fields = PageFields::of(&deck, 1);
+        assert_eq!(fields.field("slidenum").as_deref(), Some("2"));
+        assert_eq!(fields.field("footer").as_deref(), Some("Harbour"));
+        assert!(fields.field("datetime1").is_some_and(|day| day.contains("20")));
+        assert_eq!(fields.field("season"), None);
     }
 }
