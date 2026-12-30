@@ -4,7 +4,7 @@ on:
     - cron: "41 3 * * 2,5"
   workflow_dispatch:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - fuzz/**
       - tools/ci/fuzz.sh
@@ -19,6 +19,7 @@ env:
 jobs:
   fuzz:
     name: Fuzz the readers of documents
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
