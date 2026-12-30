@@ -93,7 +93,7 @@ fn numbers() -> Vec<u8> {
 }
 
 fn open(bytes: &[u8], locale: &Locale) -> Session {
-    Session::from_bytes("book.xlsx", bytes.to_vec(), Limits::for_memory(0), locale).unwrap()
+    Session::from_bytes("book.xlsx", bytes, Limits::for_memory(0), locale).unwrap()
 }
 
 fn book(session: &Session) -> &Workbook {
@@ -126,7 +126,7 @@ fn enter(session: &mut Session, row: usize, input: &str) {
         cell: at(row).a1(),
         input: input.to_owned(),
     };
-    session.change(&change).unwrap();
+    session.step(1, &change).unwrap();
 }
 
 #[test]
@@ -216,13 +216,13 @@ fn confirming_an_array_keeps_it_an_array() {
     sheet.set_cell(at(0), Cell::formula(formula));
     let bytes = gridcraft_engine::io::save_bytes(&book, "book.xlsx").unwrap();
     let mut session = open(&bytes, &finnish());
-    let before = session.save().unwrap().written;
+    let before = session.written(&[]).unwrap().bytes;
     for row in 0..3 {
         assert_eq!(stored(&session, row).0, Value::Number(2.0 * (row + 1) as f64));
         let text = offered(&session, row);
         enter(&mut session, row, &text);
     }
-    assert!(session.save().unwrap().written == before);
+    assert!(session.written(&[]).unwrap().bytes == before);
 }
 
 #[test]
@@ -305,38 +305,20 @@ fn the_phones_formats_never_reach_the_file() {
         .chain([(Value::text("9.12.2025"), "General")])
         .collect();
     let bytes = file(&cells);
-    let american = open(&bytes, &known("en_US")).save().unwrap().written;
+    let american = open(&bytes, &known("en_US")).written(&[]).unwrap().bytes;
     for locale in locales() {
         let mut session = open(&bytes, &locale);
-        assert!(session.save().unwrap().written == american, "{}", locale.tag);
+        assert!(session.written(&[]).unwrap().bytes == american, "{}", locale.tag);
         for row in 0..cells.len() {
             let text = offered(&session, row);
             enter(&mut session, row, &text);
         }
         assert!(
-            session.save().unwrap().written == american,
+            session.written(&[]).unwrap().bytes == american,
             "{} confirmed",
             locale.tag
         );
     }
-}
-
-#[test]
-fn a_file_is_read_up_to_the_limit() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("five");
-    std::fs::write(&path, b"12345").unwrap();
-    let stamp = Stamp::of(&std::fs::metadata(&path).unwrap());
-    assert_eq!(read(&path, 5), Ok((b"12345".to_vec(), stamp)));
-    assert_eq!(read(&path, 4), Err(Failure::TooLarge));
-}
-
-#[test]
-fn a_file_longer_than_it_says_is_refused_too() {
-    let path = Path::new("/proc/self/status");
-    assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
-    assert_eq!(read(path, 10), Err(Failure::TooLarge));
-    assert!(read(path, 1 << 20).unwrap().0.len() > 10);
 }
 
 #[test]
@@ -404,15 +386,66 @@ fn every_failure_has_the_name_the_page_asks_for() {
 fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
     let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
     let limits = Limits::for_memory(0);
-    let mut session = Session::from_bytes("budget.xlsx", bytes.to_vec(), limits, &Locale::default()).unwrap();
+    let mut session = Session::from_bytes("budget.xlsx", bytes, limits, &Locale::default()).unwrap();
     let mut points = |cell: &str| {
         let change = Change::Cell {
             page: 1,
             cell: cell.to_owned(),
             input: "7".to_owned(),
         };
-        stop::testing::points(|| session.change(&change).unwrap())
+        stop::testing::points(|| session.step(1, &change).unwrap())
     };
     assert_eq!(points("H40"), 0);
     assert!(points("A2") > 0);
+}
+
+#[test]
+fn only_the_last_copy_is_kept_and_without_exports() {
+    let bytes = include_bytes!("../../../../tests/documents/letter.docx");
+    let Ok((Open::Text(mut session), _)) =
+        Open::from_bytes("letter.docx", Format::Docx, bytes, &Locale::default())
+    else {
+        panic!("a letter opens as text");
+    };
+    let start = session.sel.focus.clone();
+    let mut writer = Writer::default();
+    for letters in [2, 1] {
+        let mut end = start.clone();
+        end.off = letters;
+        session.set_selection(wordcraft_engine::Selection {
+            anchor: start.clone(),
+            focus: end,
+        });
+        writer.step(&mut session, &TextStep::Copy(String::new())).unwrap();
+    }
+    assert_eq!(session.clipboard_text, "T");
+    assert!(session.clip_history.is_empty());
+    assert_eq!(session.clipboard_html.len() + session.clipboard_rtf.len(), 0);
+}
+
+#[test]
+fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {
+    let bytes = include_bytes!("../../../../tests/documents/letter.docx");
+    let mut session =
+        Session::from_bytes("letter.docx", bytes, Limits::for_memory(0), &Locale::default()).unwrap();
+    assert!(!session.view().unwrap().unsaved);
+    let Open::Text(letter) = &mut session.open else {
+        panic!("a letter is text");
+    };
+    letter.run_ime("text.insert", &json!({"text": "x"})).unwrap();
+    assert!(session.view().unwrap().unsaved);
+    session.step(1, &Change::Undo).unwrap();
+    assert!(!session.view().unwrap().unsaved);
+    session.step(2, &Change::Redo).unwrap();
+    assert!(session.view().unwrap().unsaved);
+}
+
+#[test]
+fn an_open_sheet_keeps_no_second_copy_of_its_file() {
+    let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
+    let Ok((Open::Book(book), _)) = Open::from_bytes("budget.xlsx", Format::Xlsx, bytes, &Locale::default())
+    else {
+        panic!("a budget is a book");
+    };
+    assert!(book.journal.is_empty());
 }

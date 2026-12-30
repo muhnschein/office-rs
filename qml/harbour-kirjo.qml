@@ -8,6 +8,7 @@ ApplicationWindow {
     id: window
 
     property string waiting
+    property Item saving
 
     function openFile(url) {
         waiting = App.localPath(url) || waiting
@@ -16,8 +17,16 @@ ApplicationWindow {
     }
 
     function openWaiting() {
+        if (saving && saving.failed)
+            waiting = ""
         if (!waiting || pageStack.busy)
             return
+        saving = pageStack.find(function(page) { return page.saving === true }) || null
+        if (saving) {
+            if (pageStack.currentPage !== saving)
+                pageStack.pop(saving, PageStackAction.Immediate)
+            return
+        }
         var home = pageStack.find(function(page) { return page.openOnceActive !== undefined })
         var path = waiting
         waiting = ""
@@ -52,6 +61,11 @@ ApplicationWindow {
     Connections {
         target: pageStack
         onBusyChanged: onceSettled.restart()
+    }
+
+    Connections {
+        target: window.saving
+        onSavingChanged: onceSettled.restart()
     }
 
     Timer {

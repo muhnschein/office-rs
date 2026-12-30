@@ -6,47 +6,80 @@ MouseArea {
     id: handle
 
     property Item space
+    property GapMotion motion
+    property var area
+    property real zoom
     property bool above
-    property bool dragged
+    property real grabX
+    property real grabY
     property real startX
     property real startY
+    property bool dragged
+    property bool held
+    readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
-    signal grabbed()
+    signal taken(real px, real py)
     signal movedTo(real px, real py)
+    signal tapped()
+    signal missed(real px, real py)
 
-    function press(px, py) {
-        startX = px
-        startY = py
+    function line(x, y) {
+        var point = mapToItem(space, x, y)
+        return Qt.point(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
+    }
+    function isKnob(x, y) {
+        var fromLine = above ? height - y : y
+        return Math.abs(x - width / 2) <= Theme.paddingLarge + Theme.paddingSmall
+                && fromLine <= Theme.paddingLarge + 2 * Theme.paddingMedium
+    }
+    function take(x, y) {
+        grabX = x - width / 2
+        grabY = above ? y - height : y
+        startX = x
+        startY = y
         dragged = false
-        grabbed()
     }
-
-    function move(px, py) {
-        if (Math.max(Math.abs(px - startX), Math.abs(py - startY)) >= Theme.startDragDistance)
+    function move(x, y) {
+        if (!dragged && Math.max(Math.abs(x - startX), Math.abs(y - startY)) < Theme.startDragDistance)
+            return
+        if (!dragged) {
+            var from = line(startX, startY)
             dragged = true
+            taken(from.x, from.y)
+            held = true
+        }
+        var at = line(x, y)
+        movedTo(at.x, at.y)
+    }
+    function click(x, y) {
         if (dragged)
-            movedTo(px, py + height * (above ? 0.7 : -0.7))
+            return
+        var point = mapToItem(space, x, y)
+        if (isKnob(x, y))
+            tapped()
+        else
+            missed(point.x, point.y)
     }
 
+    x: area ? area.x * zoom - width / 2 : 0
+    y: area ? motion.toView(area.y * zoom) + (above ? -height : area.height * zoom) : 0
     width: Theme.itemSizeSmall
     height: Theme.itemSizeSmall
     preventStealing: true
-    onPressed: {
-        var point = mapToItem(space, mouse.x, mouse.y)
-        press(point.x, point.y)
+    onPressed: take(mouse.x, mouse.y)
+    onPositionChanged: move(mouse.x, mouse.y)
+    onPressedChanged: {
+        if (!pressed)
+            held = false
     }
-    onPositionChanged: {
-        var point = mapToItem(space, mouse.x, mouse.y)
-        move(point.x, point.y)
-    }
-    onPressedChanged: if (!pressed) dragged = false
+    onClicked: click(mouse.x, mouse.y)
 
     Rectangle {
         y: handle.above ? handle.height - height : 0
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(2, Theme.paddingSmall / 4)
         height: Theme.paddingMedium
-        color: Theme.highlightDimmerColor
+        color: handle.ink
     }
     Rectangle {
         y: handle.above ? handle.height - Theme.paddingMedium - height : Theme.paddingMedium
@@ -54,7 +87,7 @@ MouseArea {
         width: Theme.paddingLarge
         height: width
         radius: width / 2
-        color: Theme.highlightDimmerColor
-        scale: handle.pressed ? 1.5 : 1
+        color: handle.ink
+        scale: handle.held ? 1.5 : 1
     }
 }

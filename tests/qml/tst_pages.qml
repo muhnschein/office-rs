@@ -2,6 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
+import "../../qml/document"
 import "../../qml/pages"
 import "find.js" as Find
 
@@ -12,8 +13,89 @@ Item {
 
     AboutPage { id: about }
     DocumentPage { id: document }
+    LossDialog { id: losses }
+    Saving { id: saving }
+    MorePage {
+        id: more
 
-    Component.onCompleted: {
+        property string question
+        property string given
+
+        visible: true
+        document: QtObject { property var look: ({ highlight: "#ffff00", table: true }) }
+        alignment: "Right"
+        onAsked: question = name
+        onChosen: given = name + " " + value
+    }
+    SizePage {
+        id: sizes
+
+        property string given
+
+        current: "10.5"
+        onChosen: given = size
+    }
+    FontPage {
+        id: fonts
+
+        current: "Aptos"
+    }
+    ColorPage {
+        id: colors
+
+        property string given: "nothing"
+
+        none: "None"
+        colors: ["#ffff00", "#00ff00"]
+        onChosen: given = color
+    }
+
+    function checkMore() {
+        var highlight = Find.named(more, "highlight")
+        Find.same(Find.named(highlight, "value").text, "", "word beside a highlight colour")
+        Find.same(String(Find.named(highlight, "swatch").color), "#ffff00", "shown highlight colour")
+        Find.same(Find.named(Find.named(more, "align"), "value").text, "Right", "shown alignment")
+        highlight.clicked(null)
+        Find.same(more.question, "highlight", "page asked for")
+        var given = ["clear", "above", "below", "delete"].map(function(name) {
+            var row = Find.named(more, name)
+            Find.same(row.visible, true, name + " in a table")
+            row.clicked(null)
+            return more.given
+        })
+        Find.same(given.join(","), "clear ,row above,row below,row delete", "what the rows do")
+        more.document.look = { highlight: "", table: false }
+        Find.same(Find.named(highlight, "value").text, "None", "word for no highlight")
+        Find.same(Find.named(more, "delete").visible, false, "rows of a table outside a table")
+    }
+
+    function checkSizes() {
+        var sizesRead = ["1", "10,5", "10.5", "11.", "1638", "0.5", "1638.5", "10.25", "", ".", "-3"].map(sizes.size)
+        Find.same(sizesRead.join(" "), "1 10.5 10.5 11 1638      ", "sizes read from the field")
+    }
+
+    function checkFonts() {
+        fonts.fill(["Sail Sans Pro", "Arial"])
+        var list = Find.named(fonts, "choices")
+        var names = []
+        for (var i = 0; i < list.count; ++i) {
+            var font = list.model.get(i)
+            names.push([font.name, font.place, font.missing].join(" "))
+        }
+        Find.same(names.join(", "), "Aptos document true, Arial others false, Calibri others true, Cambria others true, "
+            + "Courier New others true, Sail Sans Pro others false, Times New Roman others true", "fonts in the list")
+    }
+
+    function checkColors() {
+        var picker = Find.named(colors, "colors")
+        Find.same(picker.colors.length, 2, "colours to pick from")
+        picker.colorClicked("#00ff00")
+        Find.same(colors.given, "#00ff00", "picked colour")
+        Find.named(colors, "none").clicked(null)
+        Find.same(colors.given, "", "picked no colour")
+    }
+
+    function checkWords() {
         Find.same(Find.named(about, "appVersion").text, "Kirjo " + App.version, "version line")
         var expected = {
             "unknown": "This is not a document Kirjo knows",
@@ -36,6 +118,37 @@ Item {
         Find.same(document.hint("locked"), "Save it without a password to open it here", "hint for a locked document")
         Find.same(document.hint("out-of-reach"), "Move the file to Documents, Downloads or a memory card", "hint for a file out of reach")
         Find.same(document.hint("memory"), "Close Kirjo before you open another document", "hint for memory")
-        reachedEnd = true
+        var kinds = ["text", "cells", "pictures", "drawings", "charts", "diagrams", "embedded", "macros", "controls",
+            "media", "comments", "tracked-changes", "notes", "fields", "equations", "content-controls", "links",
+            "bookmarks", "animations", "transitions", "format-rules", "validations", "names", "pivot-tables",
+            "signatures", "properties"]
+        var told = {}
+        kinds.forEach(function(kind) {
+            var words = losses.words(kind, 2)
+            Find.same(words.indexOf("2 "), 0, "number of lost " + kind)
+            Find.same(told[words], undefined, "same words for another kind as for " + kind)
+            told[words] = kind
+        })
+        Find.same(losses.words("pictures", 1), "1 picture", "one lost picture")
+        Find.same(losses.words("formatting", 1), "Some formatting", "lost formatting")
+        Find.same(losses.words("unknown", 1), "Possibly some formatting, pictures or notes", "loss of unknown kind")
+        Find.same(saving.words("read-only"), "Not saved: this file or its folder can't be changed", "read-only file")
+        Find.same(saving.words("full"), "Not saved: no space left", "full storage")
+        Find.same(saving.words("unwritable"), "Not saved: the file can't be written", "file that can't be written")
+        Find.same(saving.words("memory"), "Not saved: this document is too large to be saved on this phone", "document too large to be saved")
+        Find.same(saving.words("refused"), "Not saved: something went wrong", "refused save")
+    }
+
+    Timer {
+        interval: 0
+        running: true
+        onTriggered: {
+            checkMore()
+            checkSizes()
+            checkFonts()
+            checkColors()
+            checkWords()
+            root.reachedEnd = true
+        }
     }
 }

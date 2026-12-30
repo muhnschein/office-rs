@@ -7,6 +7,9 @@ Item {
     readonly property bool beside: sideBySide && note.length > 0
     property alias title: header.title
     property alias description: header.description
+    property alias leftMargin: header.leftMargin
+    property alias topMargin: header.topMargin
+    property alias titleHeight: header.titleHeight
     property alias note: line.note
 
     width: parent ? parent.width : 0

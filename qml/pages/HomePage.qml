@@ -9,6 +9,9 @@ import "../home"
 Page {
     id: homePage
 
+    property Item document
+    property bool discarding
+    readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
     property var remorse
     property var sharing
@@ -26,7 +29,15 @@ Page {
     }
 
     function work() {
-        if (status !== PageStatus.Active || !waiting)
+        if (status !== PageStatus.Active)
+            return
+        if (document && document.unsaved && !discarding) {
+            ask()
+            return
+        }
+        if (document)
+            closeDocument()
+        if (!waiting)
             return
         var next = waiting
         waiting = undefined
@@ -41,7 +52,39 @@ Page {
     }
 
     function open(path, fileName, operation) {
-        pageStack.push(Qt.resolvedUrl("DocumentPage.qml"), { path: path, fileName: fileName }, operation)
+        var made = Qt.createComponent(Qt.resolvedUrl("DocumentPage.qml"))
+        document = made.createObject(homePage, { path: path, fileName: fileName })
+        pageStack.push(document, {}, operation)
+    }
+
+    function closeDocument() {
+        var closed = document
+        document = null
+        discarding = false
+        closed.destroy()
+    }
+
+    function ask() {
+        var question = pageStack.push([document, {
+            page: Qt.resolvedUrl("QuestionDialog.qml"),
+            properties: {
+                //% "Save changes?"
+                title: qsTrId("office-leave-title"),
+                //% "%1 has changes that are not saved yet."
+                text: qsTrId("office-leave-text").arg(document.fileName),
+                //% "Save"
+                acceptText: qsTrId("office-leave-save"),
+                cancelText: qsTrId("office-replace-cancel"),
+                //% "Discard changes"
+                otherText: qsTrId("office-leave-discard")
+            }
+        }])
+        question.accepted.connect(document.saveAndLeave)
+        question.otherChosen.connect(discard)
+    }
+
+    function discard() {
+        discarding = !!pageStack.pop(homePage)
     }
 
     function openOnceActive(path, fileName, operation) {
@@ -52,7 +95,7 @@ Page {
         if (selecting)
             Recent.toggle(path)
         else
-            open(path, fileName)
+            openOnceActive(path, fileName)
     }
 
     function pick() {
@@ -118,6 +161,7 @@ Page {
 
     allowedOrientations: Orientation.All
     onSettledChanged: if (settled) lay()
+    onReadingChanged: if (reading) waiting = undefined
     Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()

@@ -96,7 +96,7 @@ pub fn look(path: &Path, picture: Option<&Path>) -> std::io::Result<Look> {
 fn watch_heap(limits: Limits, tell: Sender<Event>) -> std::io::Result<()> {
     heap::set_budget(limits.heap_bytes);
     let watch = move || {
-        heap::wait_until_exhausted();
+        heap::wait_until_exhausted(heap::Exhausted::default());
         tell.send(Event::Exhausted).unwrap_or_default();
     };
     thread::Builder::new()
@@ -111,13 +111,15 @@ fn open(path: &Path, limits: Limits, tell: Sender<Event>) -> std::io::Result<Eng
         width: f64::from(WIDTH) / TEXT_ZOOM,
         limits,
         locale: Locale::default(),
-        on_start: heap::limit_this_thread,
+        on_start: heap::limit_document_thread,
+        heap_used: heap::used_bytes,
+        heap_taken_here: heap::taken_here,
     };
     Engine::open(request, move |news| {
         let outcome = match news {
             News::Shown(view) => Ok(view),
             News::Failed(failure) => Err(failure),
-            News::Changed(..) | News::Saved(_) | News::Counted(_) => return,
+            News::Answered(..) | News::Saved(_) | News::Counted(_) => return,
         };
         tell.send(Event::Opened(outcome)).unwrap_or_default();
     })
@@ -133,7 +135,7 @@ fn show(
     let name = path.to_string_lossy();
     let parts = DocumentKind::of_file_name(&name).map_or_else(Vec::new, |kind| parts(&view, kind));
     let started = Instant::now();
-    let painter = Painter::start(DRAWING_THREADS, heap::limit_this_thread, move |drawn| {
+    let painter = Painter::start(DRAWING_THREADS, heap::limit_drawing_thread, move |drawn| {
         tell.send(Event::Drawn(drawn)).unwrap_or_default();
     })?;
     wish(&painter, &view, &parts);

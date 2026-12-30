@@ -116,6 +116,7 @@ Item {
         onMovementStarted: body.shownLast = -1
         onHeightChanged: if (body.shownLast >= 0) body.reveal(body.shownLast)
 
+        SaveMenu { document: body.document }
         Touch {
             objectName: "touch"
             width: flick.contentWidth

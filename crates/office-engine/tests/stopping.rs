@@ -3,8 +3,10 @@
 use office_core::drawing::Stamp;
 use office_core::tiles::Tile;
 use office_core::Limits;
-use office_engine::{view_of, Change, Drawn, Engine, Job, Locale, News, Painter, Raster, Request, View};
-use std::path::PathBuf;
+use office_engine::{
+    view_of, Accepted, Change, Drawn, Engine, Job, Locale, News, Painter, Raster, Request, View,
+};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -55,24 +57,31 @@ impl Drop for AtTheEnd {
     }
 }
 
-fn request(name: &str, on_start: fn()) -> Request {
+fn sample(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/documents")
+        .join(name)
+}
+
+fn request(path: PathBuf, on_start: fn()) -> Request {
     Request {
-        path: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/documents")
-            .join(name),
+        path,
         width: 400.0,
         limits: Limits::for_memory(0),
         on_start,
+        heap_used: || 0,
+        heap_taken_here: || 0,
         locale: Locale::default(),
     }
 }
 
-fn change(cell: &str) -> Change {
-    Change::Cell {
+fn change(step: u64, cell: &str) -> Job {
+    let change = Change::Cell {
         page: 0,
         cell: cell.to_owned(),
         input: "1000".to_owned(),
-    }
+    };
+    Job::Step(step, change)
 }
 
 fn painted(view: &View) -> [Raster; 2] {
@@ -166,7 +175,11 @@ fn a_document_closed_while_it_opens_ends_there_and_is_never_shown() {
         let _kept_until_the_thread_ends = &end;
         tell.send(event).unwrap();
     };
-    let engine = Engine::open(request("letter.docx", || OPENING.hold_in_the_middle()), tell).unwrap();
+    let engine = Engine::open(
+        request(sample("letter.docx"), || OPENING.hold_in_the_middle()),
+        tell,
+    )
+    .unwrap();
     reached.recv_timeout(HANG).unwrap();
     drop(engine);
     go_on.send(()).unwrap();
@@ -174,20 +187,21 @@ fn a_document_closed_while_it_opens_ends_there_and_is_never_shown() {
     assert_eq!(points.recv_timeout(HANG), Ok(CLOSED_AT));
 }
 
-fn told_after_closing(jobs: Vec<Job>) -> Receiver<News> {
+fn told_after_closing(path: PathBuf, jobs: Vec<Job>) -> Receiver<News> {
     let (tell, news) = channel();
     let (go_on, held) = channel::<()>();
     let tell = move |event: News| {
-        let first = matches!(&event, News::Changed(told, _) if *told == change("B3"));
+        let first = matches!(&event, News::Answered(1, _));
         tell.send(event).unwrap();
         if first {
             held.recv().unwrap();
         }
     };
-    let engine = Engine::open(request("budget.xlsx", || {}), tell).unwrap();
+    let engine = Engine::open(request(path, || {}), tell).unwrap();
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
-    engine.send(Job::Change(change("B3")));
-    assert!(matches!(news.recv_timeout(HANG), Ok(News::Changed(..))));
+    engine.send(change(1, "B3"));
+    assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
+    assert!(matches!(news.recv_timeout(HANG), Ok(News::Answered(1, Ok(())))));
     for job in jobs {
         assert!(engine.send(job));
     }
@@ -198,25 +212,32 @@ fn told_after_closing(jobs: Vec<Job>) -> Receiver<News> {
 
 #[test]
 fn closing_finishes_a_save_with_what_came_before_it_and_nothing_after() {
-    let b4 = || Job::Change(change("B4"));
-    let b5 = || Job::Change(change("B5"));
-    for jobs in [vec![b4(), Job::Save], vec![b4(), Job::Save, b5()]] {
-        let news = told_after_closing(jobs);
+    let save = || Job::Save(Accepted::default());
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("budget.xlsx");
+    for jobs in [
+        vec![change(2, "B4"), save()],
+        vec![change(2, "B4"), save(), change(3, "B5")],
+    ] {
+        std::fs::copy(sample("budget.xlsx"), &path).unwrap();
+        let news = told_after_closing(path.clone(), jobs);
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
-        assert!(matches!(news.recv_timeout(HANG), Ok(News::Changed(told, Ok(()))) if told == change("B4")));
-        let Ok(News::Saved(Ok(saved))) = news.recv_timeout(HANG) else {
-            panic!("expected the saved document");
-        };
+        assert!(matches!(news.recv_timeout(HANG), Ok(News::Answered(2, Ok(())))));
+        assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
+        assert!(matches!(news.recv_timeout(HANG), Ok(News::Saved(Ok(_)))));
         assert!(ended(&news));
-        let again = view_of("budget.xlsx", &saved.written, Limits::for_memory(0)).unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        let again = view_of("budget.xlsx", &saved, Limits::for_memory(0)).unwrap();
         assert_eq!(input_of(&again, "B3"), "1000");
         assert_eq!(input_of(&again, "B4"), "1000");
+        assert_ne!(input_of(&again, "B5"), "1000");
     }
 }
 
 #[test]
 fn closing_without_a_save_drops_the_changes_still_waiting() {
-    assert!(ended(&told_after_closing(vec![Job::Change(change("B4"))])));
+    let news = told_after_closing(sample("budget.xlsx"), vec![change(2, "B4")]);
+    assert!(ended(&news));
 }
 
 fn input_of(view: &View, cell: &str) -> String {

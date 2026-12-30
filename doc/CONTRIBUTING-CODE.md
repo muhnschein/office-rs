@@ -37,9 +37,10 @@ What Kirjo is: `PROJECT.md`.
 
 ```
 crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue, recent files
-crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/keep                  saves an edit into the original file, engine-free
+crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
+crates/office-qt/tests/keyboard  test only: QML type that sends key and input method events
 crates/harbour-kirjo         binary (exported C main)
 crates/stop                  ends work nobody wants any more; engines call it
 crates/realfiles             opens the real-files set; not shipped

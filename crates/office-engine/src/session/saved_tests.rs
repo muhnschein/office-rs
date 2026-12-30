@@ -50,7 +50,7 @@ fn book(numbers: &[(&str, f64)], formulas: &[(&str, &str, f64)]) -> Workbook {
 
 fn open(book: &Workbook) -> Session {
     let bytes = gridcraft_engine::io::save_bytes(book, "book.xlsx").unwrap();
-    Session::from_bytes("book.xlsx", bytes, Limits::for_memory(0), &Locale::default()).unwrap()
+    Session::from_bytes("book.xlsx", &bytes, Limits::for_memory(0), &Locale::default()).unwrap()
 }
 
 fn take_over(book: Workbook) -> DocState {
@@ -78,8 +78,8 @@ fn run(session: &mut Session, steps: &[(&str, serde_json::Value)]) {
 }
 
 fn reopened(session: &Session) -> Session {
-    let written = session.save().unwrap().written;
-    Session::from_bytes("book.xlsx", written, Limits::for_memory(0), &Locale::default()).unwrap()
+    let written = session.written(&[]).unwrap().bytes;
+    Session::from_bytes("book.xlsx", &written, Limits::for_memory(0), &Locale::default()).unwrap()
 }
 
 fn enter(session: &mut Session, cell: &str, input: &str) {
@@ -88,7 +88,7 @@ fn enter(session: &mut Session, cell: &str, input: &str) {
         cell: cell.to_owned(),
         input: input.to_owned(),
     };
-    session.change(&change).unwrap();
+    session.step(1, &change).unwrap();
 }
 
 fn assert_shows(session: &Session, expected: &[(&str, f64)]) {
@@ -465,7 +465,7 @@ fn a_formula_without_any_result_does_not_cost_the_others_theirs() {
     put(&mut book, "A2", "=[1]Prices!A1", Value::Empty);
     let document = take_over(book);
     let saved = gridcraft_engine::io::save_bytes(&document.wb, "book.xlsx").unwrap();
-    let again = Session::from_bytes("book.xlsx", saved, Limits::for_memory(0), &Locale::default()).unwrap();
+    let again = Session::from_bytes("book.xlsx", &saved, Limits::for_memory(0), &Locale::default()).unwrap();
     assert_shows(&again, &[("A1", 42.0)]);
     assert_eq!(value(&again, "A2"), Value::Error(CellError::Name));
 }

@@ -1,25 +1,29 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::columns;
+use crate::disk::SaveProblem;
 use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
 use crate::printed::PrintedPages;
 use crate::region::{offered, typed_into, Locale};
+use crate::saving::{quietly, Accepted, Loss, Saver};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::TextView;
+use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View};
 use gridcraft_engine::core::CellRef;
+use gridcraft_engine::model::Workbook;
 use office_core::kind::is_not_yet_readable;
-use office_core::recent::{Presence, Stamp};
+use office_core::recent::Stamp;
 use office_core::{DocumentKind, Format, Limits};
 use serde_json::json;
 use std::fmt::Display;
-use std::fs::File;
-use std::io::Read;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
 use std::sync::Arc;
+use wordcraft_engine::doc::{Block, Document};
+
+const OTHER_FORMAT: &str = "other format";
+const BYTES_PER_PARAGRAPH: u64 = 2048;
+const BYTES_PER_LETTER: u64 = 3;
 
 const LOCKED: [&str; 3] = ["password", "encrypted", "encryption"];
 const TOO_OLD: [&str; 4] = ["BIFF5", "6.0/95", "PowerPoint 95", "magic 0xA5DB"];
@@ -101,14 +105,38 @@ pub enum Change {
         cell: String,
         input: String,
     },
+    Undo,
+    Redo,
+    Text(TextStep),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Saved {
-    pub original: Arc<[u8]>,
-    pub written: Vec<u8>,
-    pub format: Format,
-    pub missing: Option<usize>,
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Refusal(pub String);
+
+impl Change {
+    fn alters(&self) -> bool {
+        match self {
+            Change::Cell { .. } => true,
+            Change::Undo | Change::Redo => false,
+            Change::Text(step) => step.alters(),
+        }
+    }
+}
+
+impl Refusal {
+    pub(crate) fn from_engine(error: impl Display) -> Refusal {
+        Refusal(error.to_string())
+    }
+}
+
+pub(crate) struct Edited {
+    pub bytes: Vec<u8>,
+    pub lost: Option<Vec<Loss>>,
+}
+
+fn tight(mut bytes: Vec<u8>) -> Vec<u8> {
+    bytes.shrink_to_fit();
+    bytes
 }
 
 enum Open {
@@ -132,6 +160,9 @@ impl Open {
                 let note = note::on_text(&document);
                 let mut session = wordcraft_engine::Session::new(document);
                 session.view.proofing = false;
+                session.prefs.autocorrect.enabled = false;
+                session.prefs.paste_adjusts_spacing = false;
+                session.clipboard_exports = false;
                 session.view.mode = wordcraft_layout::ViewMode::Web;
                 (Open::Text(Box::new(session)), note)
             }
@@ -147,6 +178,7 @@ impl Open {
                     columns::widen_to_fit(&mut document.wb);
                     document.saved = Arc::clone(&document.wb);
                 }
+                session.journal.clear();
                 (Open::Book(Box::new(session)), note)
             }
             DocumentKind::Slides => {
@@ -158,11 +190,14 @@ impl Open {
         })
     }
 
-    fn to_bytes(&self, saved_as: Format, original: &[u8]) -> Result<(Vec<u8>, Option<usize>), Failure> {
+    fn to_bytes(&self, format: Format, original: &[u8]) -> Result<Edited, Failure> {
         let bytes = match self {
-            Open::Text(session) if saved_as == Format::Odt => {
+            Open::Text(session) if format == Format::Odt => {
                 let written = opendocument::save(&session.doc, original).ok_or(Failure::Refused)?;
-                return Ok((written.bytes, Some(written.missing)));
+                return Ok(Edited {
+                    lost: Some(written.losses()),
+                    bytes: tight(written.bytes),
+                });
             }
             Open::Text(session) => wordcraft_engine::io::save_bytes("document.docx", &session.doc).ok(),
             Open::Book(session) => session
@@ -171,11 +206,105 @@ impl Open {
                 .and_then(|document| gridcraft_engine::io::save_bytes(&document.wb, "document.xlsx").ok()),
             Open::Slides(slides) => deckcraft_engine::cmd::file::save_bytes(slides, "pptx").ok(),
         };
-        Ok((bytes.ok_or(Failure::Refused)?, None))
+        Ok(Edited {
+            bytes: tight(bytes.ok_or(Failure::Refused)?),
+            lost: None,
+        })
+    }
+
+    fn laid_out_for(&self) -> Option<f64> {
+        match self {
+            Open::Text(session) => Some(session.view.web_width.into()),
+            Open::Book(_) | Open::Slides(_) => None,
+        }
+    }
+
+    fn weight(&self) -> u64 {
+        match self {
+            Open::Text(session) => session.doc.body.iter().map(|block| weight_of(block)).sum(),
+            Open::Book(_) | Open::Slides(_) => 0,
+        }
+    }
+
+    fn version(&self) -> Result<Version, Failure> {
+        Ok(match self {
+            Open::Text(session) => Version::Text(session.rev(), Box::new(session.doc.clone())),
+            Open::Book(session) => Version::Book(workbook(session)?),
+            Open::Slides(_) => Version::Slides,
+        })
+    }
+
+    fn mark(&self) -> Result<Mark, Failure> {
+        Ok(match self {
+            Open::Text(session) => Mark::Text {
+                edits: session.rev(),
+                width: session.view.web_width,
+            },
+            Open::Book(session) => Mark::Book(workbook(session)?),
+            Open::Slides(_) => Mark::Slides,
+        })
+    }
+
+    fn content(&mut self, limits: Limits, pictures: Option<Arc<Pictures>>) -> Result<Content, Failure> {
+        Ok(match self {
+            Open::Text(session) => {
+                let layout = session.layout();
+                Content::Text(Box::new(TextView::new(session.doc.clone(), layout, pictures)))
+            }
+            Open::Book(session) => Content::Book(Box::new(BookView::new(
+                workbook(session)?,
+                limits.cell_characters,
+            ))),
+            Open::Slides(slides) => {
+                Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
+            }
+        })
+    }
+
+    fn history(&self) -> (bool, bool) {
+        match self {
+            Open::Text(session) => (session.can_undo(), session.can_redo()),
+            Open::Book(session) => session.doc().map_or((false, false), |document| {
+                (!document.undo.is_empty(), !document.redo.is_empty())
+            }),
+            Open::Slides(_) => (false, false),
+        }
+    }
+
+    fn run(&mut self, command: &str) -> Result<(), Refusal> {
+        match self {
+            Open::Text(session) => session
+                .run_ime(command, &json!({}))
+                .map_err(Refusal::from_engine)?,
+            Open::Book(session) => session
+                .execute(command, json!({}))
+                .map_err(Refusal::from_engine)?,
+            Open::Slides(_) => return Err(Refusal::default()),
+        };
+        Ok(())
+    }
+
+    fn set_cell(&mut self, page: usize, cell: &str, input: &str) -> Result<(), Refusal> {
+        let Open::Book(session) = self else {
+            return Err(Refusal::default());
+        };
+        let book = workbook(session).map_err(|_| Refusal::default())?;
+        let sheet = BookView::new(Arc::clone(&book), 0)
+            .sheet_index(page)
+            .ok_or_else(Refusal::default)?;
+        let at = CellRef::parse(cell);
+        if at.is_some_and(|at| is_offered(&book, sheet, at, input)) {
+            return Ok(());
+        }
+        let input = at.map_or_else(|| input.to_owned(), |at| typed_into(input, &book, sheet, at));
+        drop(book);
+        let input = json!({"sheet": sheet, "cell": cell, "input": input});
+        session.execute("cell.set", input).map_err(Refusal::from_engine)?;
+        Ok(())
     }
 }
 
-fn format_of(name: &str) -> Result<Format, Failure> {
+pub(crate) fn format_of(name: &str) -> Result<Format, Failure> {
     Format::of_file_name(name).ok_or_else(|| Failure::of_name(name))
 }
 
@@ -194,87 +323,132 @@ fn look_at(format: Format, bytes: &[u8]) -> Result<(), Failure> {
     }
 }
 
+fn is_offered(book: &Workbook, sheet: usize, at: CellRef, input: &str) -> bool {
+    book.sheet(sheet).is_some_and(|sheet| {
+        let formula = sheet.cell(at).and_then(|cell| cell.formula.as_ref());
+        let calculates_again = formula.is_some_and(|formula| formula.array.is_none());
+        !calculates_again && offered(book, sheet, at) == *input
+    })
+}
+
+fn workbook(session: &gridcraft_engine::Session) -> Result<Arc<Workbook>, Failure> {
+    let document = session.doc().map_err(|_| Failure::Damaged)?;
+    Ok(Arc::clone(&document.wb))
+}
+
+fn weight_of(block: &Block) -> u64 {
+    match block {
+        Block::Para(paragraph) => BYTES_PER_PARAGRAPH + BYTES_PER_LETTER * paragraph.len() as u64,
+        Block::Table(table) => {
+            let cells = table.rows.iter().flat_map(|row| &row.cells);
+            let blocks = cells.flat_map(|cell| cell.blocks.iter());
+            blocks.map(|block| weight_of(block)).sum()
+        }
+    }
+}
+
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
-    let session = Session::from_bytes(name, bytes.to_vec(), Limits::for_memory(0), &Locale::default())?;
-    Ok(session.save()?.written)
+    let session = Session::from_bytes(name, bytes, Limits::for_memory(0), &Locale::default())?;
+    Ok(session.written(bytes)?.bytes)
 }
 
 pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure> {
-    Session::from_bytes(name, bytes.to_vec(), limits, &Locale::default())?.view()
+    let usual = keep::transitional(bytes);
+    let bytes = usual.as_deref().unwrap_or(bytes);
+    Session::from_bytes(name, bytes, limits, &Locale::default())?.view()
 }
 
 pub(crate) struct Session {
     open: Open,
+    writer: Writer,
+    first_weight: u64,
+    saved: Version,
     format: Format,
     note: Option<Note>,
-    original: Arc<[u8]>,
     limits: Limits,
+    shown: Option<(Mark, Arc<Content>)>,
     pictures: Option<Arc<Pictures>>,
     revision: u64,
+    last_step: u64,
     stamp: Option<Stamp>,
-    printed: Option<Arc<PrintedPages>>,
+    printed: Option<(u64, Arc<PrintedPages>)>,
 }
 
-pub(crate) fn read(path: &Path, most: u64) -> Result<(Vec<u8>, Stamp), Failure> {
-    let about = std::fs::metadata(path).map_err(|_| match Presence::of(path) {
-        Presence::Here | Presence::Changed => Failure::Unreadable,
-        Presence::Gone => Failure::Missing,
-        Presence::CardOut => Failure::CardOut,
-    })?;
-    if !about.is_file() {
-        return Err(Failure::Unreadable);
+enum Mark {
+    Text { edits: u64, width: f32 },
+    Book(Arc<Workbook>),
+    Slides,
+}
+
+impl Mark {
+    fn same(&self, other: &Mark) -> bool {
+        match (self, other) {
+            (Mark::Text { edits, width }, Mark::Text { edits: e, width: w }) => edits == e && width == w,
+            (Mark::Book(book), Mark::Book(other)) => Arc::ptr_eq(book, other),
+            _ => matches!((self, other), (Mark::Slides, Mark::Slides)),
+        }
     }
-    if about.len() > most {
-        return Err(Failure::TooLarge);
+}
+
+enum Version {
+    Text(u64, Box<Document>),
+    Book(Arc<Workbook>),
+    Slides,
+}
+
+impl Version {
+    fn is_of(&mut self, open: &Open) -> bool {
+        match (self, open) {
+            (Version::Text(edits, saved), Open::Text(session)) => {
+                let same = *edits == session.rev() || same_document(saved, &session.doc);
+                if same {
+                    *edits = session.rev();
+                }
+                same
+            }
+            (Version::Book(saved), Open::Book(session)) => session
+                .doc()
+                .is_ok_and(|document| Arc::ptr_eq(saved, &document.wb)),
+            _ => true,
+        }
     }
-    let mut bytes = Vec::with_capacity(usize::try_from(about.len()).unwrap_or(0));
-    let file = File::open(path).map_err(|_| Failure::Unreadable)?;
-    file.take(most + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Failure::Unreadable)?;
-    if bytes.len() as u64 > most {
-        return Err(Failure::TooLarge);
-    }
-    Ok((bytes, Stamp::of(&about)))
+}
+
+fn same_document(one: &Document, other: &Document) -> bool {
+    let shared = one.body.iter().zip(&other.body).all(|(a, b)| Arc::ptr_eq(a, b));
+    one.body.len() == other.body.len() && shared && one == other
 }
 
 impl Session {
-    pub fn open(path: &Path, limits: Limits, locale: &Locale) -> Result<Session, Failure> {
-        let name = path
-            .file_name()
-            .map(std::ffi::OsStr::to_string_lossy)
-            .unwrap_or_default();
-        format_of(&name)?;
-        let (bytes, stamp) = read(path, limits.file_bytes)?;
-        Ok(Session {
-            stamp: Some(stamp),
-            ..Session::from_bytes(&name, bytes, limits, locale)?
-        })
-    }
-
-    pub fn from_bytes(
-        name: &str,
-        bytes: Vec<u8>,
-        limits: Limits,
-        locale: &Locale,
-    ) -> Result<Session, Failure> {
+    pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits, locale: &Locale) -> Result<Session, Failure> {
         let format = format_of(name)?;
-        let (open, note) = Open::from_bytes(name, format, &bytes, locale)?;
+        let (open, note) = Open::from_bytes(name, format, bytes, locale)?;
         let pictures = match open {
             Open::Text(_) => Some(Pictures::InText),
             Open::Slides(_) | Open::Book(_) => Some(Pictures::in_slides(&limits)),
         };
         Ok(Session {
+            first_weight: open.weight(),
+            saved: open.version()?,
             open,
+            writer: Writer::default(),
             format,
             note,
-            original: bytes.into(),
             limits,
+            shown: None,
             pictures: pictures.map(Arc::new),
             revision: 0,
+            last_step: 0,
             stamp: None,
             printed: None,
         })
+    }
+
+    pub fn with_stamp(self, stamp: Stamp) -> Session {
+        Session {
+            stamp: Some(stamp),
+            ..self
+        }
     }
 
     pub fn set_width(&mut self, points: f64) -> bool {
@@ -290,75 +464,52 @@ impl Session {
     }
 
     pub fn view(&mut self) -> Result<View, Failure> {
-        self.revision += 1;
-        let content = match &mut self.open {
-            Open::Text(session) => {
-                let layout = session.layout();
-                Content::Text(Box::new(TextView::new(
-                    session.doc.clone(),
-                    layout,
-                    self.pictures.clone(),
-                )))
-            }
-            Open::Book(session) => {
-                let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);
-                Content::Book(Box::new(BookView::new(book, self.limits.cell_characters)))
-            }
-            Open::Slides(slides) => {
-                let pictures = self.pictures.clone();
-                Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
+        let mark = self.open.mark()?;
+        let known = self.shown.take().filter(|(shown, _)| shown.same(&mark));
+        let content = match known {
+            Some((_, content)) => content,
+            None => {
+                self.revision += 1;
+                Arc::new(self.open.content(self.limits, self.pictures.clone())?)
             }
         };
-        let laid_out_for = match &self.open {
-            Open::Text(session) => Some(f64::from(session.view.web_width)),
-            Open::Book(_) | Open::Slides(_) => None,
+        self.shown = Some((mark, Arc::clone(&content)));
+        let (can_undo, can_redo) = self.open.history();
+        let passage = match (&self.open, content.as_ref()) {
+            (Open::Text(session), Content::Text(text)) => {
+                Some(Passage::new(session, text, self.writer.composed()))
+            }
+            _ => None,
         };
-        Ok(View::new(
-            self.revision,
-            self.stamp,
-            self.note,
-            laid_out_for,
+        Ok(View {
+            revision: self.revision,
+            last_step: self.last_step,
+            can_undo,
+            can_redo,
+            unsaved: !self.saved.is_of(&self.open),
+            counted: self.counted().is_some(),
+            stamp: self.stamp,
+            note: self.note,
+            laid_out_for: self.open.laid_out_for(),
             content,
-        ))
+            passage,
+        })
+    }
+
+    fn counted(&self) -> Option<Arc<PrintedPages>> {
+        let (edits, pages) = self.printed.as_ref()?;
+        matches!(&self.open, Open::Text(session) if session.rev() == *edits).then(|| Arc::clone(pages))
     }
 
     pub fn printed_pages(&mut self) -> Option<Arc<PrintedPages>> {
         let Open::Text(session) = &self.open else {
             return None;
         };
-        if self.printed.is_none() {
-            let pages = catch_unwind(AssertUnwindSafe(|| PrintedPages::of(&session.doc)));
-            self.printed = Some(Arc::new(pages.unwrap_or_default()));
-        }
-        self.printed.clone()
-    }
-
-    pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
-        let Change::Cell { page, cell, input } = change;
-        self.saved_as()?;
-        let Open::Book(session) = &mut self.open else {
-            return Err(Failure::Refused);
-        };
-        let book = Arc::clone(&session.doc().map_err(|_| Failure::Refused)?.wb);
-        let sheet = BookView::new(Arc::clone(&book), 0)
-            .sheet_index(*page)
-            .ok_or(Failure::Refused)?;
-        let at = CellRef::parse(cell);
-        let unchanged = at.zip(book.sheet(sheet)).is_some_and(|(at, sheet)| {
-            let formula = sheet.cell(at).and_then(|cell| cell.formula.as_ref());
-            let calculates_again = formula.is_some_and(|formula| formula.array.is_none());
-            !calculates_again && offered(&book, sheet, at) == *input
-        });
-        if unchanged {
-            return Ok(());
-        }
-        let input = at.map_or_else(|| input.clone(), |at| typed_into(input, &book, sheet, at));
-        drop(book);
-        let input = json!({"sheet": sheet, "cell": cell, "input": input});
-        session
-            .execute("cell.set", input)
-            .map(drop)
-            .map_err(|_| Failure::Refused)
+        self.counted().or_else(|| {
+            let pages = Arc::new(quietly(|| PrintedPages::of(&session.doc)).unwrap_or_default());
+            self.printed = Some((session.rev(), Arc::clone(&pages)));
+            Some(pages)
+        })
     }
 
     fn saved_as(&self) -> Result<Format, Failure> {
@@ -366,15 +517,49 @@ impl Session {
         self.format.saved_as().filter(|_| whole).ok_or(Failure::Refused)
     }
 
-    pub fn save(&self) -> Result<Saved, Failure> {
-        let format = self.saved_as()?;
-        let (written, missing) = self.open.to_bytes(format, &self.original)?;
-        Ok(Saved {
-            original: Arc::clone(&self.original),
-            written,
-            format,
-            missing,
-        })
+    fn written(&self, original: &[u8]) -> Result<Edited, Failure> {
+        self.open.to_bytes(self.saved_as()?, original)
+    }
+
+    fn is_saved_as_itself(&self) -> bool {
+        self.saved_as() == Ok(self.format)
+    }
+
+    pub fn step(&mut self, number: u64, change: &Change) -> Result<(), Refusal> {
+        self.last_step = number;
+        if change.alters() && !self.is_saved_as_itself() {
+            return Err(Refusal(OTHER_FORMAT.to_owned()));
+        }
+        match change {
+            Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
+            Change::Undo => self.run("edit.undo"),
+            Change::Redo => self.run("edit.redo"),
+            Change::Text(step) => match &mut self.open {
+                Open::Text(session) => self.writer.step(session, step),
+                Open::Book(_) | Open::Slides(_) => Err(Refusal::default()),
+            },
+        }
+    }
+
+    fn run(&mut self, command: &str) -> Result<(), Refusal> {
+        self.writer.rest();
+        self.open.run(command)
+    }
+
+    pub fn save(&mut self, saver: &mut Saver, accepted: &Accepted) -> Result<(), SaveProblem> {
+        let grown = self.open.weight().saturating_sub(self.first_weight);
+        if !self.is_saved_as_itself() {
+            return Err(SaveProblem::Refused);
+        }
+        if !saver.can_write(self.format, grown) {
+            return Err(SaveProblem::Memory);
+        }
+        let edited = quietly(|| Some((self.written(saver.original()).ok()?, self.open.version().ok()?)));
+        let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
+        saver.save(edited, grown, accepted)?;
+        self.saved = version;
+        self.stamp = Some(saver.stamp());
+        Ok(())
     }
 }
 

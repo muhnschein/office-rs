@@ -8,13 +8,44 @@ const BATCH: i64 = 64 * 1024;
 
 static USED: AtomicI64 = AtomicI64::new(0);
 static BUDGET: AtomicI64 = AtomicI64::new(i64::MAX / 2);
-static EXHAUSTED: Mutex<bool> = Mutex::new(false);
+static EXHAUSTED: Mutex<Exhausted> = Mutex::new(Exhausted {
+    documents: false,
+    drawing: false,
+});
 static ALARM: Condvar = Condvar::new();
 static NEVER: Condvar = Condvar::new();
 
 thread_local! {
     static UNCOUNTED: Cell<i64> = const { Cell::new(0) };
-    static LIMITED: Cell<bool> = const { Cell::new(false) };
+    static WORK: Cell<Work> = const { Cell::new(Work::App) };
+    static TAKEN_HERE: Cell<i64> = const { Cell::new(0) };
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Work {
+    App,
+    Document,
+    Drawing,
+}
+
+impl Work {
+    fn is_over(self, used: i64, budget: i64) -> bool {
+        match self {
+            Work::App => false,
+            Work::Document => used > budget,
+            Work::Drawing => used > drawing_share(budget),
+        }
+    }
+}
+
+fn drawing_share(budget: i64) -> i64 {
+    budget - budget / 8
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Exhausted {
+    pub documents: bool,
+    pub drawing: bool,
 }
 
 pub struct CountingHeap;
@@ -40,8 +71,12 @@ unsafe impl GlobalAlloc for CountingHeap {
     }
 }
 
-pub fn limit_this_thread() {
-    LIMITED.with(|limited| limited.set(true));
+pub fn limit_document_thread() {
+    WORK.with(|work| work.set(Work::Document));
+}
+
+pub fn limit_drawing_thread() {
+    WORK.with(|work| work.set(Work::Drawing));
 }
 
 pub fn set_budget(bytes: u64) {
@@ -53,19 +88,28 @@ pub fn used() -> i64 {
     USED.load(Ordering::Relaxed)
 }
 
-pub fn has_room(bytes: i64) -> bool {
-    used().saturating_add(bytes) <= BUDGET.load(Ordering::Relaxed)
+pub fn has_drawing_room(bytes: i64) -> bool {
+    used().saturating_add(bytes) <= drawing_share(BUDGET.load(Ordering::Relaxed))
 }
 
-pub fn is_exhausted() -> bool {
+pub fn used_bytes() -> u64 {
+    u64::try_from(used()).unwrap_or(0)
+}
+
+pub fn taken_here() -> i64 {
+    TAKEN_HERE.with(Cell::get)
+}
+
+pub fn exhausted() -> Exhausted {
     *EXHAUSTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn wait_until_exhausted() {
+pub fn wait_until_exhausted(beyond: Exhausted) -> Exhausted {
     let mut exhausted = EXHAUSTED.lock().unwrap_or_else(PoisonError::into_inner);
-    while !*exhausted {
+    while *exhausted == beyond {
         exhausted = ALARM.wait(exhausted).unwrap_or_else(PoisonError::into_inner);
     }
+    *exhausted
 }
 
 fn size(bytes: usize) -> i64 {
@@ -85,23 +129,26 @@ fn counted(change: i64, allocate: impl FnOnce() -> *mut u8) -> *mut u8 {
 }
 
 fn count(change: i64) -> bool {
+    TAKEN_HERE.with(|taken| taken.set(taken.get() + change));
     let uncounted = UNCOUNTED.with(Cell::get) + change;
     if uncounted.abs() < BATCH {
         UNCOUNTED.with(|cell| cell.set(uncounted));
         return true;
     }
     let budget = BUDGET.load(Ordering::Relaxed);
-    if uncounted > 0 && used() + uncounted > budget && LIMITED.with(Cell::get) {
-        stop_for_good();
+    let work = WORK.with(Cell::get);
+    if uncounted > 0 && work.is_over(used() + uncounted, budget) {
+        stop_for_good(work);
     }
     UNCOUNTED.with(|cell| cell.set(0));
     let used = USED.fetch_add(uncounted, Ordering::Relaxed) + uncounted;
     uncounted < 0 || used <= budget + budget / 2
 }
 
-fn stop_for_good() -> ! {
+fn stop_for_good(work: Work) -> ! {
     let mut exhausted = EXHAUSTED.lock().unwrap_or_else(PoisonError::into_inner);
-    *exhausted = true;
+    exhausted.documents |= work == Work::Document;
+    exhausted.drawing |= work == Work::Drawing;
     ALARM.notify_all();
     loop {
         exhausted = NEVER.wait(exhausted).unwrap_or_else(PoisonError::into_inner);

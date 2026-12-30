@@ -9,8 +9,6 @@ Item {
     property Document document: Document { }
     property string title
     readonly property int heldMark: 0
-    readonly property int startMark: 1
-    readonly property int endMark: 2
     property real leastPageWidth
     property int revision
     property real pageWidth
@@ -21,33 +19,48 @@ Item {
     property bool stretching
     property real stretchedZoom
     property bool waiting
+    property bool undrawn
     property real oldGapAt
     readonly property real shownGapAt: waiting ? oldGapAt * zoom : motion.at
-    property var from
-    property var to
+    readonly property alias writing: keys.focus
+    readonly property alias scrolling: scroller.running
+    property bool editing
+    property bool resting
+    property bool warned
+    property var heldSpot
+    property real pulledFrom
+    readonly property bool selecting: document.writing && document.selecting
+    readonly property bool caretTools: (motion.open || motion.next >= 0) && tools.editing && !selecting
+    readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
+    readonly property bool dragging: pulling || pinch.active
+    readonly property real band: Screen.height / Math.max(0.01, zoom)
+    readonly property int firstBand: Math.floor(flick.contentY / Screen.height) - 1
+    readonly property var marks: selecting && document.start && document.end
+                                 ? document.marks(firstBand * band, (firstBand + 3) * band) : []
+    readonly property var heldEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
+    property var fixedEnd
+    property bool unfolding
+    property bool seeking
+    property string seen
     property var topBefore
     readonly property real layoutWidth: document.layoutWidth
-    readonly property var held: from && to ? document.place(0, from.x, from.y, to.x, to.y) : null
-    readonly property var marks: held && held.areas ? held.areas : []
-    readonly property var firstMark: marks.length > 0 ? marks[0] : null
-    readonly property var lastMark: marks.length > 0 ? marks[marks.length - 1] : null
-    readonly property bool handled: startHandle.pressed || endHandle.pressed
-    readonly property bool handleDragged: startHandle.dragged || endHandle.dragged
-    readonly property bool dragging: handled || pinch.active
 
     signal zoomed(real to)
+
+    function isSame(one, other) {
+        return one.x === other.x && one.y === other.y
+    }
 
     function spot(px, py) {
         return { x: px / zoom, y: motion.toPaper(py) / zoom }
     }
 
     function position() {
-        var y = motion.toPaper(flick.contentY - header.height) / zoom
-        return { page: 0, x: 0, y: Math.max(0, y) }
+        return { page: 0, x: 0, y: motion.toPaper(flick.contentY) / zoom }
     }
 
     function show(y) {
-        scrollTo(y > 0 ? header.height + motion.toView(y * zoom) : 0)
+        scrollTo(motion.toView(y * zoom))
     }
 
     function moveTo(page, x, y) {
@@ -76,64 +89,188 @@ Item {
             keep()
     }
 
-    function lineOf(y) {
-        var best = Infinity
-        for (var i = 0; i < marks.length; ++i) {
-            var middle = marks[i].y + marks[i].height / 2
-            if (Math.abs(middle - y) < Math.abs(best - y))
-                best = middle
-        }
-        return best
+    function tap(px, py) {
+        if (waiting || motion.covers(py))
+            return
+        write(spot(px, py))
     }
 
-    function tap(py) {
-        if (!waiting && !motion.covers(py))
-            drop()
+    function write(at) {
+        warned = false
+        Qt.inputMethod.commit()
+        document.tap(at.x, at.y)
+        caretHandle.wanted = true
+        type()
     }
 
     function hold(px, py) {
         if (waiting || motion.covers(py))
-            return
+            return false
         var at = spot(px, py)
-        if (!document.place(0, at.x, at.y, at.x, at.y).text)
+        warned = false
+        rest()
+        tools.editing = editing
+        motion.close(py > motion.at)
+        pullFrom(py)
+        document.holdWord(at.x, at.y)
+        heldSpot = at
+        return true
+    }
+
+    function follow(px, py) {
+        var at = spot(px, py)
+        if (touch.holding)
+            document.stretch(at.x, at.y)
+        else
+            document.drag(at.x, at.y)
+    }
+
+    function pull(px, py) {
+        follow(px, py)
+        var y = py - flick.contentY
+        scroller.px = px
+        scroller.py = py
+        scroller.speed = towardsEdge(y, y - pulledFrom)
+    }
+
+    function towardsEdge(y, travelled) {
+        if (Math.abs(travelled) <= Theme.startDragDistance)
+            return 0
+        if (travelled < 0)
+            return y < Theme.itemSizeLarge ? -1 : 0
+        return y > flick.height - Theme.itemSizeLarge ? 1 : 0
+    }
+
+    function pullFrom(py) {
+        pulledFrom = py - flick.contentY
+        heldSpot = undefined
+    }
+
+    function grab(end) {
+        rest()
+        fixedEnd = end ? document.start : document.end
+        document.grab(end)
+    }
+
+    function letGo() {
+        scroller.speed = 0
+        fixedEnd = undefined
+        unfolding = true
+        document.letGo()
+    }
+
+    function type() {
+        motion.close()
+        keys.forceActiveFocus()
+        Qt.inputMethod.show()
+    }
+
+    function toggleTools() {
+        if (motion.open) {
+            type()
             return
-        from = at
-        to = at
-        openGap()
-    }
-
-    function gapPlace() {
-        return (lastMark.y + lastMark.height) * zoom + Theme.paddingSmall * Math.min(1, zoom / plainZoom)
-    }
-
-    function openGap() {
+        }
+        warned = false
+        rest()
+        tools.editing = true
         motion.openAt(gapPlace())
     }
 
-    function drop() {
-        motion.close()
-        from = undefined
-        to = undefined
+    function rest() {
+        if (!writing)
+            return
+        resting = true
+        Qt.inputMethod.commit()
+        keys.focus = false
+        resting = false
+        Qt.inputMethod.hide()
     }
 
-    function moveOnly(start) {
-        if (held && held.turned !== start) {
-            var reached = held.reached
-            to = from
-            from = reached
+    function reason(problem) {
+        if (problem === "other format") {
+            //% "Only docx and odt files can be edited"
+            return qsTrId("office-text-other-format")
         }
+        if (/protected|only comments|is limited|is locked/.test(problem)) {
+            //% "This document is protected"
+            return qsTrId("office-text-protected")
+        }
+        return ""
     }
 
-    function placeGap() {
-        if (lastMark && !handled && !stretching && !waiting)
-            openGap()
+    function refuse(problem) {
+        var why = reason(problem)
+        if (!why)
+            return
+        keys.focus = false
+        Qt.inputMethod.hide()
+        if (warned)
+            return
+        warned = true
+        Notices.show(why, Notice.Long)
+    }
+
+    function holdsWord() {
+        return selecting && !/^\s+$/.test(document.selectedText())
+    }
+
+    function lowest() {
+        var end = selecting ? document.end : document.caret
+        var bottom = end.y + end.height
+        if (!selecting)
+            return bottom
+        return document.marks(document.end.y, bottom).reduce(function(lowest, area) {
+            return Math.max(lowest, area.y + area.height)
+        }, bottom)
+    }
+
+    function gapPlace() {
+        return lowest() * zoom
+    }
+
+    function refold() {
+        if (dragging || stretching || waiting || document.moving)
+            return
+        var wanted = unfolding
+        var held = heldSpot
+        unfolding = false
+        if (wanted)
+            heldSpot = undefined
+        if (wanted && held && !holdsWord()) {
+            write(held)
+            return
+        }
+        if (!selecting && (writing || !caretTools)) {
+            motion.close()
+            return
+        }
+        var cut = gapPlace()
+        if (wanted)
+            motion.openAt(cut)
+        else
+            motion.moveTo(cut)
+    }
+
+    function reveal() {
+        if (!writing && !seeking || document.moving || dragging || stretching || motion.moving)
+            return
+        seeking = false
+        var box = selecting ? document.end : document.caret
+        var top = motion.toView(box.y * zoom) - Theme.paddingMedium
+        var bottom = motion.toView((box.y + box.height) * zoom) + Theme.itemSizeSmall
+        var y = Math.min(top, Math.max(flick.contentY, bottom - flick.height))
+        flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
     }
 
     function arrived() {
         return Math.abs(pageWidth / document.layoutWidth - 1) < 0.001
     }
 
-    function wrapped(width) {
+    function stamp(revision) {
+        return document.lastStep + " " + revision
+    }
+
+    function wrapped(width, before) {
         pageWidth = width
         topBefore = undefined
         var place = document.kept()
@@ -144,21 +281,19 @@ Item {
         }
         var gapBefore = shownGapAt
         var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
-        var start = document.marked(startMark)
-        var end = document.marked(endMark)
-        if (held && start.y !== undefined && end.y !== undefined) {
-            from = start
-            to = end
-            motion.cut = gapPlace() / zoom
-        }
         oldGapAt = gapBefore / zoom
-        waiting = true
+        waiting = !undrawn
+        if (selecting || caretTools)
+            motion.cut = gapPlace() / zoom
         if (!stretching) {
             if (place.y !== undefined)
                 show(place.y)
+            motion.show()
             oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
             return
         }
+        if (seen === stamp(before))
+            seen = stamp(revision)
         var spot = document.marked(heldMark)
         if (spot.y !== undefined)
             pinch.held = spot
@@ -166,187 +301,295 @@ Item {
         scrollTo(pinch.toContent(pinch.held).y - pinch.seenAt)
         oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
         if (!pinch.active && arrived())
-            rest()
+            settle()
     }
 
     function scrollTo(y) {
-        var end = header.height + Math.ceil(document.pageHeight(0) * zoom) + motion.reserved - flick.height
+        var end = Math.max(flick.height, Math.ceil(document.pageHeight(0) * zoom)) + motion.reserved - flick.height
         flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
     }
 
-    function rest() {
+    function settle() {
         stretching = false
         flick.contentX = 0
-        placeGap()
+        refold()
     }
 
     onLayoutWidthChanged: if (!stretching) keep()
-    onHandledChanged: if (!handled) released.start()
-    onHandleDraggedChanged: if (handleDragged) motion.close()
-    onWaitingChanged: placeGap()
-    onMarksChanged: {
-        if (marks.length === 0)
-            return
-        document.mark(startMark, 0, from.x, lineOf(from.y))
-        document.mark(endMark, 0, to.x, lineOf(to.y))
+    onWaitingChanged: refold()
+    onWritingChanged: editing = writing || resting
+    onPullingChanged: {
+        if (pulling)
+            motion.close()
+        else
+            letGo()
     }
     Component.onCompleted: {
         revision = document.revision
         pageWidth = document.pageWidth(0)
     }
 
-    Timer {
-        id: released
-
-        interval: 1
-        onTriggered: body.placeGap()
-    }
-
     Connections {
         target: body.document
         onRevisionChanged: {
-            if (body.document.revision === body.revision)
-                return
-            body.revision = body.document.revision
+            var before = body.revision
             var width = body.document.pageWidth(0)
-            if (width === body.pageWidth)
-                body.drop()
-            else
-                body.wrapped(width)
+            body.revision = body.document.revision
+            if (body.revision !== before && width !== body.pageWidth)
+                body.wrapped(width, before)
         }
-    }
-
-    Paper {
-        id: paper
-
-        objectName: "paper"
-        anchors.fill: parent
-        document: body.document
-        zoom: body.zoom
-        zooming: body.stretching
-        wide: true
-        viewX: flick.contentX
-        viewY: flick.contentY - header.height
-        gapAt: motion.at
-        gapSize: motion.size
-        shownGapAt: body.shownGapAt
-        onWhole: {
-            if (revision >= body.revision)
-                body.waiting = false
+        onStepped: {
+            var now = body.stamp(body.document.revision)
+            body.refold()
+            if (now !== body.seen) {
+                body.seen = now
+                body.reveal()
+            }
+            keys.refresh()
         }
+        onLostWord: Qt.inputMethod.reset()
+        onUndrawn: {
+            body.undrawn = true
+            body.waiting = false
+        }
+        onAnswered: body.refuse(problem)
     }
 
     SilicaFlickable {
-        id: flick
-
-        objectName: "flick"
+        objectName: "pulley"
         anchors.fill: parent
         interactive: !pinch.active
-        flickableDirection: Flickable.VerticalFlick
-        onContentYChanged: if (moving) body.scrolled()
-        contentWidth: body.stretching ? paper.fullWidth : width
-        contentHeight: header.height + paper.fullHeight + motion.reserved
+        contentWidth: width
+        contentHeight: height
 
+        SaveMenu { document: body.document }
         NotedHeader {
             id: header
 
             objectName: "header"
-            x: flick.contentX
-            width: flick.width
+            leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
             note: body.document.note
         }
-        Item {
-            id: space
+        EditStrip {
+            id: strip
 
-            y: header.height
-            width: flick.width
-            height: paper.fullHeight + motion.size
+            objectName: "strip"
+            x: Theme.itemSizeSmall
+            y: header.topMargin + (header.titleHeight - height) / 2
+            document: body.document
+            writing: body.writing
+            onUsed: body.seeking = true
+        }
+        Paper {
+            id: paper
 
-            Touch {
-                objectName: "touch"
-                anchors.fill: parent
-                onTapped: body.tap(py)
-                onHeld: body.hold(px, py)
+            objectName: "paper"
+            anchors.fill: flick
+            document: body.document
+            zoom: body.zoom
+            zooming: body.stretching
+            wide: true
+            leastHeight: flick.height
+            viewX: flick.contentX
+            viewY: flick.contentY
+            gapAt: motion.at
+            gapSize: motion.size
+            shownGapAt: body.shownGapAt
+            onWhole: {
+                if (revision >= body.revision)
+                    body.waiting = false
             }
-            Repeater {
-                model: body.marks
+        }
+        SilicaFlickable {
+            id: flick
 
-                Rectangle {
-                    visible: !body.waiting
-                    x: modelData.x * body.zoom
-                    y: motion.toView(modelData.y * body.zoom)
-                    width: modelData.width * body.zoom
-                    height: modelData.height * body.zoom
+            objectName: "flick"
+            anchors {
+                top: header.bottom
+                bottom: parent.bottom
+            }
+            width: parent.width
+            clip: true
+            interactive: !pinch.active
+            flickableDirection: Flickable.VerticalFlick
+            contentWidth: body.stretching ? paper.fullWidth : width
+            contentHeight: paper.fullHeight + motion.reserved
+            onHeightChanged: body.reveal()
+            onContentYChanged: if (moving) body.scrolled()
+
+            Item {
+                id: space
+
+                width: flick.width
+                height: paper.fullHeight + motion.size
+
+                Touch {
+                    id: touch
+
+                    objectName: "touch"
+                    anchors.fill: parent
+                    onTapped: body.tap(px, py)
+                    onHeld: holding = body.hold(px, py)
+                    onDragged: body.pull(px, py)
+                }
+                Areas {
+                    objectName: "marks"
+                    shown: !body.waiting
+                    list: body.marks
+                    zoom: body.zoom
+                    motion: motion
                     color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
                 }
-            }
-            Gap {
-                objectName: "gap"
-                x: flick.contentX
-                y: body.shownGapAt
-                width: parent.width
-                height: motion.size
-                visible: height > 0
-                copied: body.held && body.held.text ? body.held.text : ""
-                onFullHeightChanged: motion.fullSize = fullHeight
-                Component.onCompleted: motion.fullSize = fullHeight
-            }
-            Handle {
-                id: startHandle
+                Areas {
+                    objectName: "composed"
+                    shown: !body.waiting
+                    list: body.document.composed || []
+                    zoom: body.zoom
+                    motion: motion
+                    lineWidth: Math.max(2, Theme.paddingSmall / 3)
+                    color: Theme.highlightBackgroundColor
+                }
+                KeyTarget {
+                    id: keys
 
-                objectName: "startHandle"
-                space: space
-                above: true
-                visible: !!body.firstMark
-                opacity: body.waiting ? 0 : 1
-                x: visible ? body.firstMark.x * body.zoom - width / 2 : 0
-                y: visible ? motion.toView(body.firstMark.y * body.zoom) - height : 0
-                onGrabbed: body.moveOnly(true)
-                onMovedTo: body.to = body.spot(px, py)
-            }
-            Handle {
-                id: endHandle
+                    readonly property var area: body.document.writing ? body.document.caret : null
 
-                objectName: "endHandle"
-                space: space
-                visible: !!body.lastMark
-                opacity: body.waiting ? 0 : 1
-                x: visible ? (body.lastMark.x + body.lastMark.width) * body.zoom - width / 2 : 0
-                y: visible ? motion.toView(body.lastMark.y * body.zoom) + body.lastMark.height * body.zoom : 0
-                onGrabbed: body.moveOnly(false)
-                onMovedTo: body.to = body.spot(px, py)
+                    objectName: "keys"
+                    x: area ? area.x * body.zoom : 0
+                    y: area ? motion.toView(area.y * body.zoom) : 0
+                    width: Math.max(2, Theme.paddingSmall / 3)
+                    height: area ? area.height * body.zoom : 0
+                    document: body.document.number
+                    active: body.document.writing
+                    onTyped: caretHandle.wanted = false
+                    onActiveFocusChanged: {
+                        if (activeFocus && body.visible)
+                            Qt.inputMethod.show()
+                    }
+
+                    Rectangle {
+                        objectName: "caret"
+                        anchors.fill: parent
+                        visible: (body.writing || body.caretTools) && !body.selecting && !body.waiting
+                        color: Theme.highlightBackgroundColor
+                    }
+                }
+                Gap {
+                    id: gap
+
+                    objectName: "gap"
+                    x: flick.contentX
+                    y: body.shownGapAt
+                    width: parent.width
+                    height: motion.size
+                    visible: height > 0
+                    onFullHeightChanged: motion.fullSize = fullHeight
+                    Component.onCompleted: motion.fullSize = fullHeight
+
+                    TextTools {
+                        id: tools
+
+                        objectName: "tools"
+                        width: parent.width
+                        document: body.document
+                        onWrite: body.type()
+                    }
+                }
+                Handle {
+                    id: caretHandle
+
+                    property bool wanted
+
+                    objectName: "caretHandle"
+                    height: motion.open ? gap.paperAbove : Theme.itemSizeSmall
+                    visible: held || body.caretTools || wanted && body.writing && !body.selecting
+                    opacity: body.waiting ? 0 : 1
+                    enabled: !body.waiting
+                    space: space
+                    motion: motion
+                    zoom: body.zoom
+                    area: keys.area
+                    onTaken: {
+                        Qt.inputMethod.commit()
+                        body.pullFrom(py)
+                        body.document.grab(true)
+                    }
+                    onHeldChanged: {
+                        if (!held && !body.writing)
+                            body.type()
+                    }
+                    onTapped: body.toggleTools()
+                    onMissed: body.tap(px, py)
+                    onMovedTo: body.pull(px, py)
+                }
+                Handle {
+                    id: startHandle
+
+                    objectName: "startHandle"
+                    above: true
+                    visible: held || body.selecting
+                    opacity: body.waiting ? 0 : 1
+                    enabled: !body.waiting
+                    space: space
+                    motion: motion
+                    zoom: body.zoom
+                    area: !body.selecting ? null : held ? body.heldEnd : endHandle.held ? body.fixedEnd : body.document.start
+                    onTaken: {
+                        body.pullFrom(py)
+                        body.grab(false)
+                    }
+                    onMovedTo: body.pull(px, py)
+                }
+                Handle {
+                    id: endHandle
+
+                    objectName: "endHandle"
+                    height: motion.open ? gap.paperAbove : Theme.itemSizeSmall
+                    visible: held || body.selecting
+                    opacity: body.waiting ? 0 : 1
+                    enabled: !body.waiting
+                    space: space
+                    motion: motion
+                    zoom: body.zoom
+                    area: !body.selecting ? null : held ? body.heldEnd : startHandle.held ? body.fixedEnd : body.document.end
+                    onTaken: {
+                        body.pullFrom(py)
+                        body.grab(true)
+                    }
+                    onMovedTo: body.pull(px, py)
+                }
             }
+
+            VerticalScrollDecorator { }
         }
+        PinchZoom {
+            id: pinch
 
-        VerticalScrollDecorator { }
-    }
-
-    PinchZoom {
-        id: pinch
-
-        objectName: "pinch"
-        anchors.fill: flick
-        flick: flick
-        floats: true
-        zoom: body.zoom
-        least: body.plainZoom * 0.6
-        most: Math.min(body.plainZoom * 3, body.width / body.leastPageWidth)
-        toPaper: function(x, y) { return { x: x / body.zoom, y: motion.toPaper(y - header.height) / body.zoom } }
-        toContent: function(spot) { return { x: spot.x * body.zoom, y: header.height + motion.toView(spot.y * body.zoom) } }
-        onHeldChanged: if (held) body.document.mark(body.heldMark, 0, held.x, held.y)
-        onActiveChanged: {
-            if (!active)
-                return
-            motion.arrive()
-            body.stretchedZoom = body.zoom
-            body.stretching = true
-        }
-        onStretched: body.stretchedZoom = to
-        onFinished: {
-            body.zoomed(body.stretchedZoom)
-            if (body.arrived())
-                body.rest()
+            objectName: "pinch"
+            anchors.fill: flick
+            flick: flick
+            floats: true
+            zoom: body.zoom
+            least: body.plainZoom * 0.6
+            most: Math.min(body.plainZoom * 3, body.width / body.leastPageWidth)
+            toPaper: body.spot
+            toContent: function(spot) { return { x: spot.x * body.zoom, y: motion.toView(spot.y * body.zoom) } }
+            onHeldChanged: if (held) body.document.mark(body.heldMark, 0, held.x, held.y)
+            onActiveChanged: {
+                if (!active)
+                    return
+                motion.arrive()
+                body.heldSpot = undefined
+                body.stretchedZoom = body.zoom
+                body.stretching = true
+            }
+            onStretched: body.stretchedZoom = to
+            onFinished: {
+                body.zoomed(body.stretchedZoom)
+                if (body.arrived())
+                    body.settle()
+            }
         }
     }
 
@@ -356,7 +599,31 @@ Item {
         objectName: "motion"
         flick: flick
         zoom: body.zoom
-        offset: header.height
+        inset: Theme.itemSizeMedium
+        room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
+        onMovingChanged: body.reveal()
+    }
+    Timer {
+        id: scroller
+
+        property int speed
+        property real px
+        property real py
+
+        interval: 16
+        repeat: true
+        running: speed !== 0 && body.pulling
+        onTriggered: {
+            var y = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + speed * Theme.paddingMedium))
+            var moved = y - flick.contentY
+            if (moved === 0) {
+                speed = 0
+                return
+            }
+            flick.contentY = y
+            py += moved
+            body.follow(px, py)
+        }
     }
 }

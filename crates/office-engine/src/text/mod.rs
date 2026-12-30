@@ -1,28 +1,40 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod passage;
+mod shift;
+mod step;
+mod writer;
+
+pub use passage::Passage;
+pub use step::{Align, Format, Look, Row, Spot, TextStep, Writing};
+pub use writer::Writer;
+
 use crate::pictures::Pictures;
 use crate::raster::Raster;
 use crate::view::Place;
 use office_core::recent;
 use office_core::tiles::Area;
 use std::sync::Arc;
+use wordcraft_engine::doc::para::OBJ;
 use wordcraft_engine::doc::props::TextDirection;
-use wordcraft_engine::doc::{Block, Document, Paragraph, PartKind, Path, Pos, StoryRef};
+use wordcraft_engine::doc::styles::{Style, StyleKind};
+use wordcraft_engine::doc::{Block, Document, InlineObject, Paragraph, PartKind, Path, Pos, StoryRef};
 use wordcraft_geom::Rect;
 use wordcraft_layout::{DocLayout, Page, ParaLayout, Placed};
 use wordcraft_render::{render_area_to, RenderOptions};
 
 const REACH: f32 = 60.0;
+const STYLES: usize = 60;
 const BODY_LEVEL: u8 = 9;
 const HEADING_CHARACTERS: usize = 80;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Spot {
+pub struct Mark {
     at: Pos,
     below: f64,
 }
 
 pub struct TextView {
-    document: Document,
+    document: Arc<Document>,
     layout: Arc<DocLayout>,
     _pictures: Option<Arc<Pictures>>,
 }
@@ -30,7 +42,7 @@ pub struct TextView {
 impl TextView {
     pub fn new(document: Document, layout: Arc<DocLayout>, pictures: Option<Arc<Pictures>>) -> TextView {
         TextView {
-            document,
+            document: Arc::new(document),
             layout,
             _pictures: pictures,
         }
@@ -72,28 +84,16 @@ impl TextView {
     }
 
     pub fn words(&self, page: usize, from: (f64, f64), to: (f64, f64)) -> Option<Place> {
-        let story = self
-            .layout
-            .story_at(page, from.0 as f32, from.1 as f32)
-            .unwrap_or_default();
+        let story = self.story_at(page, from);
         let (a, b) = (self.word(page, story, from)?, self.word(page, story, to)?);
         let turned = a.0 > b.0;
-        let reached = self.layout.caret(&b.0).map_or(to, |caret| {
-            (caret.x.into(), (caret.top + caret.height / 2.0).into())
-        });
         let start = if a.0 <= b.0 { a.0 } else { b.0 };
         let end = if a.1 >= b.1 { a.1 } else { b.1 };
-        let rects = self.layout.selection_rects(&self.document, &start, &end, page);
-        let areas: Vec<Area> = rects
-            .iter()
-            .filter(|(on, _)| *on == page)
-            .map(|(_, r)| Area::new(r.x.into(), r.y.into(), r.w.into(), r.h.into()))
-            .collect();
+        let areas = self.areas(page, &start, &end);
         (!areas.is_empty()).then(|| Place {
             text: self.text_between(&start, &end),
             areas,
             turned,
-            reached,
             ..Place::default()
         })
     }
@@ -169,26 +169,54 @@ impl TextView {
         (level < BODY_LEVEL && !text.is_empty()).then_some(text)
     }
 
-    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
-        let story = self.layout.story_at(page, x as f32, y as f32).unwrap_or_default();
-        let at = self.layout.hit(page, x as f32, y as f32, story)?;
+    pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
+        let at = self.hit(page, (x, y))?;
         let below = y - f64::from(self.layout.caret_on(&at, page)?.top);
-        Some(Spot { at, below })
+        Some(Mark { at, below })
     }
 
-    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
-        let caret = self.layout.caret(&spot.at)?;
-        Some((caret.x.into(), f64::from(caret.top) + spot.below))
+    pub fn point(&self, mark: &Mark) -> Option<(f64, f64)> {
+        let caret = self.layout.caret(&mark.at)?;
+        Some((caret.x.into(), f64::from(caret.top) + mark.below))
     }
 
     fn word(&self, page: usize, story: StoryRef, at: (f64, f64)) -> Option<(Pos, Pos)> {
-        let hit = self.layout.hit(page, at.0 as f32, at.1 as f32, story)?;
-        let paragraph = self.document.para_at(&hit)?;
-        let (start, end) = paragraph.word_at(hit.off);
-        let word = paragraph.text.get(start..end)?.trim_end();
-        let end = if word.is_empty() { end } else { start + word.len() };
-        let edge = |off: usize| Pos::new(hit.story, hit.path.clone(), off);
-        Some((edge(start), edge(end)))
+        word_around(&self.document, &self.hit_in(page, story, at)?)
+    }
+
+    fn story_at(&self, page: usize, at: (f64, f64)) -> StoryRef {
+        self.layout
+            .story_at(page, at.0 as f32, at.1 as f32)
+            .unwrap_or_default()
+    }
+
+    fn hit(&self, page: usize, at: (f64, f64)) -> Option<Pos> {
+        self.hit_in(page, self.story_at(page, at), at)
+    }
+
+    fn hit_in(&self, page: usize, story: StoryRef, at: (f64, f64)) -> Option<Pos> {
+        self.layout.hit(page, at.0 as f32, at.1 as f32, story)
+    }
+
+    fn areas(&self, page: usize, start: &Pos, end: &Pos) -> Vec<Area> {
+        let rects = self.layout.selection_rects(&self.document, start, end, page);
+        let here = rects.iter().filter(|(on, _)| *on == page);
+        here.map(|(_, r)| Area::new(r.x.into(), r.y.into(), r.w.into(), r.h.into()))
+            .collect()
+    }
+
+    fn bar(&self, at: &Pos) -> Area {
+        self.layout.caret(at).map_or_else(Area::default, |bar| {
+            Area::new(bar.x.into(), bar.top.into(), bar.width.into(), bar.height.into())
+        })
+    }
+
+    pub fn styles(&self) -> Vec<(String, String)> {
+        let mut styles = self.document.styles.gallery();
+        styles.retain(|style| style.kind == StyleKind::Paragraph);
+        styles.sort_by_key(|style| style.id != "Normal");
+        let named = |style: &Style| (style.id.clone(), style.name.clone());
+        styles.into_iter().take(STYLES).map(named).collect()
     }
 
     fn text_between(&self, start: &Pos, end: &Pos) -> String {
@@ -209,8 +237,23 @@ impl TextView {
             }
             text.push_str(paragraph.text.get(from..to).unwrap_or_default());
         }
+        text.retain(|c| c != OBJ);
         text
     }
+}
+
+fn word_around(document: &Document, at: &Pos) -> Option<(Pos, Pos)> {
+    let paragraph = document.para_at(at)?;
+    let is_unseen = |object: &InlineObject| object.is_marker() || object.is_floating();
+    let mut from = at.off;
+    while paragraph.object_at(from).is_some_and(is_unseen) {
+        from += OBJ.len_utf8();
+    }
+    let (start, end) = paragraph.word_at(from);
+    let word = paragraph.text.get(start..end)?.trim_end();
+    let end = if word.is_empty() { end } else { start + word.len() };
+    let edge = |off: usize| Pos::new(at.story, at.path.clone(), off);
+    Some((edge(start), edge(end)))
 }
 
 fn most(sizes: impl Iterator<Item = f32>) -> f32 {
@@ -282,7 +325,7 @@ mod tests {
     use wordcraft_layout::display::{page_display, DisplayOptions, Draw};
 
     fn letter() -> Session {
-        let bytes = include_bytes!("../../../tests/documents/letter.docx");
+        let bytes = include_bytes!("../../../../tests/documents/letter.docx");
         shown(wordcraft_engine::io::open_bytes("letter.docx", bytes).unwrap())
     }
 
@@ -390,12 +433,13 @@ mod tests {
             if text.is_empty() {
                 continue;
             }
-            let caret = layout.caret(&at).unwrap();
+            let first = text.find(char::is_alphanumeric).unwrap();
+            let caret = layout.caret(&Pos { off: first, ..at }).unwrap();
             let start = (
                 f64::from(caret.x) + 1.0,
                 f64::from(caret.top + caret.height / 2.0),
             );
-            texts.push((*story, text.to_owned(), start));
+            texts.push((*story, text.replace(OBJ, ""), start));
         }
         let (_, first, top) = texts.first().unwrap();
         let (_, note, bottom) = texts.last().unwrap();
@@ -414,10 +458,6 @@ mod tests {
         assert!(!reached.is_empty() && end.starts_with(reached), "{reached}");
         let up = view.words(0, *bottom, *top).unwrap();
         assert!(!up.text.is_empty() && note.starts_with(&up.text), "{}", up.text);
-        for (held, passage) in [(*top, down), (*bottom, up)] {
-            let other = view.words(0, passage.reached, held).unwrap();
-            assert_eq!((other.text, other.areas), (passage.text, passage.areas));
-        }
     }
 
     #[test]
@@ -433,23 +473,23 @@ mod tests {
             let Some(word) = wide.words(0, (120.0, y), (120.0, y)) else {
                 continue;
             };
-            if word.text.contains(wordcraft_engine::doc::para::OBJ) {
+            if word.text.is_empty() || word.text.contains(OBJ) {
                 continue;
             }
             let line = word.areas[0];
             let (x, y) = (line.x + line.width / 2.0, line.y + line.height / 2.0);
-            let spot = wide.spot(0, x, y).unwrap();
-            let same = wide.point(&spot).unwrap();
+            let mark = wide.mark(0, x, y).unwrap();
+            let same = wide.point(&mark).unwrap();
             assert!(
                 (same.1 - y).abs() < 0.01 && (same.0 - x).abs() < line.width,
                 "{same:?} {x} {y}"
             );
-            let there = narrow.point(&spot).unwrap();
+            let there = narrow.point(&mark).unwrap();
             assert_eq!(narrow.words(0, there, there).unwrap().text, word.text);
             moved += usize::from((there.1 - y).abs() > 50.0);
         }
         assert!(moved > 5, "{moved}");
-        assert_eq!(wide.spot(1, 40.0, 40.0), None);
+        assert_eq!(wide.mark(1, 40.0, 40.0), None);
     }
 
     #[test]
@@ -469,7 +509,7 @@ mod tests {
             }
             let caret = layout.caret(&Pos::new(*story, path.clone(), 6)).unwrap();
             let (x, y) = (f64::from(caret.x), f64::from(caret.top + caret.height / 2.0));
-            let spot = wide.spot(0, x, y).unwrap();
+            let spot = wide.mark(0, x, y).unwrap();
             assert_eq!(spot.at.story, *story);
             let there = narrow.point(&spot).unwrap();
             let words = wide.words(0, (x, y), (x, y)).unwrap().text;

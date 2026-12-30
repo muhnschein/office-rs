@@ -12,6 +12,8 @@ fn look_at(view: &View, page: usize) {
     view.columns(page, width / 2.0, width / 2.0 + 1000.0);
     view.rows(page, height / 2.0, height / 2.0 + 1000.0);
     view.place(page, (width / 2.0, height / 2.0), (9.0, 9.0));
+    view.spot(page, width / 2.0, height / 2.0);
+    view.styles();
     view.paint(page, 1.0, Tile { column: 0, row: 0 });
     view.paint(page, 2.0, Tile { column: 1, row: 1 });
 }

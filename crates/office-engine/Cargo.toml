@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+keep = { path = "../keep" }
 office-core = { path = "../office-core" }
 craft-math = { path = "../../engines/src/craft-libs/crates/math" }
 stop = { path = "../stop" }
@@ -34,6 +35,7 @@ serde_json = "1"
 unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
 unicode-segmentation = "1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 deckcraft-fonts = { path = "../../engines/src/deckcraft/crates/fonts" }

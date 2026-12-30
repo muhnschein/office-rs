@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens files below, shows them, copies words and cells. No editing in UI yet; engine side already takes cell changes and saves.
+Today: opens files below, shows them, copies words and cells; edits and saves .docx and .odt. No cell or slide editing in UI yet; engine side already takes cell changes and saves.
 
 ## File formats
 
@@ -23,9 +23,9 @@ Today: opens files below, shows them, copies words and cells. No editing in UI y
 | .ppt | .pptx | |
 | .odp | not opened | deckcraft can't read it; page says so |
 
-- `Format::saved_as` decides: file never saved in another format unasked, `Saved.format` names it.
+- `Format::saved_as` decides: file never saved in another format unasked. So only files saved as themselves can be changed; in others a change is refused (`other format`), text page says so with first letter. Selecting and copying work in all.
 - No own OpenDocument converter: engines are getting theirs. Check their newest code before adding here.
-- .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again: body words lost → wordcraft's plain save; lost there too → save refused. Lost pictures, notes, text boxes, headers, or things the engine never read are counted in `Saved.missing`: saving UI must tell the user.
+- .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again: body words lost → wordcraft's plain save; lost there too → save refused. Lost pictures, notes, text boxes, headers, or things the engine never read are counted, page asks before it writes (loss kind `parts`). `keep` knows only docx, xlsx, pptx, so .odt goes around it. Room to open the file once more is checked before saving.
 - Failure reason comes from engine's error text, file name taken out first.
 - Content beats extension in engines: .ods named .xlsx opens as values only, so it is never saved.
 - .ods, .csv hold no column widths we can read: columns widened to content of first 1000 rows, up to 240 units.
@@ -62,7 +62,32 @@ Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Ara
 - Share sheet of other apps: `X-Share-Methods=files`, offered for the same kinds (same test); `ShareProvider` in the window takes the file, then same way as `Open`. It must be on the bus before the name is, else a share that starts Kirjo finds nobody: so `AppService` is created last.
 - Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept; one that failed, or whose size or time changed since it was read, is opened again. Several files at once: first one.
 - Page stack busy → file waits until it is not; a later file replaces a waiting one.
+- Open document has unsaved changes → same question as on leaving it; file waits for the answer. Save, Discard → file opens. Back to the document → file is forgotten, else it would open whenever the document is left. Save under way → file waits until it ended, else "Discard" would come after the write. Changes lost for want of memory meanwhile → file is forgotten, page says what happened.
 - Sandbox shows only Documents, Downloads (also Android's), memory cards. Lautta and others can hand over a file from elsewhere: page says why it can't be opened (`office-core/src/reach.rs`, same list as `Permissions`).
+
+## Editing
+
+Shared by text, sheets, slides:
+
+- Interface numbers every change: `Job::Step(number, Change)`. Engine answers each number once (`News::Answered`), also refused ones; waiting steps are taken together, one `View` for all. `View.last_step` = newest step in it. No confirmation → interface knows its view is old.
+- `View.revision` rises only when drawn content changed; caret and selection moves don't repaint tiles. QML: `changed` = revision, status, pages; `stepped` = every view.
+- Undo, Redo = steps like others. Letters typed in one go = one undo step, each Backspace its own; tap ends it.
+- `dragging` body → no swipe back.
+
+Text:
+
+- `KeyTarget` (QML item, `office-qt/src/keyboard.rs`) = input method's partner. Keyboard asks for text around caret synchronously, engine is on another thread: so `office_core::typing::Typing` keeps copy of caret's paragraph, applies keys to it at once, sends them on. UTF-16 units toward keyboard, code points toward engine.
+- After tap or command, copy is old: keys wait there until engine answered. Composed word that lost its place → `lostWord`, keyboard starts anew.
+- Word being composed is in the engine's text already, underlined in page.
+- Selection's tools open in gap below last selected line; keyboard and gap never together. Gap = right at line's lower end, else tips of next line show. Handles: move only once finger moved `startDragDistance`, so touch or pinch starting there leaves tools open; finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down. Passage stays in the text it began in (`View.reach`): past a note's edge it reaches as far as that text goes.
+- Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy and Share only. Hold while writing keeps all tools. Hold on empty line = tap. Tap on caret's handle = all tools at caret (Paste, format of next letters, empty table row), caret stays in sight without keyboard; second tap = keyboard again. Handle's touch area is larger than its knob: tap beside knob goes to text below.
+- Tools without words carry name for screen readers. Rarer ones on page "More"; any choice there goes straight back to text, gap still open.
+- Own signs: `qml/icons`, 32 units wide, outline 1 unit, so as thick as Sailfish's at medium size (needs Qt's SVG plugin, in RPM's `Requires`). Theme's sign where one fits; its clipboard already means Copy, so Paste has its own.
+- Font list: document's font first, then Word's usual ones and all of phone. Not installed → says so; engine draws with nearest one.
+- Protected document: engine refuses change (`answered`) → keyboard closes, one notice per tap or hold.
+- Style = whole paragraph, also with part of it held. Engine alone would give held words linked character style.
+- App comes back from Home → `KeyTarget` gets active focus again → keyboard shown, as Jolla's Notes.
+- Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
 ## Cover
 
@@ -70,7 +95,7 @@ Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Ara
 - Page is drawn only while cover is in sight (`status`), and given up after: no work and no tiles in the foreground.
 - Loader deletes the cover's page later than Silica deletes a closed document: `clear()` takes the document away first, else its bindings read a dead object.
 - Room for three lines of text is always kept, so the picture never changes size when the page number arrives.
-- Our text view is one long page, so page number needs a second layout, as printed (`office-engine/src/printed.rs`). Done once per document, on engine thread, first time cover shows. Until it is there: no number. Sheets have none. Takes about as long and as much memory as opening: left out when heap has no room for as much again as is in use, and a crash in it costs only the number.
+- Our text view is one long page, so page number needs a second layout, as printed (`office-engine/src/printed.rs`). Done on engine thread when cover shows, kept until text changes (`View.counted`), then counted again if cover still shows. Until it is there: no number. Sheets have none. Takes about as long and as much memory as opening: left out when heap has no room for as much again as is in use, and a crash in it costs only the number.
 - A repeated header row of a table has the same place on every page: a page starts at its first line that no page before it had.
 - Blank page before a chapter that must start on an odd page counts, but no place in the text is on it.
 - `printedPages` has its own signal: on `changed` the text view would take it for a new layout and move.
@@ -81,11 +106,11 @@ Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Ara
 - Place in text = paragraph and letter in the middle of the top line (a big first letter at the margin spans many lines), so it holds at another width. Sheets, slides: page number plus distance in page units. Sheet is looked up by name first: tabs may have been added or hidden. File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns. Place is noted when the turn starts: page then changes height and width one after the other, and Flickable may cut the scroll place in between. At the very top nothing but "top" is kept, so the title stays in sight.
 - `RecentFiles` (`office-core`) keeps newest 50 in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
 - Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once; when that fails, entries stay in sight and page says so.
-- Page picture per file: `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
+- Page picture and heading per file, none while it has unsaved changes (discarded words must not stay in the list): `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
 - `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; model rows = the others, shown as grid. Also holds the selection.
 - Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, grid row N as place N + 1. Bar shows only what works for all selected files: no "Share" with a missing one.
 - Touches of the grid go to one area behind all tiles, fixed to the view. A tile can't take them: `GridView` culls it once scrolled out, and Qt 5.6 delivers no touch to a culled item, so a drag that scrolls would never end.
-- `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Saving from the app must renew the stamp.
+- `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Save renews the stamp, in the view and in the entry.
 - Phone turned: large file and grid are two halves below the title, only the grid scrolls; pull-down menu belongs to a Flickable around both. Grid must stay `StopAtBounds` for that, which Silica sets by itself on a view without a pull-down menu. Layout is swapped in the very moment the page has both its new sides (`settled`; sides change one after the other, and beside a camera cutout landscape is narrower than the screen is high): earlier, the grid places its rows by the old width until the next frame; later, the old layout shows while the page fades back in. Turned back: grid first goes to its row, then gets its menu, since Silica's menu sends a list that leaves its top during the turn back there.
 - `qml/icons/*.svg`: need Qt's SVG plugin, so RPM requires `qt5-qtsvg-plugin-imageformat-svg`.
 - Files are looked for when start page comes into sight, on a thread of its own: slow card or server can't hold up the interface. Missing under `/run/media/USER/CARD` with no such folder = card is out.
@@ -108,7 +133,8 @@ Line and page breaks need fonts as wide as Microsoft's; those can't be shipped. 
 
 | What | Limit | Then |
 |---|---|---|
-| Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine or drawing thread stops for good, document says so; app stays, but opens nothing more until restarted |
+| Heap | half of phone's memory, 256 MiB to 1.5 GiB | engine thread stops for good, page says document needs too much memory, or that changes since last save are lost; app stays, but opens nothing more until restarted |
+| Heap, drawing | 7/8 of that | drawing thread stops for good; document with unsaved changes stays open, can be saved, notice says so; others close as above |
 | Heap, any other thread | 1.5 × that | app ends; phone doesn't |
 | File | quarter of heap limit; regular files only | refused before reading |
 | Pictures of slides kept unpacked | quarter of heap limit, together | least recently drawn go; all go when document closes |
@@ -148,6 +174,17 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
 - Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
 - Only docx, xlsx, pptx (and their macro and template forms). Other kinds go around `keep`.
+- `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. No autosave.
+- Writing (`disk.rs`): whole new file `.kirjo-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
+- File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
+- Save would lose something file on disk still has → `lossy` with list of losses, nothing written, page lists them and asks. Yes covers that list only: more or other losses → asked again. After a save, what it lost counts as known, so next save asks only about more. Compared by kind and count, not which one; `formatting` and `unknown` count once. File changed outside → nothing counts as known. What can't be named (`EngineOnly`, kind `Unknown`) = own line in list; no room to compare → only that line, signatures and macros, since person's own deletions would count as losses. File closed to writing → `read-only`, no question. `saveOver()` accepts whatever was asked since last `save()`, so `lossy` and `changed` can follow each other.
+- Problems by name: `changed`, `lossy`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
+- Save while keys wait behind an unanswered tap (`Typing`) → goes to engine after them.
+- Memory (`office_core::Room`) checked before each step, so engine thread never stops with edits in it. Saving plans with 3/4 of heap limit; rest for drawing and error. Estimates: unpacked XML and media of file, what first opening kept (counted on the engine thread alone: another document may be freed meanwhile), text written since; factors measured per kind (letters of long, short, empty, many-styled paragraphs, tables; sheets of numbers, words, formulas; slides of shapes, lines; photos in all three), rounded up.
+- Engine's own write doesn't fit (needs 3 × media, about 5 × XML + 2 × model for text) → `memory`, document stays open. That fits but opening again doesn't → `EngineOnly`, so `lossy`. Photos in one letter: woven up to 1/16 to 1/13 of heap limit, writable up to 1/8 to 1/7 (engine holds each photo in next power of two).
+- `unsaved`: compared with last saved state, so undo back to it clears it.
+- Leaving page with unsaved changes → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs.
+- App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.
 - `lost` counts what is gone, minus what person's edit removed. Chart sheet dropped by gridcraft (sheet renamed, cells moved) counts as lost chart.
 
 Known gaps, sheets:
@@ -176,5 +213,8 @@ Known gaps, text and slides:
 |---|---|
 | `Documents`, `Downloads` | user's files |
 | `RemovableMedia` | files on SD card, USB drive |
+
+Writable by sailjail-permissions 1.1.22 (folders whitelisted, nothing read-only); not tried on phone.
+Cards: FAT and exFAT rename over old file, keep no mode bits, dates to 2 s (FAT; hence content check). Card mounted read-only → `read-only`; pulled out → `unwritable`.
 
 Not requested: `Internet` (engines' download code isn't even built in), `UserDirs`, `MediaIndexing`.

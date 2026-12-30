@@ -7,7 +7,7 @@ QtObject {
     id: root
 
     property bool reachedEnd
-    property int left: 6
+    property int left: 7
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
 
     property Document letter: Document {
@@ -23,8 +23,6 @@ QtObject {
                 root.same(pageWidth(0), 400, "width of a letter")
                 root.same(place(0, 40, 40, 40, 40).text, "The", "first word")
                 root.same(place(0, 40, 40, 40, 40).areas.length, 1, "areas of one word")
-                var reached = place(0, 60, 200, 40, 40).reached
-                root.same(place(0, reached.x, reached.y, reached.x, reached.y).text, "The", "word a passage reaches back to")
                 root.same(place(1, 40, 40, 40, 40).text, undefined, "word on a page that is not there")
                 firstHeight = pageHeight(0)
                 keep(0, 0, 500)
@@ -77,6 +75,10 @@ QtObject {
         layoutWidth: 400
         onStatusChanged: if (status === "failed") {
             root.same(problem, "locked", "problem of a locked letter")
+            root.done()
+        }
+        onStepped: {
+            root.same(status + " " + writing + " " + moving, "failed false false", "writing in a failed letter")
             root.done()
         }
     }

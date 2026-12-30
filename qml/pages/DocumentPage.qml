@@ -11,6 +11,10 @@ Page {
     property alias document: file
     readonly property alias view: body.item
     property string fileName
+    readonly property bool unsaved: file.unsaved
+    readonly property bool leaving: saver.leaving
+    readonly property bool saving: saver.busy
+    readonly property bool shown: ready && !leaving
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
     readonly property bool hidden: file.problem === "unreadable" || file.problem === "missing"
@@ -57,6 +61,9 @@ Page {
         case "memory":
             //% "This document needs more memory than this phone has"
             return qsTrId("office-document-memory")
+        case "lost":
+            //% "The changes since you last saved are lost"
+            return qsTrId("office-document-lost")
         default:
             //% "This document can't be opened"
             return qsTrId("office-document-damaged")
@@ -98,12 +105,19 @@ Page {
         case "memory":
             //% "Close Kirjo before you open another document"
             return qsTrId("office-document-memory-hint")
+        case "lost":
+            //% "The file is as you last saved it. If it can't be opened again, close Kirjo first."
+            return qsTrId("office-document-lost-hint")
         case "damaged":
             //% "The file is damaged, or made in a way Kirjo doesn't know"
             return qsTrId("office-document-damaged-hint")
         default:
             return ""
         }
+    }
+
+    function saveAndLeave() {
+        saver.saveAndLeave()
     }
 
     function remember() {
@@ -115,7 +129,7 @@ Page {
 
     function leave() {
         remember()
-        if (!body.item)
+        if (!body.item || file.unsaved)
             return
         var at = body.item.position()
         file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
@@ -129,7 +143,7 @@ Page {
     }
 
     allowedOrientations: Orientation.All
-    backNavigation: !(body.item && body.item.dragging)
+    backNavigation: !(body.item && body.item.dragging) && !saver.busy
 
     onOrientationTransitionRunningChanged: {
         if (orientationTransitionRunning && file.kind === "text" && body.item)
@@ -152,11 +166,20 @@ Page {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
+        onSaved: if (!problem) documentPage.remember()
+    }
+    Saving {
+        id: saver
+
+        objectName: "saving"
+        document: file
+        page: documentPage
+        fileName: documentPage.fileName
     }
 
     SilicaFlickable {
         anchors.fill: parent
-        visible: !documentPage.ready
+        visible: !documentPage.shown
 
         PageHeader {
             title: documentPage.fileName
@@ -166,6 +189,12 @@ Page {
             running: file.status === "opening"
             //% "Opening document"
             text: qsTrId("office-document-opening")
+        }
+        BusyLabel {
+            objectName: "leaving"
+            running: saver.leaving && file.saving
+            //% "Saving document"
+            text: qsTrId("office-document-saving")
         }
         ViewPlaceholder {
             objectName: "problem"
@@ -211,6 +240,7 @@ Page {
         objectName: "body"
         anchors.fill: parent
         active: documentPage.ready
+        visible: documentPage.shown
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
         onLoaded: documentPage.recall()
     }
