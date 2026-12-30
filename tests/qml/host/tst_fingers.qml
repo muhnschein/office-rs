@@ -34,7 +34,12 @@ Window {
         for (var x = 220; x <= 280; x += 2)
             touch.stationary(1).move(2, area, x, 100).commit()
         apart = true
-        window.update()
+        goOnOnce()
+    }
+
+    function goOnOnce() {
+        if (apart && heard[heard.length - 1] === "moved 1.5 190 100")
+            goOn()
     }
 
     function goOn() {
@@ -67,9 +72,9 @@ Window {
     visible: true
     onFrameSwapped: {
         ++frames
-        if (apart && heard[heard.length - 1] === "moved 1.5 190 100")
-            goOn()
-        else if (!begun)
+        if (begun)
+            goOnOnce()
+        else
             look()
     }
 
