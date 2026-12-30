@@ -1,0 +1,18 @@
+diff --git a/crates/fonts/src/fallback.rs b/crates/fonts/src/fallback.rs
+index 168fa44..c716ba1 100644
+--- a/crates/fonts/src/fallback.rs
++++ b/crates/fonts/src/fallback.rs
+@@ -151,6 +151,13 @@ impl FontDb {
+         {
+             return f;
+         }
++        // Caladea stands in for Cambria but has no Greek and no Cyrillic: another serif face draws them.
++        if chain.first().is_some_and(|f| f.family == "Caladea") {
++            let f = self.face("Liberation Serif", style);
++            if f.family == "Liberation Serif" && covers_cluster(&f, cluster) {
++                return f;
++            }
++        }
+         let first = || chain.first().cloned().unwrap_or_else(|| self.face(crate::DEFAULT_FAMILY, style));
+         let Some(key) = cluster.iter().copied().find(|c| !ignorable(*c)) else { return first() };
+         let script = cluster.iter().find_map(|c| script_of(*c));

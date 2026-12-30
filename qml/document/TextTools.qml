@@ -142,6 +142,7 @@ Item {
                 sign: "../icons/cut.svg"
                 //% "Cut"
                 name: qsTrId("office-text-cut")
+                enabled: !!tools.document && tools.document.selecting
                 onClicked: tools.cut()
             }
             SignButton {
@@ -149,6 +150,7 @@ Item {
                 width: tools.width / 3
                 sign: "../icons/copy.svg"
                 name: qsTrId("office-document-copy")
+                enabled: !!tools.document && tools.document.selecting
                 onClicked: tools.copy()
             }
             SignButton {

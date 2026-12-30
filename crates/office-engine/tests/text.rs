@@ -1176,3 +1176,35 @@ fn rows_are_added_and_deleted_only_in_a_table() {
     desk.format(Format::Row(Row::Delete));
     assert_eq!(rows(&desk.saved()), before + 1);
 }
+
+#[test]
+fn a_style_given_to_some_words_changes_their_whole_paragraph() {
+    let mut desk = Desk::open(sample("letter.docx"));
+    let styles = desk.view.styles();
+    let (id, name) = styles.iter().find(|(id, _)| id == "Heading2").unwrap().clone();
+    desk.select("Radishes", "between");
+    let (words, before) = (desk.view.selected_text(), look(&desk.view).clone());
+    desk.format(Format::Style(id));
+    let after = look(&desk.view).clone();
+    assert_eq!(after.style, name);
+    assert_eq!(desk.view.selected_text(), words);
+    desk.undo();
+    assert_eq!(*look(&desk.view), before);
+    assert_eq!(desk.view.selected_text(), words);
+    desk.give(Input::Command(Change::Redo));
+    desk.settle();
+    assert_eq!(*look(&desk.view), after);
+}
+
+#[test]
+fn an_empty_row_can_be_deleted_at_the_caret() {
+    let mut desk = Desk::open(sample("letter.docx"));
+    desk.hold("East");
+    desk.format(Format::Row(Row::Above));
+    let writing = desk.view.writing().unwrap();
+    assert!(!writing.selecting && writing.look.table);
+    let with_empty_row = desk.text();
+    desk.format(Format::Row(Row::Delete));
+    assert_ne!(desk.text(), with_empty_row);
+    assert!(desk.text().contains("East"));
+}

@@ -18,6 +18,8 @@ GuideWindow {
         { until: backOnPage, check: tapText },
         { until: writing, check: tapLinkWhileWriting },
         { until: writing, check: stillWriting },
+        { until: gapOpen, check: tapLinkWithCaretTools },
+        { until: writing, check: writingAgain },
         { until: stoppedWriting, check: openNoteAgain },
         { until: gapOpen, check: holdWithNote },
         { until: wordHeld, check: toolsFitTheirGap },
@@ -115,6 +117,18 @@ GuideWindow {
     function stillWriting() {
         Find.same(current, page, "page after a tap on a link while writing")
         Find.same(body.tale, null, "note after a tap on its number while writing")
+        body.toggleTools()
+    }
+
+    function tapLinkWithCaretTools() {
+        Find.same(body.caretTools, true, "tools at the caret")
+        tap("mail")
+        tap("note1")
+    }
+
+    function writingAgain() {
+        Find.same(current, page, "page after a tap on a link with the tools at the caret")
+        Find.same(body.tale, null, "note after a tap on its number with the tools at the caret")
     }
 
     function stoppedWriting() {
@@ -123,6 +137,8 @@ GuideWindow {
     }
 
     function holdWithNote() {
+        Find.same(body.caretTools, false, "tools at the caret beside a note")
+        Find.same(Find.named(body, "caret").visible, false, "caret beside a note")
         var touch = Find.named(body, "touch")
         touch.holding = body.hold(20 * body.zoom, 20 * body.zoom)
         Find.same(touch.holding, true, "word held beside a note")
