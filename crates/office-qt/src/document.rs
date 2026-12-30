@@ -2,15 +2,16 @@
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, locale, recent, text};
+use crate::recent::{self, Paint};
+use crate::{desk, locale, text};
 use office_core::drafts::Draft;
 use office_core::recent::{Spot as Reading, Stamp};
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Change, Drafting, Engine, Job, Line, Mark, News, Note, Place, Refusal, Request, Spot, TextStep,
-    View, Writing,
+    Accepted, Change, Drafting, Engine, Job, Line, Mark, News, Note, Place, PrintedPages, Refusal, Request,
+    Spot, TextStep, View, Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -48,7 +49,9 @@ pub struct Document {
     revision: qt_property!(i32; NOTIFY changed),
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
+    printedPages: qt_property!(i32; NOTIFY counted),
     changed: qt_signal!(),
+    counted: qt_signal!(),
     undrawn: qt_signal!(),
     lastStep: qt_property!(i32; NOTIFY stepped),
     canUndo: qt_property!(bool; NOTIFY stepped),
@@ -108,8 +111,10 @@ pub struct Document {
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     replaced: qt_method!(fn(&self) -> bool),
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
-    picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
+    picture: qt_method!(fn(&mut self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
+    countPages: qt_method!(fn(&self)),
+    whereabouts: qt_method!(fn(&self, page: i32, x: f64, y: f64) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&mut self) -> QVariantMap),
     hasNotes: qt_method!(fn(&self, page: i32) -> bool),
@@ -129,11 +134,13 @@ pub struct Document {
     held_copy: Option<PathBuf>,
     held_draft: bool,
     drafts_asked: usize,
+    held_picture: Option<Paint>,
     draft_failed: bool,
     told_undrafted: bool,
     draft: Option<Draft>,
     told_unsaved: Cell<bool>,
     held: Option<Reading>,
+    printed: Option<Arc<PrintedPages>>,
 }
 
 impl Document {
@@ -213,7 +220,14 @@ impl Document {
             News::Checked { as_read } => self.end_checking(as_read),
             News::Drafted { kept, asked } => self.end_draft(kept, asked),
             News::Outdated => self.outdated(),
+            News::Counted(pages) => self.count(Some(pages)),
         }
+    }
+
+    fn count(&mut self, pages: Option<Arc<PrintedPages>>) {
+        self.printedPages = whole(pages.as_ref().map_or(0, |pages| pages.count()));
+        self.printed = pages;
+        self.counted();
     }
 
     fn undo(&self) -> i32 {
@@ -385,6 +399,10 @@ impl Document {
     fn show(&mut self, view: Arc<View>) {
         let revision = whole(view.revision);
         let new = revision != self.revision;
+        if self.status.to_string() != READY {
+            self.note_draft();
+        }
+        let recount = self.printed.is_some() && !view.counted;
         self.status = READY.into();
         self.note = view.note.map_or("", Note::name).into();
         self.revision = revision;
@@ -403,6 +421,9 @@ impl Document {
         self.send_held();
         if new {
             self.changed();
+        }
+        if recount {
+            self.count(None);
         }
         self.stepped();
         self.tell_unsaved();
@@ -435,6 +456,7 @@ impl Document {
         };
         desk::withdraw(self.number);
         self.engine = None;
+        self.note_draft();
         self.status = FAILED.into();
         self.problem = problem.into();
         self.pageCount = 0;
@@ -509,14 +531,37 @@ impl Document {
         }
     }
 
-    fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
+    fn picture(&mut self, page: i32, x: f64, y: f64, width: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
-            recent::take_picture(self.path.to_string(), move || view.picture(page, x, y, width));
+            let paint: Paint = Box::new(move || view.picture(page, x, y, width));
+            if self.drafting {
+                self.held_picture = Some(paint);
+            } else {
+                recent::take_picture(self.path.to_string(), paint);
+            }
         }
     }
 
     fn recall(&self) -> QVariantMap {
         recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
+    }
+
+    fn countPages(&self) {
+        let room = heap::has_drawing_room(heap::used());
+        if let Some(engine) = self.engine.as_ref().filter(|_| room) {
+            engine.send(Job::CountPages);
+        }
+    }
+
+    fn whereabouts(&self, page: i32, x: f64, y: f64) -> QVariantMap {
+        self.on_page(page, |view, page| {
+            let spot = view.reading(page, x, y);
+            let printed = self.printed.as_ref().map_or(0, |pages| pages.page_of(&spot));
+            QVariantMap::from([
+                ("name", QString::from(spot.name).into()),
+                ("printed", QVariant::from(whole(printed))),
+            ])
+        })
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {

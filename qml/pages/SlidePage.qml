@@ -62,7 +62,7 @@ FullscreenContentPage {
         width: parent.width
         open: slidePage.barOpen
         //% "Slide %1 of %2"
-        text: qsTrId("office-slide-position").arg(slidePage.current + 1).arg(slidePage.document.pageCount)
+        text: qsTrId("office-slide-position").arg(slidePage.current + 1).arg(slidePage.document ? slidePage.document.pageCount : 0)
         onClosed: pageStack.pop()
     }
 }

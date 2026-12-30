@@ -98,15 +98,27 @@ Text:
 - Paper (A4, Letter; texts and sheets) and language (texts and slides) from phone's region. Font Calibri in all three (Office has it, we ship look-alike); engines would name Inter, which neither has.
 - New text opens with keyboard up (`DocumentPage.fresh`). From then on file like any other.
 
+## Cover
+
+- `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else kingfisher and app name (`qml/icons/kirjo.svg`, one colour, tinted by ambience).
+- Page is drawn only while cover is in sight (`status`), and given up after: no work and no tiles in the foreground.
+- Loader deletes the cover's page later than Silica deletes a closed document: `clear()` takes the document away first, else its bindings read a dead object.
+- Unsaved changes → last line says so; page number moves up, section gives way to it.
+- Room for three lines of text is always kept, so the picture never changes size when the page number arrives.
+- Our text view is one long page, so page number needs a second layout, as printed (`office-engine/src/printed.rs`). Done on engine thread when cover shows, kept until text changes (`View.counted`), then counted again if cover still shows. Until it is there: no number. Sheets have none. Takes about as long and as much memory as opening: left out when heap has no room for as much again as is in use, and a crash in it costs only the number.
+- A repeated header row of a table has the same place on every page: a page starts at its first line that no page before it had.
+- Blank page before a chapter that must start on an odd page counts, but no place in the text is on it.
+- `printedPages` has its own signal: on `changed` the text view would take it for a new layout and move.
+
 ## Recent files
 
 - `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
 - Place in text = paragraph and letter in the middle of the top line (a big first letter at the margin spans many lines), so it holds at another width. Sheets, slides: page number plus distance in page units. Sheet is looked up by name first: tabs may have been added or hidden. File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns. Place is noted when the turn starts: page then changes height and width one after the other, and Flickable may cut the scroll place in between. At the very top nothing but "top" is kept, so the title stays in sight.
-- `RecentFiles` (`office-core`) keeps newest 50 in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
+- `RecentFiles` (`office-core`) keeps newest 50, and all with a draft, in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
 - Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once; when that fails, entries stay in sight and page says so.
 - Page picture and heading per file; discarded words must not stay in the list. So heading isn't taken while there are unsaved changes, and picture only if a draft goes with it: "Discard changes" drops both. `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
-- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; model rows = the others, shown as grid. Also holds the selection.
-- Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, grid row N as place N + 1. Bar shows only what works for all selected files: no "Share" with a missing one.
+- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; `unsaved` = other files with a draft, above the grid; model rows = the rest, shown as grid. Also holds the selection.
+- Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, then those with a draft, then grid rows. Bar shows only what works for all selected files: no "Share" with a missing one.
 - Touches of the grid go to one area behind all tiles, fixed to the view. A tile can't take them: `GridView` culls it once scrolled out, and Qt 5.6 delivers no touch to a culled item, so a drag that scrolls would never end.
 - `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Save renews the stamp, in the view and in the entry.
 - Phone turned: large file and grid are two halves below the title, only the grid scrolls; pull-down menu belongs to a Flickable around both. Grid must stay `StopAtBounds` for that, which Silica sets by itself on a view without a pull-down menu. Layout is swapped in the very moment the page has both its new sides (`settled`; sides change one after the other, and beside a camera cutout landscape is narrower than the screen is high): earlier, the grid places its rows by the old width until the next frame; later, the old layout shows while the page fades back in. Turned back: grid first goes to its row, then gets its menu, since Silica's menu sends a list that leaves its top during the turn back there.
@@ -216,12 +228,13 @@ Known gaps, text and slides:
 
 ### Drafts
 
-- Draft = folder `drafts/<number>/` in app's data folder, readable by user only: `source.json` (path of the file, its stamp and fingerprint), `original` (bytes `keep` works from), `edited` (engine's own output). Made whole under another name, then renamed; later writes replace only `edited`. Leftovers of a crash go at next start; start waits up to 6 s for an app just closed that still writes (`lock`).
+- Draft = folder `drafts/<number>/` in app's data folder, readable by user only: `source.json` (path of the file, its stamp and fingerprint), `original` (bytes `keep` works from), `edited` (first line: what is lost so far and which losses user agreed to, as JSON; rest: engine's own output). Made whole under another name, then renamed; later writes replace only `edited`. Leftovers of a crash go at next start; start waits up to 6 s for an app just closed that still writes (`lock`).
 - Engine thread writes it in a pause of 1 s, at the earliest 20 × length of last write after the first unwritten change (big documents don't spend the battery), at the latest a minute later without any pause; also on `Document.keepDraft()` (page left, app in background or closing). Job survives closing of the document, like a save.
 - Gone after saving, after undo back to saved state, after "Discard changes". "Clear list" and the limit of 50 leave files with a draft alone.
 - Opening a file with a draft opens the draft: unsaved from the start, no undo from before. Saving then goes through `keep` with the draft's `original`; result is the same file as if saved at once. Needs `reopen` twice: engines settle some files only in second round.
 - Before a save, fingerprint of the new file is noted in the draft (`saving`): app killed between writing file and removing draft → next opening sees file is the newer one, drops draft.
-- Draft can't be written → notice, once per document.
+- odt from a draft: kept markup and new losses are measured against text of the draft, losses noted there are added. Else markup would be looked for at places of the original.
+- Draft can't be written → notice, once per document, once page is in sight again. No page picture then.
 - File changed by something else since the draft → notice on opening, `changed` on saving. File gone → written anew. Draft that can't be opened → page says so; file itself opens after discarding.
 - Folders are the truth: list takes files with a draft from there, also ones `recent.json` lost.
 - Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so.

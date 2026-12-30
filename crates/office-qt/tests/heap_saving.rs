@@ -6,6 +6,7 @@ use office_qt::heap::{self, Exhausted};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 use zip::write::SimpleFileOptions;
@@ -16,6 +17,7 @@ const HANG: Duration = Duration::from_secs(120);
 
 #[global_allocator]
 static HEAP: heap::CountingHeap = heap::CountingHeap;
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 type Outcome = Result<(), SaveProblem>;
 type Made<'a> = &'a dyn Fn() -> Vec<u8>;
@@ -215,6 +217,7 @@ fn strictness(outcomes: &[Outcome]) -> usize {
 fn strictness_with_less_and_less(name: &str, made: Made, edits: Edits, heaps_mib: &[usize]) -> Vec<usize> {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(name);
+    heap::set_budget(u64::MAX);
     std::fs::write(&path, made()).unwrap();
     let save = |heap_mib: &usize| strictness(&saved_within(&path, heap_mib * MIB, edits));
     heaps_mib.iter().map(save).collect()
@@ -222,6 +225,7 @@ fn strictness_with_less_and_less(name: &str, made: Made, edits: Edits, heaps_mib
 
 #[test]
 fn no_save_runs_out_of_memory_however_little_is_left() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let photos = || photos(17 * MIB);
     let text = || paragraphs(3000);
     let lines = "Leeks and onions\n".repeat(1500);
@@ -242,6 +246,7 @@ fn no_save_runs_out_of_memory_however_little_is_left() {
 
 #[test]
 fn no_save_of_an_odt_runs_out_of_memory_right_after_another_file() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let write = |desk: &Desk, _: &View| desk.write("leeks ");
     let text = || odt_paragraphs(3000);
     let photos = || odt_photos(40 * MIB);

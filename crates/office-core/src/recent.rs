@@ -751,7 +751,9 @@ mod tests {
             path: path.to_owned(),
             ..Source::default()
         };
-        draft.write(&source, b"original", b"edited").unwrap();
+        draft
+            .write(&source, b"original", b"edited", &Default::default())
+            .unwrap();
         recent.note_draft(path, &draft);
     }
 

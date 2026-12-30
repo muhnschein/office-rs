@@ -346,10 +346,7 @@ fn a_file_saved_by_the_app_is_the_one_that_was_read() {
 fn a_copy_that_loses_something_is_written_only_once_that_is_accepted() {
     let place = Place::with(&["signed.xlsx"]);
     let copy = place.path("copy.xlsx");
-    let signature = [Loss {
-        kind: "signatures",
-        count: 1,
-    }];
+    let signature = [Loss::new("signatures", 1)];
     let asked = Err(SaveProblem::Lossy(signature.to_vec()));
     let mut desk = place.open_drafting("signed.xlsx");
     desk.step(rent("1000"));
@@ -400,7 +397,7 @@ fn what_an_odt_would_lose_in_a_copy_is_asked_about_first() {
     let Err(SaveProblem::Lossy(lost)) = desk.copy_to(&copy) else {
         panic!("expected a question");
     };
-    assert_eq!(lost.iter().map(|loss| loss.kind).collect::<Vec<_>>(), ["parts"]);
+    assert_eq!(lost.iter().map(|loss| &*loss.kind).collect::<Vec<_>>(), ["parts"]);
     assert_eq!(place.names(), ["changes.odt"]);
     assert_eq!(desk.copy_accepting(&copy, &lost), Ok(()));
     assert!(place.words_in("copy.odt").starts_with("Our "));
@@ -415,10 +412,7 @@ fn a_copy_that_could_not_be_compared_is_asked_about() {
         ..place.request("budget.xlsx")
     });
     desk.step(rent("1000"));
-    let unknown = [Loss {
-        kind: "unknown",
-        count: 1,
-    }];
+    let unknown = [Loss::new("unknown", 1)];
     let copy = place.path("copy.xlsx");
     assert_eq!(desk.copy_to(&copy), Err(SaveProblem::Lossy(unknown.to_vec())));
     assert_eq!(desk.copy_accepting(&copy, &unknown), Ok(()));

@@ -100,14 +100,19 @@ impl Document {
             self.drafts_asked = self.drafts_asked.saturating_sub(1);
             self.drafting = self.held_draft || self.drafts_asked > 0;
             self.drafted = kept && !self.drafting;
+            let painted = self.held_picture.take_if(|_| !self.drafting);
+            if let Some(paint) = painted.filter(|_| kept) {
+                recent::take_picture(self.path.to_string(), paint);
+            }
             self.savingChanged();
-        } else if !kept && !self.told_undrafted {
+        }
+        if !kept && !self.told_undrafted {
             self.told_undrafted = true;
             self.undrafted();
         }
     }
 
-    fn note_draft(&self) {
+    pub(super) fn note_draft(&self) {
         if let Some(draft) = &self.draft {
             recent::note_draft(&self.path.to_string(), draft);
         }
@@ -155,6 +160,7 @@ impl Document {
         self.held_save = false;
         self.held_copy = None;
         self.held_draft = false;
+        self.held_picture = None;
         self.drafts_asked = 0;
         self.drafting = false;
         self.checking = false;
@@ -182,7 +188,7 @@ impl Document {
 fn losses(lost: &[Loss]) -> QVariantList {
     let entry = |loss: &Loss| -> QVariant {
         QVariantMap::from([
-            ("kind", QVariant::from(QString::from(loss.kind))),
+            ("kind", QVariant::from(QString::from(&*loss.kind))),
             ("count", whole(loss.count).into()),
         ])
         .into()

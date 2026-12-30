@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
+import Sailfish.Silica 1.0
 import Kirjo 1.0
 import "find.js" as Find
 
@@ -73,23 +74,19 @@ TwoDrafts {
             return true
         },
         function() {
-            if (!isHome() || Recent.latest.unsaved)
+            if (!isHome() || home.status !== PageStatus.Active || Recent.latest.unsaved)
                 return false
-            queue().start([folder + "nothing.xlsx"])
-            Find.same(queue().busy + " " + grid().enabled, "true false", "tiles while saving")
-            return true
-        },
-        function() {
-            if (queue().busy)
-                return false
-            Find.same(queue().failed, 1, "files that could not be saved, one missing")
+            home.save([folder + "nothing.xlsx", folder + "notes.rtf"])
             home.openOnceActive(folder + "budget.xlsx", "budget.xlsx")
+            home.work()
+            Find.same(queue().busy + " " + grid().enabled, "true false", "tiles while saving")
             return true
         },
         function() {
             var sheet = body()
             if (!sheet)
                 return false
+            Find.same(queue().failed, 1, "files that could not be saved, one missing and one without changes")
             Find.same(sheet.document.place(0, 0, 0, 1, 1).input, "7", "change saved from the list")
             Find.same(sheet.document.unsaved, false, "saved from the list")
             Recent.clear()

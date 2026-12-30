@@ -13,6 +13,7 @@ Page {
     property bool discarding
     readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
+    property var opening
     property var remorse
     property var sharing
     property bool passing
@@ -38,11 +39,16 @@ Page {
         }
         if (document)
             closeDocument()
-        if (!waiting)
+        var next = waiting || opening
+        if (!next)
             return
-        var next = waiting
-        waiting = undefined
+        if (waiting)
+            waiting = undefined
+        else
+            opening = undefined
         next()
+        if (opening)
+            workLater.restart()
     }
 
     function look() {
@@ -81,7 +87,7 @@ Page {
             passing = false
             Notices.show(newProblem(problem), Notice.Long)
         } else {
-            onceActive(function() { homePage.open(path, path.split("/").pop(), PageStackAction.Animated, true) })
+            openOnceActive(path, path.split("/").pop(), PageStackAction.Animated, true)
         }
     }
 
@@ -137,8 +143,9 @@ Page {
         discarding = !!pageStack.pop(homePage, how)
     }
 
-    function openOnceActive(path, fileName, operation) {
-        onceActive(function() { homePage.open(path, fileName, operation) })
+    function openOnceActive(path, fileName, operation, fresh) {
+        opening = function() { homePage.open(path, fileName, operation, fresh) }
+        workLater.restart()
     }
 
     function choose(path, fileName) {
@@ -254,7 +261,12 @@ Page {
 
     allowedOrientations: Orientation.All
     onSettledChanged: if (settled) lay()
-    onReadingChanged: if (reading) waiting = undefined
+    onReadingChanged: {
+        if (reading) {
+            waiting = undefined
+            opening = undefined
+        }
+    }
     Component.onCompleted: lay()
     onStatusChanged: {
         if (status === PageStatus.Inactive)
@@ -299,7 +311,8 @@ Page {
         }
     }
     PageBusyIndicator {
-        running: saveQueue.busy || homePage.passing || !!homePage.waiting && !!homePage.document && homePage.document.drafting
+        running: saveQueue.busy || homePage.passing
+                 || !!(homePage.waiting || homePage.opening) && !!homePage.document && homePage.document.drafting
     }
 
     Notice {

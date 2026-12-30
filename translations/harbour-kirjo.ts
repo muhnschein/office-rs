@@ -861,6 +861,10 @@
         <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-cover-page">
+        <source>Page %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-document-note-values-only">
         <source>Only values are shown, without formulas and formatting</source>
         <translation type="unfinished"></translation>

@@ -2,6 +2,7 @@
 use crate::disk::SaveProblem;
 use crate::drafting::{Drafter, Drafting};
 use crate::painter::STACK_BYTES;
+use crate::printed::PrintedPages;
 use crate::region::Locale;
 use crate::saving::{Accepted, Saver};
 use crate::session::{Change, Failure, Refusal, Session};
@@ -40,6 +41,7 @@ pub enum Job {
     SaveCopy(PathBuf, Accepted),
     KeepDraft,
     CheckFile,
+    CountPages,
 }
 
 impl Job {
@@ -99,6 +101,7 @@ pub enum News {
     Checked { as_read: bool },
     Drafted { kept: bool, asked: bool },
     Outdated,
+    Counted(Arc<PrintedPages>),
 }
 
 pub struct Engine {
@@ -189,6 +192,12 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                 Job::CheckFile => {
                     let as_read = saver.is_as_read();
                     tell(News::Checked { as_read });
+                }
+                Job::CountPages => {
+                    untold.tell(&mut session, tell)?;
+                    if let Some(pages) = session.printed_pages() {
+                        tell(News::Counted(pages));
+                    }
                 }
             }
             drop(owed);

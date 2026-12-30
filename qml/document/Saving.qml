@@ -140,6 +140,7 @@ Item {
     }
 
     function ask(dialog, properties) {
+        properties.saving = true
         var question = pageStack.push(Qt.resolvedUrl(dialog), properties)
         question.rejected.connect(stop)
         return question

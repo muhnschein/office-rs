@@ -362,7 +362,7 @@ fn what_an_interrupted_save_left_behind_goes_with_the_next_one() {
 const MIB: u64 = 1024 * 1024;
 
 fn losing(kinds: &[&'static str]) -> SaveProblem {
-    SaveProblem::Lossy(kinds.iter().map(|&kind| Loss { kind, count: 1 }).collect())
+    SaveProblem::Lossy(kinds.iter().map(|&kind| Loss::new(kind, 1)).collect())
 }
 
 fn no_room_to_compare() -> u64 {
@@ -568,6 +568,30 @@ fn what_an_odt_would_lose_is_asked_about_first_and_once() {
     assert_eq!(desk.save(), Err(losing(&["parts"])));
     assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
     let accepted = Accepted::default().and(losing(&["parts"]));
+    assert_eq!(desk.save_with(accepted), Ok(()));
+    write_at_the_top(&mut desk, "Old ");
+    assert_eq!(desk.save(), Ok(()));
+    assert!(words_in(&Desk::open(path).shown).starts_with("Old Our "));
+}
+
+#[test]
+fn a_signed_odt_is_not_replaced_before_a_yes_to_losing_the_signature() {
+    let folder = folder_with(&["notes.odt"]);
+    let path = folder.path().join("notes.odt");
+    let file = File::options().read(true).write(true).open(&path).unwrap();
+    let mut signed = ZipWriter::new_append(file).unwrap();
+    signed
+        .start_file("META-INF/documentsignatures.xml", SimpleFileOptions::default())
+        .unwrap();
+    let sign = "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"/>";
+    write!(signed, "<document-signatures>{sign}</document-signatures>").unwrap();
+    signed.finish().unwrap();
+    let before = fs::read(&path).unwrap();
+    let mut desk = Desk::open(path.clone());
+    write_at_the_top(&mut desk, "Our ");
+    assert_eq!(desk.save(), Err(losing(&["signatures"])));
+    assert!(fs::read(&path).unwrap() == before && desk.shown.unsaved);
+    let accepted = Accepted::default().and(losing(&["signatures"]));
     assert_eq!(desk.save_with(accepted), Ok(()));
     write_at_the_top(&mut desk, "Old ");
     assert_eq!(desk.save(), Ok(()));

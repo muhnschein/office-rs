@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::recent::Stamp;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Result, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -13,6 +14,7 @@ const SOURCE: &str = "source.json";
 const ORIGINAL: &str = "original";
 const EDITED: &str = "edited";
 const SAVING: &str = "saving";
+const END_OF_LOSSES: u8 = b'\n';
 const LOCK: &str = "lock";
 const HALF_WRITTEN: &str = "new";
 const HALF_GONE: &str = "gone";
@@ -22,8 +24,25 @@ pub struct Source {
     pub path: String,
     pub stamp: Stamp,
     pub print: u64,
-    #[serde(default)]
-    pub missing: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Loss {
+    pub kind: Cow<'static, str>,
+    pub count: usize,
+}
+
+impl Loss {
+    pub fn new(kind: &'static str, count: usize) -> Loss {
+        let kind = kind.into();
+        Loss { kind, count }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Losses {
+    pub lost: Vec<Loss>,
+    pub accepted: Vec<Loss>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +50,7 @@ pub struct Kept {
     pub source: Source,
     pub original: Vec<u8>,
     pub edited: Vec<u8>,
+    pub losses: Losses,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,28 +64,37 @@ impl Draft {
     }
 
     pub fn read(&self) -> Result<Kept> {
+        let mut edited = fs::read(self.folder.join(EDITED))?;
+        let ends = |byte: &u8| *byte == END_OF_LOSSES;
+        let end = edited.iter().position(ends).ok_or(ErrorKind::InvalidData)?;
+        let losses = serde_json::from_slice(&edited[..end])?;
+        edited.drain(..=end);
         Ok(Kept {
             source: self.source()?,
             original: fs::read(self.folder.join(ORIGINAL))?,
-            edited: fs::read(self.folder.join(EDITED))?,
+            edited,
+            losses,
         })
     }
 
-    pub fn write(&self, source: &Source, original: &[u8], edited: &[u8]) -> Result<()> {
+    pub fn write(&self, source: &Source, original: &[u8], edited: &[u8], losses: &Losses) -> Result<()> {
+        let mut noted = serde_json::to_vec(losses)?;
+        noted.push(END_OF_LOSSES);
+        let edited = [&noted, edited];
         if self.source().is_ok_and(|kept| kept == *source) {
             let new = self.folder.join(EDITED).with_extension(HALF_WRITTEN);
-            return clean_up(&new, put(&new, edited, &self.folder.join(EDITED)));
+            return clean_up(&new, put(&new, &edited, &self.folder.join(EDITED)));
         }
         self.discard()?;
         let new = self.folder.with_extension(HALF_WRITTEN);
         remove(&new)?;
-        clean_up(&new, self.create(&new, source, original, edited))
+        clean_up(&new, self.create(&new, source, original, &edited))
     }
 
-    fn create(&self, new: &Path, source: &Source, original: &[u8], edited: &[u8]) -> Result<()> {
+    fn create(&self, new: &Path, source: &Source, original: &[u8], edited: &[&[u8]]) -> Result<()> {
         DirBuilder::new().recursive(true).mode(0o700).create(new)?;
-        write(&new.join(SOURCE), &serde_json::to_vec(source)?)?;
-        write(&new.join(ORIGINAL), original)?;
+        write(&new.join(SOURCE), &[&serde_json::to_vec(source)?])?;
+        write(&new.join(ORIGINAL), &[original])?;
         write(&new.join(EDITED), edited)?;
         sync_folder(&new.join(EDITED))?;
         fs::rename(new, &self.folder)?;
@@ -78,7 +107,7 @@ impl Draft {
         }
         let new = self.folder.join(SAVING).with_extension(HALF_WRITTEN);
         let print = serde_json::to_vec(&print)?;
-        clean_up(&new, put(&new, &print, &self.folder.join(SAVING)))
+        clean_up(&new, put(&new, &[&print], &self.folder.join(SAVING)))
     }
 
     pub fn announced(&self) -> Option<u64> {
@@ -105,20 +134,22 @@ impl Draft {
     }
 }
 
-fn put(new: &Path, bytes: &[u8], place: &Path) -> Result<()> {
+fn put(new: &Path, bytes: &[&[u8]], place: &Path) -> Result<()> {
     write(new, bytes)?;
     fs::rename(new, place)?;
     sync_folder(place)
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+fn write(path: &Path, bytes: &[&[u8]]) -> Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
         .open(path)?;
-    file.write_all(bytes)?;
+    for part in bytes {
+        file.write_all(part)?;
+    }
     file.sync_all()
 }
 
@@ -287,10 +318,18 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let (mut drafts, unsaved) = Drafts::load(Some(data.path()));
         assert_eq!(unsaved, []);
+        let losses = Losses {
+            lost: vec![Loss::new("a\nb", 2)],
+            accepted: vec![Loss::new("notes", 1)],
+        };
         let draft = drafts.place("/a.docx").unwrap();
         assert!(!draft.exists() && draft.read().is_err());
-        draft.write(&source("/a.docx"), b"original", b"first").unwrap();
-        draft.write(&source("/a.docx"), b"ignored", b"second").unwrap();
+        draft
+            .write(&source("/a.docx"), b"original", b"first", &Losses::default())
+            .unwrap();
+        draft
+            .write(&source("/a.docx"), b"ignored", b"second", &losses)
+            .unwrap();
         assert!(!drafts.has("/a.docx"));
         drafts.note("/a.docx", &draft);
         assert!(drafts.has("/a.docx"));
@@ -308,6 +347,7 @@ mod tests {
             source: source("/a.docx"),
             original: b"original".to_vec(),
             edited: b"second".to_vec(),
+            losses,
         };
         assert_eq!(found.read().unwrap(), kept);
         again.discard("/b.docx").unwrap();
@@ -332,7 +372,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let (mut drafts, _) = Drafts::load(Some(data.path()));
         let first = drafts.place("/a").unwrap();
-        first.write(&source("/a"), b"", b"1").unwrap();
+        first.write(&source("/a"), b"", b"1", &Losses::default()).unwrap();
         assert!(drafts.note("/a", &first));
         assert!(!drafts.note("/a", &first));
         assert_eq!(drafts.known.len(), 1);
@@ -349,7 +389,7 @@ mod tests {
         let (mut drafts, _) = Drafts::load(Some(data.path()));
         for (path, day) in [("/old", 1), ("/new", 3), ("/middle", 2)] {
             let draft = drafts.place(path).unwrap();
-            draft.write(&source(path), b"", b"").unwrap();
+            draft.write(&source(path), b"", b"", &Losses::default()).unwrap();
             let edited = File::open(draft.folder.join(EDITED)).unwrap();
             let time = SystemTime::UNIX_EPOCH + Duration::from_secs(86400 * day);
             edited.set_modified(time).unwrap();
@@ -372,13 +412,15 @@ mod tests {
         let draft = Draft {
             folder: folder.join("4"),
         };
-        draft.write(&source("/a"), b"", b"").unwrap();
+        draft.write(&source("/a"), b"", b"", &Losses::default()).unwrap();
         fs::write(folder.join("4/edited.new"), "half").unwrap();
         let (_, unsaved) = Drafts::load(Some(data.path()));
         assert_eq!(unsaved.len(), 1);
         assert_eq!(names(&folder), ["3", "4"]);
         assert!(remove(&folder.join("4/edited/inside a file")).is_err());
-        draft.write(&source("/a"), b"", b"whole").unwrap();
+        draft
+            .write(&source("/a"), b"", b"whole", &Losses::default())
+            .unwrap();
         assert_eq!(draft.read().unwrap().edited, b"whole");
         assert_eq!(names(&folder.join("4")), [EDITED, ORIGINAL, SOURCE]);
     }
@@ -389,18 +431,24 @@ mod tests {
         let (mut drafts, _) = Drafts::load(Some(data.path()));
         let draft = drafts.place("/a").unwrap();
         fs::write(data.path().join(FOLDER), "in the way").unwrap();
-        assert!(draft.write(&source("/a"), b"", b"").is_err());
+        assert!(draft.write(&source("/a"), b"", b"", &Losses::default()).is_err());
         fs::remove_file(data.path().join(FOLDER)).unwrap();
-        draft.write(&source("/a"), b"", b"before").unwrap();
+        draft
+            .write(&source("/a"), b"", b"before", &Losses::default())
+            .unwrap();
         let edited = draft.folder.join(EDITED);
         fs::rename(&edited, data.path().join("aside")).unwrap();
         fs::create_dir_all(edited.join("in the way")).unwrap();
-        assert!(draft.write(&source("/a"), b"", b"after").is_err());
+        assert!(draft
+            .write(&source("/a"), b"", b"after", &Losses::default())
+            .is_err());
         assert_eq!(names(&draft.folder), [EDITED, ORIGINAL, SOURCE]);
         fs::remove_dir_all(&edited).unwrap();
         fs::rename(data.path().join("aside"), &edited).unwrap();
         fs::create_dir(draft.folder.join("edited.new")).unwrap();
-        assert!(draft.write(&source("/a"), b"", b"after").is_err());
+        assert!(draft
+            .write(&source("/a"), b"", b"after", &Losses::default())
+            .is_err());
         assert_eq!(draft.read().unwrap().edited, b"before");
     }
 
@@ -411,7 +459,9 @@ mod tests {
         let draft = drafts.place("/a").unwrap();
         draft.announce(5).unwrap();
         assert!(!draft.exists());
-        draft.write(&source("/a"), b"first", b"").unwrap();
+        draft
+            .write(&source("/a"), b"first", b"", &Losses::default())
+            .unwrap();
         assert_eq!(draft.announced(), None);
         draft.announce(5).unwrap();
         draft.announce(u64::MAX).unwrap();
@@ -421,11 +471,14 @@ mod tests {
             print: 8,
             ..source("/a")
         };
-        draft.write(&source, b"second", b"after").unwrap();
+        draft
+            .write(&source, b"second", b"after", &Losses::default())
+            .unwrap();
         let kept = Kept {
             source,
             original: b"second".to_vec(),
             edited: b"after".to_vec(),
+            losses: Losses::default(),
         };
         assert_eq!(draft.read().unwrap(), kept);
         assert_eq!(draft.announced(), None);
@@ -440,7 +493,7 @@ mod tests {
             drafts
                 .place("/a")
                 .unwrap()
-                .write(&source("/a"), b"", b"")
+                .write(&source("/a"), b"", b"", &Losses::default())
                 .unwrap();
         }
         let (mut drafts, unsaved) = Drafts::load(Some(data.path()));
@@ -466,8 +519,10 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let (mut drafts, _) = Drafts::load(Some(data.path()));
         let draft = drafts.place("/a").unwrap();
-        draft.write(&source("/a"), b"", b"").unwrap();
-        draft.write(&source("/a"), b"", b"again").unwrap();
+        draft.write(&source("/a"), b"", b"", &Losses::default()).unwrap();
+        draft
+            .write(&source("/a"), b"", b"again", &Losses::default())
+            .unwrap();
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&data.path().join(FOLDER)), 0o700);
         assert_eq!(mode(&draft.folder), 0o700);

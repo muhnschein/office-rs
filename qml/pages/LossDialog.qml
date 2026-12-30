@@ -7,6 +7,7 @@ Dialog {
 
     property string fileName
     property var lost: []
+    property bool saving
 
     function words(kind, count) {
         switch (kind) {

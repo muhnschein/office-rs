@@ -53,7 +53,9 @@ Item {
             id: document
 
             onStatusChanged: {
-                if (status === "ready" && !saving)
+                if (status === "ready" && !unsaved)
+                    queue.end(document, "")
+                else if (status === "ready" && !saving)
                     save()
                 else if (status === "failed")
                     queue.end(document, problem)
