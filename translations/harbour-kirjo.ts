@@ -698,5 +698,9 @@
         <source>Freeze panes</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-sheet-freeze-too-large">
+        <source>The rows and columns to freeze don&apos;t fit on the screen</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

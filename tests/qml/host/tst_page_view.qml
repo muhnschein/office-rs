@@ -20,7 +20,9 @@ Window {
         { zoom: 2, zooming: true, x: 300, y: 80, colour: "#ffc7ce", never: "#00ff00", what: "rent while two fingers zoom out" },
         { zoom: 1, x: 150, y: 40, colour: "#ffc7ce", never: "#00ff00", what: "rent after they went far" },
         { zoom: 2, zooming: false, x: 300, y: 80, colour: "#ffc7ce", never: "#00ff00", what: "rent back at the first zoom" },
-        { page: 1, viewX: 0, x: 300, y: 50, colour: "#ffffff", never: "#1f4e78", what: "second sheet" }
+        { resting: true, viewY: 60, x: 300, y: 50, colour: "#1f4e78", never: "#ffc7ce", filled: false, what: "heading row in a view at rest" },
+        { resting: false, x: 300, y: 50, colour: "#ffc7ce", filled: true, what: "rent once the view is wanted again" },
+        { page: 1, viewY: 0, viewX: 0, x: 300, y: 50, colour: "#ffffff", never: "#1f4e78", what: "second sheet" }
     ]
 
     function same(found, wanted, what) {
@@ -30,7 +32,7 @@ Window {
 
     function look() {
         var wanted = steps[step]
-        for (var name in { page: 0, zoom: 0, zooming: 0, viewX: 0, viewY: 0, gapAt: 0, gapHeight: 0 }) {
+        for (var name in { page: 0, zoom: 0, zooming: 0, viewX: 0, viewY: 0, gapAt: 0, gapHeight: 0, resting: 0 }) {
             if (wanted[name] !== undefined)
                 view[name] = wanted[name]
         }
@@ -41,7 +43,7 @@ Window {
         var wanted = steps[step]
         if (wanted.never)
             same(Qt.colorEqual(colour, wanted.never), false, "wrong colour at " + wanted.what)
-        if (Qt.colorEqual(colour, wanted.colour))
+        if (Qt.colorEqual(colour, wanted.colour) && (wanted.filled === undefined || wanted.filled === view.filled))
             ++step
         if (step < steps.length)
             look()

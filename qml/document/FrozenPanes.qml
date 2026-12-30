@@ -6,31 +6,58 @@ Item {
     id: panes
 
     property Paper paper
+    property Item flick
     property Item letters
     property Item numbers
     property bool wanted
+    property bool stirred
     property real leastZoom
     property real roomAcross
     property real roomDown
     readonly property Document document: paper.document
     readonly property var size: paper.revision > 0 ? document.frozen(paper.page) : ({})
     readonly property bool there: size.width !== undefined
+    readonly property bool live: there && (wanted || rows.covering || columns.covering)
     readonly property real rowsTaken: rows.taken
     readonly property real columnsTaken: columns.taken
+    readonly property real rowsSolid: rows.solid
+    readonly property real columnsSolid: columns.solid
+    readonly property real zoom: seen.last("zoom", function() { return paper.zoom })
+    readonly property real viewX: seen.last("viewX", function() { return flick.contentX })
+    readonly property real viewY: seen.last("viewY", function() { return flick.contentY })
+    readonly property real fullWidth: seen.last("fullWidth", function() { return paper.fullWidth })
+    readonly property real fullHeight: seen.last("fullHeight", function() { return paper.fullHeight })
 
     function toPaper(px, py) {
         return Qt.point(columns.toPaper(px), rows.toPaper(py))
-    }
-
-    function holdsRow(area) {
-        return rows.passed && area.y < size.height
     }
 
     function holdsColumn(area) {
         return columns.passed && area.x < size.width
     }
 
+    function fits(area) {
+        return area.x * paper.zoom <= columns.most && area.y * paper.zoom <= rows.most
+    }
+
+    function settle() {
+        var corner = parts.itemAt(2)
+        if (!corner || corner.awake && !corner.ready)
+            return
+        if (rows.awake && parts.itemAt(0).ready)
+            rows.ready = true
+        if (columns.awake && parts.itemAt(1).ready)
+            columns.ready = true
+    }
+
+    Rest {
+        id: seen
+
+        live: panes.live
+    }
     Repeater {
+        id: parts
+
         model: 3
 
         Loader {
@@ -38,51 +65,73 @@ Item {
 
             readonly property bool above: index !== 1
             readonly property bool beside: index !== 0
+            readonly property bool awake: (!above || rows.awake) && (!beside || columns.awake)
+            readonly property bool live: awake || visible
+            readonly property bool ready: awake && !!item && item.filled
 
             objectName: ["frozenRows", "frozenColumns", "frozenCorner"][index]
-            width: beside ? columns.length : panes.width
-            height: above ? rows.length : panes.height
+            x: beside ? 0 : columns.solid
+            y: above ? 0 : rows.solid
+            width: beside ? columns.covered : rest.last("width", function() { return panes.width }) - x
+            height: above ? rows.covered : rest.last("height", function() { return panes.height }) - y
             active: (!above || rows.possible) && (!beside || columns.possible)
             visible: (!above || rows.covering) && (!beside || columns.covering)
-            opacity: (above ? rows.opacity : 1) * (beside ? columns.opacity : 1)
+            opacity: (above ? rows.strength : 1) * (beside ? columns.strength : 1)
+            onReadyChanged: panes.settle()
+            onAwakeChanged: panes.settle()
+
+            Rest {
+                id: rest
+
+                live: part.live
+            }
+
             sourceComponent: Paper {
                 document: panes.document
-                page: panes.paper.page
-                zoom: panes.paper.zoom
-                zooming: panes.paper.zooming
-                viewX: part.beside ? 0 : panes.paper.viewX
-                viewY: part.above ? 0 : panes.paper.viewY
+                resting: !part.live
+                revision: rest.last("revision", function() { return panes.paper.revision })
+                page: rest.last("page", function() { return panes.paper.page })
+                zoom: rest.last("zoom", function() { return panes.zoom })
+                zooming: part.live && panes.paper.zooming
+                viewX: part.beside ? 0 : rest.last("viewX", function() { return panes.viewX }) + part.x
+                viewY: part.above ? 0 : rest.last("viewY", function() { return panes.viewY }) + part.y
                 stillAcross: part.beside
                 stillDown: part.above
-                gapAt: panes.paper.gapAt
-                gapSize: panes.paper.gapSize
+                gapAt: rest.last("gapAt", function() { return panes.paper.gapAt })
+                gapSize: rest.last("gapSize", function() { return panes.paper.gapSize })
             }
         }
     }
     FrozenSide {
         id: rows
 
+        anchors.fill: parent
         upright: true
         wanted: panes.wanted
+        stirred: panes.stirred
         size: panes.size.height || 0
-        zoom: panes.paper.zoom
+        zoom: panes.zoom
         leastZoom: panes.leastZoom
-        view: panes.paper.viewY
+        view: panes.viewY
+        along: panes.viewX
+        full: panes.fullWidth
         room: panes.roomDown
-        beyond: Math.min(panes.width, panes.paper.fullWidth - panes.paper.viewX)
         namesSize: panes.numbers.width
         linesBetween: panes.numbers.linesBetween
     }
     FrozenSide {
         id: columns
 
+        anchors.fill: parent
         wanted: panes.wanted
+        stirred: panes.stirred
         size: panes.size.width || 0
-        zoom: panes.paper.zoom
+        zoom: panes.zoom
         leastZoom: panes.leastZoom
-        view: panes.paper.viewX
+        view: panes.viewX
+        along: panes.viewY
+        full: panes.fullHeight
         room: panes.roomAcross
-        beyond: Math.min(panes.height, panes.paper.fullHeight - panes.paper.viewY)
         namesSize: panes.letters.height
         linesBetween: panes.letters.linesBetween
     }

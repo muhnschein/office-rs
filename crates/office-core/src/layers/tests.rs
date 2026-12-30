@@ -366,3 +366,22 @@ fn a_view_that_moves_only_down_looks_ahead_only_there() {
     assert_eq!((columns.iter().min(), columns.iter().max()), (Some(&2), Some(&3)));
     assert_eq!((rows.iter().min(), rows.iter().max()), (Some(&1), Some(&4)));
 }
+
+#[test]
+fn a_view_is_filled_once_every_tile_in_sight_is_new_and_ready() {
+    let mut layers = painted(2.0);
+    assert!(layers.is_filled(|name| *name == "first"));
+    assert!(!layers.is_filled(|name| *name == "second"));
+    layers.show(2, 0, sight(2.0, 0.0, 0.0), false);
+    assert!(!layers.is_filled(|_| true));
+    let missing = layers.missing(&layers.wanted(0.0));
+    let (last, others) = missing.split_last().unwrap();
+    for tile in others {
+        layers.put(*tile, layers.stamp(), "second");
+    }
+    assert!(!layers.is_filled(|_| true));
+    layers.put(*last, layers.stamp(), "second");
+    assert!(layers.is_filled(|_| true));
+    layers.show(2, 0, sight(3.0, 0.0, 0.0), false);
+    assert!(!layers.is_filled(|_| true));
+}

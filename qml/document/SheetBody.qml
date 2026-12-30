@@ -29,6 +29,7 @@ Item {
     property real pull
     property real pullAside
     property bool late
+    property real touchedAt: -1
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
     readonly property bool blocked: blockedBy > 0
@@ -57,13 +58,22 @@ Item {
         return document.place(page, x, y, x, y).name || ""
     }
 
-    function keepInPlace(name) {
-        var area = areaOf(name, revision)
-        var row = panes.holdsRow(area)
-        if (panes.holdsColumn(area))
+    function touched(px, py) {
+        var at = panes.toPaper(px, py)
+        return { row: at.y !== py, column: at.x !== px, x: at.x / zoom }
+    }
+
+    function keepInPlace(name, touch) {
+        var apart = !!touch && !touch.column && panes.holdsColumn(areaOf(name, revision))
+        touchedAt = apart ? touch.x : -1
+        if (!touch)
+            return
+        if (touch.column)
             grid.contentX = 0
-        if (row)
+        if (touch.row) {
+            motion.arrive()
             grid.contentY = 0
+        }
     }
 
     function inputOf(name) {
@@ -84,7 +94,7 @@ Item {
         if (selecting)
             drop()
         else if (name !== "" && !(typing && (name === cell || pointAt(name))) && commit())
-            type(name)
+            type(name, touched(px, py))
     }
 
     function hold(px, py) {
@@ -92,17 +102,17 @@ Item {
             return
         var name = nameAt(px, py)
         if (name !== "" && commit())
-            select(name)
+            select(name, touched(px, py))
     }
 
-    function type(name) {
+    function type(name, touch) {
         if (document.isLocked(page, name)) {
             //% "This cell can't be changed"
             Notices.show(qsTrId("office-sheet-protected"))
             drop()
             return
         }
-        keepInPlace(name)
+        keepInPlace(name, touch)
         mode = "typing"
         plain = document.keepsText(page, name)
         tools.wanted = false
@@ -114,7 +124,7 @@ Item {
         field.begin(original, true)
         read()
         motion.follow((cellArea.y + cellArea.height) * zoom)
-        showColumn(cellArea)
+        showCell()
     }
 
     function read() {
@@ -170,9 +180,9 @@ Item {
             type(next)
     }
 
-    function select(name) {
+    function select(name, touch) {
         field.finish()
-        keepInPlace(name)
+        keepInPlace(name, touch)
         mode = "selecting"
         held = name
         from = name
@@ -230,6 +240,11 @@ Item {
     function use(name, value) {
         if (blocked)
             return
+        if (name === "freezePanes" && !panes.fits(areaOf(value, revision))) {
+            //% "The rows and columns to freeze don't fit on the screen"
+            Notices.show(qsTrId("office-sheet-freeze-too-large"), Notice.Long)
+            return
+        }
         var own = copying > 0 || copied !== "" && copied === Clipboard.text
         var step = name === "paste" ? document.changeArea(page, block.name, own ? "pasteOwn" : name, Clipboard.text)
                                     : document.changeArea(page, block.name, name, value)
@@ -247,6 +262,11 @@ Item {
             bold: block.bold, rows: block.rows, column: start.replace(/[0-9]/g, ""), cell: start, frozen: panes.there
         })
         more.picked.connect(tools.pick)
+    }
+
+    function showCell() {
+        var line = touchedAt < 0 ? undefined : document.columns(page, touchedAt, touchedAt)[0]
+        showColumn(line ? { x: line.start, width: line.size } : cellArea)
     }
 
     function showColumn(area) {
@@ -378,6 +398,8 @@ Item {
             title: body.title
         }
         ComboBox {
+            id: sheets
+
             objectName: "sheets"
             visible: body.document.pageCount > 1
             //% "Sheet"
@@ -498,13 +520,17 @@ Item {
     Paper {
         id: paper
 
-        anchors.fill: grid
+        anchors {
+            fill: grid
+            leftMargin: panes.columnsSolid
+            topMargin: panes.rowsSolid
+        }
         document: body.document
         page: body.page
         zoom: body.zoom
         zooming: pinch.active
-        viewX: grid.contentX
-        viewY: grid.contentY
+        viewX: grid.contentX + panes.columnsSolid
+        viewY: grid.contentY + panes.rowsSolid
         gapAt: motion.at
         gapSize: motion.size
     }
@@ -515,12 +541,14 @@ Item {
         objectName: "panes"
         anchors.fill: grid
         paper: paper
+        flick: grid
         letters: letters
         numbers: numbers
         wanted: body.mode === ""
+        stirred: (touch.pressed || grid.dragging) && !pinch.active
         leastZoom: pinch.least
         roomAcross: body.width - numbers.width
-        roomDown: body.height - head.height - letters.height
+        roomDown: body.height - header.height - (document.pageCount > 1 ? sheets.contentHeight : 0) - letters.height
     }
 
     WideFlick {
@@ -548,7 +576,7 @@ Item {
         contentWidth: paper.fullWidth
         contentHeight: paper.fullHeight + motion.reserved
         onSeenHeightChanged: motion.keepInSight()
-        onSeenWidthChanged: if (body.typing && body.cellArea) body.showColumn(body.cellArea)
+        onSeenWidthChanged: if (body.typing && body.cellArea) body.showCell()
 
         SaveMenu {
             document: body.document
@@ -562,6 +590,8 @@ Item {
             height: paper.fullHeight + motion.size
 
             Touch {
+                id: touch
+
                 objectName: "touch"
                 anchors.fill: parent
                 onPressed: grid.press(mouse.x)

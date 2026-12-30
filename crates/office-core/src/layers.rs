@@ -198,11 +198,20 @@ impl<T> Layers<T> {
         self.front.tiles.get_mut(tile)
     }
 
-    pub fn drop_covered(&mut self, ready: impl Fn(&T) -> bool) {
+    fn covers(&self, seen: &[Tile], ready: impl Fn(&T) -> bool) -> bool {
         let there = |tile: &Tile| self.front.tiles.get(*tile).is_some_and(&ready);
-        if self.wanted(0.0).iter().all(there) {
+        seen.iter().all(there)
+    }
+
+    pub fn drop_covered(&mut self, ready: impl Fn(&T) -> bool) {
+        if self.covers(&self.wanted(0.0), ready) {
             self.old.clear();
         }
+    }
+
+    pub fn is_filled(&self, ready: impl Fn(&T) -> bool) -> bool {
+        let seen = self.wanted(0.0);
+        self.missing(&seen).is_empty() && self.covers(&seen, ready)
     }
 
     pub fn whole(&self) -> Option<u64> {
