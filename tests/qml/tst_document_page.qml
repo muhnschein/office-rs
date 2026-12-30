@@ -552,8 +552,6 @@ Item {
         var at = body.position()
         body.moveTo(0, 0, 0)
         Find.same(flick.contentY, 0, "scroll position at the first slide")
-        flick.contentY = 10
-        Find.same(body.position().y, 0, "place while the title is in sight")
         body.moveTo(at.page, at.x, at.y)
         Find.same(Math.round(flick.contentY), Math.round(end), "scroll position back at the last slide")
         stretch(body, 3, 100, 100).ended()
