@@ -68,6 +68,8 @@ Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Ara
 
 - `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else kingfisher and app name (`qml/icons/kirjo.svg`, one colour, tinted by ambience).
 - Page is drawn only while cover is in sight (`status`), and given up after: no work and no tiles in the foreground.
+- Loader deletes the cover's page later than Silica deletes a closed document: `clear()` takes the document away first, else its bindings read a dead object.
+- Room for three lines of text is always kept, so the picture never changes size when the page number arrives.
 - Our text view is one long page, so page number needs a second layout, as printed (`office-engine/src/printed.rs`). Done once per document, on engine thread, first time cover shows. Until it is there: no number. Sheets have none. Takes about as long and as much memory as opening: left out when heap has no room for as much again as is in use, and a crash in it costs only the number.
 - A repeated header row of a table has the same place on every page: a page starts at its first line that no page before it had.
 - `printedPages` has its own signal: on `changed` the text view would take it for a new layout and move.

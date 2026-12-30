@@ -11,7 +11,7 @@ Item {
     property Document document: Document { }
     property Item view
     property int slide: -1
-    property string title
+    property string name
     readonly property bool sheet: document.kind === "sheet"
     readonly property bool slides: document.kind === "slides"
     readonly property var at: {
@@ -22,7 +22,7 @@ Item {
     readonly property var place: document.revision > 0 && document.printedPages >= 0 ? document.whereabouts(at.page, at.x, at.y) : ({})
     readonly property real zoom: sheet ? view.zoom * width / Math.min(Screen.width, Screen.height)
                                        : width / Math.max(1, document.revision > 0 ? document.pageWidth(at.page) : 0)
-    readonly property string number: {
+    readonly property string position: {
         if (slides)
             //% "Slide %1 of %2"
             return qsTrId("office-slide-position").arg(at.page + 1).arg(document.pageCount)
@@ -38,7 +38,7 @@ Item {
         id: picture
 
         width: parent.width
-        height: Math.round(parent.height * 0.7)
+        height: parent.height - title.implicitHeight - section.implicitHeight - number.implicitHeight - 2 * Theme.paddingMedium
         clip: true
 
         Paper {
@@ -78,19 +78,25 @@ Item {
         width: parent.width - 2 * x
 
         CoverLine {
+            id: title
+
             objectName: "coverTitle"
             font.pixelSize: Theme.fontSizeMedium
-            text: cover.title.replace(/\.[^.]+$/, "")
+            text: cover.name.replace(/\.[^.]+$/, "")
         }
         CoverLine {
+            id: section
+
             objectName: "coverSection"
             color: Theme.highlightColor
             text: cover.sheet && cover.document.pageCount < 2 ? "" : cover.place.name || ""
         }
         CoverLine {
+            id: number
+
             objectName: "coverNumber"
             color: Theme.highlightColor
-            text: cover.number
+            text: cover.position
         }
     }
 }

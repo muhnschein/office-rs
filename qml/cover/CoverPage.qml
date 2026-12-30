@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import Kirjo 1.0
 
 CoverBackground {
     id: cover
@@ -11,21 +12,31 @@ CoverBackground {
     readonly property bool reading: open !== null && open.ready
 
     function draw() {
+        clear()
         if (live && open && open.ready)
             drawing.setSource(Qt.resolvedUrl("CoverDocument.qml"), {
                 document: open.document,
                 view: open.view,
                 slide: front.current === undefined ? -1 : front.current,
-                title: open.fileName
+                name: open.fileName
             })
-        else
-            drawing.source = ""
+    }
+
+    function clear() {
+        if (drawing.item) {
+            drawing.item.document = nothing
+            drawing.item.view = null
+        }
+        drawing.source = ""
     }
 
     onLiveChanged: draw()
     onOpenChanged: draw()
     onReadingChanged: draw()
 
+    Document {
+        id: nothing
+    }
     CoverHome {
         objectName: "coverHome"
         anchors.fill: parent
