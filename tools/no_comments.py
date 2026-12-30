@@ -31,10 +31,14 @@ LUPDATE = re.compile(r"^//% ")
 SAFETY_DOC = re.compile(r'(?m)^[ \t]*/// # Safety\n(?:[ \t]*///[^\n]*\n)+(?:[ \t]*#\[[^\n]*\]\n)*[ \t]*pub unsafe (?:extern "C" )?fn ')
 
 
+SAFETY_NOTE = re.compile(r"(?m)^[ \t]*// SAFETY: \S[^\n]*\n(?:[ \t]*#\[[^\n]*\]\n)*(?![ \t]*//)[^\n]*\bunsafe\b")
+
+
 def allowed(path, text, start, end):
     if base_allowed(path, text, start, end):
         return True
-    return language(path) == "rust" and any(m.start() <= start < m.end() for m in SAFETY_DOC.finditer(text))
+    return language(path) == "rust" and any(
+        m.start() <= start < m.end() for kept in (SAFETY_DOC, SAFETY_NOTE) for m in kept.finditer(text))
 
 
 QUOTE_RE = re.compile(r"""'(\\(u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'""")
