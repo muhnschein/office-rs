@@ -163,10 +163,8 @@ pub(crate) fn create(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>
     let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let folder = path.parent().ok_or(SaveProblem::Unwritable)?;
     check_folder(folder)?;
-    match path.symlink_metadata() {
-        Ok(_) => return Err(SaveProblem::Taken),
-        Err(error) if error.kind() != ErrorKind::NotFound => return Err(name_problem(error)),
-        Err(_) => {}
+    if path.symlink_metadata().is_ok() {
+        return Err(SaveProblem::Taken);
     }
     let draft = Draft::write(folder.join(DRAFT), None, fill)?;
     let place = OpenOptions::new().write(true).create_new(true).open(path);
@@ -348,5 +346,29 @@ mod tests {
         assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
         assert_eq!(read(path, 10).err(), Some(Failure::TooLarge));
         assert!(read(path, 1 << 20).unwrap().1.len() > 10);
+    }
+
+    #[test]
+    fn a_file_that_appears_while_another_is_written_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.docx");
+        let outcome = create(&path, |file| {
+            fs::write(&path, "theirs")?;
+            file.write_all(b"ours")
+        });
+        assert_eq!(outcome, Err(SaveProblem::Taken));
+        assert_eq!(fs::read(&path).unwrap(), b"theirs");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_whole_is_not_there_at_all() {
+        let folder = tempfile::tempdir().unwrap();
+        let outcome = create(&folder.path().join("a.docx"), |file| {
+            file.write_all(b"half")?;
+            Err(ErrorKind::StorageFull.into())
+        });
+        assert_eq!(outcome, Err(SaveProblem::Full));
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 }
