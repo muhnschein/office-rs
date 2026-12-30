@@ -887,3 +887,24 @@ fn a_row_with_a_new_cell_no_longer_says_how_far_it_reaches() {
         put(parts, SHEET1, &sheet(&row(&format!("{one}{two}"), " "), ""));
     });
 }
+
+#[test]
+fn a_new_row_without_cells_that_the_engine_forgets_costs_nothing() {
+    let empty = "<row r=\"2\" ht=\"16.5\"/>";
+    let (extra, rewritten) = ("<phoneticPr fontId=\"1\"/>", "<phoneticPr fontId=\"01\"/>");
+    let engine = Engine::new(&[empty]).turning("<phoneticPr fontId=\"", "<phoneticPr fontId=\"0");
+    let original = book(&row(1, &number("A1", 1)), extra);
+    let data = |last: &str| {
+        sheet(
+            &format!("{}{empty}{}", row(1, &number("A1", 1)), row(3, last)),
+            extra,
+        )
+    };
+    let edited = data(&number("A3", 3)).replace(extra, rewritten);
+    weaves(
+        &engine,
+        &original,
+        |parts| put(parts, SHEET1, &edited),
+        |parts| put(parts, SHEET1, &data(&number("A3", 3))),
+    );
+}

@@ -101,12 +101,12 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Engines write whole file anew from their own model: what model does not know is gone, even far from edit. So app never stores an engine's save as is.
 - `keep::save(original, edited, room, reopen)`: `original` = bytes as first opened (stays so over repeated saves), `room` = bytes of memory `keep` may take, `reopen` = open in engine and save again. Difference between `reopen(original)` and `edited` = person's edit; only that goes into `original`. Result must open in engine as same document as `edited`.
 - `Saved.how`, best first: `Untouched`, `Woven` (letters, runs, cells), `Coarse` (whole changed paragraphs), `PartsReplaced` (changed parts anew), `EngineOnly`. `Saved.lost` names what is missing in result, for a warning before saving over original.
-- Digital signatures go on any edit, reported as lost. Calculation order (`calcChain`) goes on any sheet edit; office programs rebuild it.
-- Strict OOXML file: open and keep `keep::transitional(bytes)`; strict original is never woven.
-- Encrypted or damaged original, or part too large for `room`: `EngineOnly`, loss kind `Unknown`. Memory taken: about 14 times XML of largest part.
+- Digital signatures go on any edit, reported as lost. Calculation order (`calcChain`) goes on any edit of a sheet or of sheet list, hidden name of a filter whose range changed goes too; office programs rebuild both.
+- Strict OOXML file: open and keep `keep::transitional(bytes)`; strict original is never woven. `None` for other files and for more than 128 MB of XML.
+- Encrypted or damaged original, or part too large for `room`: `EngineOnly`. Loss kind `Unknown`: some part or links could not be read, so more may be gone than named. Memory taken: about 14 times XML of largest part, more for a single huge paragraph; one over 512 KB is replaced as a whole.
 - Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
 - Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
-- Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`.
+- Only docx, xlsx, pptx (and their macro and template forms). Other kinds go around `keep`.
 - `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. No autosave.
 - Writing (`disk.rs`): whole new file `.kirjo-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
 - File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
@@ -118,6 +118,26 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - `unsaved`: compared with last saved state, so undo back to it clears it.
 - Leaving page with unsaved changes → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
 - App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.
+- `lost` counts what is gone, minus what person's edit removed. Chart sheet dropped by gridcraft (sheet renamed, cells moved) counts as lost chart.
+
+Known gaps, sheets:
+
+- Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`, sort order inside tables.
+- Sort order and link without target whose cells moved go; only link is reported.
+- Moved cell whose look or text gridcraft cannot tell from another's keeps what gridcraft knows: named style, quote prefix, text runs may go. `vm` and stored results of functions gridcraft lacks always go.
+- Chart that person changes is gridcraft's from then on, and so is one with title from a cell or `c15` ranges once its sheet is renamed or its cells move (`Formatting`).
+- Chart whose sheet is renamed or cells move keeps its original look and follows. Other changes to it in same session (legend, axis titles, colours) are lost, not reported; new title or chart type is noticed.
+- Pivot chart: places gridcraft does not read keep old sheet name or cells (`Formatting`).
+- Rows and columns removed with their values in one session: move can go unnoticed, what gridcraft does not know keeps old places.
+
+Known gaps, text and slides:
+
+- Duplicated slide: copy lacks what deckcraft does not know; original keeps it.
+- New slide in exact place of a deleted one takes over its transition and animations.
+- Slide with ActiveX controls: changing a shape replaces slide, controls go (reported). SmartArt slide: deleting or duplicating shapes can end in `PartsReplaced` or `EngineOnly`.
+- Drawing changed while its paragraph moves, old VML WordArt: written anew (`Formatting`).
+- Paragraph moved and changed in one session can lose text looks wordcraft does not know; not reported.
+- Many floating shapes: wordcraft renumbers `relativeHeight` of all; some edits end in `EngineOnly`.
 
 ## Sandbox
 

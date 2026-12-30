@@ -88,7 +88,7 @@ impl Screen {
     }
 
     pub fn is_blank(&self) -> bool {
-        let pixels = self.rgba.chunks_exact(PIXEL).zip(&self.painted);
+        let pixels = self.rgba.as_chunks::<PIXEL>().0.iter().zip(&self.painted);
         let mut painted = pixels.filter(|(_, painted)| **painted).map(|(pixel, _)| pixel);
         let first = painted.next();
         painted.all(|pixel| Some(pixel) == first)

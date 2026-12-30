@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use crate::align::{align, likeness};
 use crate::book::index;
-use crate::ids::{on_sheet, renumbered, space, Space};
+use crate::ids::{linked, on_sheet, renumbered, space, Space};
+use crate::inline::closings;
 use crate::order::{identity, position, Place, WHOLE, WORD};
 use crate::xml::{hash_of, splice, Attr, Edits, Id, Meaning, Tree, ROOT};
 use crate::Error;
@@ -18,6 +20,9 @@ pub trait Refs {
     fn attr(&mut self, n: &Tree, id: Id, a: &Attr) -> Result<Option<String>, Error>;
     fn text(&mut self, n: &Tree, id: Id) -> Result<Option<String>, Error>;
     fn learn(&mut self, o: &Tree, o_id: Id, b: &Tree, b_id: Id);
+    fn home(&self, _: &Tree, _: Id) -> Option<String> {
+        None
+    }
 }
 
 pub struct Weave<'t> {
@@ -33,13 +38,17 @@ pub struct Weave<'t> {
     pub refs: &'t mut dyn Refs,
     pub edits: Edits,
     fill: BTreeMap<Id, String>,
-    moved: HashMap<u64, Id>,
+    moved: HashMap<u64, Vec<(u32, Id)>>,
+    turns: [Vec<u32>; 2],
+    pub ends: [HashMap<Id, String>; 2],
     root: BTreeMap<String, String>,
     pub coarse: bool,
     copies: Option<HashSet<u64>>,
+    shown: HashSet<String>,
+    redrawn: usize,
     next_effect: u32,
     saved: Load,
-    pub rough: bool,
+    rough: bool,
 }
 
 struct Kids {
@@ -70,7 +79,15 @@ const MARKS: &[&str] = &[
     "object",
 ];
 
-const UNSEEN: &[&str] = &["Fallback", "posOffset", "align", "pctWidth", "pctHeight"];
+const UNSEEN: &[&str] = &[
+    "Fallback",
+    "posOffset",
+    "align",
+    "pctWidth",
+    "pctHeight",
+    "pctPosHOffset",
+    "pctPosVOffset",
+];
 
 fn texts(tree: &Tree) -> Vec<(u64, u64)> {
     const STEP: u64 = 0x0100_0000_01b3;
@@ -95,7 +112,8 @@ fn texts(tree: &Tree) -> Vec<(u64, u64)> {
         {
             let (h, p) = out[id];
             out[id] = (
-                h.wrapping_mul(STEP).wrapping_add(family(tree, id)),
+                h.wrapping_mul(STEP)
+                    .wrapping_add(hash_of((family(tree, id), comment(tree, id)))),
                 p.wrapping_mul(STEP),
             );
         }
@@ -105,6 +123,10 @@ fn texts(tree: &Tree) -> Vec<(u64, u64)> {
         }
     }
     out
+}
+
+pub fn comment(tree: &Tree, id: Id) -> Option<Cow<'_, str>> {
+    tree.get(id, "id").filter(|_| COMMENTED.contains(&tree.local(id)))
 }
 
 pub fn chosen(tree: &Tree, id: Id) -> Id {
@@ -141,6 +163,8 @@ fn anchored(tree: &Tree, id: Id) -> Option<u64> {
 }
 
 const RULERS: &[(&str, &str)] = &[
+    ("w", "code"),
+    ("h", "code"),
     ("val", "themeColor themeTint themeShade"),
     ("color", "themeColor themeTint themeShade"),
     ("fill", "themeFill themeFillTint themeFillShade"),
@@ -212,6 +236,25 @@ fn shape_id(tree: &Tree, id: Id) -> Option<String> {
     let named = named(tree, id).filter(|k| tree.local(*k) != "docPr" && !on_sheet(tree, *k))?;
     let own = tree.attrs(named).iter().find(|a| tree.attr_name(a) == "id")?;
     Some(tree.attr_value(own).into_owned())
+}
+
+fn on_slide(tree: &Tree, id: Id) -> Option<String> {
+    let top = tree.parent(id).is_some_and(|p| tree.local(p) == "spTree");
+    shape_id(tree, id).filter(|_| top)
+}
+
+fn turns(tree: &Tree, meanings: &[u64]) -> Vec<u32> {
+    let mut met: HashMap<u64, u32> = HashMap::new();
+    let mut turn = |(id, meaning): (Id, &u64)| {
+        let count = met.entry(*meaning).or_default();
+        *count += u32::from(!tree.local(id).ends_with("Pr"));
+        *count
+    };
+    meanings.iter().enumerate().map(&mut turn).collect()
+}
+
+fn drawings(tree: &Tree) -> usize {
+    (0..tree.len()).filter(|id| tree.local(*id) == "drawing").count()
 }
 
 fn place(tree: &Tree, parent: Id, kid: Id) -> Option<Place> {
@@ -305,9 +348,12 @@ impl<'t> Weave<'t> {
         refs: &'t mut dyn Refs,
     ) -> Weave<'t> {
         let [o, b, n] = trees;
+        let (hb, hn) = (b.hashes(b_means), n.hashes(n_means));
         Weave {
-            hb: b.hashes(b_means),
-            hn: n.hashes(n_means),
+            turns: [turns(b, &hb), turns(n, &hn)],
+            ends: [closings(b), closings(n)],
+            hb,
+            hn,
             text_o: texts(o),
             text_b: texts(b),
             b_means,
@@ -322,6 +368,8 @@ impl<'t> Weave<'t> {
             root: BTreeMap::new(),
             coarse: false,
             copies: None,
+            shown: (0..b.len()).filter_map(|id| on_slide(b, id)).collect(),
+            redrawn: 0,
             next_effect: top_effect(o).max(top_effect(n)),
             saved: Load::new(),
             rough: false,
@@ -330,6 +378,11 @@ impl<'t> Weave<'t> {
 
     pub fn same(&self) -> bool {
         self.hb[ROOT] == self.hn[ROOT]
+    }
+
+    pub fn rough(&self) -> bool {
+        let new = drawings(self.n).saturating_sub(drawings(self.b));
+        self.rough || self.redrawn > new
     }
 
     pub fn run(&mut self) -> Result<(), Error> {
@@ -681,7 +734,9 @@ impl<'t> Weave<'t> {
 
     fn reused(&self, n: Id, id: Id) -> Option<Id> {
         let free = !self.coarse && !WHOLE.contains(&self.n.local(n));
-        self.moved.get(&self.hn[id]).filter(|_| free).copied()
+        let known = self.moved.get(&self.hn[id]).filter(|_| free)?;
+        let same_turn = known.iter().find(|(turn, _)| *turn == self.turns[1][id]);
+        same_turn.or(known.first()).map(|(_, o)| *o)
     }
 
     fn is_copy(&mut self, meaning: u64) -> bool {
@@ -770,14 +825,18 @@ impl<'t> Weave<'t> {
                 .transpose()?
                 .flatten();
             if let Some(known) = known {
-                if let Some(o) = self.moved.get(&self.hn[id]) {
-                    load(self.o, *o, -1, &mut self.saved);
+                if let Some(o) = self.reused(n, id) {
+                    load(self.o, o, -1, &mut self.saved);
                     load(tree, id, 1, &mut self.saved);
                 }
                 edits.push((tree.whole(id), known));
                 id = tree.below(id).end;
                 nested = true;
             } else {
+                if on_slide(tree, id).is_some_and(|own| self.shown.contains(&own)) {
+                    self.rough = true;
+                }
+                self.redrawn += usize::from(tree.local(id) == "drawing");
                 note_prefixes(tree, id, &mut used);
                 self.translate(id, &mut edits)?;
                 id += 1;
@@ -800,6 +859,11 @@ impl<'t> Weave<'t> {
 
     fn translate(&mut self, n: Id, edits: &mut Edits) -> Result<(), Error> {
         let tree = self.n;
+        let home = self.refs.home(tree, n).filter(|_| tree.get(n, "s").is_none());
+        if let Some(home) = home.filter(|home| home != "0") {
+            let at = tree.name_end(n);
+            edits.push((at..at, format!(" s=\"{home}\"")));
+        }
         for a in tree.attrs(n).iter().filter(|a| !tree.is_binding(a)) {
             if let Some(new) = self.refs.attr(tree, n, a)? {
                 let new = format!("{}=\"{}\"", tree.attr_name(a), new.replace('"', "&quot;"));
@@ -822,10 +886,12 @@ impl<'t> Weave<'t> {
     }
 
     pub fn remember(&mut self, o: Id, b: Id, depth: usize) {
-        let same =
-            self.o.name_key(o) == self.b.name_key(b) && self.text_o[o] == self.text_b[b] && self.agree(o, b);
+        let same = kin(self.o, o, self.b, b) && self.text_o[o] == self.text_b[b] && self.agree(o, b);
         if same && self.portable(o) {
-            self.moved.entry(self.hb[b]).or_insert(o);
+            let (known, turn) = (self.moved.entry(self.hb[b]).or_default(), self.turns[0][b]);
+            if !known.iter().any(|(other, _)| *other == turn) {
+                known.push((turn, o));
+            }
         }
         if depth > 0 {
             let (o_kids, b_kids): (Vec<_>, Vec<_>) = (self.o.kids(o).collect(), self.b.kids(b).collect());
@@ -956,7 +1022,9 @@ impl<'t> Weave<'t> {
         let b_keys: Vec<u64> = b.iter().map(|id| self.hb[*id]).collect();
         let n_keys: Vec<u64> = n.iter().map(|id| self.hn[*id]).collect();
         let score = |i: usize, j: usize| {
+            let row = linked(self.n, n[j]);
             let same = kin(self.b, b[i], self.n, n[j])
+                && (!row || self.hb[b[i]] == self.hn[n[j]])
                 && steady(self.b, b[i]) == steady(self.n, n[j])
                 && shape_id(self.b, b[i]) == shape_id(self.n, n[j]);
             if same {
@@ -1024,8 +1092,13 @@ impl<'t> Weave<'t> {
         }
         for (j, to) in kids.o_of_b.iter().enumerate().filter(|(j, _)| !kids.kept[*j]) {
             if let Some(i) = to {
-                let small = self.b.below(kids.b[j]).len() <= MAX_MOVED;
-                self.remember(kids.o[*i], kids.b[j], if small { 3 } else { 0 });
+                let mut below = self.b.below(kids.b[j]);
+                let depth = match below.len() <= MAX_MOVED {
+                    true if below.any(|id| self.b.local(id) == "drawing") => 6,
+                    true => 3,
+                    false => 0,
+                };
+                self.remember(kids.o[*i], kids.b[j], depth);
             }
         }
     }
@@ -1083,13 +1156,13 @@ impl<'t> Weave<'t> {
     }
 
     pub fn node_or_replace(&mut self, o: Id, b: Option<Id>, n: Id) -> Result<(), Error> {
-        let (edits, rough) = (self.edits.len(), self.rough);
+        let (edits, rough, redrawn) = (self.edits.len(), self.rough, self.redrawn);
         let below = self.fill.split_off(&o);
         let mut done = self.node(o, b, n);
         if done == Err(Error::Conflict) {
             self.edits.truncate(edits);
             self.fill.split_off(&o);
-            self.rough = rough;
+            (self.rough, self.redrawn) = (rough, redrawn);
             done = self.renew(o, b, n);
         }
         self.fill.extend(below);
@@ -1149,6 +1222,10 @@ impl<'t> Weave<'t> {
 
     pub fn meaning_b(&self, id: Id) -> u64 {
         self.hb[id]
+    }
+
+    pub fn stays(&self, b: Id) -> bool {
+        self.hn.contains(&self.hb[b])
     }
 
     pub fn meaning_n(&self, id: Id) -> u64 {
@@ -1372,6 +1449,36 @@ mod tests {
 
     fn para(text: &str) -> String {
         format!("<x:p><x:t>{text}</x:t></x:p>")
+    }
+
+    #[test]
+    fn only_what_is_surely_the_same_comes_back_elsewhere() {
+        let comes_back = |o: &str, b: &str, coarse: bool| {
+            between(WORD, o, b, |weave| {
+                weave.coarse = coarse;
+                weave.remember(1, 1, 0);
+                weave.reused(ROOT, 1) == Some(1)
+            })
+        };
+        let unseen = "<x:p unseen=\"1\" val=\"1\"><x:t>a</x:t></x:p>";
+        let read = "<x:p val=\"1\"><x:t>a</x:t></x:p>";
+        assert!(comes_back(unseen, read, false));
+        assert!(!comes_back(unseen, read, true));
+        assert!(!comes_back(&unseen.replace(">a<", ">b<"), read, false));
+        assert!(!comes_back(
+            &unseen.replace(" val=\"1\"", " val=\"2\""),
+            read,
+            false
+        ));
+        assert!(!comes_back(&unseen.replace("x:p", "x:tbl"), read, false));
+        let whole = |coarse: bool| {
+            between(WORD, "<x:tblGrid/>", "<x:tblGrid/>", |weave| {
+                weave.coarse = coarse;
+                weave.remember(1, 1, 0);
+                weave.reused(1, 1)
+            })
+        };
+        assert_eq!((whole(false), whole(true)), (None, None));
     }
 
     #[test]
@@ -1656,6 +1763,9 @@ mod tests {
         assert_ne!(plain, words("<r><t>ba</t></r>"));
         assert_ne!(plain, words("<r><t>ab</t><tab/></r>"));
         assert_ne!(words("<r><tab/></r>"), words("<r><br/></r>"));
+        let mark = |name: &str, id: u32| words(&format!("<r><{name} id=\"{id}\"/></r>"));
+        assert_ne!(mark("commentReference", 1), mark("commentReference", 2));
+        assert_eq!(mark("footnoteReference", 1), mark("footnoteReference", 2));
     }
 
     #[test]
