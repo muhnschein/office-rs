@@ -127,6 +127,27 @@ impl View {
         }
     }
 
+    pub fn has_notes(&self, page: usize) -> bool {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.has_notes(page),
+            Content::Text(_) | Content::Book(_) => false,
+        }
+    }
+
+    pub fn notes(&self, page: usize) -> Vec<String> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.notes(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn show_from(&self, page: usize) -> Vec<usize> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.show_from(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
     pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
         match self.content.as_ref() {
             Content::Text(text) => text.mark(page, x, y),

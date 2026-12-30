@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 keep = { path = "../keep" }
 office-core = { path = "../office-core" }
+craft-math = { path = "../../engines/src/craft-libs/crates/math" }
 stop = { path = "../stop" }
 wordcraft-engine = { path = "../../engines/src/wordcraft/crates/engine" }
 wordcraft-layout = { path = "../../engines/src/wordcraft/crates/layout" }

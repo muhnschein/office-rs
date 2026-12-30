@@ -2722,6 +2722,7 @@ name = "office-engine"
 version = "0.1.0"
 dependencies = [
  "craft-font-catalog",
+ "craft-math",
  "craft-opc",
  "deckcraft-engine",
  "deckcraft-fonts",
