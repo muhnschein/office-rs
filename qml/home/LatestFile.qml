@@ -65,6 +65,15 @@ BackgroundItem {
                 highlighted: latest.highlighted || latest.selected
                 text: latest.present ? FileText.longLine(latest.file, latest.now) : ""
             }
+            Label {
+                objectName: "unsavedLine"
+                visible: latest.file.unsaved === true
+                width: parent.width
+                truncationMode: TruncationMode.Fade
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.highlightColor
+                text: qsTrId("office-home-unsaved")
+            }
         }
     }
     SelectionFrame {

@@ -3,6 +3,9 @@ use crate::qml_check::{qml_check_main, CHECK_FLAG};
 use cpp::cpp;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
+use std::time::Duration;
+
+const LONGEST_GOODBYE: Duration = Duration::from_secs(5);
 
 cpp! {{
     #include <QtGui/QGuiApplication>
@@ -39,5 +42,10 @@ pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     if argc > 1 && CStr::from_ptr(*argv.add(1)) == CHECK_FLAG {
         return qml_check_main(argc, argv);
     }
-    cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeShowApp(argc, argv); })
+    let ended =
+        cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeShowApp(argc, argv); });
+    if !office_engine::finish_owed_work(LONGEST_GOODBYE) {
+        eprintln!("closed before everything was written");
+    }
+    ended
 }

@@ -3,12 +3,14 @@ mod saving;
 
 use crate::heap::{self, Exhausted};
 use crate::{desk, recent, text};
+use office_core::drafts::Draft;
 use office_core::recent::Spot as Reading;
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Change, Engine, Job, Line, Mark, News, Place, Refusal, Request, Spot, TextStep, View, Writing,
+    Accepted, Change, Drafting, Engine, Job, Line, Mark, News, Place, Refusal, Request, Spot, TextStep, View,
+    Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -17,6 +19,7 @@ use std::cell::{Cell, Ref, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
@@ -24,6 +27,8 @@ const READY: &str = "ready";
 const FAILED: &str = "failed";
 const OUT_OF_MEMORY: &str = "memory";
 const CHANGES_LOST: &str = "lost";
+const CHANGES_KEPT: &str = "kept";
+const DRAFT_PAUSE: Duration = Duration::from_secs(1);
 
 thread_local! {
     static OPEN: RefCell<BTreeMap<i32, QPointer<Document>>> = const { RefCell::new(BTreeMap::new()) };
@@ -81,6 +86,10 @@ pub struct Document {
     saved: qt_signal!(problem: QString, lost: QVariantList),
     save: qt_method!(fn(&mut self)),
     saveOver: qt_method!(fn(&mut self)),
+    drafting: qt_property!(bool; NOTIFY savingChanged),
+    drafted: qt_property!(bool; NOTIFY savingChanged),
+    keepDraft: qt_method!(fn(&mut self)),
+    outdated: qt_signal!(),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -103,6 +112,8 @@ pub struct Document {
     edited: bool,
     accepted: Accepted,
     held_save: bool,
+    held_draft: bool,
+    draft: Option<Draft>,
     told_unsaved: Cell<bool>,
     held: Option<Reading>,
 }
@@ -147,12 +158,17 @@ impl Document {
         }
         let number = self.number;
         OPEN.with(|open| open.borrow_mut().insert(number, QPointer::from(&*self)));
+        self.draft = recent::draft_place(&path);
         let request = Request {
             path: PathBuf::from(path),
             width: self.layoutWidth,
             limits,
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            drafting: self.draft.clone().map(|draft| Drafting {
+                draft,
+                pause: DRAFT_PAUSE,
+            }),
         };
         self.status = OPENING.into();
         self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
@@ -169,6 +185,8 @@ impl Document {
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
             News::Saved(outcome) => self.end_saving(outcome),
+            News::Drafted { kept, asked } => self.end_draft(kept, asked),
+            News::Outdated => self.outdated(),
         }
     }
 
@@ -351,7 +369,7 @@ impl Document {
         };
         desk::publish(self.number, view);
         self.post_all(steps);
-        self.send_held_save();
+        self.send_held();
         if new {
             self.changed();
         }
@@ -379,7 +397,11 @@ impl Document {
         if self.status.to_string() == FAILED {
             return;
         }
-        let problem = if self.isUnsaved() { CHANGES_LOST } else { problem };
+        let problem = match (self.isUnsaved(), self.has_draft()) {
+            (false, _) => problem,
+            (true, true) => CHANGES_KEPT,
+            (true, false) => CHANGES_LOST,
+        };
         desk::withdraw(self.number);
         self.engine = None;
         self.status = FAILED.into();

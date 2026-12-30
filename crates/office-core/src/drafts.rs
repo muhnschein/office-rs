@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::recent::Stamp;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{ErrorKind, Result, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const FOLDER: &str = "drafts";
+const SOURCE: &str = "source.json";
+const ORIGINAL: &str = "original";
+const EDITED: &str = "edited";
+const HALF_WRITTEN: &str = "new";
+const HALF_GONE: &str = "gone";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    pub path: String,
+    pub stamp: Stamp,
+    pub print: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub source: Source,
+    pub original: Vec<u8>,
+    pub edited: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draft {
+    folder: PathBuf,
+}
+
+impl Draft {
+    pub fn exists(&self) -> bool {
+        self.folder.is_dir()
+    }
+
+    pub fn read(&self) -> Result<Kept> {
+        Ok(Kept {
+            source: self.source()?,
+            original: fs::read(self.folder.join(ORIGINAL))?,
+            edited: fs::read(self.folder.join(EDITED))?,
+        })
+    }
+
+    pub fn write(&self, source: &Source, original: &[u8], edited: &[u8]) -> Result<()> {
+        if self.exists() {
+            let new = self.folder.join(EDITED).with_extension(HALF_WRITTEN);
+            return clean_up(&new, put(&new, edited, &self.folder.join(EDITED)));
+        }
+        let new = self.folder.with_extension(HALF_WRITTEN);
+        remove(&new)?;
+        clean_up(&new, self.create(&new, source, original, edited))
+    }
+
+    fn create(&self, new: &Path, source: &Source, original: &[u8], edited: &[u8]) -> Result<()> {
+        DirBuilder::new().recursive(true).mode(0o700).create(new)?;
+        write(&new.join(SOURCE), &serde_json::to_vec(source)?)?;
+        write(&new.join(ORIGINAL), original)?;
+        write(&new.join(EDITED), edited)?;
+        sync_folder(&new.join(EDITED))?;
+        fs::rename(new, &self.folder)?;
+        sync_folder(&self.folder)
+    }
+
+    pub fn discard(&self) -> Result<()> {
+        if !self.exists() {
+            return Ok(());
+        }
+        let gone = self.folder.with_extension(HALF_GONE);
+        remove(&gone)?;
+        fs::rename(&self.folder, &gone)?;
+        sync_folder(&self.folder)?;
+        remove(&gone)
+    }
+
+    fn source(&self) -> Result<Source> {
+        Ok(serde_json::from_slice(&fs::read(self.folder.join(SOURCE))?)?)
+    }
+
+    fn written(&self) -> Result<SystemTime> {
+        fs::metadata(self.folder.join(EDITED))?.modified()
+    }
+}
+
+fn put(new: &Path, bytes: &[u8], place: &Path) -> Result<()> {
+    write(new, bytes)?;
+    fs::rename(new, place)?;
+    sync_folder(place)
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn sync_folder(inside: &Path) -> Result<()> {
+    inside
+        .parent()
+        .map_or(Ok(()), |folder| File::open(folder)?.sync_all())
+}
+
+fn clean_up(new: &Path, done: Result<()>) -> Result<()> {
+    if done.is_err() {
+        remove(new)?;
+    }
+    done
+}
+
+fn remove(path: &Path) -> Result<()> {
+    let removed = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    match removed {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsaved {
+    pub path: String,
+    pub stamp: Stamp,
+    pub written: Duration,
+}
+
+#[derive(Debug, Default)]
+pub struct Drafts {
+    folder: Option<PathBuf>,
+    known: Vec<(String, Draft)>,
+    last_number: u128,
+}
+
+impl Drafts {
+    pub fn load(data: Option<&Path>) -> (Drafts, Vec<Unsaved>) {
+        let folder = data.map(|data| data.join(FOLDER));
+        let inside = folder.as_ref().and_then(|folder| fs::read_dir(folder).ok());
+        let mut found = Vec::new();
+        for entry in inside.into_iter().flatten().flatten() {
+            let folder = entry.path();
+            if folder.extension().is_none() {
+                found.extend(find(Draft { folder }));
+            } else if remove(&folder).is_err() {
+                eprintln!("what is left of a draft could not be removed");
+            }
+        }
+        found.sort_by_key(|(unsaved, _)| std::cmp::Reverse(unsaved.written));
+        let known = found
+            .iter()
+            .map(|(unsaved, draft)| (unsaved.path.clone(), draft.clone()))
+            .collect();
+        let drafts = Drafts {
+            folder,
+            known,
+            last_number: 0,
+        };
+        (drafts, found.into_iter().map(|(unsaved, _)| unsaved).collect())
+    }
+
+    pub fn has(&self, path: &str) -> bool {
+        self.find(path).is_some()
+    }
+
+    pub fn find(&self, path: &str) -> Option<&Draft> {
+        let (_, draft) = self.known.iter().find(|(known, _)| known == path)?;
+        Some(draft)
+    }
+
+    pub fn place(&mut self, path: &str) -> Option<Draft> {
+        if let Some(draft) = self.find(path) {
+            return Some(draft.clone());
+        }
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        self.last_number = now.map_or(0, |now| now.as_nanos()).max(self.last_number + 1);
+        let folder = self.folder.as_ref()?.join(self.last_number.to_string());
+        Some(Draft { folder })
+    }
+
+    pub fn note(&mut self, path: &str, draft: &Draft) {
+        self.known.retain(|(known, _)| known != path);
+        if draft.exists() {
+            self.known.push((path.to_owned(), draft.clone()));
+        }
+    }
+
+    pub fn discard(&mut self, path: &str) -> Result<()> {
+        if let Some(draft) = self.find(path).cloned() {
+            draft.discard()?;
+            self.note(path, &draft);
+        }
+        Ok(())
+    }
+}
+
+fn find(draft: Draft) -> Option<(Unsaved, Draft)> {
+    let (Ok(source), Ok(written)) = (draft.source(), draft.written()) else {
+        eprintln!("a draft could not be read");
+        return None;
+    };
+    let unsaved = Unsaved {
+        path: source.path,
+        stamp: source.stamp,
+        written: written.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default(),
+    };
+    Some((unsaved, draft))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn source(path: &str) -> Source {
+        Source {
+            path: path.to_owned(),
+            print: 7,
+            ..Source::default()
+        }
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(folder) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_draft_is_found_again_after_a_restart_until_it_is_discarded() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut drafts, unsaved) = Drafts::load(Some(data.path()));
+        assert_eq!(unsaved, []);
+        let draft = drafts.place("/a.docx").unwrap();
+        assert!(!draft.exists() && draft.read().is_err());
+        draft.write(&source("/a.docx"), b"original", b"first").unwrap();
+        draft.write(&source("/a.docx"), b"ignored", b"second").unwrap();
+        assert!(!drafts.has("/a.docx"));
+        drafts.note("/a.docx", &draft);
+        assert!(drafts.has("/a.docx"));
+
+        let (mut again, unsaved) = Drafts::load(Some(data.path()));
+        assert_eq!(unsaved.len(), 1);
+        assert_eq!(
+            (unsaved[0].path.as_str(), unsaved[0].stamp),
+            ("/a.docx", Stamp::default())
+        );
+        assert!(unsaved[0].written > Duration::from_secs(1_700_000_000));
+        let found = again.place("/a.docx").unwrap();
+        assert_eq!(found, draft);
+        let kept = Kept {
+            source: source("/a.docx"),
+            original: b"original".to_vec(),
+            edited: b"second".to_vec(),
+        };
+        assert_eq!(found.read().unwrap(), kept);
+        again.discard("/b.docx").unwrap();
+        again.discard("/a.docx").unwrap();
+        assert!(!again.has("/a.docx") && !found.exists());
+        assert_eq!(names(&data.path().join(FOLDER)), [""; 0]);
+        assert_eq!(Drafts::load(Some(data.path())).1, []);
+    }
+
+    #[test]
+    fn two_new_drafts_never_share_a_place() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut drafts, _) = Drafts::load(Some(data.path()));
+        drafts.last_number = u128::MAX / 2;
+        let places = [drafts.place("/a"), drafts.place("/b"), drafts.place("/a")];
+        assert!(places[0] != places[1] && places[1] != places[2] && places[0] != places[2]);
+        assert_eq!(Drafts::default().place("/a"), None);
+    }
+
+    #[test]
+    fn a_later_draft_of_the_same_file_takes_the_place_of_the_first() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut drafts, _) = Drafts::load(Some(data.path()));
+        let first = drafts.place("/a").unwrap();
+        first.write(&source("/a"), b"", b"1").unwrap();
+        drafts.note("/a", &first);
+        drafts.note("/a", &first);
+        assert_eq!(drafts.known.len(), 1);
+        first.discard().unwrap();
+        first.discard().unwrap();
+        drafts.note("/a", &first);
+        assert!(!drafts.has("/a"));
+    }
+
+    #[test]
+    fn the_newest_draft_comes_first() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut drafts, _) = Drafts::load(Some(data.path()));
+        for (path, day) in [("/old", 1), ("/new", 3), ("/middle", 2)] {
+            let draft = drafts.place(path).unwrap();
+            draft.write(&source(path), b"", b"").unwrap();
+            let edited = File::open(draft.folder.join(EDITED)).unwrap();
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(86400 * day);
+            edited.set_modified(time).unwrap();
+        }
+        let paths = Drafts::load(Some(data.path()))
+            .1
+            .into_iter()
+            .map(|unsaved| unsaved.path);
+        assert_eq!(paths.collect::<Vec<_>>(), ["/new", "/middle", "/old"]);
+    }
+
+    #[test]
+    fn what_a_crash_left_half_done_is_swept_away_and_whole_drafts_stay() {
+        let data = tempfile::tempdir().unwrap();
+        let folder = data.path().join(FOLDER);
+        for name in ["1.new", "2.gone", "3"] {
+            fs::create_dir_all(folder.join(name)).unwrap();
+            fs::write(folder.join(name).join(EDITED), "x").unwrap();
+        }
+        let draft = Draft {
+            folder: folder.join("4"),
+        };
+        draft.write(&source("/a"), b"", b"").unwrap();
+        fs::write(folder.join("4/edited.new"), "half").unwrap();
+        let (_, unsaved) = Drafts::load(Some(data.path()));
+        assert_eq!(unsaved.len(), 1);
+        assert_eq!(names(&folder), ["3", "4"]);
+        draft.write(&source("/a"), b"", b"whole").unwrap();
+        assert_eq!(draft.read().unwrap().edited, b"whole");
+        assert_eq!(names(&folder.join("4")), [EDITED, ORIGINAL, SOURCE]);
+    }
+
+    #[test]
+    fn a_draft_that_can_not_be_written_leaves_the_one_before() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut drafts, _) = Drafts::load(Some(data.path()));
+        let draft = drafts.place("/a").unwrap();
+        fs::write(data.path().join(FOLDER), "in the way").unwrap();
+        assert!(draft.write(&source("/a"), b"", b"").is_err());
+        fs::remove_file(data.path().join(FOLDER)).unwrap();
+        draft.write(&source("/a"), b"", b"before").unwrap();
+        let edited = draft.folder.join(EDITED);
+        fs::rename(&edited, data.path().join("aside")).unwrap();
+        fs::create_dir_all(edited.join("in the way")).unwrap();
+        assert!(draft.write(&source("/a"), b"", b"after").is_err());
+        assert_eq!(names(&draft.folder), [EDITED, ORIGINAL, SOURCE]);
+    }
+
+    #[test]
+    fn only_the_user_can_read_a_draft() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut drafts, _) = Drafts::load(Some(data.path()));
+        let draft = drafts.place("/a").unwrap();
+        draft.write(&source("/a"), b"", b"").unwrap();
+        draft.write(&source("/a"), b"", b"again").unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&data.path().join(FOLDER)), 0o700);
+        assert_eq!(mode(&draft.folder), 0o700);
+        for name in [SOURCE, ORIGINAL, EDITED] {
+            assert_eq!(mode(&draft.folder.join(name)), 0o600, "{name}");
+        }
+    }
+}

@@ -3,6 +3,7 @@ use crate::disk::{name, OnDisk, SaveProblem};
 use crate::engine::Request;
 use crate::session::{resave, Failure, Session};
 use keep::{How, Kind};
+use office_core::drafts::Draft;
 use office_core::recent;
 use office_core::{DocumentKind, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::RefCell;
@@ -32,38 +33,74 @@ impl Accepted {
 
 pub(crate) struct Saver {
     name: String,
+    path: String,
     disk: OnDisk,
     original: Vec<u8>,
     unedited: Option<Vec<u8>>,
     losses_accepted: bool,
     room: Room,
     heap_used: fn() -> u64,
+    draft: Option<Draft>,
+    from_draft: bool,
 }
 
 impl Saver {
     pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
         let name = name(&request.path);
         let kind = DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
-        let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
-        let original = keep::transitional(&bytes).unwrap_or(bytes);
+        let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
+        let kept = draft.as_ref().filter(|draft| draft.exists()).map(Draft::read);
+        let (disk, original, edited) = match kept.transpose().map_err(|_| Failure::Draft)? {
+            Some(kept) => (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited)),
+            None => {
+                let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
+                (disk, keep::transitional(&bytes).unwrap_or(bytes), None)
+            }
+        };
         let before = (request.heap_used)();
-        let session = Session::from_bytes(&name, &original, request.limits)?.with_stamp(disk.stamp());
+        let session = match &edited {
+            Some(edited) => Session::from_bytes(&name, edited, request.limits)
+                .map_err(|_| Failure::Draft)?
+                .with_changes(),
+            None => Session::from_bytes(&name, &original, request.limits)?,
+        };
+        let first = parts_of(&original);
         let room = Room {
             kind,
             heap_bytes: request.limits.heap_bytes,
-            first: parts_of(&original),
+            first: edited
+                .as_ref()
+                .map_or(first, |edited| parts_of(edited).or_larger(first)),
             kept: (request.heap_used)().saturating_sub(before),
         };
+        let session = session.with_stamp(disk.stamp());
         let saver = Saver {
             name,
+            path: request.path.to_string_lossy().into_owned(),
             disk,
             original,
             unedited: None,
             losses_accepted: false,
             room,
             heap_used: request.heap_used,
+            draft,
+            from_draft: edited.is_some(),
         };
         Ok((session, saver))
+    }
+
+    pub fn is_outdated(&self) -> bool {
+        self.from_draft && self.disk.is_changed()
+    }
+
+    pub fn write_draft(&self, edited: &[u8]) -> bool {
+        let source = self.disk.source(self.path.clone());
+        let write = |draft: &Draft| draft.write(&source, &self.original, edited).is_ok();
+        self.draft.as_ref().is_some_and(write)
+    }
+
+    pub fn drop_draft(&self) -> bool {
+        self.draft.as_ref().is_none_or(|draft| draft.discard().is_ok())
     }
 
     pub fn stamp(&self) -> recent::Stamp {
@@ -104,6 +141,14 @@ impl Saver {
                 .room
                 .can_open_again(parts_of(bytes), grown, (self.heap_used)());
             fits.then(|| quietly(|| resave(&self.name, bytes).ok()).flatten())?
+        };
+        let again = |bytes: &[u8]| {
+            let once = again(bytes)?;
+            if self.from_draft {
+                again(&once)
+            } else {
+                Some(once)
+            }
         };
         let copy = edited.len() as u64;
         let room = self.room_beside(&edited, grown);

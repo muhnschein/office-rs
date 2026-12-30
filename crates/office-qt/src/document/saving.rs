@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::{whole, Document, OUT_OF_MEMORY};
+use crate::{desk, recent};
+use office_core::drafts::Draft;
 use office_engine::{Accepted, Job, Loss, SaveProblem};
 use qmetaobject::prelude::*;
 use qttypes::{QVariantList, QVariantMap};
@@ -20,16 +22,50 @@ impl Document {
         self.accepted = accepted;
         self.saving = true;
         self.held_save = true;
-        self.send_held_save();
+        self.send_held();
         self.savingChanged();
     }
 
-    pub(super) fn send_held_save(&mut self) {
-        if self.held_save && !self.isMoving() {
-            self.held_save = false;
-            if let Some(engine) = &self.engine {
-                engine.send(Job::Save(self.accepted));
-            }
+    pub(super) fn keepDraft(&mut self) {
+        let wanted = self.engine.is_some() && (self.isUnsaved() || self.has_draft());
+        if self.drafting || !wanted {
+            return;
+        }
+        self.drafting = true;
+        self.drafted = false;
+        self.held_draft = true;
+        self.send_held();
+        self.savingChanged();
+    }
+
+    pub(super) fn send_held(&mut self) {
+        let Some(engine) = self.engine.as_ref().filter(|_| !self.isMoving()) else {
+            return;
+        };
+        if std::mem::take(&mut self.held_save) {
+            engine.send(Job::Save(self.accepted));
+        }
+        if std::mem::take(&mut self.held_draft) {
+            engine.send(Job::KeepDraft);
+        }
+    }
+
+    pub(super) fn has_draft(&self) -> bool {
+        self.draft.as_ref().is_some_and(Draft::exists)
+    }
+
+    pub(super) fn end_draft(&mut self, kept: bool, asked: bool) {
+        self.note_draft();
+        if asked {
+            self.drafting = false;
+            self.drafted = kept;
+            self.savingChanged();
+        }
+    }
+
+    fn note_draft(&self) {
+        if let Some(draft) = &self.draft {
+            recent::note_draft(&self.path.to_string(), draft);
         }
     }
 
@@ -37,7 +73,12 @@ impl Document {
         self.saving = false;
         self.savingChanged();
         match outcome {
-            Ok(lost) => self.saved(QString::default(), losses(&lost)),
+            Ok(lost) => {
+                self.note_draft();
+                let stamp = desk::view(self.number).and_then(|view| view.stamp);
+                recent::renew(&self.path.to_string(), stamp);
+                self.saved(QString::default(), losses(&lost));
+            }
             Err(problem) => {
                 self.accepted = self.accepted.and(problem);
                 self.saved(problem.name().into(), QVariantList::default());
@@ -48,7 +89,10 @@ impl Document {
     pub(super) fn give_up_saving(&mut self) {
         self.edited = false;
         self.held_save = false;
+        self.held_draft = false;
+        self.drafting = false;
         self.tell_unsaved();
+        self.savingChanged();
         if self.saving {
             self.saving = false;
             self.savingChanged();

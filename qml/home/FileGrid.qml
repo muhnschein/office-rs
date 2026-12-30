@@ -7,6 +7,8 @@ SilicaGridView {
     id: grid
 
     property Item latest
+    property Item unsaved
+    readonly property int above: 1 + Recent.unsaved.length
     property Item drag
     property date now: new Date()
     property real room
@@ -19,8 +21,9 @@ SilicaGridView {
     function placeAt(x, y) {
         if (latest && latest.present && latest.contains(latest.mapFromItem(grid, x, y)))
             return 0
+        var place = unsaved ? unsaved.placeAt(grid, x, y) : -1
         var row = indexAt(x + contentX, y + contentY)
-        return row < 0 ? -1 : row + 1
+        return row < 0 ? place : row + above
     }
 
     function firstRow() {
@@ -60,7 +63,7 @@ SilicaGridView {
         column: index % grid.columns
         fonts: grid
         file: model
-        place: index + 1
+        place: index + grid.above
         now: grid.now
         drag: grid.drag
         onChosen: grid.chosen(path, fileName)

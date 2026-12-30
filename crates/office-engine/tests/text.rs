@@ -110,6 +110,7 @@ impl Desk {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            drafting: None,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
@@ -175,7 +176,7 @@ impl Desk {
                 }
             }
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Saved(_) => panic!("nothing was saved"),
+            _ => panic!("unexpected news"),
         }
     }
 

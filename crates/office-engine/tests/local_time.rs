@@ -27,6 +27,7 @@ impl Clock {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            drafting: None,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let clock = Clock { engine, news };
@@ -40,7 +41,7 @@ impl Clock {
                 News::Shown(view) => return view,
                 News::Answered(_, outcome) => outcome.unwrap(),
                 News::Failed(failure) => panic!("{failure:?}"),
-                News::Saved(_) => panic!("nothing was to be saved"),
+                _ => panic!("unexpected news"),
             }
         }
     }

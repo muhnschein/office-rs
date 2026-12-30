@@ -59,7 +59,7 @@ Text:
 - Page picture per file: `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
 - `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; model rows = the others, shown as grid. Also holds the selection.
 - Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, grid row N as place N + 1. Bar shows only what works for all selected files: no "Share" with a missing one.
-- `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Saving from the app must renew the stamp.
+- `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Saving from the app renews the stamp.
 - Phone turned: large file and grid are two halves below the title, only the grid scrolls; pull-down menu belongs to a Flickable around both. Grid must stay `StopAtBounds` for that, which Silica sets by itself on a view without a pull-down menu.
 - `qml/icons/*.svg`: need Qt's SVG plugin, so RPM requires `qt5-qtsvg-plugin-imageformat-svg`.
 - Files are looked for when start page comes into sight, on a thread of its own: slow card or server can't hold up the interface. Missing under `/run/media/USER/CARD` with no such folder = card is out.
@@ -107,7 +107,7 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
 - Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
 - Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`.
-- `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. No autosave.
+- `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. Nothing writes into the file unasked; see Drafts.
 - Writing (`disk.rs`): whole new file `.kirjo-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
 - File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
 - Losses that can't be named (`EngineOnly`, or kind `Unknown`) → `lossy`, nothing written, page asks; `saveOver()` accepts whatever was asked since last `save()`, so `lossy` and `changed` can follow each other. Accepted once → not asked again for this document. Named losses told after saving.
@@ -116,8 +116,18 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Memory (`office_core::Room`) checked before each step, so engine thread never stops with edits in it. Saving plans with 3/4 of heap limit; rest for drawing and error. Estimates: unpacked XML and media of file, what first opening kept, text written since; factors measured per kind (letters of long, short, empty, many-styled paragraphs, tables; sheets of numbers, words, formulas; slides of shapes, lines; photos in all three), rounded up.
 - Engine's own write doesn't fit (needs 3 × media, about 5 × XML + 2 × model for text) → `memory`, document stays open. That fits but opening again doesn't → `EngineOnly`, so `lossy`. Photos in one letter: woven up to 1/16 to 1/13 of heap limit, writable up to 1/8 to 1/7 (engine holds each photo in next power of two).
 - `unsaved`: compared with last saved state, so undo back to it clears it.
-- Leaving page with unsaved changes → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
-- App closed from home screen: no question, unsaved edits gone; file stays as last saved. Save under way: old file or new one, never half.
+- Leaving page with unsaved changes asks nothing: draft is written, file is listed as "Not saved yet". Only if draft can't be written (storage full) → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
+- App closed from home screen: no question, app waits up to 5 s for draft or save under way. Crash or lost memory: draft as of last pause in typing. Save cut off: old file or new one, never half.
+
+### Drafts
+
+- Draft = folder `drafts/<number>/` in app's data folder, readable by user only: `source.json` (path of the file, its stamp and fingerprint), `original` (bytes `keep` works from), `edited` (engine's own output). Made whole under another name, then renamed; later writes replace only `edited`. Leftovers of a crash go at next start.
+- Engine thread writes it: 1 s + 20 × length of last write after the last change, so big documents don't spend the battery; also on `Document.keepDraft()` (page left, app in background or closing). Job survives closing of the document, like a save.
+- Gone after saving, after undo back to saved state, after "Discard changes". "Clear list" and the limit of 50 leave files with a draft alone.
+- Opening a file with a draft opens the draft: unsaved from the start, no undo from before. Saving then goes through `keep` with the draft's `original`; result is the same file as if saved at once. Needs `reopen` twice: engines settle some files only in second round.
+- File changed by something else since the draft → notice on opening, `changed` on saving. File gone → written anew. Draft that can't be opened → page says so; file itself opens after discarding.
+- Folders are the truth: list takes files with a draft from there, also ones `recent.json` lost.
+- Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so.
 
 ## Sandbox
 

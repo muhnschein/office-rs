@@ -45,7 +45,7 @@ fn view_of(news: News) -> Arc<View> {
     match news {
         News::Shown(view) => view,
         News::Failed(failure) => panic!("{failure:?}"),
-        News::Answered(..) | News::Saved(_) => panic!("expected a view"),
+        _ => panic!("expected a view"),
     }
 }
 
@@ -62,6 +62,7 @@ impl Desk {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used,
+            drafting: None,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let shown = view_of(news.recv_timeout(HANG).unwrap());
@@ -87,7 +88,7 @@ impl Desk {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.shown = view,
                 News::Saved(outcome) => return outcome,
-                News::Failed(_) | News::Answered(..) => panic!("expected the save to end"),
+                _ => panic!("expected the save to end"),
             }
         }
     }
@@ -205,6 +206,7 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
                 told.push("saved".to_owned());
             }
             News::Failed(failure) => panic!("{failure:?}"),
+            _ => panic!("unexpected news"),
         }
     }
     let wanted = [

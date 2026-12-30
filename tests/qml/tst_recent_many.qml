@@ -34,7 +34,7 @@ ApplicationWindow {
         },
         function() {
             Find.same(shows(9), true, "row on top after scrolling")
-            var tall = slides.itemAt(0, slides.contentY + slides.headerItem.height + 1).height
+            var tall = slides.step
             Find.same(slideAt(tall, 0.7, 0.2), 0, "slide when only that one is in sight")
             Find.same(slideAt(tall, 0.7, 0.5), 0, "slide when less of the next is in sight")
             Find.same(slideAt(tall, 0.7, 0.9), 1, "slide when more of the next is in sight")
@@ -99,7 +99,7 @@ ApplicationWindow {
 
     function slideAt(tall, above, height) {
         slides.height = tall * height
-        slides.contentY = slides.originY + slides.headerItem.height + tall * above
+        Find.named(slides, "flick").contentY = slides.top(0) + tall * above
         return slides.position().page
     }
 

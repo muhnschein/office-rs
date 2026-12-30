@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import Kirjo 1.0
 import "../../qml/pages"
 import "find.js" as Find
 
@@ -14,7 +15,8 @@ ApplicationWindow {
     readonly property bool settled: !!current && !pageStack.busy && current.status === PageStatus.Active
     property Item home
     readonly property var stages: [
-        openSigned, changeAndLeave, saveOnLeaving, readLosses, backHome,
+        openSigned, changeAndLeave, backHome, checkListed,
+        openSigned, checkDraftAndLeave, saveOnLeaving, readLosses, backHome,
         openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion,
         meetLosses, saveAnyway, changeAgain, leave, changeMind, leaveAgain, discard, backHome,
         openSigned, checkDiscarded
@@ -34,8 +36,34 @@ ApplicationWindow {
         if (current !== home)
             return false
         Find.same(home.document, null, "document left behind on the first page")
-        home.picked = { fileName: "signed.xlsx", filePath: signed }
-        home.settle()
+        home.openOnceActive(signed, "signed.xlsx")
+        return true
+    }
+
+    function leaveWithoutDraft(body) {
+        var file = body.document
+        file.savingChanged.connect(function() {
+            if (!file.drafting && file.drafted)
+                file.drafted = false
+        })
+        pageStack.navigateBack()
+    }
+
+    function checkListed() {
+        if (!Recent.latest.unsaved)
+            return false
+        Find.same(Recent.latest.path, signed, "unsaved file on top of the list")
+        return true
+    }
+
+    function checkDraftAndLeave() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(rent(body), "1000", "rent in the draft")
+        Find.same(body.document.unsaved, true, "a draft counts as unsaved")
+        change("1001")
+        leaveWithoutDraft(body)
         return true
     }
 
@@ -89,7 +117,8 @@ ApplicationWindow {
         var body = sheet()
         if (!body)
             return false
-        Find.same(rent(body), "1000", "rent after saving on leaving")
+        Find.same(rent(body), "1001", "rent after saving on leaving")
+        Find.same(Recent.latest.unsaved, false, "a saved file is listed as unsaved")
         change("2000")
         return true
     }
@@ -133,7 +162,7 @@ ApplicationWindow {
     function leave() {
         if (!sheet())
             return false
-        pageStack.navigateBack()
+        leaveWithoutDraft(sheet())
         return true
     }
 
@@ -197,6 +226,7 @@ ApplicationWindow {
         if (!body)
             return false
         Find.same(rent(body), "3000", "rent after discarding the last change")
+        Find.same(body.document.unsaved, false, "unsaved after discarding")
         reachedEnd = true
         return true
     }

@@ -10,6 +10,8 @@ Page {
     property alias path: file.path
     property string fileName
     readonly property bool unsaved: file.unsaved
+    readonly property bool drafting: file.drafting
+    readonly property bool drafted: file.drafted
     readonly property bool shown: ready && !saving.leaving
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
@@ -42,6 +44,12 @@ Page {
         case "lost":
             //% "The changes since you last saved are lost"
             return qsTrId("office-document-lost")
+        case "kept":
+            //% "Kirjo had to close this document"
+            return qsTrId("office-document-kept")
+        case "draft":
+            //% "Your unsaved changes to this file can't be opened"
+            return qsTrId("office-document-draft")
         default:
             //% "This document can't be opened"
             return qsTrId("office-document-damaged")
@@ -59,6 +67,12 @@ Page {
         case "lost":
             //% "The file is as you last saved it. If it can't be opened again, close Kirjo first."
             return qsTrId("office-document-lost-hint")
+        case "kept":
+            //% "Your unsaved changes are kept as they were a moment ago. Close Kirjo, then open the file again."
+            return qsTrId("office-document-kept-hint")
+        case "draft":
+            //% "To open the file as you last saved it, hold it in the list and discard the changes."
+            return qsTrId("office-document-draft-hint")
         case "damaged":
             //% "The file is damaged, or made in a way Kirjo doesn't know"
             return qsTrId("office-document-damaged-hint")
@@ -79,6 +93,7 @@ Page {
     }
 
     function leave() {
+        file.keepDraft()
         remember()
         if (!body.item)
             return
@@ -107,13 +122,17 @@ Page {
             if (!Qt.application.active)
                 documentPage.leave()
         }
+        onAboutToQuit: file.keepDraft()
     }
 
     Document {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
-        onSaved: if (!problem) documentPage.leave()
+        onOutdated: {
+            //% "This file was changed by something else. You see your version, which is not saved yet."
+            Notices.show(qsTrId("office-document-outdated"), Notice.Long)
+        }
     }
     Saving {
         id: saving

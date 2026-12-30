@@ -25,6 +25,7 @@ pub enum Failure {
     TooLarge,
     Locked,
     Damaged,
+    Draft,
     Refused,
 }
 
@@ -38,6 +39,7 @@ impl Failure {
             Failure::TooLarge => "too-large",
             Failure::Locked => "locked",
             Failure::Damaged => "damaged",
+            Failure::Draft => "draft",
             Failure::Refused => "refused",
         }
     }
@@ -247,7 +249,7 @@ pub(crate) struct Session {
     last_step: u64,
 }
 
-enum Mark {
+pub(crate) enum Mark {
     Text { edits: u64, width: f32 },
     Book(Arc<gridcraft_engine::model::Workbook>),
     Slides,
@@ -261,12 +263,20 @@ impl Mark {
             _ => matches!((self, other), (Mark::Slides, Mark::Slides)),
         }
     }
+
+    pub fn same_edit(&self, other: &Mark) -> bool {
+        match (self, other) {
+            (Mark::Text { edits, .. }, Mark::Text { edits: other, .. }) => edits == other,
+            _ => self.same(other),
+        }
+    }
 }
 
 enum Version {
     Text(u64, Box<Document>),
     Book(Arc<gridcraft_engine::model::Workbook>),
     Slides,
+    Elsewhere,
 }
 
 impl Version {
@@ -282,6 +292,7 @@ impl Version {
             (Version::Book(saved), Open::Book(session)) => session
                 .doc()
                 .is_ok_and(|document| Arc::ptr_eq(saved, &document.wb)),
+            (Version::Elsewhere, _) => false,
             _ => true,
         }
     }
@@ -319,6 +330,17 @@ impl Session {
             stamp: Some(stamp),
             ..self
         }
+    }
+
+    pub fn with_changes(self) -> Session {
+        Session {
+            saved: Version::Elsewhere,
+            ..self
+        }
+    }
+
+    pub fn mark(&self) -> Option<Mark> {
+        self.open.mark().ok()
     }
 
     pub fn set_width(&mut self, points: f64) -> bool {
@@ -393,6 +415,17 @@ impl Session {
         self.saved = version;
         self.stamp = Some(saver.stamp());
         Ok(lost)
+    }
+
+    pub fn keep_draft(&mut self, saver: &mut Saver) -> bool {
+        if self.saved.is_of(&self.open) {
+            return saver.drop_draft();
+        }
+        let grown = self.open.weight().saturating_sub(self.first_weight);
+        let edited = saver
+            .can_write(grown)
+            .then(|| quietly(|| self.open.to_bytes().ok()).flatten());
+        edited.flatten().is_some_and(|edited| saver.write_draft(&edited))
     }
 }
 

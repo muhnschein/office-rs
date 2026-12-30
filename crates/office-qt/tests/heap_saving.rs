@@ -96,6 +96,7 @@ impl Desk {
             },
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            drafting: None,
         };
         let tell = move |news| tell.send(Heard::News(news)).unwrap_or_default();
         let engine = Engine::open(request, tell).unwrap();

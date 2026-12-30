@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::session::Failure;
+use office_core::drafts::Source;
 use office_core::recent::{self, Presence};
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata, OpenOptions, Permissions};
@@ -94,6 +95,28 @@ impl OnDisk {
         Ok((OnDisk { path, stamp }, bytes))
     }
 
+    pub fn of_draft(source: &Source) -> OnDisk {
+        let path = PathBuf::from(&source.path);
+        OnDisk {
+            path: path.canonicalize().unwrap_or(path),
+            stamp: Stamp {
+                inode: 0,
+                modified: None,
+                length: source.stamp.bytes(),
+                print: source.print,
+                listed: source.stamp,
+            },
+        }
+    }
+
+    pub fn source(&self, path: String) -> Source {
+        Source {
+            path,
+            stamp: self.stamp.listed,
+            print: self.stamp.print,
+        }
+    }
+
     pub fn stamp(&self) -> recent::Stamp {
         self.stamp.listed
     }
@@ -113,7 +136,7 @@ impl OnDisk {
         Ok(())
     }
 
-    fn is_changed(&self) -> bool {
+    pub fn is_changed(&self) -> bool {
         match fs::metadata(&self.path) {
             Ok(about) if self.stamp.fits(&about) => false,
             Ok(about) if self.stamp.length != about.len() => true,
