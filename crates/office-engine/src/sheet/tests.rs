@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::ink::Font;
 use super::*;
+use craft_opc::{zip_entries, Limits, Package};
 use gridcraft_engine::model::{BorderLine, BorderStyle, Color, HAlign, ShapeFormat, ShapeKind, Style};
 use office_core::tiles::{Tile, TILE};
+
+mod borders;
+mod conditions;
+mod grounds;
+mod marks;
+mod words;
 
 const SIDE: f64 = TILE as f64;
 
@@ -10,6 +17,27 @@ fn view(fill: impl FnOnce(&mut Workbook)) -> BookView {
     let mut book = Workbook::new();
     fill(&mut book);
     BookView::new(Arc::new(book), 1024)
+}
+
+fn reopened(book: &Workbook, change: impl Fn(&str, String) -> String) -> BookView {
+    let bytes = gridcraft_engine::io::save_bytes(book, "book.xlsx").unwrap();
+    let package = Package::open(&bytes, &Limits::new(100, 1 << 20, 1 << 20)).unwrap();
+    let part = |name: &str| {
+        let part = String::from_utf8(package.get(name).unwrap().to_vec()).unwrap();
+        change(name, part).into_bytes()
+    };
+    let parts: Vec<_> = package
+        .names()
+        .map(|name| (name.to_owned(), part(name)))
+        .collect();
+    let bytes = zip_entries(&parts).unwrap();
+    let book = gridcraft_engine::io::open_bytes("book.xlsx", &bytes).unwrap().0;
+    BookView::new(Arc::new(book), 1024)
+}
+
+fn look(book: &BookView, cell: &str) -> Look {
+    let sheet = book.book.sheet(0).unwrap();
+    Look::of(&book.book, 0, sheet, at(cell), &mut CfCache::new())
 }
 
 fn sheet(book: &mut Workbook) -> &mut Sheet {
@@ -263,7 +291,7 @@ fn a_thick_outline_reaches_into_the_next_tile() {
 fn a_wrapped_line_in_a_shape_is_centred_without_its_space() {
     let font = Font {
         family: "Calibri",
-        size: 11.0 * cell::PIXELS_PER_POINT,
+        size: 11.0 * row::PIXELS_PER_POINT,
         bold: false,
         italic: false,
     };
@@ -278,4 +306,14 @@ fn a_wrapped_line_in_a_shape_is_centred_without_its_space() {
     };
     assert!(picture("aaaaaaa        bbbbbbb") == picture("aaaaaaa\nbbbbbbb"));
     assert!(picture("aaaaaaa") != picture("aaaaaaa\nbbbbbbb"));
+}
+
+#[test]
+fn drawing_can_stop_twice_at_every_cell() {
+    let book = view(|_| {});
+    let lines = |lines: Vec<Line>| u64::try_from(lines.len()).unwrap();
+    let cells = lines(book.columns(0, 0.0, SIDE)) * lines(book.rows(0, 0.0, SIDE));
+    let points = stop::testing::points(|| drop(book.paint(0, 1.0, &Area::new(0.0, 0.0, SIDE, SIDE))));
+    assert!(cells > 10, "{cells}");
+    assert!(points >= 2 * cells, "{points} for {cells} cells");
 }

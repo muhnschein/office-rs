@@ -3,7 +3,7 @@ use crate::heap;
 use crate::screen::{parts, Part, Screen, TEXT_ZOOM, WIDTH};
 use office_core::drawing::Stamp;
 use office_core::{DocumentKind, Limits};
-use office_engine::{Drawn, Engine, Failure, News, Painter, Request, View};
+use office_engine::{Drawn, Engine, Failure, Locale, News, Painter, Request, View};
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -11,6 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const DRAWING_THREADS: usize = 2;
+const INSTALLED_FONTS: &str = "/usr/share/harbour-kirjo/fonts";
+const REPOSITORY_FONTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/fonts");
 
 pub const SHOWN: &str = "shown";
 pub const BLANK: &str = "blank";
@@ -60,6 +62,18 @@ pub fn crash_on_panic() {
     }));
 }
 
+pub fn use_the_apps_fonts() -> std::io::Result<()> {
+    let folder = [INSTALLED_FONTS, REPOSITORY_FONTS]
+        .map(Path::new)
+        .into_iter()
+        .find(|folder| folder.is_dir());
+    if folder.is_some_and(office_engine::add_fonts) {
+        return Ok(());
+    }
+    let message = format!("the app's fonts are not in {INSTALLED_FONTS}: install Kirjo first");
+    Err(std::io::Error::other(message))
+}
+
 pub fn look(path: &Path, picture: Option<&Path>) -> std::io::Result<Look> {
     let limits = Limits::for_meminfo(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default());
     let (tell, events) = channel();
@@ -96,6 +110,7 @@ fn open(path: &Path, limits: Limits, tell: Sender<Event>) -> std::io::Result<Eng
         path: path.to_owned(),
         width: f64::from(WIDTH) / TEXT_ZOOM,
         limits,
+        locale: Locale::default(),
         on_start: heap::limit_this_thread,
     };
     Engine::open(request, move |news| {

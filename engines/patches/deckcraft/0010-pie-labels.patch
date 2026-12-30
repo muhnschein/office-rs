@@ -1,0 +1,1164 @@
+diff --git a/crates/model/src/chart.rs b/crates/model/src/chart.rs
+index 447107bc..975d697d 100644
+--- a/crates/model/src/chart.rs
++++ b/crates/model/src/chart.rs
+@@ -245,6 +245,85 @@ pub struct Series {
+     /// `c:errBars` on the values (y bars; a bar chart's run along its value axis).
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub error_bars: Option<ErrorBars>,
++    /// What the data labels say beyond the value, how they are set, and the points with labels
++    /// of their own (`c:dLbls`); `None` when the file gives none of that.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub labels: Option<DataLabels>,
++}
++
++/// A series' data-label settings (`c:dLbls`) beyond [`Series::data_labels`] (`c:showVal`): the
++/// other parts the labels show, their separator, number format for the percentage, place and
++/// text style, and the points with a label of their own.
++#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
++#[serde(default, rename_all = "camelCase")]
++pub struct DataLabels {
++    /// `c:showSerName`.
++    pub series_name: bool,
++    /// `c:showCatName`.
++    pub category_name: bool,
++    /// `c:showPercent`: the point's share of the series' positive values.
++    pub percent: bool,
++    /// `c:separator` between the parts; `None` is a line break.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub separator: Option<String>,
++    /// The percentage's number format (`c:numFmt`, when not linked to the source); `None` is `0%`.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub percent_format: Option<String>,
++    /// `c:dLblPos` (`bestFit`, `ctr`, `inEnd`, `outEnd`…); `None` is best fit.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub position: Option<String>,
++    /// `c:showLeaderLines`: a line joins a label that sits outside its slice to the slice.
++    pub leader_lines: bool,
++    /// Text size in points of the labels (`c:txPr`).
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub size: Option<f64>,
++    /// Weight of the labels (`c:txPr`).
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub bold: Option<bool>,
++    /// Colour of the labels (`c:txPr`).
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub color: Option<ColorRef>,
++    /// Points with a label of their own (`c:dLbl`), in file order.
++    #[serde(skip_serializing_if = "Vec::is_empty")]
++    pub points: Vec<PointLabel>,
++}
++
++impl DataLabels {
++    /// Does the series ask for any label part other than the value?
++    pub fn shows_any(&self) -> bool {
++        self.series_name || self.category_name || self.percent
++    }
++    /// Point `idx`'s own label, if it has one.
++    pub fn point(&self, idx: usize) -> Option<&PointLabel> {
++        self.points.iter().find(|p| p.idx == idx)
++    }
++}
++
++/// One point's own label (`c:dLbl`): its text as typed, or that it shows nothing, and its own
++/// style and place over the series'.
++#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
++#[serde(default, rename_all = "camelCase")]
++pub struct PointLabel {
++    pub idx: usize,
++    /// `c:delete`: the point shows no label.
++    pub delete: bool,
++    /// `c:tx/c:rich`: the label's own text, shown as typed (line breaks included) instead of
++    /// the composed parts.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub text: Option<String>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub size: Option<f64>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub bold: Option<bool>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub color: Option<ColorRef>,
++    /// `c:layout/c:manualLayout` `c:x`/`c:y`: how far the label was moved from its automatic
++    /// place, as fractions of the chart's width and height.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub offset: Option<(f64, f64)>,
++    /// `c:dLblPos` of this point alone.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub position: Option<String>,
+ }
+ 
+ /// Error bars (`c:errBars`): how far each point's bar reaches below and above it.
+@@ -775,6 +854,53 @@ impl Chart {
+         s.data_labels.unwrap_or(self.data_labels)
+     }
+ 
++    /// Does series `s` show any label at all: its values ([`Chart::series_data_labels`]), or
++    /// the series name, category name or percentage its `c:dLbls` asks for (#1366)?
++    pub fn series_shows_labels(&self, s: &Series) -> bool {
++        self.series_data_labels(s) || s.labels.as_ref().is_some_and(DataLabels::shows_any)
++    }
++
++    /// The text of point `i`'s label in series `s`, as PowerPoint composes it: the point's own
++    /// text when it has one (`c:dLbl/c:tx`), else the series name, category name, value and
++    /// percentage the labels ask for, in that order, joined by the separator (a line break by
++    /// default). `None` when the point shows no label: its series shows none, it was deleted, or
++    /// it has no value.
++    pub fn point_label(&self, s: &Series, i: usize) -> Option<String> {
++        if !self.series_shows_labels(s) {
++            return None;
++        }
++        let own = s.labels.as_ref().and_then(|d| d.point(i));
++        if own.is_some_and(|p| p.delete) {
++            return None;
++        }
++        if let Some(text) = own.and_then(|p| p.text.clone()) {
++            return Some(text);
++        }
++        let v = s.values.get(i).copied().flatten()?;
++        let mut parts = Vec::new();
++        if let Some(d) = &s.labels {
++            if d.series_name {
++                parts.push(s.name.clone());
++            }
++            if d.category_name {
++                parts.push(self.categories.get(i).cloned().unwrap_or_default());
++            }
++        }
++        if self.series_data_labels(s) {
++            parts.push(self.data_label(s, v));
++        }
++        if let Some(d) = s.labels.as_ref().filter(|d| d.percent) {
++            let total: f64 = s.values.iter().flatten().filter(|v| v.is_finite() && **v > 0.0).sum();
++            let share = if total > 0.0 { v.max(0.0) / total } else { 0.0 };
++            parts.push(crate::numfmt::format(d.percent_format.as_deref().unwrap_or("0%"), share, self.lang.as_deref()));
++        }
++        let sep = s.labels.as_ref().and_then(|d| d.separator.as_deref()).unwrap_or(
++            "
++",
++        );
++        Some(parts.join(sep))
++    }
++
+     fn waterfall_value_range(&self) -> (f64, f64) {
+         let mut lo: f64 = 0.0;
+         let mut hi: f64 = 0.0;
+@@ -993,6 +1119,35 @@ mod tests {
+         assert_eq!(c.log_axis_scale(2), Some((0.0, 6.0, 3.0)));
+     }
+ 
++    /// #1366: a pie label says what its `c:dLbls` asks for, in PowerPoint's order and joined by
++    /// its separator; a point's own text shows as typed and a deleted point shows nothing.
++    #[test]
++    fn pie_labels_compose_their_parts() {
++        let mut c = Chart::sample(ChartType::Pie);
++        c.data_labels = false;
++        assert_eq!(c.point_label(&c.series[0], 0), None, "no labels asked for");
++        let mut s = c.series[0].clone();
++        s.labels = Some(DataLabels { category_name: true, percent: true, ..Default::default() });
++        assert!(c.series_shows_labels(&s) && !c.series_data_labels(&s));
++        assert_eq!(c.point_label(&s, 0).as_deref(), Some("Q1\n27%"), "category, then the share, on two lines");
++        let mut s2 = s.clone();
++        s2.data_labels = Some(true);
++        let d = s2.labels.as_mut().unwrap();
++        d.series_name = true;
++        d.separator = Some(", ".into());
++        d.percent_format = Some("0.0%".into());
++        d.points = vec![
++            PointLabel { idx: 1, text: Some("Own\n2%".into()), ..Default::default() },
++            PointLabel { idx: 2, delete: true, ..Default::default() },
++        ];
++        assert_eq!(c.point_label(&s2, 0).as_deref(), Some("Series 1, Q1, 4.2, 27.5%"), "series name, category, value, share");
++        assert_eq!(c.point_label(&s2, 1).as_deref(), Some("Own\n2%"), "a point's own text, as typed");
++        assert_eq!(c.point_label(&s2, 2), None, "a deleted point shows nothing");
++        let mut none = s.clone();
++        none.values[3] = None;
++        assert_eq!(c.point_label(&none, 3), None, "a point without a value has no label");
++    }
++
+     /// #868: a series' own label setting wins; an unset series takes the chart-wide one.
+     #[test]
+     fn series_data_labels_override_the_chart_wide_setting() {
+diff --git a/crates/pptx/src/chart_labels.rs b/crates/pptx/src/chart_labels.rs
+new file mode 100644
+index 00000000..706a7bb3
+--- /dev/null
++++ b/crates/pptx/src/chart_labels.rs
+@@ -0,0 +1,342 @@
++//! Pie chart data labels beyond `c:showVal` (#1366): what a series' `c:dLbls` asks for
++//! (category name, percentage, series name, separator, text style, leader lines), each point's
++//! own `c:dLbl` (text as typed, delete, style, manual offset), and the chart-level `c:dLbls` a
++//! pie group carries after its series. The shared chart reader (`craft_drawingml::chart`) reads
++//! `c:showVal` only, so these are read here from the chart part's raw XML on import, as
++//! `apply_series_dlbls_delete` reads `c:delete`, and written back into the chart part on export.
++
++use craft_xml::{El, Local, Node, value};
++use deckcraft_model::chart::{Chart, ChartType, DataLabels, PointLabel, Series};
++use deckcraft_model::style::ColorRef;
++
++use crate::convert::{color_ref_from, color_ref_to};
++
++/// The plot groups whose labels are read and written here.
++fn pie_group(g: &El) -> bool {
++    matches!(g.local(), "pieChart" | "pie3DChart" | "doughnutChart" | "ofPieChart")
++}
++
++/// A show flag (`c:showCatName`…): `true` when present without `val`, as in the schema's default.
++fn flag(d: Option<&El>, name: &str) -> Option<bool> {
++    d.and_then(|d| d.child(Local(name))).map(|v| v.attr_local("val").and_then(value::to_bool).unwrap_or(true))
++}
++
++/// Size (points), weight and colour of the first `a:defRPr` or `a:rPr` under `e` that sets each.
++fn text_props(e: Option<&El>) -> (Option<f64>, Option<bool>, Option<ColorRef>) {
++    fn rec(e: &El, depth: usize, out: &mut (Option<f64>, Option<bool>, Option<ColorRef>)) {
++        if depth > 8 {
++            return;
++        }
++        for c in e.elements() {
++            if c.is(Local("defRPr")) || c.is(Local("rPr")) {
++                if out.0.is_none() {
++                    out.0 = c
++                        .attr_local("sz")
++                        .and_then(|v| v.parse::<f64>().ok())
++                        .filter(|v| v.is_finite() && *v > 0.0)
++                        .map(|v| (v / 100.0).clamp(1.0, 400.0));
++                }
++                if out.1.is_none() {
++                    out.1 = c.attr_local("b").and_then(value::to_bool);
++                }
++                if out.2.is_none() {
++                    out.2 = c.child(Local("solidFill")).and_then(craft_drawingml::read::color).map(color_ref_from);
++                }
++            }
++            rec(c, depth + 1, out);
++        }
++    }
++    let mut out = (None, None, None);
++    if let Some(e) = e {
++        rec(e, 0, &mut out);
++    }
++    out
++}
++
++/// The text of a label's `c:tx/c:rich` as typed: paragraphs on their own lines, `a:br` a line
++/// break, and the line breaks inside `a:t` kept.
++fn rich_text(tx: &El) -> Option<String> {
++    let rich = tx.child(Local("rich"))?;
++    let paras: Vec<String> = rich
++        .children(Local("p"))
++        .map(|p| {
++            let mut s = String::new();
++            for e in p.elements() {
++                match e.local() {
++                    "r" | "fld" => s.push_str(&e.children(Local("t")).map(|t| t.deep_text()).collect::<String>()),
++                    "br" => s.push('\n'),
++                    _ => {}
++                }
++            }
++            s
++        })
++        .collect();
++    Some(paras.join("\n").replace("\r\n", "\n").replace('\r', "\n"))
++}
++
++/// One `c:dLbl`.
++fn point_label(d: &El) -> Option<PointLabel> {
++    let idx = d.child(Local("idx")).and_then(|i| i.attr_local("val")).and_then(|v| v.trim().parse::<usize>().ok())?;
++    let delete = flag(Some(d), "delete").unwrap_or(false);
++    let tx = d.child(Local("tx"));
++    let text = tx.and_then(rich_text);
++    let (size, bold, color) = match text_props(tx) {
++        (None, None, None) => text_props(d.child(Local("txPr"))),
++        own => own,
++    };
++    let frac = |n: &str| {
++        d.path(&[Local("layout"), Local("manualLayout"), Local(n)])
++            .and_then(|v| v.attr_local("val"))
++            .and_then(|v| v.trim().parse::<f64>().ok())
++            .filter(|v| v.is_finite())
++    };
++    let offset = match (frac("x"), frac("y")) {
++        (None, None) => None,
++        (x, y) => Some((x.unwrap_or(0.0).clamp(-1.0, 1.0), y.unwrap_or(0.0).clamp(-1.0, 1.0))),
++    };
++    let position = d.child(Local("dLblPos")).and_then(|p| p.attr_local("val")).map(str::to_string);
++    Some(PointLabel { idx, delete, text, size, bold, color, offset, position })
++}
++
++/// The series' labels from its own `c:dLbls` (its show flags, separator, number format, place
++/// and text style), falling back to the group's `c:dLbls` for the parts the series gives none of;
++/// `None` when neither says anything beyond `c:showVal`.
++fn series_labels(ser: &El, group: &El) -> Option<DataLabels> {
++    let own = ser.child(Local("dLbls"));
++    let grp = group.child(Local("dLbls"));
++    own.or(grp)?;
++    // A series' own `c:dLbls` sets every flag (an absent one is false); a series without one
++    // takes the group's.
++    let flags = if own.is_some() { own } else { grp };
++    let text_of = |name: &str| own.and_then(|d| d.child(Local(name))).or_else(|| grp.and_then(|d| d.child(Local(name))));
++    let num_fmt =
++        text_of("numFmt").filter(|n| n.attr_local("sourceLinked") != Some("1")).and_then(|n| n.attr_local("formatCode")).map(str::to_string);
++    let (size, bold, color) = match text_props(own.and_then(|d| d.child(Local("txPr")))) {
++        (None, None, None) => text_props(grp.and_then(|d| d.child(Local("txPr")))),
++        v => v,
++    };
++    let labels = DataLabels {
++        series_name: flag(flags, "showSerName").unwrap_or(false),
++        category_name: flag(flags, "showCatName").unwrap_or(false),
++        percent: flag(flags, "showPercent").unwrap_or(false),
++        separator: text_of("separator").map(|s| s.deep_text()).filter(|s| !s.is_empty()),
++        percent_format: num_fmt.filter(|f| !f.is_empty()),
++        position: text_of("dLblPos").and_then(|p| p.attr_local("val")).map(str::to_string),
++        leader_lines: flag(own, "showLeaderLines").or_else(|| flag(grp, "showLeaderLines")).unwrap_or(false),
++        size,
++        bold,
++        color,
++        points: own.into_iter().flat_map(|d| d.children(Local("dLbl"))).take(10_000).filter_map(point_label).collect(),
++    };
++    (labels != DataLabels::default()).then_some(labels)
++}
++
++/// Read each pie series' labels out of the chart part's XML into `series` (in file order, as
++/// `apply_series_dlbls_delete` pairs them).
++pub(crate) fn apply_pie_labels(raw: &str, series: &mut [Series]) {
++    let Ok(root) = craft_drawingml::xmlx::parse(raw.as_bytes()) else {
++        return;
++    };
++    let Some(pa) = root.path(&[Local("chart"), Local("plotArea")]) else {
++        return;
++    };
++    let sers = pa.elements().flat_map(|g| g.children(Local("ser")).map(move |s| (g, s)));
++    for ((group, ser_el), dst) in sers.zip(series) {
++        if pie_group(group) {
++            dst.labels = series_labels(ser_el, group);
++        }
++    }
++}
++
++// ---------------------------------------------------------------------------------------------
++// Export
++
++/// Does the chart carry labels the shared writer does not write (so its part needs patching)?
++pub(crate) fn needs_patch(c: &Chart) -> bool {
++    matches!(c.kind, ChartType::Pie | ChartType::Doughnut) && c.series.iter().any(|s| s.labels.is_some())
++}
++
++fn run_props(w: &mut craft_xml::Writer, name: &str, size: Option<f64>, bold: Option<bool>, color: Option<&ColorRef>) {
++    let mut t = w.tag(name);
++    if let Some(sz) = size.filter(|v| v.is_finite() && *v > 0.0) {
++        t = t.attr("sz", (sz * 100.0).round().clamp(100.0, 40_000.0) as u32);
++    }
++    if let Some(b) = bold {
++        t = t.attr("b", u8::from(b));
++    }
++    match color {
++        Some(c) => {
++            t.open();
++            craft_drawingml::write::solid(w, &color_ref_to(c));
++            w.close();
++        }
++        None => t.empty(),
++    }
++}
++
++/// `c:txPr` with the labels' size, weight and colour, when any is set.
++fn tx_pr(w: &mut craft_xml::Writer, size: Option<f64>, bold: Option<bool>, color: Option<&ColorRef>) {
++    if size.is_none() && bold.is_none() && color.is_none() {
++        return;
++    }
++    w.open("c:txPr", &[]);
++    w.empty("a:bodyPr", &[]);
++    w.empty("a:lstStyle", &[]);
++    w.open("a:p", &[]);
++    w.open("a:pPr", &[]);
++    run_props(w, "a:defRPr", size, bold, color);
++    w.close();
++    w.tag("a:endParaRPr").attr("lang", "en-US").empty();
++    w.close();
++    w.close();
++}
++
++fn show_flags(w: &mut craft_xml::Writer, show_val: bool, d: &DataLabels) {
++    for (n, v) in [
++        ("c:showLegendKey", false),
++        ("c:showVal", show_val),
++        ("c:showCatName", d.category_name),
++        ("c:showSerName", d.series_name),
++        ("c:showPercent", d.percent),
++        ("c:showBubbleSize", false),
++    ] {
++        w.tag(n).attr("val", u8::from(v)).empty();
++    }
++}
++
++/// The `c:dLbls` element of a series with labels `d`.
++fn dlbls_xml(d: &DataLabels, show_val: bool) -> Option<El> {
++    let mut w = craft_xml::Writer::new();
++    w.open("c:dLbls", &[]);
++    for p in d.points.iter().take(10_000) {
++        w.open("c:dLbl", &[]);
++        w.tag("c:idx").attr("val", p.idx).empty();
++        if p.delete {
++            w.tag("c:delete").attr("val", 1).empty();
++            w.close();
++            continue;
++        }
++        if let Some((x, y)) = p.offset {
++            w.open("c:layout", &[]);
++            w.open("c:manualLayout", &[]);
++            w.tag("c:x").attr("val", x).empty();
++            w.tag("c:y").attr("val", y).empty();
++            w.close();
++            w.close();
++        }
++        if let Some(text) = &p.text {
++            w.open("c:tx", &[]);
++            w.open("c:rich", &[]);
++            w.empty("a:bodyPr", &[]);
++            w.empty("a:lstStyle", &[]);
++            w.open("a:p", &[]);
++            w.open("a:r", &[]);
++            run_props(&mut w, "a:rPr", p.size, p.bold, p.color.as_ref());
++            w.tag("a:t").text(text);
++            w.close();
++            w.close();
++            w.close();
++            w.close();
++        } else {
++            tx_pr(&mut w, p.size, p.bold, p.color.as_ref());
++        }
++        if let Some(pos) = p.position.as_deref().filter(|p| p.chars().all(|c| c.is_ascii_alphanumeric())) {
++            w.tag("c:dLblPos").attr("val", pos).empty();
++        }
++        show_flags(&mut w, show_val, d);
++        w.close();
++    }
++    if let Some(f) = &d.percent_format {
++        w.tag("c:numFmt").attr("formatCode", f).attr("sourceLinked", 0).empty();
++    }
++    tx_pr(&mut w, d.size, d.bold, d.color.as_ref());
++    if let Some(pos) = d.position.as_deref().filter(|p| p.chars().all(|c| c.is_ascii_alphanumeric())) {
++        w.tag("c:dLblPos").attr("val", pos).empty();
++    }
++    show_flags(&mut w, show_val, d);
++    if let Some(sep) = &d.separator {
++        w.tag("c:separator").text(sep);
++    }
++    w.tag("c:showLeaderLines").attr("val", u8::from(d.leader_lines)).empty();
++    w.close();
++    craft_drawingml::xmlx::parse(w.finish().as_bytes()).ok()
++}
++
++/// Rewrite each pie series' `c:dLbls` in the chart part `xml` from `c`'s labels; `None` when
++/// the part isn't a chart or nothing changed.
++pub(crate) fn patch_chart_part(xml: &[u8], c: &Chart) -> Option<Vec<u8>> {
++    let mut root = craft_drawingml::xmlx::parse(xml).ok()?;
++    if !root.is(Local("chartSpace")) {
++        return None;
++    }
++    let pa = root.child_mut(Local("chart"))?.child_mut(Local("plotArea"))?;
++    let mut series = c.series.iter();
++    let mut changed = false;
++    for g in pa.elements_mut() {
++        let pie = pie_group(g);
++        // The group's own labels, for the fallback the series take when they have none.
++        let group_dlbls = g.child(Local("dLbls")).cloned().map(|d| El::new("x").with_child(d)).unwrap_or_else(|| El::new("x"));
++        for ser in g.elements_mut().filter(|e| e.is(Local("ser"))) {
++            let Some(s) = series.next() else { break };
++            let Some(d) = s.labels.as_ref().filter(|_| pie) else { continue };
++            if series_labels(ser, &group_dlbls).as_ref() == Some(d) {
++                // The part already says so: the original, kept as it was read.
++                continue;
++            }
++            // `c:showVal` as the shared writer put it (the series' own setting, else the chart's).
++            let show_val = flag(ser.child(Local("dLbls")), "showVal").unwrap_or_else(|| c.series_data_labels(s));
++            let Some(new) = dlbls_xml(d, show_val) else { continue };
++            let at = ser.children.iter().position(|n| matches!(n, Node::El(e) if e.is(Local("dLbls"))));
++            match at {
++                Some(i) => ser.children[i] = Node::El(new),
++                None => {
++                    // Before what follows the labels in a series (ECMA-376 CT_PieSer, CT_BarSer).
++                    let after = ser.children.iter().position(|n| {
++                        matches!(n, Node::El(e) if matches!(e.local(), "trendline" | "errBars" | "cat" | "val" | "xVal" | "yVal" | "bubbleSize" | "extLst"))
++                    });
++                    match after {
++                        Some(i) => ser.children.insert(i, Node::El(new)),
++                        None => ser.children.push(Node::El(new)),
++                    }
++                }
++            }
++            changed = true;
++        }
++    }
++    if !changed {
++        return None;
++    }
++    let mut w = craft_xml::Writer::document();
++    w.raw(&root.to_xml());
++    Some(w.into_bytes())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const NS: &str =
++        r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
++
++    #[test]
++    fn a_labels_own_rich_text_keeps_its_line_breaks() {
++        let xml = format!(
++            r#"<c:dLbl {NS}><c:idx val="2"/><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:rPr b="1"/><a:t>Manage&#10;2%</a:t></a:r></a:p><a:p><a:r><a:t>x</a:t></a:r><a:br/><a:r><a:t>y</a:t></a:r></a:p></c:rich></c:tx></c:dLbl>"#
++        );
++        let el = craft_drawingml::xmlx::parse(xml.as_bytes()).unwrap();
++        let p = point_label(&el).unwrap();
++        assert_eq!(p.text.as_deref(), Some("Manage\n2%\nx\ny"));
++        assert_eq!(p.bold, Some(true), "the run's weight is the label's");
++    }
++
++    #[test]
++    fn a_series_without_its_own_labels_takes_the_groups() {
++        let xml = format!(
++            r#"<c:pieChart {NS}><c:ser><c:idx val="0"/></c:ser><c:dLbls><c:showVal val="0"/><c:showCatName val="1"/><c:showPercent/><c:separator>; </c:separator></c:dLbls></c:pieChart>"#
++        );
++        let g = craft_drawingml::xmlx::parse(xml.as_bytes()).unwrap();
++        let d = series_labels(g.child(Local("ser")).unwrap(), &g).unwrap();
++        assert!(d.category_name && d.percent && !d.series_name);
++        assert_eq!(d.separator.as_deref(), Some("; "));
++    }
++}
+diff --git a/crates/pptx/src/convert.rs b/crates/pptx/src/convert.rs
+index c8f80e10..223c7905 100644
+--- a/crates/pptx/src/convert.rs
++++ b/crates/pptx/src/convert.rs
+@@ -74,11 +74,11 @@ fn color_base_from(b: cd_style::ColorBase) -> dm_style::ColorBase {
+     }
+ }
+ 
+-fn color_ref_to(c: &dm_style::ColorRef) -> cd_style::ColorRef {
++pub(crate) fn color_ref_to(c: &dm_style::ColorRef) -> cd_style::ColorRef {
+     cd_style::ColorRef { base: color_base_to(&c.base), mods: c.mods.clone() }
+ }
+ 
+-fn color_ref_from(c: cd_style::ColorRef) -> dm_style::ColorRef {
++pub(crate) fn color_ref_from(c: cd_style::ColorRef) -> dm_style::ColorRef {
+     dm_style::ColorRef { base: color_base_from(c.base), mods: c.mods }
+ }
+ 
+@@ -1236,6 +1236,7 @@ fn series_from(s: cd_chart::Series) -> dm_chart::Series {
+             minus: e.minus,
+             end_cap: e.end_cap,
+         }),
++        labels: None,
+     }
+ }
+ 
+@@ -1449,6 +1450,7 @@ fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
+     if let Some(raw) = &out.raw {
+         apply_series_dlbls_delete(raw, out.series.iter_mut().map(|s| &mut s.data_labels));
+         out.chart_line = read_chart_line(raw);
++        crate::chart_labels::apply_pie_labels(raw, &mut out.series);
+     }
+     out
+ }
+diff --git a/crates/pptx/src/lib.rs b/crates/pptx/src/lib.rs
+index 6f01a854..00979ae3 100644
+--- a/crates/pptx/src/lib.rs
++++ b/crates/pptx/src/lib.rs
+@@ -9,6 +9,7 @@
+ 
+ mod audio;
+ mod cfb;
++mod chart_labels;
+ mod convert;
+ mod xml;
+ 
+@@ -1064,11 +1065,63 @@ fn patch_large_geom_adjs(xml_bytes: &[u8], adjs: &[(u32, &[f64])]) -> Vec<u8> {
+     xml.into_bytes()
+ }
+ 
++/// The pie charts whose data labels the shared chart writer does not write (#1366), by the
++/// `cNvPr` id their graphic frame gets.
++fn collect_pie_label_charts(shapes: &[Shape]) -> Vec<(u32, &deckcraft_model::chart::Chart)> {
++    let mut out = Vec::new();
++    assign_spids(shapes, |spid, s| {
++        if let ShapeKind::Chart(c) = &s.kind
++            && chart_labels::needs_patch(c)
++        {
++            out.push((spid, c.as_ref()));
++        }
++    });
++    out
++}
++
++/// The chart part each graphic frame in `slide` (by `cNvPr` id) points at, in `charts`.
++fn chart_parts_of(slide: &craft_xml::El, rels: &craft_opc::Rels, charts: &[(u32, &deckcraft_model::chart::Chart)]) -> Vec<(String, usize)> {
++    fn rec<'a>(e: &'a craft_xml::El, depth: usize, out: &mut Vec<(u32, &'a str)>) {
++        if depth > 64 {
++            return;
++        }
++        for c in e.elements() {
++            if c.is(craft_xml::Local("graphicFrame")) {
++                let id = c
++                    .path(&[craft_xml::Local("nvGraphicFramePr"), craft_xml::Local("cNvPr")])
++                    .and_then(|p| p.attr_local("id"))
++                    .and_then(|v| v.parse().ok());
++                let rid = c
++                    .path(&[craft_xml::Local("graphic"), craft_xml::Local("graphicData"), craft_xml::Local("chart")])
++                    .and_then(|ch| ch.attr_local("id"));
++                if let (Some(id), Some(rid)) = (id, rid) {
++                    out.push((id, rid));
++                }
++            } else {
++                rec(c, depth + 1, out);
++            }
++        }
++    }
++    let mut frames = Vec::new();
++    rec(slide, 0, &mut frames);
++    frames
++        .into_iter()
++        .filter_map(|(id, rid)| {
++            let i = charts.iter().position(|(spid, _)| *spid == id)?;
++            Some((rels.target(rid)?.to_string(), i))
++        })
++        .collect()
++}
++
+ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, PptxError> {
+     let slide_media: Vec<Vec<(u32, &deckcraft_model::MediaClip)>> = p.slides.iter().map(|s| collect_export_media(&s.shapes)).collect();
+     let slide_grp_pics: Vec<std::collections::HashSet<u32>> = p.slides.iter().map(|s| collect_grp_fill_pic_spids(&s.shapes)).collect();
+     let slide_adjs: Vec<Vec<(u32, &[f64])>> = p.slides.iter().map(|s| collect_large_geom_adjs(&s.shapes)).collect();
+-    if slide_media.iter().all(Vec::is_empty) && slide_grp_pics.iter().all(std::collections::HashSet::is_empty) && slide_adjs.iter().all(Vec::is_empty)
++    let slide_charts: Vec<Vec<(u32, &deckcraft_model::chart::Chart)>> = p.slides.iter().map(|s| collect_pie_label_charts(&s.shapes)).collect();
++    if slide_media.iter().all(Vec::is_empty)
++        && slide_grp_pics.iter().all(std::collections::HashSet::is_empty)
++        && slide_adjs.iter().all(Vec::is_empty)
++        && slide_charts.iter().all(Vec::is_empty)
+     {
+         return Ok(bytes);
+     }
+@@ -1085,13 +1138,28 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
+             let media = slide_media.get(i).map(Vec::as_slice).unwrap_or(&[]);
+             let grp_pics = slide_grp_pics.get(i);
+             let adjs = slide_adjs.get(i).map(Vec::as_slice).unwrap_or(&[]);
++            let charts = slide_charts.get(i).map(Vec::as_slice).unwrap_or(&[]);
+             let need_grp = grp_pics.is_some_and(|g| !g.is_empty());
+-            if media.is_empty() && !need_grp && adjs.is_empty() {
++            if media.is_empty() && !need_grp && adjs.is_empty() && charts.is_empty() {
+                 continue;
+             }
+             if let Some(target) = s.attr_local("r:id").and_then(|rid| pres_rels.target(rid))
+                 && let Some(sb) = pkg.get(target)
+             {
++                if !charts.is_empty()
++                    && let Ok(slide_el) = craft_drawingml::xmlx::parse(sb)
++                {
++                    for (part, ci) in chart_parts_of(&slide_el, &pkg.rels(target), charts) {
++                        if let Some(xml) = pkg.get(&part)
++                            && let Some(patched) = chart_labels::patch_chart_part(xml, charts[ci].1)
++                        {
++                            patches.insert(part, patched);
++                        }
++                    }
++                }
++                if media.is_empty() && !need_grp && adjs.is_empty() {
++                    continue;
++                }
+                 let mut patched = if media.is_empty() { sb.to_vec() } else { patch_slide_media_timing(sb, media) };
+                 if let Some(g) = grp_pics
+                     && !g.is_empty()
+diff --git a/crates/pptx/tests/pie_data_labels.rs b/crates/pptx/tests/pie_data_labels.rs
+new file mode 100644
+index 00000000..a324166d
+--- /dev/null
++++ b/crates/pptx/tests/pie_data_labels.rs
+@@ -0,0 +1,254 @@
++//! Pie chart data labels beyond `c:showVal` (#1366): a series' `c:dLbls` asking for the category
++//! name and percentage, each point's own `c:dLbl` (text as typed, delete, style, manual offset),
++//! the group's `c:dLbls` as the fallback, and the round trip of all that with the per-point fills.
++
++use std::io::{Cursor, Read, Write};
++use std::sync::Arc;
++
++use deckcraft_color::{ColorTransform, SchemeSlot};
++use deckcraft_geom::Xfrm;
++use deckcraft_model::chart::{Chart, ChartType, DataLabels, PointLabel};
++use deckcraft_model::style::{ColorBase, ColorRef, Fill};
++use deckcraft_model::{LayoutType, Presentation, Shape, ShapeId, ShapeKind, defaults};
++
++/// A one-slide deck with `chart`.
++fn deck_with(chart: Chart) -> Presentation {
++    let mut p = defaults::new_presentation(None);
++    p.slides.clear();
++    let layout = defaults::layout_of_kind(&p, LayoutType::Blank).unwrap_or_default();
++    let mut slide = defaults::new_slide(&mut p, layout).expect("slide");
++    let mut shape =
++        Shape { id: ShapeId(p.alloc_id().expect("id")), name: "Pie".into(), xfrm: Some(Xfrm::new(40.0, 40.0, 400.0, 300.0)), ..Default::default() };
++    shape.kind = ShapeKind::Chart(Box::new(chart));
++    slide.shapes.push(shape);
++    p.slides.push(Arc::new(slide));
++    p
++}
++
++/// A one-slide deck whose sample pie chart (Q1–Q4: 4.2, 2.8, 3.6, 4.7) shows no labels.
++fn pie_pptx() -> Vec<u8> {
++    let mut chart = Chart::sample(ChartType::Pie);
++    chart.data_labels = false;
++    for s in &mut chart.series {
++        s.data_labels = None;
++    }
++    deckcraft_pptx::export(&deck_with(chart)).expect("export")
++}
++
++/// Rewrite the chart part's XML through `f` and re-import the deck.
++fn reimport(bytes: &[u8], f: impl Fn(&str) -> String) -> Presentation {
++    deckcraft_pptx::import(&patch(bytes, f)).expect("import")
++}
++
++/// `bytes` with the chart part's XML rewritten through `f`.
++fn patch(bytes: &[u8], f: impl Fn(&str) -> String) -> Vec<u8> {
++    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
++    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
++    let opts = zip::write::SimpleFileOptions::default();
++    for i in 0..zip.len() {
++        let mut entry = zip.by_index(i).expect("entry");
++        let name = entry.name().to_string();
++        let mut data = vec![];
++        entry.read_to_end(&mut data).expect("read");
++        if name.starts_with("ppt/charts/chart") && name.ends_with(".xml") && !name.contains("_rels") {
++            let xml = String::from_utf8(data).expect("chart xml");
++            data = f(&xml).into_bytes();
++        }
++        out.start_file(&name, opts).expect("start");
++        out.write_all(&data).expect("write");
++    }
++    out.finish().expect("finish").into_inner()
++}
++
++/// The chart part's XML of an exported deck.
++fn chart_xml(bytes: &[u8]) -> String {
++    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
++    for i in 0..zip.len() {
++        let mut entry = zip.by_index(i).expect("entry");
++        let name = entry.name().to_string();
++        if name.starts_with("ppt/charts/chart") && name.ends_with(".xml") && !name.contains("_rels") {
++            let mut xml = String::new();
++            entry.read_to_string(&mut xml).expect("chart xml");
++            return xml;
++        }
++    }
++    panic!("no chart part in the deck");
++}
++
++fn chart_of(p: &Presentation) -> &Chart {
++    let s = p.slides.first().expect("slide");
++    for sh in &s.shapes {
++        if let ShapeKind::Chart(c) = &sh.kind {
++            return c;
++        }
++    }
++    panic!("no chart in the deck");
++}
++
++const FLAGS: &str =
++    r#"<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent/><c:showBubbleSize val="0"/>"#;
++
++/// The series' `c:dLbls` with `inner` before the show flags, in front of the categories.
++fn with_series_labels(xml: &str, inner: &str) -> String {
++    xml.replacen("<c:cat>", &format!(r#"<c:dLbls>{inner}{FLAGS}<c:showLeaderLines val="1"/></c:dLbls><c:cat>"#), 1)
++}
++
++/// Acceptance point 1: `showCatName` and a bare `showPercent` (true, as the schema's default) with `showVal` off:
++/// each slice says its category and its share, on two lines.
++#[test]
++fn category_and_percent_labels_are_read() {
++    let p = reimport(&pie_pptx(), |xml| with_series_labels(xml, ""));
++    let c = chart_of(&p);
++    let s = &c.series[0];
++    assert_eq!(s.data_labels, Some(false), "the explicit showVal off is still read");
++    let d = s.labels.as_ref().expect("the series' labels are read");
++    assert!(d.category_name && d.percent && !d.series_name, "{d:?}");
++    assert!(d.leader_lines);
++    assert!(c.series_shows_labels(s), "the series shows labels although it shows no values");
++    assert_eq!(c.point_label(s, 0).as_deref(), Some("Q1\n27%"));
++    assert_eq!(c.point_label(s, 3).as_deref(), Some("Q4\n31%"));
++}
++
++/// Acceptance point 2: A point's own `c:dLbl`: its rich text shows as typed, line break included; a deleted one
++/// shows nothing; the other points keep the composed text.
++#[test]
++fn a_points_own_text_and_delete_are_read() {
++    let own = format!(
++        r#"<c:dLbl><c:idx val="1"/><c:layout><c:manualLayout><c:x val="0.02"/><c:y val="-0.0012"/></c:manualLayout></c:layout><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:rPr b="1"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:rPr><a:t>Manage&#10;2%</a:t></a:r></a:p></c:rich></c:tx>{FLAGS}</c:dLbl><c:dLbl><c:idx val="2"/><c:delete val="1"/></c:dLbl>"#
++    );
++    let p = reimport(&pie_pptx(), |xml| with_series_labels(xml, &own));
++    let c = chart_of(&p);
++    let s = &c.series[0];
++    let d = s.labels.as_ref().expect("labels");
++    assert_eq!(d.points.len(), 2);
++    let one = d.point(1).expect("point 1's own label");
++    assert_eq!(one.text.as_deref(), Some("Manage\n2%"));
++    assert_eq!(one.offset, Some((0.02, -0.0012)), "the manual offset is read");
++    assert!(d.point(2).is_some_and(|p| p.delete));
++    assert_eq!(c.point_label(s, 1).as_deref(), Some("Manage\n2%"), "the point's text shows verbatim");
++    assert_eq!(c.point_label(s, 2), None, "the deleted point shows nothing");
++    assert_eq!(c.point_label(s, 0).as_deref(), Some("Q1\n27%"), "the others compose theirs");
++}
++
++/// Acceptance point 3: Text size, weight and colour: a point's own `c:txPr` first, else the series' `c:dLbls/c:txPr`;
++/// the series' `c:numFmt` sets the percentage's decimals and `c:separator` joins the parts.
++#[test]
++fn label_text_style_comes_from_the_point_then_the_series() {
++    let inner = r#"<c:dLbl><c:idx val="0"/><c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="bg1"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr></c:dLbl><c:numFmt formatCode="0.0%" sourceLinked="0"/><c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1800" b="1"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr>"#;
++    let p = reimport(&pie_pptx(), |xml| {
++        with_series_labels(xml, inner).replacen("<c:showLeaderLines", "<c:separator>; </c:separator><c:showLeaderLines", 1)
++    });
++    let c = chart_of(&p);
++    let s = &c.series[0];
++    let d = s.labels.as_ref().expect("labels");
++    assert_eq!(d.size, Some(18.0));
++    assert_eq!(d.bold, Some(true));
++    assert!(matches!(&d.color, Some(ColorRef { base: ColorBase::Scheme { slot: SchemeSlot::Tx1 }, .. })), "{:?}", d.color);
++    let own = d.point(0).expect("point 0's own style");
++    assert_eq!(own.size, Some(12.0));
++    assert_eq!(own.bold, None, "the point sets no weight: the series' applies");
++    assert!(matches!(&own.color, Some(ColorRef { base: ColorBase::Scheme { slot: SchemeSlot::Bg1 }, .. })), "{:?}", own.color);
++    assert_eq!(d.percent_format.as_deref(), Some("0.0%"));
++    assert_eq!(d.separator.as_deref(), Some("; "));
++    assert_eq!(c.point_label(s, 0).as_deref(), Some("Q1; 27.5%"));
++}
++
++/// Acceptance point 3b: A series without its own `c:dLbls` takes the group's, written after the last series.
++#[test]
++fn the_groups_labels_are_the_fallback() {
++    let p = reimport(&pie_pptx(), |xml| xml.replacen("<c:firstSliceAng", &format!("<c:dLbls>{FLAGS}</c:dLbls><c:firstSliceAng"), 1));
++    let c = chart_of(&p);
++    let s = &c.series[0];
++    let d = s.labels.as_ref().expect("the group's labels apply to the series");
++    assert!(d.category_name && d.percent);
++    assert_eq!(c.point_label(s, 1).as_deref(), Some("Q2\n18%"));
++}
++
++/// Acceptance point 4: A slice's `c:dPt/c:spPr/a:gradFill` is kept as a gradient of the theme accent it names,
++/// with the stops' shade modifiers, for the renderer to paint the slice in its last stop.
++#[test]
++fn a_slices_gradient_fill_is_read_with_its_stops() {
++    let dpt = r#"<c:dPt><c:idx val="0"/><c:bubble3D val="0"/><c:spPr><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="accent6"><a:shade val="51000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="accent6"><a:shade val="94000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></c:spPr></c:dPt>"#;
++    let p = reimport(&pie_pptx(), |xml| xml.replacen("<c:cat>", &format!("{dpt}<c:cat>"), 1));
++    let c = chart_of(&p);
++    let (idx, fill) = c.series[0].point_fills.first().expect("the point's fill");
++    assert_eq!(*idx, 0);
++    let Fill::Gradient(g) = fill else { panic!("a gradient, not {fill:?}") };
++    let last = g.stops.iter().max_by(|a, b| a.pos.total_cmp(&b.pos)).expect("stops");
++    assert!(matches!(last.color.base, ColorBase::Scheme { slot: SchemeSlot::Accent6 }), "{:?}", last.color);
++    assert!(last.color.mods.contains(&ColorTransform::Shade(94000)), "the last stop keeps its shade: {:?}", last.color.mods);
++}
++
++/// Acceptance point 5: Round trip of an unchanged chart: the part is kept as read, so the flags, the points' own
++/// text and the gradient fill come back.
++#[test]
++fn an_imported_pie_keeps_its_labels_and_fills_through_a_save() {
++    let own =
++        format!(r#"<c:dLbl><c:idx val="1"/><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Own&#10;2%</a:t></a:r></a:p></c:rich></c:tx>{FLAGS}</c:dLbl>"#);
++    let dpt = r#"<c:dPt><c:idx val="0"/><c:bubble3D val="0"/><c:spPr><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="accent6"><a:shade val="51000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="accent6"><a:shade val="94000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></c:spPr></c:dPt>"#;
++    let p = reimport(&pie_pptx(), |xml| with_series_labels(&xml.replacen("<c:cat>", &format!("{dpt}<c:cat>"), 1), &own));
++    let before = chart_of(&p).clone();
++    assert!(before.series[0].labels.is_some(), "the labels were read");
++    let back = deckcraft_pptx::import(&deckcraft_pptx::export(&p).expect("export")).expect("import");
++    let after = chart_of(&back);
++    assert_eq!(after.series[0].labels, before.series[0].labels, "the labels survive");
++    assert_eq!(after.series[0].point_fills, before.series[0].point_fills, "the gradient survives");
++    assert_eq!(after.point_label(&after.series[0], 1).as_deref(), Some("Own\n2%"));
++}
++
++/// Acceptance point 5b: Round trip of a chart made here (no kept part): the flags, separator, the points' text,
++/// delete, style and offset, and the point fills are written and read back.
++#[test]
++fn pie_labels_made_here_round_trip() {
++    let mut chart = Chart::sample(ChartType::Pie);
++    chart.data_labels = false;
++    let s = &mut chart.series[0];
++    s.data_labels = Some(false);
++    s.point_fills = vec![(1, Fill::solid(ColorRef::scheme(SchemeSlot::Accent5).with(ColorTransform::Shade(75000))))];
++    s.labels = Some(DataLabels {
++        category_name: true,
++        percent: true,
++        separator: Some("; ".into()),
++        percent_format: Some("0.0%".into()),
++        leader_lines: true,
++        size: Some(18.0),
++        bold: Some(true),
++        color: Some(ColorRef::scheme(SchemeSlot::Tx1)),
++        points: vec![
++            PointLabel {
++                idx: 0,
++                text: Some("Own\n2%".into()),
++                color: Some(ColorRef::scheme(SchemeSlot::Bg1)),
++                offset: Some((0.02, -0.05)),
++                ..Default::default()
++            },
++            PointLabel { idx: 2, delete: true, ..Default::default() },
++        ],
++        ..Default::default()
++    });
++    let p = deck_with(chart);
++    let bytes = deckcraft_pptx::export(&p).expect("export");
++    let xml = chart_xml(&bytes);
++    assert!(xml.contains(r#"<c:showCatName val="1"/>"#) && xml.contains(r#"<c:showPercent val="1"/>"#), "the flags are written: {xml}");
++    let back = deckcraft_pptx::import(&bytes).expect("import");
++    let c = chart_of(&back);
++    let s = &c.series[0];
++    assert_eq!(s.data_labels, Some(false));
++    assert_eq!(s.labels, chart_of(&p).series[0].labels, "the labels read back as written");
++    assert_eq!(s.point_fills, chart_of(&p).series[0].point_fills, "the point fill reads back as written");
++    assert_eq!(c.point_label(s, 0).as_deref(), Some("Own\n2%"));
++    assert_eq!(c.point_label(s, 1).as_deref(), Some("Q2; 18.3%"));
++    assert_eq!(c.point_label(s, 2), None);
++}
++
++/// Acceptance point 6: A pie that only asks for its values keeps today's labels: one value per slice, and no
++/// settings beyond `data_labels`.
++#[test]
++fn a_pie_with_values_only_is_unchanged() {
++    let p = reimport(&pie_pptx(), |xml| xml.replacen("<c:cat>", "<c:dLbls><c:showVal/></c:dLbls><c:cat>", 1));
++    let c = chart_of(&p);
++    let s = &c.series[0];
++    assert_eq!(s.data_labels, Some(true));
++    assert_eq!(s.labels, None, "nothing beyond showVal to keep");
++    assert_eq!(c.point_label(s, 0).as_deref(), Some("4.2"));
++}
+diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
+index 747be3c7..a6dbd530 100644
+--- a/crates/render/src/chart.rs
++++ b/crates/render/src/chart.rs
+@@ -137,10 +137,16 @@ fn bar_paint(ctx: &Ctx, c: &Chart, si: usize, pi: usize, s: &deckcraft_model::ch
+     paint_of(ctx, s.fill.as_ref(), series_color(ctx, c, si))
+ }
+ 
+-/// Colour of pie slice `i`: its `<c:dPt>` solid fill, else the palette's. Slices and legend keys share it.
++/// Colour of pie slice `i`: its `<c:dPt>` solid fill, a gradient's last stop (PowerPoint's
++/// slice gradients run one accent from lighter to darker, and the slice reads as the darker
++/// end), else the palette's. Slices and legend keys share it.
+ fn pie_slice_color(ctx: &Ctx, c: &Chart, s: Option<&deckcraft_model::chart::Series>, i: usize) -> Rgba {
+     s.and_then(|s| s.point_fills.iter().find(|(k, _)| *k == i))
+-        .and_then(|(_, f)| if let Fill::Solid { color: cc } = f { Some(ctx.color(cc, None)) } else { None })
++        .and_then(|(_, f)| match f {
++            Fill::Solid { color: cc } => Some(ctx.color(cc, None)),
++            Fill::Gradient(g) => g.stops.iter().max_by(|a, b| a.pos.total_cmp(&b.pos)).map(|st| ctx.color(&st.color, None)),
++            _ => None,
++        })
+         .unwrap_or_else(|| series_color(ctx, c, i))
+ }
+ 
+@@ -1246,6 +1252,37 @@ mod bar_label_tests {
+     }
+ }
+ 
++/// Where the segment from `from` to the centre of `r` first enters `r`: the end of a leader
++/// line, which stops at the label's box. `from` itself when it already lies inside.
++fn box_entry(from: Point, r: Rect) -> Point {
++    if r.contains(from) {
++        return from;
++    }
++    let to = r.center();
++    let (dx, dy) = (to.x - from.x, to.y - from.y);
++    let mut best = 1.0f64;
++    // Vertical edges (x fixed), then horizontal ones (y fixed).
++    for x in [r.x0, r.x1] {
++        if dx.abs() > 1e-9 {
++            let t = (x - from.x) / dx;
++            let y = from.y + t * dy;
++            if (0.0..=1.0).contains(&t) && y >= r.y0 - 1e-6 && y <= r.y1 + 1e-6 {
++                best = best.min(t);
++            }
++        }
++    }
++    for y in [r.y0, r.y1] {
++        if dy.abs() > 1e-9 {
++            let t = (y - from.y) / dy;
++            let x = from.x + t * dx;
++            if (0.0..=1.0).contains(&t) && x >= r.x0 - 1e-6 && x <= r.x1 + 1e-6 {
++                best = best.min(t);
++            }
++        }
++    }
++    Point::new(from.x + best * dx, from.y + best * dy)
++}
++
+ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rect, base: f64, text_col: Rgba) {
+     let Some(s) = c.series.first() else { return };
+     let vals: Vec<f64> = s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).collect();
+@@ -1255,6 +1292,7 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
+     }
+     let r = (area.width().min(area.height()) / 2.0) * 0.95;
+     let cen = area.center();
++    let dl = s.labels.as_ref();
+     let mut a0 = -std::f64::consts::FRAC_PI_2;
+     for (i, v) in vals.iter().enumerate() {
+         let sweep = v / total * std::f64::consts::TAU;
+@@ -1271,24 +1309,55 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
+         ctx.set_paint(color(Rgba::WHITE, 1.0));
+         ctx.set_stroke(kurbo::Stroke::new(1.0));
+         ctx.stroke_path(&p);
+-        if c.series_data_labels(s) {
++        if let Some(text) = c.point_label(s, i) {
++            // The point's own style, else the series' labels', else the chart's: white on the
++            // slices themselves, unless the chart's text was given a colour (#1366).
++            let own = dl.and_then(|d| d.point(i));
++            let size = own.and_then(|p| p.size).or(dl.and_then(|d| d.size)).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(base);
++            let bold = own.and_then(|p| p.bold).or(dl.and_then(|d| d.bold)).unwrap_or(false);
++            let col = own
++                .and_then(|p| p.color.as_ref())
++                .or(dl.and_then(|d| d.color.as_ref()))
++                .map(|cr| rctx.color(cr, None))
++                .unwrap_or(if c.text_color.is_some() { text_col } else { Rgba::WHITE });
++            let rows = text.lines().count().max(1) as f64;
++            let cols = text.lines().map(|l| l.chars().count()).max().unwrap_or(1).max(1) as f64;
++            let (w, h) = ((cols * size * 0.6 + 8.0).max(60.0), (rows * size * 1.2 + 4.0).max(20.0));
+             let mid = a0 + sweep / 2.0;
+-            let lp = Point::new(cen.x + r * 0.65 * mid.cos(), cen.y + r * 0.65 * mid.sin());
+-            label(
+-                ctx,
+-                rctx,
+-                m,
+-                &c.data_label(s, *v),
+-                Rect::new(lp.x - 30.0, lp.y - 10.0, lp.x + 30.0, lp.y + 10.0),
+-                LabelStyle {
+-                    size: base,
+-                    align: Align::Center,
+-                    anchor: Anchor::Middle,
+-                    // On the slices themselves: white, unless the chart's text was given a colour.
+-                    col: if c.text_color.is_some() { text_col } else { Rgba::WHITE },
+-                    bold: false,
+-                },
+-            );
++            let (dir_x, dir_y) = (mid.cos(), mid.sin());
++            // `c:dLblPos`: inside at the centre or near the rim, outside the rim, or the best
++            // fit: inside, unless the slice is thinner than the label where it would sit. A
++            // best-fit label moved by hand (`c:manualLayout`) is moved from the outside-end
++            // place, the label's box just outside the rim: PowerPoint measures the offset from there.
++            let pos = own.and_then(|p| p.position.as_deref()).or(dl.and_then(|d| d.position.as_deref())).unwrap_or("bestFit");
++            let offset = own.and_then(|p| p.offset);
++            let outside = r + 4.0 + (w * dir_x.abs() + h * dir_y.abs()) / 2.0;
++            let dist = match pos {
++                "bestFit" if offset.is_some() => outside,
++                "ctr" => r * 0.5,
++                "inEnd" => r * 0.8,
++                "outEnd" => outside,
++                _ if sweep * r * 0.65 < h => outside,
++                _ => r * 0.65,
++            };
++            let mut lp = Point::new(cen.x + dist * dir_x, cen.y + dist * dir_y);
++            if let Some((ox, oy)) = offset {
++                lp.x += ox.clamp(-1.0, 1.0) * area.width();
++                lp.y += oy.clamp(-1.0, 1.0) * area.height();
++            }
++            let rect = Rect::new(lp.x - w / 2.0, lp.y - h / 2.0, lp.x + w / 2.0, lp.y + h / 2.0);
++            if dl.is_some_and(|d| d.leader_lines) && (lp - cen).hypot() > r {
++                // A thin line in the text colour from the slice's rim to the label's box.
++                let rim = Point::new(cen.x + r * dir_x, cen.y + r * dir_y);
++                let mut line = BezPath::new();
++                line.move_to(rim);
++                line.line_to(box_entry(rim, rect));
++                ctx.set_transform(m);
++                ctx.set_paint(color(col, 1.0));
++                ctx.set_stroke(kurbo::Stroke::new(0.75));
++                ctx.stroke_path(&line);
++            }
++            label(ctx, rctx, m, &text, rect, LabelStyle { size, align: Align::Center, anchor: Anchor::Middle, col, bold });
+         }
+         a0 += sweep;
+     }
+diff --git a/crates/render/src/tests.rs b/crates/render/src/tests.rs
+index 20b807a6..d50a0fc7 100644
+--- a/crates/render/src/tests.rs
++++ b/crates/render/src/tests.rs
+@@ -3630,6 +3630,88 @@ fn pie_data_labels_take_the_chart_text_colour_when_it_has_one() {
+     assert!(count(&plain, &white) > count(&coloured, &white), "the labels were white before");
+ }
+ 
++/// #1366: a pie whose labels ask for the category name and percentage (not the value) draws
++/// them: the labels take the series' colour, a point's own text is drawn in place of the
++/// composed one, a deleted point draws none, and a slice's gradient fill paints the slice in the
++/// gradient's last stop.
++#[test]
++fn pie_labels_show_category_and_percent_with_their_own_style() {
++    use deckcraft_model::chart::{DataLabels, PointLabel};
++    use deckcraft_model::style::{Fill, Gradient, GradientStop};
++    let red = ColorRef::rgb(deckcraft_color::Rgba::rgb(255, 0, 0));
++    let draw = |labels: Option<DataLabels>, fill: Option<Fill>| {
++        let mut c = Chart::sample(ChartType::Pie);
++        c.title = None;
++        c.legend = None;
++        c.data_labels = false;
++        c.series[0].labels = labels;
++        c.series[0].point_fills = fill.map(|f| vec![(0, f)]).unwrap_or_default();
++        let sh = Shape { id: ShapeId(634), xfrm: Some(Xfrm::new(0.0, 0.0, 400.0, 400.0)), kind: ShapeKind::Chart(Box::new(c)), ..Default::default() };
++        render_slide(&deck_with(vec![sh]), 0, &RenderOpts { scale: 1.0, ..Default::default() })
++    };
++    let is_red = |p: [u8; 4]| p[0] > 200 && p[1] < 60 && p[2] < 60;
++    let red_ink = |img: &Image| (0..400u32).flat_map(|x| (0..400u32).map(move |y| (x, y))).filter(|(x, y)| is_red(img.pixel(*x, *y))).count();
++    let asked = DataLabels { category_name: true, percent: true, color: Some(red.clone()), ..Default::default() };
++    let plain = draw(None, None);
++    let composed = draw(Some(asked.clone()), None);
++    assert_eq!(red_ink(&plain), 0, "no red without labels");
++    assert!(red_ink(&composed) > 30, "the labels are drawn in the series' colour: {} red pixels", red_ink(&composed));
++    // The text drawn is the composed one: giving every point that very text as its own draws
++    // the same picture, and a different text another.
++    let own = |texts: [&str; 4]| DataLabels {
++        points: texts.iter().enumerate().map(|(i, t)| PointLabel { idx: i, text: Some((*t).into()), ..Default::default() }).collect(),
++        ..asked.clone()
++    };
++    let same = draw(Some(own(["Q1\n27%", "Q2\n18%", "Q3\n24%", "Q4\n31%"])), None);
++    assert_eq!(same.pixels, composed.pixels, "the composed text is the category over the share");
++    let other = draw(Some(own(["Q1\n27%", "Q2\n18%", "Q3\n24%", "Other"])), None);
++    assert_ne!(other.pixels, composed.pixels, "a point's own text replaces the composed one");
++    // A deleted point draws no label.
++    let deleted = draw(Some(DataLabels { points: vec![PointLabel { idx: 3, delete: true, ..Default::default() }], ..asked.clone() }), None);
++    assert!(red_ink(&deleted) < red_ink(&composed), "a deleted point adds no ink: {} < {}", red_ink(&deleted), red_ink(&composed));
++    // A gradient fill paints the slice as a solid of its last stop would.
++    let accent = |shade: i32| ColorRef::scheme(deckcraft_color::SchemeSlot::Accent6).with(deckcraft_color::ColorTransform::Shade(shade));
++    let gradient = Fill::Gradient(Gradient {
++        stops: vec![GradientStop { pos: 0.0, color: accent(51000) }, GradientStop { pos: 1.0, color: accent(94000) }],
++        shape: deckcraft_model::style::GradientShape::Linear { angle: 90.0, scaled: false },
++        flip: None,
++        rotate_with_shape: true,
++        tile: [0.0; 4],
++    });
++    let shaded = draw(None, Some(gradient));
++    assert_eq!(shaded.pixels, draw(None, Some(Fill::solid(accent(94000)))).pixels, "the slice takes the gradient's last stop");
++    assert_ne!(shaded.pixels, plain.pixels, "and not the palette's colour");
++}
++
++/// #1366: a pie label moved by hand (`c:manualLayout`) is moved from the outside-end place,
++/// where PowerPoint measures the offset from, not from the inside best-fit spot: a point with an
++/// offset draws exactly as the same point placed `outEnd` with that offset, and elsewhere than
++/// the inside label moved by the same amount.
++#[test]
++fn a_pie_label_with_a_manual_offset_moves_from_the_outside_end() {
++    use deckcraft_model::chart::{DataLabels, PointLabel};
++    let draw = |point: PointLabel| {
++        let mut c = Chart::sample(ChartType::Pie);
++        c.title = None;
++        c.legend = None;
++        c.data_labels = false;
++        c.series[0].labels = Some(DataLabels {
++            category_name: true,
++            percent: true,
++            color: Some(ColorRef::rgb(deckcraft_color::Rgba::rgb(255, 0, 0))),
++            points: vec![point],
++            ..Default::default()
++        });
++        let sh = Shape { id: ShapeId(635), xfrm: Some(Xfrm::new(0.0, 0.0, 400.0, 400.0)), kind: ShapeKind::Chart(Box::new(c)), ..Default::default() };
++        render_slide(&deck_with(vec![sh]), 0, &RenderOpts { scale: 1.0, ..Default::default() })
++    };
++    let moved = draw(PointLabel { idx: 0, offset: Some((-0.05, 0.08)), ..Default::default() });
++    let from_out_end = draw(PointLabel { idx: 0, offset: Some((-0.05, 0.08)), position: Some("outEnd".into()), ..Default::default() });
++    assert_eq!(moved.pixels, from_out_end.pixels, "the offset is measured from the outside end");
++    let from_inside = draw(PointLabel { idx: 0, offset: Some((-0.05, 0.08)), position: Some("ctr".into()), ..Default::default() });
++    assert_ne!(moved.pixels, from_inside.pixels, "and not from an inside spot");
++}
++
+ /// #2066: a line series that asks for value labels (`c:dLbls/c:showVal`, chart-wide or its own)
+ /// shows each point's value above it; with the chart's text red, the labels add red ink there.
+ /// Area series still draw none (their labels belong inside the area, not on a point).

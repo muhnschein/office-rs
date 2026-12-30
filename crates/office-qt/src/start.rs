@@ -3,6 +3,9 @@ use crate::qml_check::{qml_check_main, CHECK_FLAG};
 use cpp::cpp;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
+use std::path::Path;
+
+const FONTS: &str = "/usr/share/harbour-kirjo/fonts";
 
 cpp! {{
     #include <QtGui/QGuiApplication>
@@ -20,7 +23,8 @@ cpp! {{
         officeInstallTranslation(app.data());
         QScopedPointer<QQuickView> view(SailfishApp::createView());
         view->setSource(SailfishApp::pathToMainQml());
-        view->show();
+        if (!app->arguments().contains(QStringLiteral("-prestart")))
+            view->show();
         return app->exec();
     }
 #else
@@ -36,6 +40,7 @@ cpp! {{
 /// `argc` and `argv` must be the arguments the C runtime passed to `main`.
 pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     crate::register_types();
+    office_engine::add_fonts(Path::new(FONTS));
     if argc > 1 && CStr::from_ptr(*argv.add(1)) == CHECK_FLAG {
         return qml_check_main(argc, argv);
     }

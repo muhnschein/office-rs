@@ -173,14 +173,15 @@ fn an_old_or_plain_file_is_saved_in_the_new_format() {
 
 #[test]
 fn a_note_tells_what_a_file_holds_but_the_page_does_not_show() {
-    let footnote = rtf("Honey{\\footnote Weighed in dry}");
-    let header = rtf("{\\header Orchard}Honey");
-    for bytes in [&footnote, &header] {
-        let view = view_of("a.rtf", bytes, Limits::for_memory(0)).unwrap();
-        assert_eq!(view.note, Some(Note::PartsHidden));
-    }
-    let plain = view_of("a.rtf", &rtf("Honey"), Limits::for_memory(0)).unwrap();
-    assert_eq!(plain.note, None);
+    let view = |text: &str| view_of("a.rtf", &rtf(text), Limits::for_memory(0)).unwrap();
+    assert_eq!(view("{\\header Orchard}Honey").note, Some(Note::PartsHidden));
+    assert_eq!(view("Honey").note, None);
+    let footnote = view("Honey{\\footnote Weighed in dry}");
+    let (width, height) = footnote.page_size(0);
+    let line = |y: u32| footnote.place(0, (0.0, f64::from(y)), (width, f64::from(y)));
+    let mut lines = (0..height as u32).filter_map(line);
+    assert!(lines.any(|line| line.text.contains("Weighed in dry")));
+    assert_eq!(footnote.note, None);
     assert_eq!(open("figures.odt").note, Some(Note::PartsHidden));
     assert_eq!(open("budget.xls").note, Some(Note::OldSheet));
     assert_eq!(open("damaged.pptx").note, Some(Note::PartsMissing));

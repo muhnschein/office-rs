@@ -13,6 +13,8 @@ const SHOWS_LESS: [&str; 6] = [
     "sheet \"",
 ];
 
+const SHOWN: [PartKind; 3] = [PartKind::TextBox, PartKind::Footnote, PartKind::Endnote];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
     ValuesOnly,
@@ -34,7 +36,7 @@ impl Note {
 
 pub fn on_text(document: &Document) -> Option<Note> {
     let hidden = |(id, part): (&u32, &wordcraft_engine::doc::Part)| {
-        part.kind != PartKind::TextBox && !document.plain_text(StoryRef::Part(*id)).trim().is_empty()
+        !SHOWN.contains(&part.kind) && !document.plain_text(StoryRef::Part(*id)).trim().is_empty()
     };
     if document.missing_pictures.total > 0 {
         Some(Note::PartsMissing)

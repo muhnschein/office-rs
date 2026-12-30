@@ -7,18 +7,39 @@ MouseArea {
 
     property Item space
     property bool above
+    property bool dragged
+    property real startX
+    property real startY
 
     signal grabbed()
     signal movedTo(real px, real py)
 
+    function press(px, py) {
+        startX = px
+        startY = py
+        dragged = false
+        grabbed()
+    }
+
+    function move(px, py) {
+        if (Math.max(Math.abs(px - startX), Math.abs(py - startY)) >= Theme.startDragDistance)
+            dragged = true
+        if (dragged)
+            movedTo(px, py + height * (above ? 0.7 : -0.7))
+    }
+
     width: Theme.itemSizeSmall
     height: Theme.itemSizeSmall
     preventStealing: true
-    onPressed: grabbed()
+    onPressed: {
+        var point = mapToItem(space, mouse.x, mouse.y)
+        press(point.x, point.y)
+    }
     onPositionChanged: {
         var point = mapToItem(space, mouse.x, mouse.y)
-        movedTo(point.x, point.y + height * (above ? 0.7 : -0.7))
+        move(point.x, point.y)
     }
+    onPressedChanged: if (!pressed) dragged = false
 
     Rectangle {
         y: handle.above ? handle.height - height : 0

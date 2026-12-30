@@ -11,8 +11,9 @@ spectrum, a whole range of colours or things.
 
 Work has just started. The app opens files from Microsoft Office (.docx,
 .xlsx, .pptx, .doc, .xls, .ppt), LibreOffice (.odt, and the values of .ods), and
-.rtf, .txt and .csv files for reading, and you can copy words and cells from
-them. Editing comes next.
+.rtf, .txt and .csv files for reading, and you can copy words from texts and
+cells from spreadsheets. The start page lists the files you opened last and
+takes you back to where you left them. Editing comes next.
 
 It works offline and collects nothing about you: see [PRIVACY.md](PRIVACY.md).
 

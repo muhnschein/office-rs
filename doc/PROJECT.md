@@ -37,12 +37,61 @@ Today: opens files below, shows them, copies words and cells. No editing in UI y
 - After each job it publishes a `View`: finished layout or workbook, never changed again, rising `revision`. Interface asks the last `View` for sizes, words, cells; never waits for the engine.
 - `PageView` (QML item, as large as the visible part) cuts the page into 512 px tiles. Two drawing threads (`Painter`) paint wanted tiles from the `View`, nearest first. Old tile stays until its replacement arrives.
 - Gap (tools open in the page): `PageView` moves tiles below `gapAt` down by `gapHeight` itself; nothing is painted again.
-- Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
+- Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it. Indents take at most half the column, tab stops are drawn together into it, a table row of exact height grows to its text, drop cap in the margin moves into the text, footnotes then endnotes stand below the last line. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none; shapes and pictures on them: deckcraft's; text squeezed up to 7 % before it counts as too wide, because Excel's letters are that much narrower. Slides: deckcraft's.
+- Sheets show numbers, dates, month names in phone's region (`Locale`, read from `QLocale::system()`; engine's own region when it knows tag, else built from Qt's values). Input: `region::typed_into` turns what was typed into American form `cell.set` wants. File keeps canonical values and codes.
+- Opening a sheet trusts results saved in file, as Excel does. Calculated on opening: formulas without saved result, clock and other volatile ones, what reads either; everything when file asks (`fullCalcOnLoad`). Formula needing another workbook or a macro keeps saved result.
+- Title above slides stays put; only slides scroll.
+- Slide on the full screen (`SlidePage`, opened by a tap): one `Paper` per slide, `zoom` that fits it, neighbours painted ahead by `PagedView`. Upright it shows the speaker's notes below, turned only the slide. Hidden slides are left out, unless tapped themselves; numbers stay those of the file. Display stays on while it is in front (`Nemo.KeepAlive`). Notes come from deckcraft as plain paragraphs: no bullets, numbering, bold or links; equations in linear form, as `1/2`.
+- Zoom: `zoom` changes with fingers; tiles stay at zoom they were drawn at, stretched, until drawn anew (`office_core::layers`). Drawn anew once fingers lift, or earlier when pinch went far. Old layer goes when new one covers window: never white between.
+- Pinch: `Fingers` watches window's touches. Second finger down → takes both from everything below, so no tap, hold, scroll or back swipe. QML's own `PinchArea` doesn't start once a Flickable has first finger. `PinchZoom.qml` keeps point under fingers in place.
+- Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Until `PageView` says `whole`, marks and handles stay hidden and open gap stays where old picture has it. Picture as wide as screen can't grow. Largest size also bound by wordcraft: no page narrower than 144 points.
+- Sheets 0.4 to 3 times plain size, slides screen width to 5 times.
+- Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales those in sight. `PinchZoom.stepping`: size and place change one after the other, so names look only once both are set; else far rows are made for a wrong place twice per step. Making texts during pinch, or moving ones out of sight, costs frames.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
-Row without saved height grows with its text's size, but not for merged cells (gridcraft's rule): large title in a merged cell can be cut off. Excel saves heights; files made by other programs often don't.
+Row without saved height grows with its cells' font size, but not for merged cells or larger letters inside a string (gridcraft's rule): large title there can be cut off. Excel saves heights; files made by other programs often don't.
 
-Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
+Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
+
+## Opening from other apps
+
+- Desktop file: `MimeType` = exactly the kinds we open (test in `kind.rs`); `X-DBusActivatable=true` = Lipstick calls our service instead of starting the program; `ExecDBus` = Sailjail writes the D-Bus service file, so that call also starts the app. Files on the command line are not read.
+- `-prestart` in `ExecDBus`: started by a call → window stays hidden until call says what to show, else empty start page flashes before the document. Started from command line → shown at once.
+- `X-Maemo-*`: `xdg-open` and `Qt.openUrlExternally` in other apps go through libcontentaction, which knows neither `X-DBusActivatable` nor our `Open`; with these keys it calls `openFiles` of same service. Lipstick prefers them too: file and icon tap both arrive as `openFiles`, icon with an empty list (seen on 5.2.0.22). `Open` and `Activate` stay for callers that follow the standard.
+- `qml/AppService.qml` owns `io.github.muhnschein.kirjo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it; test in `reach.rs`).
+- Share sheet of other apps: `X-Share-Methods=files`, offered for the same kinds (same test); `ShareProvider` in the window takes the file, then same way as `Open`. It must be on the bus before the name is, else a share that starts Kirjo finds nobody: so `AppService` is created last.
+- Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept; one that failed, or whose size or time changed since it was read, is opened again. Several files at once: first one.
+- Page stack busy → file waits until it is not; a later file replaces a waiting one.
+- Sandbox shows only Documents, Downloads (also Android's), memory cards. Lautta and others can hand over a file from elsewhere: page says why it can't be opened (`office-core/src/reach.rs`, same list as `Permissions`).
+
+## Recent files
+
+- `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
+- Place in text = paragraph and letter in the middle of the top line (a big first letter at the margin spans many lines), so it holds at another width. Sheets, slides: page number plus distance in page units. Sheet is looked up by name first: tabs may have been added or hidden. File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns. Place is noted when the turn starts: page then changes height and width one after the other, and Flickable may cut the scroll place in between. At the very top nothing but "top" is kept, so the title stays in sight.
+- `RecentFiles` (`office-core`) keeps newest 50 in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
+- Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once; when that fails, entries stay in sight and page says so.
+- Page picture per file: `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
+- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; model rows = the others, shown as grid. Also holds the selection.
+- Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, grid row N as place N + 1. Bar shows only what works for all selected files: no "Share" with a missing one.
+- Touches of the grid go to one area behind all tiles, fixed to the view. A tile can't take them: `GridView` culls it once scrolled out, and Qt 5.6 delivers no touch to a culled item, so a drag that scrolls would never end.
+- `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Saving from the app must renew the stamp.
+- Phone turned: large file and grid are two halves below the title, only the grid scrolls; pull-down menu belongs to a Flickable around both. Grid must stay `StopAtBounds` for that, which Silica sets by itself on a view without a pull-down menu. Layout is swapped in the very moment the page has both its new sides (`settled`; sides change one after the other, and beside a camera cutout landscape is narrower than the screen is high): earlier, the grid places its rows by the old width until the next frame; later, the old layout shows while the page fades back in. Turned back: grid first goes to its row, then gets its menu, since Silica's menu sends a list that leaves its top during the turn back there.
+- `qml/icons/*.svg`: need Qt's SVG plugin, so RPM requires `qt5-qtsvg-plugin-imageformat-svg`.
+- Files are looked for when start page comes into sight, on a thread of its own: slow card or server can't hold up the interface. Missing under `/run/media/USER/CARD` with no such folder = card is out.
+
+## Fonts
+
+Line and page breaks need fonts as wide as Microsoft's; those can't be shipped. Engines swap in look-alikes by name:
+
+| Asked for | Drawn with | From |
+|---|---|---|
+| Calibri | Carlito | our package, `third_party/fonts` |
+| Cambria | Caladea 1.002 (2013); newer 1.001 has other widths. Greek, Cyrillic: Liberation Serif | our package; Sailfish |
+| Arial, Times New Roman, Courier New | Liberation Sans, Serif, Mono | Sailfish (`sailfish-fonts`) |
+| Aptos (Office default since 2023) | Inter in text and sheets, Liberation Sans in slides; other widths, no free look-alike known | wordcraft; Sailfish |
+| Unknown sans-serif | Carlito | our package |
+
+`office_engine::add_fonts` names our folder to both font lookups (wordcraft's for text and sheets, craft-libs' for slides) before first use; font file is read when a document needs its family. `tests/qml/tst_fonts.qml` measures all five on SDK target.
 
 ## Limits
 
@@ -55,11 +104,14 @@ Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed bord
 | One picture in a slide, unpacked | same | grey box instead; WMF and EMF drawings get fewer pixels |
 | Pictures of text documents kept unpacked | 128 MiB for photos, 128 MiB for WMF and EMF drawings (engine's own) | least recently drawn go; all go when document closes |
 | Text drawn per cell | 1024 characters | rest left out |
+| Notes of a slide | 20,000 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
 
 `TODAY()` and `NOW()` follow phone's time zone; after a change of zone or day, cells catch up at next recalculation.
 
-Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one. Its thread drops to lowest priority instead, so next file opens at full speed.
+Crash inside an engine → caught, document counts as damaged.
+
+Closing a document ends its work: opening, layout, recalculation, drawing stop at next stop point (`crates/stop`), memory is freed. A save, and every change queued before it, still runs to its end; changes queued after it are dropped. No stop point inside vello (one tile already being filled: many large blurred shadows can take seconds), picture decoding, unpacking; within one paragraph of tens of thousands of words, some steps run to their end (a fraction of a second).
 
 Text more than about 370,000 points down (thousands of pages): line crossing a tile edge can show a one-pixel step; engine places lines in 32-bit numbers.
 
@@ -72,6 +124,40 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
   - QML imports only from Harbour's allowed list; own module `Kirjo`.
   - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-kirjo/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
+
+## Saving
+
+- Engines write whole file anew from their own model: what model does not know is gone, even far from edit. So app never stores an engine's save as is.
+- `keep::save(original, edited, room, reopen)`: `original` = bytes as first opened (stays so over repeated saves), `room` = bytes of memory `keep` may take, `reopen` = open in engine and save again. Difference between `reopen(original)` and `edited` = person's edit; only that goes into `original`. Result must open in engine as same document as `edited`.
+- `Saved.how`, best first: `Untouched`, `Woven` (letters, runs, cells), `Coarse` (whole changed paragraphs), `PartsReplaced` (changed parts anew), `EngineOnly`. `Saved.lost` names what is missing in result, for a warning before saving over original.
+- Old copies of what file shows go on any edit, not reported: preview picture, titles and link list in `docProps/app.xml`, texts in `sharedStrings.xml` no cell shows any more (entry stays, empty, so numbers of others hold). Office programs write them anew. Else deleted words stay readable in file.
+- Digital signatures go on any edit, reported as lost. Calculation order (`calcChain`) goes on any edit of a sheet or of sheet list, hidden name of a filter whose range changed goes too; office programs rebuild both.
+- Strict OOXML file: open and keep `keep::transitional(bytes)`; strict original is never woven. `None` for other files and for more than 128 MB of XML.
+- Encrypted or damaged original, or part too large for `room`: `EngineOnly`. Loss kind `Unknown`: some part or links could not be read, so more may be gone than named. Memory taken: about 14 times XML of largest part, more for a single huge paragraph; one over 512 KB is replaced as a whole.
+- Loss kind `Formatting`: something replaced as a whole held more than engine knows; not counted, not named closer.
+- Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
+- Only docx, xlsx, pptx (and their macro and template forms). Other kinds go around `keep`.
+- `lost` counts what is gone, minus what person's edit removed. Chart sheet dropped by gridcraft (sheet renamed, cells moved) counts as lost chart.
+
+Known gaps, sheets:
+
+- Not kept in step when rows or columns move: cell places inside `ignoredErrors`, `scenarios`, `customSheetViews`, `cellWatches`, sort order inside tables.
+- Sort order and link without target whose cells moved go; only link is reported.
+- Moved cell whose look or text gridcraft cannot tell from another's keeps what gridcraft knows: named style, quote prefix, text runs may go. `vm` and stored results of functions gridcraft lacks always go.
+- Chart that person changes is gridcraft's from then on, and so is one with title from a cell or `c15` ranges once its sheet is renamed or its cells move (`Formatting`).
+- Chart whose sheet is renamed or cells move keeps its original look and follows. Other changes to it in same session (legend, axis titles, colours) are lost, not reported; new title or chart type is noticed.
+- Pivot table keeps its own copy of source cells, with old values, until refreshed, as in Excel.
+- Pivot chart: places gridcraft does not read keep old sheet name or cells (`Formatting`).
+- Rows and columns removed with their values in one session: move can go unnoticed, what gridcraft does not know keeps old places.
+
+Known gaps, text and slides:
+
+- Duplicated slide: copy lacks what deckcraft does not know; original keeps it.
+- New slide in exact place of a deleted one takes over its transition and animations.
+- Slide with ActiveX controls: changing a shape replaces slide, controls go (reported). SmartArt slide: deleting or duplicating shapes can end in `PartsReplaced` or `EngineOnly`.
+- Drawing changed while its paragraph moves, old VML WordArt: written anew (`Formatting`).
+- Paragraph moved and changed in one session can lose text looks wordcraft does not know; not reported.
+- Many floating shapes: wordcraft renumbers `relativeHeight` of all; some edits end in `EngineOnly`.
 
 ## Sandbox
 

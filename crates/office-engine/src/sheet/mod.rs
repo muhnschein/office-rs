@@ -1,27 +1,49 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod borders;
 mod cell;
+mod deck;
+mod drawn;
+mod fills;
+mod icons;
 mod ink;
+mod look;
+mod marks;
 mod objects;
+mod pens;
+mod pixels;
+mod row;
+mod script;
+mod shapes;
+mod words;
+mod wrap;
 
 use crate::raster::Raster;
 use crate::view::{Line, Place};
-use cell::{Cell, Look, Room};
+use borders::Slots;
+use cell::Cell;
+use drawn::{Drawing, Object};
 use gridcraft_chart::Prim;
 use gridcraft_engine::cf::CfCache;
 use gridcraft_engine::core::{col_to_letters, CellRef, RangeRef, Value, MAX_COLS, MAX_ROWS};
-use gridcraft_engine::model::{Anchor, LineIndex, LineInfo, Shape, Sheet, Visibility, Workbook};
+use gridcraft_engine::model::{
+    Anchor, Chart, HAlign, Image, LineIndex, LineInfo, Shape, Sheet, TextRun, Visibility, Workbook,
+};
 use ink::{opaque, Ink};
 use kurbo::{Affine, Rect};
+use look::Look;
+use marks::Buttons;
 use office_core::tiles::Area;
+use pixels::Pixels;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use vello_cpu::Pixmap;
+use words::{Content, GridLine, Room};
 
 const GRID_LINE: [u8; 3] = [0xD9; 3];
 const GRID_LINE_WIDTH: f64 = 0.5;
 const SPILL_REACH: u32 = 64;
-const BORDER_REACH: f64 = 2.0;
+const BORDER_REACH: f64 = 4.0;
 const LEAST_SIZE: f32 = 1.0;
 const LEAST_COLUMNS: u32 = 26;
 const LEAST_ROWS: u32 = 60;
@@ -103,12 +125,14 @@ fn anchors(sheet: &Sheet) -> impl Iterator<Item = &Anchor> {
     let charts = sheet.charts.iter().map(|chart| &chart.anchor);
     let images = sheet.images.iter().map(|image| &image.anchor);
     let shapes = sheet.shapes.iter().map(|shape| &shape.anchor);
-    charts.chain(images).chain(shapes)
+    let drawn = sheet.drawn.objects.iter().map(|object| &object.anchor);
+    charts.chain(images).chain(shapes).chain(drawn)
 }
 
 struct Page {
     index: usize,
     axes: Axes,
+    merges: Vec<RangeRef>,
 }
 
 type Shared<T> = Mutex<HashMap<(usize, u32), Arc<T>>>;
@@ -128,6 +152,7 @@ pub struct BookView {
     characters: usize,
     charts: Shared<Vec<Prim>>,
     pictures: Shared<Option<Arc<Pixmap>>>,
+    drawings: Shared<Option<Drawing>>,
     looks: Mutex<Vec<(usize, CfCache)>>,
 }
 
@@ -137,6 +162,7 @@ impl BookView {
             (sheet.visibility == Visibility::Visible).then(|| Page {
                 index,
                 axes: Axes::of(sheet),
+                merges: apart(&sheet.merges),
             })
         };
         let pages = book.sheets.iter().enumerate().filter_map(visible).collect();
@@ -146,6 +172,7 @@ impl BookView {
             characters,
             charts: Shared::default(),
             pictures: Shared::default(),
+            drawings: Shared::default(),
             looks: Mutex::default(),
         }
     }
@@ -205,7 +232,7 @@ impl BookView {
             return None;
         }
         let hit = CellRef::new(axes.rows.at(y), axes.columns.at(x));
-        let range = sheet
+        let range = page
             .merges
             .iter()
             .find(|merge| merge.contains(hit))
@@ -216,9 +243,9 @@ impl BookView {
         Some(Place {
             name: at.to_string(),
             text: gridcraft_engine::display::cell_text(&self.book, sheet, at),
-            input: gridcraft_engine::display::edit_text(&self.book, sheet, at),
+            input: crate::region::offered(&self.book, sheet, at),
             areas: vec![Area::new(rect.x0, rect.y0, rect.width(), rect.height())],
-            turned: false,
+            ..Place::default()
         })
     }
 
@@ -249,96 +276,234 @@ impl BookView {
         if !sheet.show_gridlines {
             return;
         }
-        let range = page.axes.seen(area);
-        for column in page.axes.columns.visible(range.start.col, range.end.col) {
-            let x = page.axes.columns.start(column + 1);
-            ink.rect(
-                Rect::new(x - GRID_LINE_WIDTH, area.y0, x, area.y1),
-                opaque(GRID_LINE),
-            );
-        }
-        for row in page.axes.rows.visible(range.start.row, range.end.row) {
-            let y = page.axes.rows.start(row + 1);
-            ink.rect(
-                Rect::new(area.x0, y - GRID_LINE_WIDTH, area.x1, y),
-                opaque(GRID_LINE),
-            );
-        }
+        let pixels = Pixels::of(ink);
+        let (width, tile) = (pixels.size(GRID_LINE_WIDTH), pixels.tile);
+        let range = page.axes.seen(area.inflate(1.0 / pixels.zoom, 1.0 / pixels.zoom));
+        ink.in_pixels(|ink| {
+            for column in page.axes.columns.visible(range.start.col, range.end.col) {
+                let x = pixels.x(page.axes.columns.start(column + 1));
+                ink.rect(Rect::new(x - width, tile.y0, x, tile.y1), opaque(GRID_LINE));
+            }
+            for row in page.axes.rows.visible(range.start.row, range.end.row) {
+                let y = pixels.y(page.axes.rows.start(row + 1));
+                ink.rect(Rect::new(tile.x0, y - width, tile.x1, y), opaque(GRID_LINE));
+            }
+        });
     }
 
     fn paint_cells(&self, ink: &mut Ink, page: &Page, sheet: &Sheet, area: Rect) {
         let mut looks = self.take_looks(page.index);
-        let range = page.axes.seen(area.inflate(BORDER_REACH, BORDER_REACH));
-        let near = merges_near(sheet, range);
+        let pixels = Pixels::of(ink);
+        let reach = BORDER_REACH.max(BORDER_REACH / pixels.zoom);
+        let range = page.axes.seen(area.inflate(reach, reach));
+        let near = merges_near(&page.merges, range);
+        let (rows, columns) = (&page.axes.rows, &page.axes.columns);
+        let mut slots = Slots::new(
+            rows.visible(range.start.row, range.end.row).collect(),
+            columns.visible(range.start.col, range.end.col).collect(),
+            &near,
+        );
         let mut cell = |range: RangeRef, merged: bool| Cell {
             at: range.start,
             rect: page.axes.rect(range),
             look: Look::of(&self.book, page.index, sheet, range.start, &mut looks),
             merged,
         };
+        let reaches = |merge: &RangeRef| {
+            let level = (merge.start.row..=merge.end.row).contains(&range.start.row)
+                || (range.start.row..=range.end.row).contains(&merge.start.row);
+            level && !merge.intersects(&range) && self.slanted(sheet, merge.start)
+        };
         let mut cells: Vec<Cell> = near
             .iter()
-            .filter(|merge| merge.intersects(&range))
+            .filter(|merge| merge.intersects(&range) || reaches(merge))
             .map(|merge| cell(*merge, true))
             .collect();
         for row in page.axes.rows.visible(range.start.row, range.end.row) {
             let across = |merge: &&RangeRef| (merge.start.row..=merge.end.row).contains(&row);
             let here: Vec<&RangeRef> = near.iter().filter(across).collect();
-            for column in columns_with_ink(page, sheet, row, range) {
+            for column in self.columns_with_ink(page, sheet, row, range) {
                 let at = CellRef::new(row, column);
+                stop::point();
                 if !here.iter().any(|merge| merge.contains(at)) {
-                    cells.push(cell(RangeRef::new(at, at), false));
+                    let cell = cell(RangeRef::new(at, at), false);
+                    slots.state(at, cell.look.style.borders);
+                    cells.push(cell);
                 }
             }
         }
-        self.keep_looks(page.index, looks);
-        for cell in &cells {
-            cell.paint_ground(ink);
+        for outline in slots.merge_outlines(&page.axes) {
+            let look = Look::of(&self.book, page.index, sheet, outline.from, &mut looks);
+            slots.state_outline(&outline, look.style.borders);
         }
+        self.keep_looks(page.index, looks);
+        let net = slots.net(&pixels, &page.axes, &self.book.theme);
+        let grid = if sheet.show_gridlines {
+            pixels.size(GRID_LINE_WIDTH)
+        } else {
+            0.0
+        };
+        net.clear_grid(ink, &pixels, grid);
         for cell in &cells {
+            cell.paint_ground(ink, &pixels, grid);
+            cell.paint_icon(ink);
+        }
+        let filled: HashSet<CellRef> = cells
+            .iter()
+            .filter(|cell| cell.look.fill.is_some())
+            .map(|cell| cell.at)
+            .collect();
+        let buttons = Buttons::near(sheet, range);
+        for cell in &cells {
+            stop::point();
             let value = sheet.value(cell.at);
             if !value.is_empty() {
-                let room = || room_beside(page, sheet, &near, cell.at);
-                cell.paint_text(ink, &self.book, &value, self.characters, room);
+                let content = Content {
+                    book: &self.book,
+                    value: &value,
+                    runs: self.runs(sheet, cell.at, &value),
+                    most: self.characters,
+                    mirrored: sheet.right_to_left,
+                    button: cell.button(&buttons),
+                };
+                let room = || {
+                    let mut room = self.room_beside(page, sheet, &near, cell.at);
+                    if sheet.show_gridlines {
+                        let empty = |column: &u32| !filled.contains(&CellRef::new(cell.at.row, *column));
+                        let rect = pixels.rect(cell.rect);
+                        room.lines = columns
+                            .visible(range.start.col, range.end.col)
+                            .filter(empty)
+                            .map(|column| {
+                                let x = columns.start(column + 1);
+                                let right = pixels.x(x);
+                                let pixels = Rect::new(right - grid, rect.y0, right, rect.y1 - grid);
+                                GridLine { x, pixels }
+                            })
+                            .collect();
+                    }
+                    room
+                };
+                cell.paint_text(ink, content, &room);
             }
         }
+        net.paint(ink, &pixels);
         for cell in &cells {
-            cell.paint_borders(ink, &self.book);
+            cell.paint_diagonals(ink, &pixels, &self.book.theme);
+            cell.paint_marks(ink, sheet, &buttons);
         }
     }
 
     fn paint_objects(&self, ink: &mut Ink, page: &Page, sheet: &Sheet, area: Rect) {
         let axes = &page.axes;
-        let seen = |anchor: &Anchor| {
-            Some(axes.anchored(anchor)).filter(|rect| rect.is_finite() && rect.overlaps(area))
-        };
         for sparkline in &sheet.sparklines {
             let rect = axes.rect(RangeRef::new(sparkline.cell, sparkline.cell));
             if rect.overlaps(area) {
                 objects::paint_sparkline(ink, &self.book, page.index, sparkline, rect);
             }
         }
-        for image in &sheet.images {
-            if let Some(rect) = seen(&image.anchor) {
-                let decode = || wordcraft_render::decode_pixmap(&image.data).map(Arc::new);
-                if let Some(picture) = shared(&self.pictures, (page.index, image.id), decode).as_ref() {
-                    ink.picture(&rect, picture);
+        let drawing = shared(&self.drawings, (page.index, 0), || {
+            Drawing::of(sheet, |anchor| axes.anchored(anchor))
+        });
+        let drawing = drawing.as_ref().as_ref();
+        let layers = layers(sheet, drawing, |layer| layer.reach(axes).overlaps(area));
+        for run in layers.chunk_by(|a, b| a.drawn().is_some() && b.drawn().is_some()) {
+            let drawn: Vec<&Object> = run.iter().filter_map(Layer::drawn).collect();
+            match (run, drawing) {
+                ([Layer::Picture(image)], _) => {
+                    self.paint_picture(ink, page.index, image, axes.anchored(&image.anchor));
                 }
+                ([Layer::Chart(chart)], _) => {
+                    self.paint_chart(ink, page.index, chart, axes.anchored(&chart.anchor));
+                }
+                ([Layer::Shape(shape)], _) => {
+                    shapes::paint_shape(ink, &self.book, shape, axes.anchored(&shape.anchor));
+                }
+                (_, Some(drawing)) => drawing.paint(ink, &drawn),
+                _ => {}
             }
         }
-        for chart in &sheet.charts {
-            if let Some(rect) = seen(&chart.anchor) {
-                let parts = shared(&self.charts, (page.index, chart.id), || {
-                    objects::chart_parts(&self.book, page.index, chart)
-                });
-                objects::paint_chart(ink, &parts, rect);
-            }
+    }
+
+    fn paint_picture(&self, ink: &mut Ink, sheet: usize, image: &Image, rect: Rect) {
+        let decode = || wordcraft_render::decode_pixmap(&image.data).map(Arc::new);
+        if let Some(picture) = shared(&self.pictures, (sheet, image.id), decode).as_ref() {
+            ink.picture(&rect, picture);
         }
-        for shape in &sheet.shapes {
-            let rect = axes.anchored(&shape.anchor);
-            if turned(shape, rect).overlaps(area) {
-                objects::paint_shape(ink, &self.book, shape, rect);
-            }
+    }
+
+    fn paint_chart(&self, ink: &mut Ink, sheet: usize, chart: &Chart, rect: Rect) {
+        let parts = shared(&self.charts, (sheet, chart.id), || {
+            objects::chart_parts(&self.book, sheet, chart)
+        });
+        objects::paint_chart(ink, &parts, rect);
+    }
+
+    fn columns_with_ink(&self, page: &Page, sheet: &Sheet, row: u32, range: RangeRef) -> Vec<u32> {
+        let (first, last) = (range.start.col, range.end.col);
+        let columns = &page.axes.columns;
+        let filled = |from: u32, to: u32| {
+            let filled = sheet
+                .cells
+                .row(row, from, to)
+                .filter(|(_, cell)| !cell.value.is_empty());
+            filled.map(|(column, _)| column)
+        };
+        let slanted = |column: u32| self.slanted(sheet, CellRef::new(row, column));
+        let shown = |column: &u32| columns.start(*column) < columns.start(column + 1);
+        let before: Vec<u32> = filled(first.saturating_sub(SPILL_REACH), first)
+            .filter(|column| *column < first)
+            .collect();
+        let after: Vec<u32> = filled(last, last.saturating_add(SPILL_REACH).min(MAX_COLS - 1))
+            .filter(|column| *column > last)
+            .collect();
+        let (nearest_before, nearest_after) = (before.last().copied(), after.first().copied());
+        let reaching = |column: &u32, nearest: Option<u32>| Some(*column) == nearest || slanted(*column);
+        let before = before.iter().filter(|column| reaching(column, nearest_before));
+        let after = after.iter().filter(|column| reaching(column, nearest_after));
+        let near = before.copied().chain(columns.visible(first, last));
+        near.chain(after.copied()).filter(shown).collect()
+    }
+
+    fn slanted(&self, sheet: &Sheet, at: CellRef) -> bool {
+        let turn = self.book.styles.get(sheet.style_id(at)).align.rotation;
+        turn != 0 && (-89..90).contains(&turn)
+    }
+
+    fn runs(&self, sheet: &Sheet, at: CellRef, value: &Value) -> Option<&[TextRun]> {
+        let Value::Text(text) = value else {
+            return None;
+        };
+        let runs = self.book.rich_text.runs(text)?;
+        let typed = sheet.cell(at).is_some_and(|cell| cell.formula.is_none());
+        typed.then_some(runs)
+    }
+
+    fn room_beside(&self, page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> Room {
+        let taken = |column: &u32| {
+            let next = CellRef::new(at.row, *column);
+            sheet.value_ref(next).is_some_and(|value| *value != Value::Empty)
+                || merges.iter().any(|merge| merge.contains(next))
+        };
+        let across = |column: u32| {
+            let style = self.book.styles.get(sheet.style_id(CellRef::new(at.row, column)));
+            style.align.h == HAlign::CenterAcross
+        };
+        let end = (at.col + SPILL_REACH).min(page.axes.column_count);
+        let right = (at.col + 1..end).find(taken).unwrap_or(end);
+        let start = at.col.saturating_sub(SPILL_REACH);
+        let left = (start..at.col)
+            .rev()
+            .find(taken)
+            .map_or(start, |column| column + 1);
+        let last = (at.col + 1..right)
+            .find(|column| !across(*column))
+            .unwrap_or(right);
+        Room {
+            left: page.axes.columns.start(left),
+            right: page.axes.columns.start(right),
+            across: page.axes.columns.start(last),
+            lines: Vec::new(),
         }
     }
 
@@ -356,6 +521,68 @@ impl BookView {
     }
 }
 
+enum Layer<'a> {
+    Drawn(&'a Object),
+    Picture(&'a Image),
+    Chart(&'a Chart),
+    Shape(&'a Shape),
+}
+
+impl<'a> Layer<'a> {
+    fn drawn(&self) -> Option<&'a Object> {
+        match self {
+            Layer::Drawn(object) => Some(object),
+            _ => None,
+        }
+    }
+
+    fn id(&self) -> u32 {
+        match self {
+            Layer::Drawn(object) => object.id,
+            Layer::Picture(image) => image.id,
+            Layer::Chart(chart) => chart.id,
+            Layer::Shape(shape) => shape.id,
+        }
+    }
+
+    fn reach(&self, axes: &Axes) -> Rect {
+        let rect = match self {
+            Layer::Drawn(object) => object.reach,
+            Layer::Picture(image) => axes.anchored(&image.anchor),
+            Layer::Chart(chart) => axes.anchored(&chart.anchor),
+            Layer::Shape(shape) => turned(shape, axes.anchored(&shape.anchor)),
+        };
+        if rect.is_finite() {
+            rect
+        } else {
+            Rect::ZERO
+        }
+    }
+}
+
+fn layers<'a>(
+    sheet: &'a Sheet,
+    drawing: Option<&'a Drawing>,
+    seen: impl Fn(&Layer) -> bool,
+) -> Vec<Layer<'a>> {
+    let objects = drawing.iter().flat_map(|drawing| &drawing.objects);
+    let mut layers: Vec<Layer> = objects
+        .map(Layer::Drawn)
+        .chain(sheet.images.iter().map(Layer::Picture))
+        .chain(sheet.charts.iter().map(Layer::Chart))
+        .chain(sheet.shapes.iter().map(Layer::Shape))
+        .filter(seen)
+        .collect();
+    layers.retain(|layer| match layer {
+        Layer::Picture(_) | Layer::Shape(_) => {
+            !drawing.is_some_and(|drawing| drawing.replaced.contains(&layer.id()))
+        }
+        _ => true,
+    });
+    layers.sort_by_key(Layer::id);
+    layers
+}
+
 fn lines(index: &LineIndex, last: u32, from: f64, to: f64, name: impl Fn(u32) -> String) -> Vec<Line> {
     index
         .visible(index.at(from), index.at(to).min(last))
@@ -367,18 +594,40 @@ fn lines(index: &LineIndex, last: u32, from: f64, to: f64, name: impl Fn(u32) ->
         .collect()
 }
 
-fn merges_near(sheet: &Sheet, range: RangeRef) -> Vec<RangeRef> {
+fn apart(merges: &[RangeRef]) -> Vec<RangeRef> {
+    let mut merges = merges.to_vec();
+    merges.sort_by_key(|merge| (merge.start.row, merge.start.col));
+    let mut above: BTreeMap<u32, RangeRef> = BTreeMap::new();
+    merges.retain(|merge| {
+        let beside = |other: &RangeRef| other.end.col >= merge.start.col;
+        while let Some((column, other)) = above.range(..=merge.end.col).next_back() {
+            let (column, ended) = (*column, other.end.row < merge.start.row);
+            if !beside(other) {
+                break;
+            }
+            if !ended {
+                return false;
+            }
+            above.remove(&column);
+        }
+        above.insert(merge.start.col, *merge);
+        true
+    });
+    merges
+}
+
+fn merges_near(merges: &[RangeRef], range: RangeRef) -> Vec<RangeRef> {
     let wide = RangeRef::new(
         CellRef::new(range.start.row, range.start.col.saturating_sub(SPILL_REACH)),
         CellRef::new(range.end.row, range.end.col.saturating_add(SPILL_REACH)),
     );
-    let near = sheet.merges.iter().filter(|merge| merge.intersects(&wide));
+    let near = merges.iter().filter(|merge| merge.intersects(&wide));
     near.copied().collect()
 }
 
 fn turned(shape: &Shape, rect: Rect) -> Rect {
     let turn = Affine::rotate_about(f64::from(shape.rotation).to_radians(), rect.center());
-    let edge = objects::line_width(shape);
+    let edge = shapes::line_width(shape);
     let turned = turn.transform_rect_bbox(rect).inflate(edge, edge);
     if turned.is_finite() {
         turned
@@ -387,44 +636,7 @@ fn turned(shape: &Shape, rect: Rect) -> Rect {
     }
 }
 
-fn columns_with_ink(page: &Page, sheet: &Sheet, row: u32, range: RangeRef) -> Vec<u32> {
-    let (first, last) = (range.start.col, range.end.col);
-    let filled = |from: u32, to: u32| {
-        sheet
-            .cells
-            .row(row, from, to)
-            .filter(|(_, cell)| !cell.value.is_empty())
-            .map(|(column, _)| column)
-    };
-    let before = filled(first.saturating_sub(SPILL_REACH), first)
-        .filter(|c| *c < first)
-        .last();
-    let after = filled(last, last.saturating_add(SPILL_REACH).min(MAX_COLS - 1)).find(|c| *c > last);
-    let shown = |column: &u32| page.axes.columns.start(*column) < page.axes.columns.start(column + 1);
-    let mut columns: Vec<u32> = before.into_iter().filter(shown).collect();
-    columns.extend(page.axes.columns.visible(first, last));
-    columns.extend(after.into_iter().filter(shown));
-    columns
-}
-
-fn room_beside(page: &Page, sheet: &Sheet, merges: &[RangeRef], at: CellRef) -> Room {
-    let taken = |column: u32| {
-        let next = CellRef::new(at.row, column);
-        sheet.value_ref(next).is_some_and(|value| *value != Value::Empty)
-            || merges.iter().any(|merge| merge.contains(next))
-    };
-    let end = (at.col + SPILL_REACH).min(page.axes.column_count);
-    let right = (at.col + 1..end).find(|column| taken(*column)).unwrap_or(end);
-    let start = at.col.saturating_sub(SPILL_REACH);
-    let left = (start..at.col)
-        .rev()
-        .find(|column| taken(*column))
-        .map_or(start, |column| column + 1);
-    Room {
-        left: page.axes.columns.start(left),
-        right: page.axes.columns.start(right),
-    }
-}
-
+#[cfg(test)]
+mod drawn_tests;
 #[cfg(test)]
 mod tests;

@@ -17,7 +17,7 @@ Label {
             //% "Some parts of this file can't be shown"
             return qsTrId("office-document-note-parts-missing")
         case "parts-hidden":
-            //% "Comments, footnotes, headers and footers of this file are not shown"
+            //% "Comments, headers and footers of this file are not shown"
             return qsTrId("office-document-note-parts-hidden")
         default:
             return ""

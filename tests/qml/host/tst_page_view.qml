@@ -17,6 +17,10 @@ Window {
         { x: 300, y: 180, colour: "#ffc7ce", what: "rent below the gap" },
         { gapHeight: 0, viewY: 60, x: 300, y: 20, colour: "#ffc7ce", what: "rent scrolled up" },
         { viewX: 150, viewY: 0, x: 500, y: 80, colour: "#ffffff", what: "total scrolled left" },
+        { zoom: 3, viewX: 0, viewY: 0, x: 400, y: 120, colour: "#ffc7ce", never: "#00ff00", what: "rent on the first picture after the zoom changed" },
+        { zoom: 2, zooming: true, x: 300, y: 80, colour: "#ffc7ce", never: "#00ff00", what: "rent while two fingers zoom out" },
+        { zoom: 1, x: 150, y: 40, colour: "#ffc7ce", never: "#00ff00", what: "rent after they went far" },
+        { zoom: 2, zooming: false, x: 300, y: 80, colour: "#ffc7ce", never: "#00ff00", what: "rent back at the first zoom" },
         { page: 1, viewX: 0, x: 300, y: 50, colour: "#ffffff", never: "#1f4e78", what: "second sheet" }
     ]
 
@@ -34,7 +38,7 @@ Window {
 
     function look() {
         var wanted = steps[step]
-        for (var name in { page: 0, viewX: 0, viewY: 0, gapAt: 0, gapHeight: 0 }) {
+        for (var name in { page: 0, zoom: 0, zooming: 0, viewX: 0, viewY: 0, gapAt: 0, gapHeight: 0 }) {
             if (wanted[name] !== undefined)
                 view[name] = wanted[name]
         }
@@ -44,7 +48,7 @@ Window {
     function judge(colour) {
         var wanted = steps[step]
         if (wanted.never)
-            same(Qt.colorEqual(colour, wanted.never), false, "sight of the first sheet on the " + wanted.what)
+            same(Qt.colorEqual(colour, wanted.never), false, "wrong colour at " + wanted.what)
         if (Qt.colorEqual(colour, wanted.colour))
             ++step
         if (step < steps.length)
@@ -121,7 +125,7 @@ Window {
             window.same(pageName(1), "Rows", "second sheet")
             window.same(columns(0, 0, 10)[0].name, "A", "first column")
             window.same(rows(0, 50, 60)[0].name, "3", "third row")
-            window.same(place(0, 0, 0, 150, 45).text, "820.00 €", "rent")
+            window.same(place(0, 0, 0, 150, 45).text, "820,00 €", "rent")
             window.begin()
         }
     }

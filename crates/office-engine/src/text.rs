@@ -2,15 +2,24 @@
 use crate::pictures::Pictures;
 use crate::raster::Raster;
 use crate::view::Place;
+use office_core::recent;
 use office_core::tiles::Area;
 use std::sync::Arc;
 use wordcraft_engine::doc::props::TextDirection;
-use wordcraft_engine::doc::{Document, Pos, StoryRef};
+use wordcraft_engine::doc::{Block, Document, Paragraph, PartKind, Path, Pos, StoryRef};
 use wordcraft_geom::Rect;
 use wordcraft_layout::{DocLayout, Page, ParaLayout, Placed};
 use wordcraft_render::{render_area_to, RenderOptions};
 
 const REACH: f32 = 60.0;
+const BODY_LEVEL: u8 = 9;
+const HEADING_CHARACTERS: usize = 80;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    at: Pos,
+    below: f64,
+}
 
 pub struct TextView {
     document: Document,
@@ -53,7 +62,7 @@ impl TextView {
             ..RenderOptions::default()
         };
         let (width, height) = (area.width as u32, area.height as u32);
-        let near = items_near(page, part.y - REACH, part.y + part.h + REACH);
+        let near = items_near(&self.document, page, part.y - REACH, part.y + part.h + REACH);
         let drawn = render_area_to(&self.document, &near, part, width, height, &options);
         Raster {
             width: drawn.width,
@@ -63,8 +72,15 @@ impl TextView {
     }
 
     pub fn words(&self, page: usize, from: (f64, f64), to: (f64, f64)) -> Option<Place> {
-        let (a, b) = (self.word(page, from)?, self.word(page, to)?);
+        let story = self
+            .layout
+            .story_at(page, from.0 as f32, from.1 as f32)
+            .unwrap_or_default();
+        let (a, b) = (self.word(page, story, from)?, self.word(page, story, to)?);
         let turned = a.0 > b.0;
+        let reached = self.layout.caret(&b.0).map_or(to, |caret| {
+            (caret.x.into(), (caret.top + caret.height / 2.0).into())
+        });
         let start = if a.0 <= b.0 { a.0 } else { b.0 };
         let end = if a.1 >= b.1 { a.1 } else { b.1 };
         let rects = self.layout.selection_rects(&self.document, &start, &end, page);
@@ -77,14 +93,96 @@ impl TextView {
             text: self.text_between(&start, &end),
             areas,
             turned,
+            reached,
             ..Place::default()
         })
     }
 
-    fn word(&self, page: usize, at: (f64, f64)) -> Option<(Pos, Pos)> {
-        let (x, y) = (at.0 as f32, at.1 as f32);
-        let story = self.layout.story_at(page, x, y).unwrap_or_default();
-        let hit = self.layout.hit(page, x, y, story)?;
+    pub fn reading(&self, page: usize, y: f64) -> recent::Spot {
+        let start = recent::Spot {
+            page,
+            y,
+            ..recent::Spot::default()
+        };
+        let middle = self.page_size(page).0 / 2.0;
+        let Some(hit) = self.layout.hit(page, middle as f32, y as f32, StoryRef::Body) else {
+            return start;
+        };
+        let Some(caret) = self.layout.caret(&hit) else {
+            return start;
+        };
+        let name = self.heading_before(&hit.path).unwrap_or_default();
+        if y <= 0.0 {
+            return recent::Spot { name, ..start };
+        }
+        recent::Spot {
+            y: y - f64::from(caret.top),
+            letter: hit.off,
+            name,
+            paragraph: hit.path.0,
+            ..start
+        }
+    }
+
+    pub fn find(&self, spot: &recent::Spot) -> f64 {
+        if spot.paragraph.is_empty() {
+            return spot.y;
+        }
+        let at = Pos::new(StoryRef::Body, Path(spot.paragraph.clone()), spot.letter);
+        self.layout.caret(&at).map_or_else(
+            || self.last_line_before(&at.path),
+            |line| f64::from(line.top) + spot.y,
+        )
+    }
+
+    fn last_line_before(&self, path: &Path) -> f64 {
+        let paths = self.document.para_paths(StoryRef::Body);
+        let before = paths.iter().rev().filter(|other| *other <= path);
+        let line = |path: &Path| self.layout.caret(&Pos::new(StoryRef::Body, path.clone(), 0));
+        before
+            .map(line)
+            .find_map(|line| line)
+            .map_or(0.0, |line| line.top.into())
+    }
+
+    fn heading_before(&self, path: &Path) -> Option<String> {
+        let last = usize::try_from(*path.0.first()?).ok()?;
+        let blocks = self.document.body.get(..=last)?;
+        blocks.iter().rev().find_map(|block| match &**block {
+            Block::Para(paragraph) => self.heading(paragraph),
+            Block::Table(_) => None,
+        })
+    }
+
+    fn heading(&self, paragraph: &Paragraph) -> Option<String> {
+        let props = &paragraph.props;
+        if props.outline_level.is_none() && props.style.is_none() {
+            return None;
+        }
+        let level = self.document.styles.resolve_para(props).outline_level?;
+        let text: String = paragraph
+            .plain_text()
+            .trim()
+            .chars()
+            .take(HEADING_CHARACTERS)
+            .collect();
+        (level < BODY_LEVEL && !text.is_empty()).then_some(text)
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let story = self.layout.story_at(page, x as f32, y as f32).unwrap_or_default();
+        let at = self.layout.hit(page, x as f32, y as f32, story)?;
+        let below = y - f64::from(self.layout.caret_on(&at, page)?.top);
+        Some(Spot { at, below })
+    }
+
+    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
+        let caret = self.layout.caret(&spot.at)?;
+        Some((caret.x.into(), f64::from(caret.top) + spot.below))
+    }
+
+    fn word(&self, page: usize, story: StoryRef, at: (f64, f64)) -> Option<(Pos, Pos)> {
+        let hit = self.layout.hit(page, at.0 as f32, at.1 as f32, story)?;
         let paragraph = self.document.para_at(&hit)?;
         let (start, end) = paragraph.word_at(hit.off);
         let word = paragraph.text.get(start..end)?.trim_end();
@@ -126,18 +224,28 @@ fn overhang(paragraph: &ParaLayout) -> f32 {
     raised + pictures + 2.0 * largest
 }
 
-fn items_near(page: &Page, top: f32, bottom: f32) -> Page {
+fn runs_down_the_page(document: &Document, story: StoryRef) -> bool {
+    match story {
+        StoryRef::Body => true,
+        StoryRef::Part(id) => document
+            .parts
+            .get(&id)
+            .is_some_and(|part| matches!(part.kind, PartKind::Footnote | PartKind::Endnote)),
+    }
+}
+
+fn items_near(document: &Document, page: &Page, top: f32, bottom: f32) -> Page {
     let near = |from: f32, to: f32| to >= top && from <= bottom;
     let drawn = |item: &&Placed| match item {
         Placed::Lines {
-            story: StoryRef::Body,
+            story,
             para,
             l0,
             l1,
             y,
             turn: TextDirection::Horizontal,
             ..
-        } => match (
+        } if runs_down_the_page(document, *story) => match (
             para.lines.get(*l0),
             para.lines.get(*l0..*l1).and_then(<[_]>::last),
         ) {
@@ -168,8 +276,10 @@ fn items_near(page: &Page, top: f32, bottom: f32) -> Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wordcraft_engine::doc::props::Rgb;
     use wordcraft_engine::doc::Block;
     use wordcraft_engine::Session;
+    use wordcraft_layout::display::{page_display, DisplayOptions, Draw};
 
     fn letter() -> Session {
         let bytes = include_bytes!("../../../tests/documents/letter.docx");
@@ -183,9 +293,13 @@ mod tests {
         session
     }
 
-    #[test]
-    fn a_tile_drawn_from_nearby_items_looks_like_the_whole_page() {
-        let mut session = letter();
+    fn opened(name: &str) -> Session {
+        let path = format!("{}/../../tests/documents/{name}", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).unwrap();
+        shown(wordcraft_engine::io::open_bytes(name, &bytes).unwrap())
+    }
+
+    fn items_skipped_by_tiles_that_look_like_the_page(session: &mut Session) -> usize {
         let layout = session.layout();
         let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let page = &layout.pages[0];
@@ -205,9 +319,165 @@ mod tests {
             let whole = render_area_to(&session.doc, page, part, 800, 200, &options);
             let tile = view.paint(0, 2.0, &Area::new(0.0, f64::from(top) * 2.0, 800.0, 200.0));
             assert!(tile.rgba == whole.pixels, "tile at {top}");
-            skipped += page.items.len() - items_near(page, top - REACH, top + 100.0 + REACH).items.len();
+            skipped += page.items.len()
+                - items_near(&session.doc, page, top - REACH, top + 100.0 + REACH)
+                    .items
+                    .len();
         }
-        assert!(skipped > page.items.len());
+        skipped
+    }
+
+    #[test]
+    fn a_tile_drawn_from_nearby_items_looks_like_the_whole_page() {
+        let mut session = letter();
+        let skipped = items_skipped_by_tiles_that_look_like_the_page(&mut session);
+        assert!(skipped > session.layout().pages[0].items.len());
+        assert!(items_skipped_by_tiles_that_look_like_the_page(&mut opened("notes.docx")) > 0);
+    }
+
+    #[test]
+    fn footnotes_then_endnotes_follow_the_text_and_can_be_marked() {
+        let mut session = opened("notes.docx");
+        let layout = session.layout();
+        let page = &layout.pages[0];
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
+        let mut below = 0.0;
+        let mut notes = Vec::new();
+        for item in &page.items {
+            let Placed::Lines { story, path, .. } = item else {
+                continue;
+            };
+            let (top, bottom) = item.vertical_span();
+            assert!(bottom < page.h, "{bottom} {}", page.h);
+            if !matches!(story, StoryRef::Part(id) if session.doc.parts.contains_key(id)) {
+                below = bottom.max(below);
+                continue;
+            }
+            assert!(top >= below, "{top} {below}");
+            below = bottom;
+            let at = |off| Pos::new(*story, path.clone(), off);
+            let paragraph = session.doc.para_at(&at(0)).unwrap();
+            let caret = layout.caret(&at(paragraph.text.len() - 3)).unwrap();
+            let point = (f64::from(caret.x), f64::from(caret.top + caret.height / 2.0));
+            let word = view.words(0, point, point).unwrap().text;
+            notes.push((paragraph.text.split(' ').nth(1).unwrap(), word));
+        }
+        let expected = [
+            ("In", "nine"),
+            ("Not", "Sundays"),
+            ("The", "village"),
+            ("The", "closed"),
+            ("Its", "minute"),
+        ];
+        assert_eq!(notes, expected.map(|(first, last)| (first, last.to_owned())));
+        let top = items_near(&session.doc, page, 0.0, 1.0);
+        let is_note = |item: &Placed| matches!(item, Placed::Lines { story: StoryRef::Part(id), .. } if session.doc.parts.contains_key(id));
+        assert!(!top.items.iter().any(is_note));
+    }
+
+    #[test]
+    fn a_passage_taken_past_its_text_or_note_stays_in_it() {
+        let mut session = opened("notes.docx");
+        let layout = session.layout();
+        let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
+        let mut texts: Vec<(StoryRef, String, (f64, f64))> = Vec::new();
+        for item in &layout.pages[0].items {
+            let Placed::Lines { story, path, .. } = item else {
+                continue;
+            };
+            let at = Pos::new(*story, path.clone(), 0);
+            let text = session.doc.para_at(&at).map_or("", |paragraph| &paragraph.text);
+            if text.is_empty() {
+                continue;
+            }
+            let caret = layout.caret(&at).unwrap();
+            let start = (
+                f64::from(caret.x) + 1.0,
+                f64::from(caret.top + caret.height / 2.0),
+            );
+            texts.push((*story, text.to_owned(), start));
+        }
+        let (_, first, top) = texts.first().unwrap();
+        let (_, note, bottom) = texts.last().unwrap();
+        let body: Vec<_> = texts
+            .iter()
+            .filter(|(story, ..)| *story == StoryRef::Body)
+            .collect();
+        let (_, end, _) = body.last().unwrap();
+        let down = view.words(0, *top, *bottom).unwrap();
+        assert!(
+            !down.turned && down.text.starts_with(first.as_str()),
+            "{}",
+            down.text
+        );
+        let reached = down.text.lines().last().unwrap();
+        assert!(!reached.is_empty() && end.starts_with(reached), "{reached}");
+        let up = view.words(0, *bottom, *top).unwrap();
+        assert!(!up.text.is_empty() && note.starts_with(&up.text), "{}", up.text);
+        for (held, passage) in [(*top, down), (*bottom, up)] {
+            let other = view.words(0, passage.reached, held).unwrap();
+            assert_eq!((other.text, other.areas), (passage.text, passage.areas));
+        }
+    }
+
+    #[test]
+    fn a_word_is_found_again_after_the_text_was_wrapped_anew() {
+        let mut session = letter();
+        let layout = session.layout();
+        let wide = TextView::new(session.doc.clone(), layout, None);
+        session.view.web_width = 200.0;
+        let layout = session.layout();
+        let narrow = TextView::new(session.doc.clone(), layout, None);
+        let mut moved = 0;
+        for y in (40..wide.page_size(0).1 as u32).step_by(90).map(f64::from) {
+            let Some(word) = wide.words(0, (120.0, y), (120.0, y)) else {
+                continue;
+            };
+            if word.text.contains(wordcraft_engine::doc::para::OBJ) {
+                continue;
+            }
+            let line = word.areas[0];
+            let (x, y) = (line.x + line.width / 2.0, line.y + line.height / 2.0);
+            let spot = wide.spot(0, x, y).unwrap();
+            let same = wide.point(&spot).unwrap();
+            assert!(
+                (same.1 - y).abs() < 0.01 && (same.0 - x).abs() < line.width,
+                "{same:?} {x} {y}"
+            );
+            let there = narrow.point(&spot).unwrap();
+            assert_eq!(narrow.words(0, there, there).unwrap().text, word.text);
+            moved += usize::from((there.1 - y).abs() > 50.0);
+        }
+        assert!(moved > 5, "{moved}");
+        assert_eq!(wide.spot(1, 40.0, 40.0), None);
+    }
+
+    #[test]
+    fn a_word_in_a_note_is_found_again_after_the_text_was_wrapped_anew() {
+        let mut session = opened("notes.docx");
+        let layout = session.layout();
+        let wide = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
+        session.view.web_width = 200.0;
+        let narrow = TextView::new(session.doc.clone(), session.layout(), None);
+        let mut notes = 0;
+        for item in &layout.pages[0].items {
+            let Placed::Lines { story, path, .. } = item else {
+                continue;
+            };
+            if !matches!(story, StoryRef::Part(id) if session.doc.parts.contains_key(id)) {
+                continue;
+            }
+            let caret = layout.caret(&Pos::new(*story, path.clone(), 6)).unwrap();
+            let (x, y) = (f64::from(caret.x), f64::from(caret.top + caret.height / 2.0));
+            let spot = wide.spot(0, x, y).unwrap();
+            assert_eq!(spot.at.story, *story);
+            let there = narrow.point(&spot).unwrap();
+            let words = wide.words(0, (x, y), (x, y)).unwrap().text;
+            assert!(!words.is_empty());
+            assert_eq!(narrow.words(0, there, there).unwrap().text, words);
+            notes += 1;
+        }
+        assert_eq!(notes, 5);
     }
 
     #[test]
@@ -270,11 +540,14 @@ mod tests {
         assert!(whole.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[0] == 0));
     }
 
-    fn assert_all_in_sight(name: &str, objects: usize) -> Session {
-        let path = format!("{}/../../tests/documents/{name}", env!("CARGO_MANIFEST_DIR"));
-        let bytes = std::fs::read(path).unwrap();
-        let mut session = shown(wordcraft_engine::io::open_bytes(name, &bytes).unwrap());
+    fn on_the_phone(name: &str) -> Session {
+        let mut session = opened(name);
         session.view.web_width = 360.0;
+        session
+    }
+
+    fn assert_all_in_sight(name: &str, objects: usize) -> Session {
+        let mut session = on_the_phone(name);
         let layout = session.layout();
         let page = &layout.pages[0];
         let inside = |x0: f32, x1: f32| x0 >= 17.0 && x1 <= 343.0;
@@ -344,5 +617,115 @@ mod tests {
             .collect();
         assert_eq!(boxes.len(), 2);
         assert!(boxes.iter().all(|(shown, lines)| shown == lines), "{boxes:?}");
+    }
+
+    #[test]
+    fn text_after_a_far_tab_and_behind_a_large_indent_stays_in_sight() {
+        let mut session = assert_all_in_sight("margins.docx", 0);
+        let layout = session.layout();
+        let mut lines = Vec::new();
+        for item in &layout.pages[0].items {
+            let Placed::Lines { para, path, .. } = item else {
+                continue;
+            };
+            let paragraph = session
+                .doc
+                .para_at(&Pos::new(StoryRef::Body, path.clone(), 0))
+                .unwrap();
+            lines.push(para.lines.len());
+            if para.lines.len() == 1 {
+                let end = Pos::new(StoryRef::Body, path.clone(), paragraph.text.len());
+                assert!(layout.caret(&end).unwrap().x > 180.0, "{}", paragraph.text);
+            }
+        }
+        assert_eq!(lines[..3], [1, 1, 1]);
+        assert!(lines[3..].iter().all(|count| *count < 5), "{lines:?}");
+    }
+
+    #[test]
+    fn rows_of_a_set_height_grow_to_their_text_and_empty_ones_stay_low() {
+        let mut session = on_the_phone("rows.docx");
+        let layout = session.layout();
+        let mut heights = Vec::new();
+        for item in &layout.pages[0].items {
+            let Placed::Cell {
+                rect,
+                table,
+                row,
+                cell,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let mut path = table.0.clone();
+            path.extend([*row as u32, *cell as u32]);
+            for line in &layout.pages[0].items {
+                if matches!(line, Placed::Lines { path: at, .. } if at.0.starts_with(&path)) && *row != 1 {
+                    let (top, bottom) = line.vertical_span();
+                    assert!(
+                        top > rect.y - 0.01 && bottom < rect.bottom() + 0.01,
+                        "row {row} cell {cell}"
+                    );
+                }
+            }
+            if *cell == 0 {
+                heights.push(rect.h);
+            }
+        }
+        assert!(heights[0] > 25.0 && heights[2] > 25.0, "{heights:?}");
+        assert_eq!((heights[1], heights[3]), (3.0, 40.0));
+    }
+
+    #[test]
+    fn text_without_a_colour_of_its_own_is_white_on_dark_ground() {
+        let mut session = on_the_phone("shading.docx");
+        let layout = session.layout();
+        let drawn = page_display(&session.doc, &layout.pages[0], &DisplayOptions::default());
+        let words: Vec<_> = drawn
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Glyphs { text, color, .. } => Some((text.as_str(), *color)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            words,
+            [
+                ("Dark paragraph", Rgb::WHITE),
+                ("Dark cell", Rgb::WHITE),
+                ("Pale cell inside", Rgb::BLACK),
+                ("Below it", Rgb::WHITE),
+                ("Bare cell", Rgb::BLACK),
+                ("Pale paragraph", Rgb::BLACK),
+                ("Green on dark", Rgb(0x92, 0xD0, 0x50)),
+            ]
+        );
+    }
+
+    #[test]
+    fn big_first_letters_stand_together_beside_their_text() {
+        let mut session = on_the_phone("initials.docx");
+        let layout = session.layout();
+        let mut letters = Vec::new();
+        for item in &layout.pages[0].items {
+            let Placed::Lines { para, l0: 0, x, .. } = item else {
+                continue;
+            };
+            let line = &para.lines[0];
+            let (count, ..) = para.drop_cap.unwrap();
+            letters.push(count);
+            let mut edge = 17.0;
+            for (at, cluster) in para.clusters[..count].iter().enumerate() {
+                let start = x + line.cl_left(at).unwrap();
+                for glyph in &para.glyphs[cluster.g0 as usize..cluster.g1 as usize] {
+                    assert!(start + glyph.dx > edge, "{count} {at}");
+                    edge = start + glyph.dx + 5.0;
+                }
+            }
+            assert!(x + line.cl_left(count).unwrap() > edge, "{count}");
+            assert_eq!(line.height, para.lines[3].height);
+        }
+        assert_eq!(letters, [2, 3, 1]);
     }
 }

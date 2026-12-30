@@ -30,6 +30,7 @@ fn run(arguments: &[&str]) -> Result<bool, Box<dyn Error>> {
         ["one", file, picture @ ..] if picture.len() <= 1 => {
             let picture = picture.first().map(Path::new);
             look::crash_on_panic();
+            look::use_the_apps_fonts()?;
             println!("{}", look::look(Path::new(file), picture)?.to_line());
             Ok(true)
         }

@@ -3,11 +3,14 @@ use crate::columns;
 use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
+use crate::region::{offered, typed_into, Locale};
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
+use gridcraft_engine::core::CellRef;
 use office_core::kind::is_not_yet_readable;
+use office_core::recent::{Presence, Stamp};
 use office_core::{DocumentKind, Format, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -38,6 +41,8 @@ const WIDE_TEXT: [&[u8]; 2] = [&[0xFF, 0xFE], &[0xFE, 0xFF]];
 pub enum Failure {
     Unknown,
     NotYet,
+    Missing,
+    CardOut,
     Unreadable,
     Empty,
     TooLarge,
@@ -52,6 +57,8 @@ impl Failure {
         match self {
             Failure::Unknown => "unknown",
             Failure::NotYet => "not-yet",
+            Failure::Missing => "missing",
+            Failure::CardOut => "card-out",
             Failure::Unreadable => "unreadable",
             Failure::Empty => "empty",
             Failure::TooLarge => "too-large",
@@ -109,7 +116,12 @@ enum Open {
 }
 
 impl Open {
-    fn from_bytes(name: &str, format: Format, bytes: &[u8]) -> Result<(Open, Option<Note>), Failure> {
+    fn from_bytes(
+        name: &str,
+        format: Format,
+        bytes: &[u8],
+        locale: &Locale,
+    ) -> Result<(Open, Option<Note>), Failure> {
         look_at(format, bytes)?;
         let failed = |error: &dyn Display| Failure::from_engine(name, &error.to_string());
         Ok(match format.kind() {
@@ -123,6 +135,7 @@ impl Open {
             }
             DocumentKind::Sheet => {
                 let mut session = gridcraft_engine::Session::new();
+                session.set_system_region(locale.region());
                 let base64 = gridcraft_engine::io::base64_encode(bytes);
                 let file = json!({"name": name, "base64": base64, "readOnly": true, "csvAsText": true});
                 let told = session.execute("file.open", file).map_err(|e| failed(&e))?;
@@ -180,12 +193,12 @@ fn look_at(format: Format, bytes: &[u8]) -> Result<(), Failure> {
 }
 
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
-    let limits = Limits::for_memory(0);
-    Ok(Session::from_bytes(name, bytes.to_vec(), limits)?.save()?.written)
+    let session = Session::from_bytes(name, bytes.to_vec(), Limits::for_memory(0), &Locale::default())?;
+    Ok(session.save()?.written)
 }
 
 pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure> {
-    Session::from_bytes(name, bytes.to_vec(), limits)?.view()
+    Session::from_bytes(name, bytes.to_vec(), limits, &Locale::default())?.view()
 }
 
 pub(crate) struct Session {
@@ -196,10 +209,15 @@ pub(crate) struct Session {
     limits: Limits,
     pictures: Option<Arc<Pictures>>,
     revision: u64,
+    stamp: Option<Stamp>,
 }
 
-pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
-    let about = std::fs::metadata(path).map_err(|_| Failure::Unreadable)?;
+pub(crate) fn read(path: &Path, most: u64) -> Result<(Vec<u8>, Stamp), Failure> {
+    let about = std::fs::metadata(path).map_err(|_| match Presence::of(path) {
+        Presence::Here | Presence::Changed => Failure::Unreadable,
+        Presence::Gone => Failure::Missing,
+        Presence::CardOut => Failure::CardOut,
+    })?;
     if !about.is_file() {
         return Err(Failure::Unreadable);
     }
@@ -214,26 +232,34 @@ pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
     if bytes.len() as u64 > most {
         return Err(Failure::TooLarge);
     }
-    Ok(bytes)
+    Ok((bytes, Stamp::of(&about)))
 }
 
 impl Session {
-    pub fn open(path: &Path, limits: Limits) -> Result<Session, Failure> {
+    pub fn open(path: &Path, limits: Limits, locale: &Locale) -> Result<Session, Failure> {
         let name = path
             .file_name()
             .map(std::ffi::OsStr::to_string_lossy)
             .unwrap_or_default();
         format_of(&name)?;
-        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits)
+        let (bytes, stamp) = read(path, limits.file_bytes)?;
+        Ok(Session {
+            stamp: Some(stamp),
+            ..Session::from_bytes(&name, bytes, limits, locale)?
+        })
     }
 
-    pub fn from_bytes(name: &str, bytes: Vec<u8>, limits: Limits) -> Result<Session, Failure> {
+    pub fn from_bytes(
+        name: &str,
+        bytes: Vec<u8>,
+        limits: Limits,
+        locale: &Locale,
+    ) -> Result<Session, Failure> {
         let format = format_of(name)?;
-        let (open, note) = Open::from_bytes(name, format, &bytes)?;
+        let (open, note) = Open::from_bytes(name, format, &bytes, locale)?;
         let pictures = match open {
             Open::Text(_) => Some(Pictures::InText),
-            Open::Slides(_) => Some(Pictures::in_slides(&limits)),
-            Open::Book(_) => None,
+            Open::Slides(_) | Open::Book(_) => Some(Pictures::in_slides(&limits)),
         };
         Ok(Session {
             open,
@@ -243,6 +269,7 @@ impl Session {
             limits,
             pictures: pictures.map(Arc::new),
             revision: 0,
+            stamp: None,
         })
     }
 
@@ -271,14 +298,24 @@ impl Session {
             }
             Open::Book(session) => {
                 let book = Arc::clone(&session.doc().map_err(|_| Failure::Damaged)?.wb);
-                Content::Book(BookView::new(book, self.limits.cell_characters))
+                Content::Book(Box::new(BookView::new(book, self.limits.cell_characters)))
             }
             Open::Slides(slides) => {
                 let pictures = self.pictures.clone();
                 Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
             }
         };
-        Ok(View::new(self.revision, self.note, content))
+        let laid_out_for = match &self.open {
+            Open::Text(session) => Some(f64::from(session.view.web_width)),
+            Open::Book(_) | Open::Slides(_) => None,
+        };
+        Ok(View::new(
+            self.revision,
+            self.stamp,
+            self.note,
+            laid_out_for,
+            content,
+        ))
     }
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {
@@ -288,9 +325,20 @@ impl Session {
             return Err(Failure::Refused);
         };
         let book = Arc::clone(&session.doc().map_err(|_| Failure::Refused)?.wb);
-        let sheet = BookView::new(book, 0)
+        let sheet = BookView::new(Arc::clone(&book), 0)
             .sheet_index(*page)
             .ok_or(Failure::Refused)?;
+        let at = CellRef::parse(cell);
+        let unchanged = at.zip(book.sheet(sheet)).is_some_and(|(at, sheet)| {
+            let formula = sheet.cell(at).and_then(|cell| cell.formula.as_ref());
+            let calculates_again = formula.is_some_and(|formula| formula.array.is_none());
+            !calculates_again && offered(&book, sheet, at) == *input
+        });
+        if unchanged {
+            return Ok(());
+        }
+        let input = at.map_or_else(|| input.clone(), |at| typed_into(input, &book, sheet, at));
+        drop(book);
         let input = json!({"sheet": sheet, "cell": cell, "input": input});
         session
             .execute("cell.set", input)
@@ -316,82 +364,6 @@ impl Session {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_is_read_up_to_the_limit() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("five");
-        std::fs::write(&path, b"12345").unwrap();
-        assert_eq!(read(&path, 5).as_deref(), Ok(&b"12345"[..]));
-        assert_eq!(read(&path, 4), Err(Failure::TooLarge));
-    }
-
-    #[test]
-    fn a_file_longer_than_it_says_is_refused_too() {
-        let path = Path::new("/proc/self/status");
-        assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
-        assert_eq!(read(path, 10), Err(Failure::TooLarge));
-        assert!(read(path, 1 << 20).unwrap().len() > 10);
-    }
-
-    #[test]
-    fn the_engines_words_give_the_reason() {
-        for (told, reason) in [
-            ("this workbook is password-protected", Failure::Locked),
-            (
-                "the workbook uses XOR obfuscation encryption, which is not read",
-                Failure::Locked,
-            ),
-            (
-                "Excel 5.0/95 workbooks (BIFF5) are not supported",
-                Failure::TooOld,
-            ),
-            (
-                "the presentation was made by PowerPoint 95 or earlier",
-                Failure::TooOld,
-            ),
-            ("not a Word file: magic 0xA5DB, expected 0xA5EC", Failure::TooOld),
-            ("the file is too large: XLS", Failure::TooLarge),
-            (
-                "the parts decompress to more than 512 MiB in all",
-                Failure::TooLarge,
-            ),
-            ("part a decompresses to more than 512 MiB", Failure::TooLarge),
-            ("stream \"Pictures\" is larger than the file", Failure::Damaged),
-            (
-                "limit exceeded: the file holds more than 9 parts",
-                Failure::TooLarge,
-            ),
-            (
-                "limit exceeded: XML elements are nested deeper than 257 levels",
-                Failure::Damaged,
-            ),
-            ("password.doc: no document", Failure::Damaged),
-        ] {
-            assert_eq!(Failure::from_engine("password.doc", told), reason, "{told}");
-        }
-    }
-
-    #[test]
-    fn every_failure_has_the_name_the_page_asks_for() {
-        let page = include_str!("../../../qml/pages/DocumentPage.qml");
-        for failure in [
-            Failure::Unknown,
-            Failure::NotYet,
-            Failure::Unreadable,
-            Failure::Empty,
-            Failure::TooLarge,
-            Failure::Locked,
-            Failure::TooOld,
-        ] {
-            let case = format!("case \"{}\":", failure.name());
-            assert_eq!(page.matches(&case).count(), 2, "text and hint for {failure:?}");
-        }
-        assert_eq!(
-            (Failure::Damaged.name(), Failure::Refused.name()),
-            ("damaged", "refused")
-        );
-    }
-}
+mod saved_tests;
+#[cfg(test)]
+mod tests;

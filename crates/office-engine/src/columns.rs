@@ -31,6 +31,7 @@ fn fitting(book: &Workbook, sheet: &gridcraft_engine::model::Sheet) -> BTreeMap<
     let mut widths = BTreeMap::new();
     let first = RangeRef::new(CellRef::new(0, 0), CellRef::new(ROWS - 1, COLUMNS - 1));
     for (at, _) in sheet.cells.iter_range(first) {
+        stop::point();
         let font = &book.styles.get(sheet.style_id(at)).font;
         let text = cell_text(book, sheet, at);
         let widest = text

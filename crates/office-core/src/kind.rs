@@ -185,6 +185,34 @@ mod tests {
         }
     }
 
+    fn mime_type(format: Format) -> &'static str {
+        match format {
+            Format::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Format::Odt => "application/vnd.oasis.opendocument.text",
+            Format::Doc => "application/msword",
+            Format::Rtf => "application/rtf",
+            Format::Txt => "text/plain",
+            Format::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Format::Ods => "application/vnd.oasis.opendocument.spreadsheet",
+            Format::Xls => "application/vnd.ms-excel",
+            Format::Csv => "text/csv",
+            Format::Pptx => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            Format::Ppt => "application/vnd.ms-powerpoint",
+        }
+    }
+
+    #[test]
+    fn other_apps_offer_kirjo_for_exactly_the_files_it_opens() {
+        let types: String = Format::ALL
+            .map(|format| format!("{};", mime_type(format)))
+            .concat();
+        let desktop = include_str!("../../../harbour-kirjo.desktop");
+        for key in ["MimeType=", "Capabilities="] {
+            let offered = desktop.lines().find_map(|line| line.strip_prefix(key));
+            assert_eq!(offered, Some(types.as_str()), "{key}");
+        }
+    }
+
     #[test]
     fn names_shown_to_qml_stay_the_same() {
         assert_eq!(

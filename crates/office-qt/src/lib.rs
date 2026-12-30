@@ -5,10 +5,13 @@
 pub mod app;
 mod desk;
 mod document;
+mod fingers;
 pub mod heap;
+mod locale;
 mod page_view;
 mod paper;
 mod qml_check;
+mod recent;
 mod start;
 mod translation;
 
@@ -21,7 +24,9 @@ const QML_URI: &CStr = c"Kirjo";
 
 pub fn register_types() {
     qmetaobject::qml_register_singleton_type::<app::App>(QML_URI, 1, 0, c"App");
+    qmetaobject::qml_register_singleton_type::<recent::Recent>(QML_URI, 1, 0, c"Recent");
     qmetaobject::qml_register_type::<document::Document>(QML_URI, 1, 0, c"Document");
+    qmetaobject::qml_register_type::<fingers::Fingers>(QML_URI, 1, 0, c"Fingers");
     qmetaobject::qml_register_type::<page_view::PageView>(QML_URI, 1, 0, c"PageView");
 }
 

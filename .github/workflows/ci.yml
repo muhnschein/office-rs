@@ -4,8 +4,13 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      package_only:
+        description: Only build and check the package
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -37,7 +42,7 @@ jobs:
   check:
     name: Format, lint, host tests
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && !inputs.package_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -58,9 +63,9 @@ jobs:
   mutation:
     name: Tests bite (mutation check, changed lines)
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,7 +89,7 @@ jobs:
   rpm:
     name: Sailfish OS 5.2 aarch64 RPM
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -110,10 +115,10 @@ jobs:
       - name: Harbour validator, installability, QML on the target
         run: make check-rpm
       - name: Tool that opens the real files on a phone
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.package_only
         run: make realfiles-phone
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.package_only
         with:
           name: realfiles-aarch64
           path: prebuilt/realfiles
@@ -121,7 +126,7 @@ jobs:
 
   rebuild:
     name: RPM rebuild from a fresh clone
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.package_only
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -165,6 +170,7 @@ jobs:
 
   changelog:
     name: Changelog fragments
+    if: ${{ !github.event.pull_request.draft && !inputs.package_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -175,6 +181,7 @@ jobs:
 
   zizmor:
     name: Workflow audit (zizmor, offline)
+    if: ${{ !github.event.pull_request.draft && !inputs.package_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -188,6 +195,7 @@ jobs:
 
   supply-chain:
     name: Rust supply chain (cargo-deny)
+    if: ${{ !github.event.pull_request.draft && !inputs.package_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -203,8 +211,8 @@ jobs:
         run: cargo deny --locked check
 
   passed:
-    name: CI passed
-    if: always()
+    name: ${{ (github.event.pull_request.draft || inputs.package_only) && 'All checks run once ready (CI)' || 'CI passed' }}
+    if: always() && !github.event.pull_request.draft && !inputs.package_only
     needs: [changes, check, mutation, rpm, changelog, rebuild, reproducible, zizmor, supply-chain]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

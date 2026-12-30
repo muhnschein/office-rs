@@ -1,0 +1,104 @@
+diff --git a/crates/calc/Cargo.toml b/crates/calc/Cargo.toml
+index 54a0d3c..9446c37 100644
+--- a/crates/calc/Cargo.toml
++++ b/crates/calc/Cargo.toml
+@@ -10,6 +10,7 @@ description = "GridCraft calculation engine: dependency graph, recalculation, ev
+ workspace = true
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ gridcraft-core = { workspace = true }
+ gridcraft-formula = { workspace = true }
+ gridcraft-functions = { workspace = true }
+diff --git a/crates/calc/src/eval.rs b/crates/calc/src/eval.rs
+index f0af455..4eb5b46 100644
+--- a/crates/calc/src/eval.rs
++++ b/crates/calc/src/eval.rs
+@@ -450,6 +450,7 @@ impl<'h> Evaluator<'h> {
+ 
+     /// Spends `units` of this cell's work; `false` (and nothing left) when there isn't enough.
+     pub(crate) fn spend(&mut self, units: u64) -> bool {
++        stop::point();
+         match self.work.checked_sub(units) {
+             Some(w) => {
+                 self.work = w;
+diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
+index e0ac423..2fdeeed 100644
+--- a/crates/calc/src/recalc.rs
++++ b/crates/calc/src/recalc.rs
+@@ -296,6 +296,7 @@ impl Calc {
+         self.name_charges.clear();
+         for (si, sheet) in wb.sheets.iter().enumerate() {
+             for (c, cell) in sheet.cells.iter() {
++                stop::point();
+                 if cell.value == Value::Error(CellError::Spill) {
+                     self.spill_errors.insert((si, c));
+                 }
+diff --git a/crates/calc/src/recalc/pass_host.rs b/crates/calc/src/recalc/pass_host.rs
+index 84d9d11..58bbf52 100644
+--- a/crates/calc/src/recalc/pass_host.rs
++++ b/crates/calc/src/recalc/pass_host.rs
+@@ -361,6 +361,7 @@ impl PassHost<'_> {
+         if self.depth == 0 {
+             self.stack_top = stack_position();
+         }
++        stop::point();
+         self.in_progress.insert(k);
+         self.depth += 1;
+         let outer_taint = std::mem::replace(&mut self.taint, false);
+@@ -682,6 +683,7 @@ impl Host for PassHost<'_> {
+         self.wb.sheet(sheet).map(|s| s.value(c)).unwrap_or_default()
+     }
+     fn range_values(&mut self, sheet: usize, range: RangeRef) -> Vec<Value> {
++        stop::point();
+         let (h, w) = (range.height() as usize, range.width() as usize);
+         #[cfg(test)]
+         {
+diff --git a/crates/xlsx/Cargo.toml b/crates/xlsx/Cargo.toml
+index 6cb3174..ced4b72 100644
+--- a/crates/xlsx/Cargo.toml
++++ b/crates/xlsx/Cargo.toml
+@@ -15,6 +15,7 @@ workspace = true
+ test-support = []
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ gridcraft-core = { workspace = true }
+ gridcraft-formula = { workspace = true }
+ gridcraft-math = { workspace = true }
+diff --git a/crates/xlsx/src/csv.rs b/crates/xlsx/src/csv.rs
+index 1665fb3..10848f1 100644
+--- a/crates/xlsx/src/csv.rs
++++ b/crates/xlsx/src/csv.rs
+@@ -354,6 +354,7 @@ pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook
+     let mut too_many = false;
+     let mut widest = 0;
+     parse_records(body, delim, quote, |rec| {
++        stop::point();
+         if row >= MAX_ROWS {
+             report.truncated = true;
+             return false;
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 0fb447b..b74ab72 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -867,6 +867,7 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
+         st.seen_words = 0;
+     }
+     for c in &row.cells {
++        stop::point();
+         charge_cells(cx, 1).map_err(|e| craft_xlsx::Error::TooLarge(e.to_string()))?;
+         let pos = CellRef::new(c.at.row, c.at.col);
+         // Every cell is placed where its address says. A cell of this row element's own row at a
+diff --git a/crates/xlsx/src/xml.rs b/crates/xlsx/src/xml.rs
+index 369d888..927b290 100644
+--- a/crates/xlsx/src/xml.rs
++++ b/crates/xlsx/src/xml.rs
+@@ -578,6 +578,7 @@ fn stream(xml: &[u8], how: Streaming<'_>, cb: &mut dyn FnMut(El) -> Result<(), I
+         Some(count)
+     }
+     loop {
++        stop::point();
+         let ev = reader.read_event_into(&mut buf).map_err(|e| IoError::Xml(format!("{e} at byte {}", reader.buffer_position())))?;
+         match ev {
+             Event::Start(e) => {
