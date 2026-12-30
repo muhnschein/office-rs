@@ -39,7 +39,7 @@ fn slides_are_searched_one_by_one_each_with_its_notes() {
 #[test]
 fn a_word_on_a_slide_is_marked_where_it_is_drawn() {
     let view = view("notes.pptx");
-    let area = |word: &str| view.search(&query(word)).hits[0].areas[0].clone();
+    let area = |word: &str| view.search(&query(word)).hits[0].areas[0];
     let (first, both, second) = (area("spring"), area("spring meeting"), area("meeting"));
     assert_eq!((first.x, first.y), (both.x, both.y));
     assert!((both.right() - second.right()).abs() < 0.01);

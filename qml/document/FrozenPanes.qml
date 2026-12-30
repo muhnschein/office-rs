@@ -14,6 +14,7 @@ Item {
     property real leastZoom
     property real roomAcross
     property real roomDown
+    property var papers: [null, null, null]
     readonly property Document document: paper ? paper.document : null
     readonly property var size: document && paper.revision > 0 ? document.frozen(paper.page) : ({})
     readonly property bool there: size.width !== undefined
@@ -79,6 +80,11 @@ Item {
             active: (!above || rows.possible) && (!beside || columns.possible)
             visible: (!above || rows.covering) && (!beside || columns.covering)
             opacity: (above ? rows.strength : 1) * (beside ? columns.strength : 1)
+            onItemChanged: {
+                var all = panes.papers.slice()
+                all[index] = item
+                panes.papers = all
+            }
             onReadyChanged: panes.settle()
             onAwakeChanged: panes.settle()
 

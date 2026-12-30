@@ -99,6 +99,7 @@ Item {
     }
 
     function makeRoom() {
+        hint.putAway()
         if (held >= 0)
             leave()
         return true
@@ -113,7 +114,9 @@ Item {
         }
         closeNotes()
         var area = hit.areas[0]
-        flick.contentY = within(flick.contentY, flick.height, top(hit.page) + area.y * zoom, area.height * zoom, flick.contentHeight)
+        var start = step <= flick.height ? 0 : area.y * zoom
+        var size = step <= flick.height ? step : area.height * zoom
+        flick.contentY = within(flick.contentY, flick.height, top(hit.page) + start, size, flick.contentHeight)
         flick.contentX = within(flick.contentX, flick.width, area.x * zoom, area.width * zoom, flick.contentWidth)
     }
 
@@ -127,7 +130,8 @@ Item {
         gap.holdsNotes = true
         noted = slide
         var end = (slide + 1) * step
-        flick.contentY = within(flick.contentY, flick.height, end - labelHeight, labelHeight, flick.contentHeight)
+        var size = step <= flick.height ? step : labelHeight
+        flick.contentY = within(flick.contentY, flick.height, end - size, size, flick.contentHeight)
         motion.openAt(end)
     }
 
@@ -353,6 +357,10 @@ Item {
     Connections {
         target: body.finder
         onChosen: body.goToHit()
+        onChanged: {
+            if (body.finder.fresh && body.finder.count === 0)
+                body.closeNotes()
+        }
         onActiveChanged: {
             if (body.finder.active || body.noted < 0)
                 return
@@ -468,6 +476,9 @@ Item {
                     Item {
                         id: slideTop
 
+                        objectName: "slideTop"
+                        x: -slide.x
+
                         function toView(y) {
                             return y
                         }
@@ -478,6 +489,7 @@ Item {
                             to: body.document.revision > 0 ? body.document.pageHeight(slide.number) : 0
                             zoom: body.zoom
                             motion: slideTop
+                            paper: paper
                         }
                     }
                     Label {

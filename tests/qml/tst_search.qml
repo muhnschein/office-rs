@@ -21,8 +21,7 @@ GuideWindow {
         { until: found, check: nothingFound },
         { until: found, check: hitInNote },
         { until: gapOpen, check: noteOpened },
-        { until: gapOpen, check: sameNote },
-        { until: found, check: noteShutAgain },
+        { until: atFirstOfMany, check: noteShutAgain },
         { until: found, check: startsWhereTheWordWas },
         { until: found, check: heldWords },
         { until: found, check: writingEndsTheSearch },
@@ -41,6 +40,13 @@ GuideWindow {
         var area = finder.hit.areas[0]
         var top = motion.toView(area.y * body.zoom) - flick.contentY
         return top >= 0 && top + area.height * body.zoom <= flick.height
+    }
+
+    function marksOnHit() {
+        var area = finder.hit.areas[0]
+        return ["otherHits", "currentHit"].map(function(name) {
+            return Find.named(body, name).list.filter(function(mark) { return mark.x === area.x && mark.y === area.y }).length
+        }).join(" ")
     }
 
     function openSearch() {
@@ -72,6 +78,7 @@ GuideWindow {
             named("nextHit").clicked(null)
             Find.same(finder.at, i + 1, "place after a step")
             Find.same(hitInSight(), true, "hit " + (i + 1) + " in sight")
+            Find.same(marksOnHit(), "0 1", "light and strong marks on hit " + (i + 1))
         }
         Find.same(flick.contentY > 0, true, "text scrolled to the last hit")
         named("nextHit").clicked(null)
@@ -108,15 +115,11 @@ GuideWindow {
         Find.same(text.indexOf("<span class=\"here\">metre</span>") > 0, true, "marked word in the note")
         Find.same(hitInSight(), true, "sign of the note in sight")
         Find.same(Find.named(body, "currentHit").list.length, 0, "strong marks on the sign of the note")
-        body.forget()
         field.text = "virtanen"
-        return true
     }
 
-    function sameNote() {
-        if (finder.count < 3 || finder.at !== 1)
-            return false
-        return true
+    function atFirstOfMany() {
+        return found() && finder.count >= 3
     }
 
     function noteShutAgain() {
@@ -132,14 +135,12 @@ GuideWindow {
     }
 
     function startsWhereTheWordWas() {
-        finder.step(2)
+        while (finder.at < all)
+            finder.step(1)
         named("searchWord").clicked(null)
         Find.same(field.focus, true, "focus after a tap on the word")
-        var before = finder.at
         field.text = "crossbeam"
-        bar.start.y = bar.start.y
         Find.same(finder.searching, true, "searching for the changed word")
-        root.all = before
     }
 
     function heldWords() {

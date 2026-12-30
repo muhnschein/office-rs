@@ -12,22 +12,30 @@ Item {
     property real to
     property real zoom
     property Item motion
+    property Item paper
     property bool shown: true
     readonly property bool found: shown && finder.fresh && finder.count > 0
     readonly property bool here: found && finder.hit.page === page && !finder.hit.inNote
 
     Areas {
         objectName: "otherHits"
-        list: marks.found ? marks.finder.areas(marks.page, marks.from, marks.to) : []
+        list: marks.found && marks.finder.at > 0 ? marks.finder.areas(marks.page, marks.from, marks.to) : []
         zoom: marks.zoom
         motion: marks.motion
         color: Theme.rgba(Theme.highlightBackgroundColor, 0.3)
     }
-    Areas {
+    Repeater {
+        readonly property var list: marks.here && marks.paper ? marks.finder.hit.areas : []
+
         objectName: "currentHit"
-        list: marks.here ? marks.finder.hit.areas : []
-        zoom: marks.zoom
-        motion: marks.motion
-        color: Theme.rgba(Theme.highlightBackgroundColor, 0.6)
+        model: list
+
+        SolidHit {
+            x: modelData.x * marks.zoom
+            y: marks.motion.toView(modelData.y * marks.zoom)
+            width: modelData.width * marks.zoom
+            height: modelData.height * marks.zoom
+            paper: marks.paper
+        }
     }
 }

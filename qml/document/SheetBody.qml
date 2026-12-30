@@ -652,6 +652,7 @@ Item {
         anchors.fill: grid
         finder: body.finder
         panes: panes
+        paper: paper
         flick: grid
         motion: motion
         page: body.page

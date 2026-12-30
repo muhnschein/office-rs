@@ -104,7 +104,7 @@ Item {
         objectName: "searchField"
         width: bar.wide ? parent.width * 0.55 : parent.width
         opacity: bar.typing ? 1 : 0
-        focusOutBehavior: FocusBehavior.ClearPageFocus
+        focusOutBehavior: FocusBehavior.KeepFocus
         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         //% "Search the text"
         placeholderText: qsTrId("office-search-text")
@@ -171,6 +171,10 @@ Item {
             text: bar.wholeName
             onCheckedChanged: bar.look()
         }
+    }
+    MouseArea {
+        anchors.fill: parent
+        visible: !bar.typing
     }
     Row {
         id: stepping

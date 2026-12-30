@@ -17,6 +17,8 @@ GuideWindow {
         { until: found, check: noteEndsWithTheSearch },
         { until: gapOpen, check: closeSearch },
         { until: gapShut, check: openNotesAgain },
+        { until: gapOpen, check: findNothing },
+        { until: nothing, check: notesGone },
         { until: found, check: holdSlide },
         { until: held, check: searchShut }
     ]
@@ -85,6 +87,24 @@ GuideWindow {
     function openNotesAgain() {
         named("search").clicked()
         Find.same(field.text, "larch", "word kept for the next search")
+    }
+
+    function findNothing() {
+        field.text = "zzz"
+    }
+
+    function nothing() {
+        return !finder.searching && finder.count === 0
+    }
+
+    function notesGone() {
+        Find.same([bar.count, body.noted, motion.open].join(), "No matches,-1,false", "notes once nothing is found")
+        body.enlarged = 2
+        flick.contentX = 80
+        var marks = Find.named(body, "slideTop")
+        Find.same(marks.parent.x + marks.x, 0, "marks start where the zoomed slide starts")
+        body.enlarged = 1
+        field.text = "april"
     }
 
     function holdSlide() {

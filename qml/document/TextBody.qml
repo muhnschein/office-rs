@@ -487,6 +487,10 @@ Item {
     Connections {
         target: body.finder
         onChosen: body.goToHit()
+        onChanged: {
+            if (body.finder.fresh && body.finder.count === 0)
+                body.forgetFound()
+        }
         onActiveChanged: {
             if (!body.finder.active && body.tale && body.tale.found)
                 body.forget()
@@ -587,6 +591,7 @@ Item {
                     to: (body.firstBand + 3) * body.band
                     zoom: body.zoom
                     motion: motion
+                    paper: paper
                     shown: !body.waiting
                 }
                 Areas {

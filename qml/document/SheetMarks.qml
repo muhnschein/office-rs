@@ -6,6 +6,7 @@ Item {
 
     property var finder
     property FrozenPanes panes: FrozenPanes { }
+    property Item paper
     property Item flick
     property Item motion
     property int page
@@ -39,6 +40,7 @@ Item {
                 to: from + 3 * sheet.height / sheet.zoom
                 zoom: sheet.zoom
                 motion: sheet.motion
+                paper: index === 0 ? sheet.paper : sheet.panes.papers[index - 1]
                 shown: part.visible
             }
         }
