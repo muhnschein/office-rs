@@ -44,7 +44,9 @@ CoverBench {
             var pages = page.document.printedPages
             if (!page.document.unsaved || pages === 0 || pages === 4)
                 return false
-            Find.same(Find.named(cover, "coverNumber").text.indexOf(" of " + pages) > 0, true, "pages counted again under a cover in sight")
+            var at = page.view.position()
+            var number = page.document.whereabouts(at.page, at.x, at.y).printed + 1
+            Find.same(lines(), "letter|Page " + number + " of " + pages + "|Not saved yet", "lines for a changed text, its pages counted again")
             page.document.undo()
             return true
         },
@@ -65,6 +67,19 @@ CoverBench {
             if (!shown())
                 return false
             Find.same(lines(), "budget|Rows|", "lines for the second sheet")
+            page.document.changeCell(1, "A1", "7")
+            return true
+        },
+        function() {
+            if (!page.document.unsaved || page.document.working)
+                return false
+            Find.same(lines(), "budget|Rows|Not saved yet", "lines for a changed sheet")
+            page.document.undo()
+            return true
+        },
+        function() {
+            if (page.document.unsaved)
+                return false
             open("clock.xlsx")
             return true
         },
