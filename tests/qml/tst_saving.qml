@@ -19,7 +19,7 @@ ApplicationWindow {
         openSigned, checkDraftAndLeave, saveOnLeaving, readLosses, backHome,
         openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion,
         meetLosses, saveAnyway, changeAgain, leave, changeMind, leaveAgain, discard, backHome,
-        openSigned, checkDiscarded
+        openSigned, checkDiscarded, meetSlowDraft, seeItClosed
     ]
 
     function sheet() {
@@ -227,11 +227,42 @@ ApplicationWindow {
             return false
         Find.same(rent(body), "3000", "rent after discarding the last change")
         Find.same(body.document.unsaved, false, "unsaved after discarding")
+        pageStack.navigateBack()
+        return true
+    }
+
+    function meetSlowDraft() {
+        if (!backHome())
+            return false
+        var slow = leftDocument.createObject(home)
+        home.document = slow
+        home.work()
+        Find.same(pageStack.busy + " " + (home.document === slow), "false true", "asked or closed before the draft was written")
+        slow.drafted = true
+        slow.drafting = false
+        return true
+    }
+
+    function seeItClosed() {
+        if (!backHome())
+            return false
         reachedEnd = true
         return true
     }
 
     initialPage: Component { HomePage { } }
+
+    Component {
+        id: leftDocument
+
+        Item {
+            property string path: window.signed
+            property string fileName: "signed.xlsx"
+            property bool unsaved: true
+            property bool drafting: true
+            property bool drafted
+        }
+    }
 
     Timer {
         interval: 20
