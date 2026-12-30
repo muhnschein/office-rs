@@ -42,7 +42,7 @@ Dialog {
             dialog: dialog
             acceptText: qsTrId("office-sheets-rename")
         }
-        TextField {
+        OfferedField {
             id: field
 
             objectName: "name"
@@ -57,6 +57,7 @@ Dialog {
             EnterKey.enabled: dialog.canAccept
             EnterKey.iconSource: "image://theme/icon-m-enter-accept"
             EnterKey.onClicked: dialog.accept()
+            Component.onCompleted: offer()
         }
     }
 }

@@ -13,6 +13,7 @@ MouseArea {
     property real grabX
     property real grabY
     property bool held
+    property point finger
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
     signal taken(real px, real py)
@@ -31,6 +32,7 @@ MouseArea {
     }
     function move(x, y) {
         var at = line(x, y)
+        finger = mapToItem(space, x, y)
         movedTo(at.x, at.y)
     }
 

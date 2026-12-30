@@ -56,15 +56,16 @@ Item {
         return Math.max(0, flick.contentY + lift, lowestView())
     }
 
-    function follow(place) {
+    function follow(place, seen, below) {
         arrive()
         if (!open || Math.abs(place - at) > room / 2) {
             openAt(place)
             return
         }
-        var by = place - at
+        var stay = flick.contentY - (below ? size : 0)
+        var along = Math.min(flick.contentY + place - at, seen)
         cut = place / zoom
-        flick.contentY = Math.max(0, flick.contentY + by)
+        flick.contentY = Math.max(0, seen === undefined ? stay : along)
         flick.contentY = inSight()
     }
 
@@ -113,8 +114,8 @@ Item {
         open = false
         var hidden = Math.max(0, Math.min(size, flick.contentY - at))
         var last = Math.max(0, paperHeight - (lift === 0 ? flick.height : room))
-        var target = flick.contentY + lift - (keepBelow ? size : hidden)
-        run(0, Math.max(0, Math.min(last, target)))
+        var kept = flick.contentY - (keepBelow ? size : hidden)
+        run(0, kept > 0 ? Math.max(0, Math.min(last, kept + lift)) : 0)
     }
 
     function run(sizeTo, contentTo) {

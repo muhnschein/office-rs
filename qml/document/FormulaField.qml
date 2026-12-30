@@ -35,7 +35,7 @@ FocusScope {
         line.forceActiveFocus()
         line.cursorPosition = text.length
         if (replace)
-            line.selectAll()
+            line.offer()
         quiet = false
         editing = true
         if (replace && letters)
@@ -151,7 +151,7 @@ FocusScope {
             color: Theme.secondaryColor
             text: formula.place
         }
-        TextField {
+        OfferedField {
             id: line
 
             readonly property bool coloured: formula.references.length > 0 && !inputMethodComposing
@@ -272,7 +272,7 @@ FocusScope {
         id: reselect
 
         interval: 10
-        onTriggered: line.selectAll()
+        onTriggered: line.offer()
     }
     Timer {
         id: refocus

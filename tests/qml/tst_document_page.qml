@@ -271,10 +271,18 @@ Item {
 
     function checkGapFollows() {
         openGap(300, 50)
-        gap.follow(350)
+        gap.follow(350, 250)
         Find.same(gap.moving + " " + gap.at + " " + scroller.contentY, "false 350 100", "gap at the next row")
-        gap.follow(280)
+        gap.follow(280, 1000)
         Find.same(gap.at + " " + scroller.contentY, "280 30", "gap at an earlier row")
+        openGap(60, 0)
+        gap.follow(120, 0)
+        Find.same(gap.at + " " + scroller.contentY, "120 0", "first row in sight after the gap went to the next")
+        openGap(300, 250)
+        gap.follow(500, undefined, true)
+        Find.same(gap.at + " " + scroller.contentY, "500 150", "place that leaves a tapped row below the gap where it was")
+        gap.follow(400)
+        Find.same(gap.at + " " + scroller.contentY, "400 150", "place that leaves a tapped row above the gap where it was")
         openGap(450, 0)
         scroller.contentY = 0
         gap.follow(460)
@@ -305,6 +313,9 @@ Item {
         openGap(300, 100)
         gap.lift = 30
         Find.same(closeGap(), 130, "place after the gap closed under a head that grows")
+        openGap(300, 0)
+        gap.lift = 30
+        Find.same(closeGap(), 0, "top of the paper under a head that grows")
         openGap(600, 300)
         gap.paperHeight = 700
         gap.room = 400

@@ -16,6 +16,7 @@ Item {
     property real plainWidth
     property int newWidth
     property int inserted
+    property int heaped
     property string cutText
     property var pageStack: ({
         panelSize: 0,
@@ -30,9 +31,9 @@ Item {
     property var steps: [
         typing, pointing, asking, answered, mistakes, nextCell, lastCell, columnInSight, selecting, tallSelection,
         dragging, pulling, colouring, making, widening, narrowed, refused, inserting, busy, undoing, leaving,
-        copying, cutting, pasting, sorting, deletingRows, working, workDone, summing, summed, stretching, scrolling,
+        copying, cutting, pasting, sorting, deletingRows, summing, summed, stretching, scrolling,
         letGo, widenPointed, sortedColumn, listed, narrower, besideThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept,
-        tallRow, tallRowShown, pinching, toolsBack, otherSheet, rowsSheet, locked
+        tallRow, tallRowShown, pinching, toolsBack, working, workDone, otherSheet, rowsSheet, locked
     ]
     readonly property var page: loader.item
     readonly property var body: page && page.ready ? Find.named(page, "body").item : null
@@ -244,6 +245,20 @@ Item {
         Find.same(file.working, false, "nothing sent for an unchanged cell")
         body.drop()
         Find.same(motion.open, false, "gap after typing")
+        motion.arrive()
+        var grid = Find.named(body, "grid")
+        grid.contentY = 0
+        tap("B1")
+        motion.arrive()
+        body.accept()
+        Find.same(body.cell + " " + grid.contentY, "A2 0", "first row in sight after enter")
+        body.type("B9")
+        motion.arrive()
+        var before = motion.at - grid.contentY
+        body.accept()
+        Find.same(body.cell, "B10", "cell after enter further down")
+        near(motion.at - grid.contentY, before, "place of the gap after enter")
+        body.drop()
     }
 
     function lastCell() {
@@ -316,17 +331,22 @@ Item {
         motion.arrive()
     }
 
+    function drag(handle, x, y) {
+        handle.finger = Qt.point(x, y)
+        handle.movedTo(x, y)
+    }
+
     function dragging() {
         var handle = Find.named(body, "endHandle")
         body.grab(true)
         var to = middle("C5")
-        handle.movedTo(to.x, to.y)
+        drag(handle, to.x, to.y)
         Find.same(body.block.name, "B3:C5", "cells after dragging the lower handle")
         Find.same(Find.named(body, "summary").cells, 6, "number of cells")
         handle = Find.named(body, "startHandle")
         body.grab(false)
         to = middle("B4")
-        handle.movedTo(to.x, to.y)
+        drag(handle, to.x, to.y)
         Find.same(body.block.name, "B4:C5", "cells after dragging the upper handle")
         near(handle.area.x, file.block(0, "B4", "B4").area.x, "left side of the selection")
         handle = Find.named(body, "endHandle")
@@ -339,21 +359,25 @@ Item {
         body.grab(true)
         var to = middle("C5")
         grid.contentY = 200
-        handle.movedTo(to.x, 200 + 5)
-        Find.same(body.pull, -1, "way the sheet goes at its upper edge")
-        handle.movedTo(to.x, 200 + grid.height - 5)
-        Find.same(body.pull, 1, "way the sheet goes at its lower edge")
-        handle.movedTo(to.x, 200 + grid.height / 2)
+        drag(handle, to.x, 200 + 5)
+        Find.same(body.pull < -0.8 && body.pull > -1, true, "way the sheet goes at its upper edge")
+        drag(handle, to.x, 200 + grid.height - 5)
+        Find.same(body.pull > 0.8 && body.pull < 1, true, "way the sheet goes at its lower edge")
+        drag(handle, to.x, 200 + grid.height / 2)
         Find.same(body.pull + " " + body.pullAside, "0 0", "way the sheet goes in its middle")
-        handle.movedTo(grid.contentX + 5, 200 + grid.height / 2)
-        Find.same(body.pullAside, -1, "way the sheet goes at its left edge")
-        handle.movedTo(grid.contentX + grid.width - 5, 200 + grid.height / 2)
-        Find.same(body.pullAside, 1, "way the sheet goes at its right edge")
+        drag(handle, grid.contentX + 5, 200 + grid.height / 2)
+        Find.same(body.pullAside < -0.8 && body.pullAside > -1, true, "way the sheet goes at its left edge")
+        drag(handle, grid.contentX + grid.width - 5, 200 + grid.height / 2)
+        Find.same(body.pullAside > 0.8 && body.pullAside < 1, true, "way the sheet goes at its right edge")
+        drag(handle, grid.contentX + grid.width + 5, 200 + grid.height / 2)
+        Find.same(body.pullAside, 1, "way the sheet goes for a finger past its right edge")
+        drag(handle, grid.contentX + grid.width - Theme.itemSizeSmall / 2 - 1, 200 + grid.height / 2)
+        Find.same(body.pullAside, 0, "way the sheet goes for a finger near its right edge")
         grid.contentY = 0
-        handle.movedTo(-9, -9)
+        drag(handle, -9, -9)
         Find.same(body.to, "A1", "cell for a finger left of and above the sheet")
-        handle.movedTo(to.x, to.y)
-        handle.movedTo(file.pageWidth(0) * body.zoom + 20, to.y)
+        drag(handle, to.x, to.y)
+        drag(handle, file.pageWidth(0) * body.zoom + 20, to.y)
         Find.same(body.block.name, "B4:C5", "cells for a finger beside the sheet")
         body.grab(false)
         Find.same(body.block.name, "B4:C5", "cells after taking the other end")
@@ -523,18 +547,23 @@ Item {
     function working() {
         if (body.blocked)
             return false
-        file.changeCell(0, "H1", "1")
-        Find.same(file.working, true, "work on its way")
-        body.late = true
+        body.patience = 1
+        if (file.working)
+            return Find.named(body, "busy").running
+        heaped = Math.min(32000, 2 * heaped + 1000)
+        file.changeArea(0, "N1", "paste", new Array(heaped).join("=SUM(A$1:C$200)\n"))
+        return false
     }
 
     function workDone() {
         if (file.working)
             return false
-        Find.same(body.late, false, "busy sign once the work is done")
+        Find.same(Find.named(body, "busy").running, false, "busy sign once the work is done")
     }
 
     function summing() {
+        if (body.blocked)
+            return false
         hold("B3")
         body.to = "C3"
         file.changeCell(0, "B3", "11")
@@ -576,7 +605,7 @@ Item {
         moveTo(handle, to.x, to.y)
         Find.same(body.block.name, "B3:C4", "cells under the held handle")
         moveTo(handle, grid.contentX + grid.width - 5, grid.contentY + grid.height - 5)
-        Find.same(body.pull, 1, "way the sheet goes under the finger")
+        Find.same(body.pull + " " + (body.pullAside > 0.5), "1 true", "way the sheet goes under the finger")
     }
 
     function scrolling() {
@@ -663,6 +692,11 @@ Item {
         Find.same(grid.width < 0.5 * body.width, true, "sheet beside the pad")
         var right = (body.cellArea.x + body.cellArea.width) * body.zoom
         Find.same(right <= grid.contentX + grid.width + 1, true, "typed cell in sight beside the pad")
+        var sign = Find.named(body, "busy")
+        var letters = Find.named(body, "letters")
+        var numbers = Find.named(body, "numbers")
+        Find.same(sign.x >= 0 && sign.x + sign.width <= numbers.width && sign.y >= 0 && sign.y + sign.height <= letters.y + letters.height, true,
+                  "busy sign in the corner of the sheet")
         body.wide = false
         field.cancelled()
     }

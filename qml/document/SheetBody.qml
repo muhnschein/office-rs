@@ -31,6 +31,7 @@ Item {
     property real pull
     property real pullAside
     property bool late
+    property int patience: 600
     property real touchedAt: -1
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
@@ -61,7 +62,7 @@ Item {
 
     function touched(px, py) {
         var at = panes.toPaper(px, py)
-        return { row: at.y !== py, column: at.x !== px, x: at.x / zoom }
+        return { row: at.y !== py, column: at.x !== px, x: at.x / zoom, below: py >= motion.at + motion.size }
     }
 
     function keepInPlace(name, touch) {
@@ -106,7 +107,7 @@ Item {
             select(name, touched(px, py))
     }
 
-    function type(name, touch) {
+    function type(name, touch, seen) {
         if (document.isLocked(page, name)) {
             //% "This cell can't be changed"
             Notices.show(qsTrId("office-sheet-protected"))
@@ -124,7 +125,7 @@ Item {
         field.problem = ""
         field.begin(original, true)
         read()
-        motion.follow((cellArea.y + cellArea.height) * zoom)
+        motion.follow((cellArea.y + cellArea.height) * zoom, seen, !!touch && touch.below)
         showCell()
     }
 
@@ -178,7 +179,7 @@ Item {
         if (next === "")
             drop()
         else
-            type(next)
+            type(next, undefined, cellArea.y * zoom)
     }
 
     function select(name, touch) {
@@ -296,6 +297,10 @@ Item {
             wait(step)
         else if (/freeze/i.test(name))
             drop()
+        if (name === "freezePanes") {
+            grid.contentX = 0
+            motion.run(0, 0)
+        }
     }
 
     function openMore() {
@@ -337,13 +342,13 @@ Item {
     }
 
     function pullAt(place, size) {
-        return place < Theme.itemSizeSmall ? -1 : place > size - Theme.itemSizeSmall ? 1 : 0
+        var zone = Theme.itemSizeSmall / 2
+        var past = Math.max(0, place - size + zone) - Math.max(0, zone - place)
+        return Math.max(-1, Math.min(1, past / zone))
     }
 
     function stretchTo(px, py) {
         var name = nameAt(Math.max(0, px), Math.max(0, py))
-        pull = pullAt(py - grid.contentY, grid.height)
-        pullAside = pullAt(px - grid.contentX, grid.width)
         if (name === "")
             return
         if (pointHandle.pressed)
@@ -371,10 +376,9 @@ Item {
     }
 
     Timer {
-        interval: 600
+        interval: body.patience
         running: body.document.working
-        onRunningChanged: if (!running) body.late = false
-        onTriggered: body.late = body.document.working
+        onTriggered: body.late = true
     }
     Timer {
         id: released
@@ -383,7 +387,7 @@ Item {
         onTriggered: if (body.selecting) body.openTools()
     }
     Timer {
-        function moved(place, way, last) {
+        function further(place, way, last) {
             return Math.max(0, Math.min(last, place + way * Theme.paddingMedium))
         }
 
@@ -393,16 +397,18 @@ Item {
         onTriggered: {
             var x = grid.contentX
             var y = grid.contentY
-            grid.contentX = moved(x, body.pullAside, grid.contentWidth - grid.width)
-            grid.contentY = moved(y, body.pull, grid.contentHeight - grid.height)
-            if (grid.contentX !== x || grid.contentY !== y)
-                grid.stretch(grid.touchX + grid.contentX - x, grid.touchY + grid.contentY - y)
+            grid.contentX = further(x, body.pullAside, grid.contentWidth - grid.width)
+            grid.contentY = further(y, body.pull, grid.contentHeight - grid.height)
+            var by = Qt.point(grid.contentX - x, grid.contentY - y)
+            if (by.x !== 0 || by.y !== 0)
+                grid.stretch(Qt.point(grid.reach.x + by.x, grid.reach.y + by.y), Qt.point(grid.finger.x + by.x, grid.finger.y + by.y))
         }
     }
 
     Connections {
         target: body.document
         onRevisionChanged: body.showNew()
+        onWorkingChanged: body.late = false
         onTold: {
             if (question === body.question)
                 field.result = answer
@@ -489,9 +495,11 @@ Item {
         }
     }
     BusyIndicator {
+        readonly property bool cornered: body.headRoom === 0
+
         objectName: "busy"
-        x: (strip.x - width) / 2
-        y: strip.y + (strip.height - height) / 2
+        x: ((cornered ? numbers.width : strip.x) - width) / 2
+        y: cornered ? letters.y + (letters.height - height) / 2 : strip.y + (strip.height - height) / 2
         size: BusyIndicatorSize.ExtraSmall
         running: body.late
     }
@@ -598,15 +606,17 @@ Item {
     WideFlick {
         id: grid
 
-        property real touchX
-        property real touchY
+        property point reach
+        property point finger
         readonly property real seenWidth: width
         readonly property real seenHeight: height
 
-        function stretch(px, py) {
-            touchX = px
-            touchY = py
-            body.stretchTo(px, py)
+        function stretch(to, by) {
+            reach = to
+            finger = by
+            body.pull = body.pullAt(by.y - contentY, height)
+            body.pullAside = body.pullAt(by.x - contentX, width)
+            body.stretchTo(to.x, to.y)
         }
 
         objectName: "grid"
@@ -750,7 +760,7 @@ Item {
                 zoom: body.zoom
                 area: body.block.area
                 onPressed: body.grab(false)
-                onMovedTo: grid.stretch(px, py)
+                onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
             Handle {
                 id: endHandle
@@ -762,7 +772,7 @@ Item {
                 zoom: body.zoom
                 area: body.corner(body.block.area)
                 onPressed: body.grab(true)
-                onMovedTo: grid.stretch(px, py)
+                onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
             Handle {
                 id: pointHandle
@@ -773,7 +783,7 @@ Item {
                 motion: motion
                 zoom: body.zoom
                 area: body.corner(body.pointedArea(body.references, body.revision))
-                onMovedTo: grid.stretch(px, py)
+                onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
         }
     }
