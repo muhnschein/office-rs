@@ -106,6 +106,7 @@ Item {
         animation.stop()
         size = 0
         reserved = 0
+        backTo = 0
     }
 
     function arrive() {
