@@ -11,6 +11,7 @@ ApplicationWindow {
     property int stepBefore
     property int revisionBefore
     property real viewBefore
+    property Item viewerBefore
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property Item current: pageStack.currentPage
     property Item page
@@ -69,7 +70,8 @@ ApplicationWindow {
         { until: gapAgain, check: colorShown },
         { until: gapOpen, check: wider },
         { until: gapOpen, check: gapFollowsTheSlides },
-        { until: gapOpen, check: toolsAndWordInSight },
+        { until: opening, check: turnWithAWordHeld },
+        { until: viewMoved, check: toolsAndWordInSight },
         { until: gapOpen, check: movedSlideInSight }
     ]
 
@@ -325,7 +327,9 @@ ApplicationWindow {
     function titleTapped() {
         Find.same(file.pageName(1), "The outer jetty", "title of the slide")
         Find.same(file.caret.y < 170, true, "caret in the title after a tap on it")
+        var viewer = row(1)
         page.height = 400
+        Find.same(row(1) === viewer, true, "slide kept on the screen when the keyboard opens")
         var y = named("keys").mapToItem(flick, 0, 0).y
         Find.same(y >= 0 && y + named("keys").height <= flick.height, true, "caret in sight above a keyboard")
         page.height = 960
@@ -383,12 +387,14 @@ ApplicationWindow {
     function moreWithoutText() {
         Find.same(Find.named(current, "clear").visible, false, "text tools on the page with more beside the text")
         Find.same(Find.named(Find.named(current, "move"), "value").text, "2 of 5", "place of the slide")
+        viewerBefore = row(1)
         send(function() { Find.named(current, "new").clicked(null) })
     }
 
     function newSlideAsksForItsTitle() {
         Find.same(body.count, 6, "slides after a new one")
         Find.same(body.held, 2, "place of the new slide")
+        Find.same(row(1) === viewerBefore, true, "slide kept on the screen when another is added")
         Find.same(motion.open, false, "gap on a new slide")
         var y = named("keys").mapToItem(flick, 0, 0).y
         Find.same(y >= 0 && y < flick.height, true, "title of the new slide in sight")
@@ -411,6 +417,7 @@ ApplicationWindow {
 
     function keyboardSwipedAway() {
         gapUnder(2, "after the keyboard was swiped away")
+        Find.same(named("caret").visible, true, "caret while the tools are open")
         press("more")
     }
 
@@ -449,7 +456,7 @@ ApplicationWindow {
         var words = []
         for (var i = 0; i < flick.contentItem.children.length; ++i) {
             var row = flick.contentItem.children[i]
-            if (Find.named(row, "isHidden") && row.number >= 4)
+            if (Find.named(row, "isHidden") && row.visible && row.number >= 4)
                 words.push(row.number + Find.named(row, "isHidden").text)
         }
         Find.same(words.sort().join(), "4,5Hidden", "words below hidden slides")
@@ -507,10 +514,23 @@ ApplicationWindow {
         near(named("gap").width, page.width, "width of the tools")
         near(named("heldSlide").width, 2 * page.width, "width of the held slide")
         body.enlarged = 1
+        page.width = 540
+        page.height = 960
+        holdAndLetGo(4, title)
+    }
+
+    function turnWithAWordHeld() {
         page.width = 960
         page.height = 540
-        flick.contentY = body.top(1)
-        holdAndLetGo(1, title)
+        viewBefore = flick.contentY
+    }
+
+    function opening() {
+        return motion.open && motion.moving
+    }
+
+    function viewMoved() {
+        return gapOpen() && flick.contentY !== viewBefore
     }
 
     function toolsAndWordInSight() {
@@ -536,6 +556,10 @@ ApplicationWindow {
     }
 
     function look() {
+        if (body && body.writing && page.status !== PageStatus.Active)
+            Find.same(false, true, "typing waits until the page is in front")
+        if (body && body.typesSoon && (motion.open || motion.next >= 0))
+            Find.same(true, false, "tools open before typing starts")
         if (!steps[done].until())
             return
         if (steps[done].check() === false)
