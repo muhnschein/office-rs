@@ -287,7 +287,7 @@ Item {
         document.letGo()
     }
     onWritingChanged: if (!resting) refold()
-    onFrontChanged: if (front && typesSoon) type()
+    onFrontChanged: if (front && typesSoon) focusSettled.restart()
 
     Connections {
         target: body.document
@@ -618,6 +618,12 @@ Item {
         }
     }
 
+    Timer {
+        id: focusSettled
+
+        interval: 1
+        onTriggered: if (body.typesSoon) body.type()
+    }
     Timer {
         id: turned
 

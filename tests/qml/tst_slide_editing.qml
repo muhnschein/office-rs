@@ -12,6 +12,7 @@ ApplicationWindow {
     property int revisionBefore
     property real viewBefore
     property Item viewerBefore
+    property bool backInFront
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
     readonly property Item current: pageStack.currentPage
     property Item page
@@ -388,12 +389,14 @@ ApplicationWindow {
         Find.same(Find.named(current, "clear").visible, false, "text tools on the page with more beside the text")
         Find.same(Find.named(Find.named(current, "move"), "value").text, "2 of 5", "place of the slide")
         viewerBefore = row(1)
+        page.statusChanged.connect(focusNotTaken)
         send(function() { Find.named(current, "new").clicked(null) })
     }
 
     function newSlideAsksForItsTitle() {
         Find.same(body.count, 6, "slides after a new one")
         Find.same(body.held, 2, "place of the new slide")
+        Find.same(backInFront, true, "page back in front before typing")
         Find.same(row(1) === viewerBefore, true, "slide kept on the screen when another is added")
         Find.same(motion.open, false, "gap on a new slide")
         var y = named("keys").mapToItem(flick, 0, 0).y
@@ -523,6 +526,14 @@ ApplicationWindow {
         page.width = 960
         page.height = 540
         viewBefore = flick.contentY
+    }
+
+    function focusNotTaken() {
+        if (page.status !== PageStatus.Active)
+            return
+        page.statusChanged.disconnect(focusNotTaken)
+        backInFront = true
+        Find.same(body.writing, false, "typing while Silica still hands out the focus")
     }
 
     function opening() {
