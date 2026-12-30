@@ -260,11 +260,13 @@ impl Document {
     }
 
     fn touch(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
-        self.send_spot(self.on_page(self.touchedPage, |view, page| view.spot(page, x, y)), step);
+        let spot = self.on_page(self.touchedPage, |view, page| view.spot(page, x, y));
+        self.send_spot(spot, step);
     }
 
     fn reach(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
-        self.send_spot(self.on_page(self.touchedPage, |view, page| view.reach(page, x, y)), step);
+        let spot = self.on_page(self.touchedPage, |view, page| view.reach(page, x, y));
+        self.send_spot(spot, step);
     }
 
     fn send_spot(&self, spot: Option<Spot>, step: fn(Spot) -> TextStep) {

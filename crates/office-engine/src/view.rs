@@ -112,11 +112,17 @@ impl View {
         let (x, y) = (finite(x), finite(y));
         let spot = match self.content.as_ref() {
             Content::Text(text) => text.reading(page, y),
-            Content::Book(_) | Content::Slides(_) => recent::Spot {
+            Content::Book(book) => recent::Spot {
                 page,
                 x,
                 y,
-                name: self.page_name(page).to_owned(),
+                name: book.page_name(page).to_owned(),
+                ..recent::Spot::default()
+            },
+            Content::Slides(_) => recent::Spot {
+                page,
+                x,
+                y,
                 ..recent::Spot::default()
             },
         };
@@ -220,7 +226,9 @@ impl View {
 
     pub fn reach(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
         match (self.content.as_ref(), &self.writing) {
-            (Content::Text(text), Written::Text(passage)) => passage.reach(text, page, (x, y)).map(Spot::Text),
+            (Content::Text(text), Written::Text(passage)) => {
+                passage.reach(text, page, (x, y)).map(Spot::Text)
+            }
             _ => self.spot(page, x, y),
         }
     }
