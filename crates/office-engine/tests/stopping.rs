@@ -3,7 +3,9 @@
 use office_core::drawing::Stamp;
 use office_core::tiles::Tile;
 use office_core::Limits;
-use office_engine::{view_of, Accepted, Change, Drawn, Engine, Job, News, Painter, Raster, Request, View};
+use office_engine::{
+    view_of, Accepted, Change, Drawn, Engine, Job, Locale, News, Painter, Raster, Request, View,
+};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -68,6 +70,7 @@ fn request(path: PathBuf, on_start: fn()) -> Request {
         limits: Limits::for_memory(0),
         on_start,
         heap_used: || 0,
+        locale: Locale::default(),
     }
 }
 

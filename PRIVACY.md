@@ -5,7 +5,7 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
 
 - **Your documents** stay on your phone. The app can reach the Documents and
   Downloads folders, memory cards and USB drives. It opens the files you pick
-  and changes one only when you save it.
+  or hand to it from another app, and changes one only when you save it.
 - **Recent files:** the app remembers the last 50 files you opened. For each it
   keeps the name and folder, when you opened it, the size and date of the file,
   the place where you stopped, with the heading or sheet name there, and a

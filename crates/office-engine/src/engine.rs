@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
 use crate::painter::STACK_BYTES;
+use crate::region::Locale;
 use crate::saving::{Accepted, Saver};
 use crate::session::{Change, Failure, Refusal, Session};
 use crate::text::TextStep;
@@ -18,6 +19,7 @@ pub struct Request {
     pub path: PathBuf,
     pub width: f64,
     pub limits: Limits,
+    pub locale: Locale,
     pub on_start: fn(),
     pub heap_used: fn() -> u64,
 }

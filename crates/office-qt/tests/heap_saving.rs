@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::Limits;
-use office_engine::{Accepted, Change, Engine, Job, News, Request, SaveProblem, TextStep, View};
+use office_engine::{Accepted, Change, Engine, Job, Locale, News, Request, SaveProblem, TextStep, View};
 use office_qt::heap::{self, Exhausted};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -96,6 +96,7 @@ impl Desk {
             },
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            locale: Locale::default(),
         };
         let tell = move |news| tell.send(Heard::News(news)).unwrap_or_default();
         let engine = Engine::open(request, tell).unwrap();

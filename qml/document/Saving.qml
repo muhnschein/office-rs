@@ -48,6 +48,8 @@ Item {
             tellProblem(ended)
         else if (leaving && !document.unsaved)
             pageStack.pop()
+        else if (leaving && !document.saving)
+            leaving = false
         else if (ended && !document.unsaved)
             finished()
     }
@@ -80,7 +82,6 @@ Item {
     function ask(dialog, properties) {
         var question = pageStack.push(Qt.resolvedUrl(dialog), properties)
         question.accepted.connect(document.saveOver)
-        question.rejected.connect(function() { saving.leaving = false })
     }
 
     //% "Saved"

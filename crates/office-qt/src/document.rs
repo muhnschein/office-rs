@@ -2,8 +2,8 @@
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, recent, text};
-use office_core::recent::Spot as Reading;
+use crate::{desk, locale, recent, text};
+use office_core::recent::{Spot as Reading, Stamp};
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
@@ -87,6 +87,7 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    replaced: qt_method!(fn(&self) -> bool),
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
     picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
@@ -156,6 +157,7 @@ impl Document {
             limits,
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            locale: locale::of_the_phone(),
         };
         self.status = OPENING.into();
         self.engine = Engine::open(request, queued_callback(move |news| deliver(number, news))).ok();
@@ -411,6 +413,15 @@ impl Document {
         } else {
             self.undrawn();
         }
+    }
+
+    fn replaced(&self) -> bool {
+        let opened = desk::view(self.number).and_then(|view| view.stamp);
+        let now = std::fs::metadata(self.path.to_string())
+            .ok()
+            .as_ref()
+            .map(Stamp::of);
+        opened.is_some() && now.is_some() && now != opened
     }
 
     fn pageWidth(&self, page: i32) -> f64 {

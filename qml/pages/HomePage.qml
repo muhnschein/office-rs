@@ -11,6 +11,7 @@ Page {
 
     property Item document
     property bool discarding
+    readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
     property var remorse
     property var sharing
@@ -50,10 +51,10 @@ Page {
         Recent.check()
     }
 
-    function open(path, fileName) {
+    function open(path, fileName, operation) {
         var made = Qt.createComponent(Qt.resolvedUrl("DocumentPage.qml"))
         document = made.createObject(homePage, { path: path, fileName: fileName })
-        pageStack.push(document)
+        pageStack.push(document, {}, operation)
     }
 
     function closeDocument() {
@@ -86,8 +87,8 @@ Page {
         discarding = !!pageStack.pop(homePage)
     }
 
-    function openOnceActive(path, fileName) {
-        onceActive(function() { homePage.open(path, fileName) })
+    function openOnceActive(path, fileName, operation) {
+        onceActive(function() { homePage.open(path, fileName, operation) })
     }
 
     function choose(path, fileName) {
@@ -160,6 +161,7 @@ Page {
 
     allowedOrientations: Orientation.All
     onSettledChanged: if (settled) lay()
+    onReadingChanged: if (reading) waiting = undefined
     Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()

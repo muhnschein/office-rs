@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::recent::Stamp;
 use office_core::Limits;
-use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep, View};
+use office_engine::{
+    Accepted, Change, Engine, Job, Locale, Loss, News, Request, SaveProblem, TextStep, View,
+};
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{symlink, PermissionsExt};
@@ -64,6 +66,7 @@ impl Desk {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used,
+            locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let shown = view_of(news.recv_timeout(HANG).unwrap());

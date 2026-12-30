@@ -9,7 +9,9 @@ fn copy_files(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let path = entry.unwrap().path();
-        std::fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
+        if path.is_file() {
+            std::fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
+        }
     }
 }
 
@@ -17,6 +19,9 @@ fn copy_files(from: &Path, to: &Path) {
 fn host_qml_tests_pass() {
     std::env::set_var("QT_QPA_PLATFORM", "offscreen");
     std::env::set_var("QT_QUICK_BACKEND", "software");
+    std::env::set_var("LC_ALL", "fi_FI.UTF-8");
+    std::env::set_var("HOME", "/home/someone");
+    std::env::set_var("QML_XHR_ALLOW_FILE_WRITE", "1");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("XDG_DATA_HOME", data.path());
@@ -33,8 +38,15 @@ fn host_qml_tests_pass() {
     copy_files(&root.join("tests/qml/host"), &folder);
     copy_files(&root.join("qml/document"), &copy.path().join("qml/document"));
     copy_files(&root.join("qml/home"), &copy.path().join("qml/home"));
-    let files: Vec<String> = std::fs::read_dir(folder)
-        .unwrap()
+    let scratch = copy.path().join("alone");
+    std::fs::create_dir(&scratch).unwrap();
+    for file in ["documents/letter.docx", "qml/host/alone/tst_replaced.qml"] {
+        let name = Path::new(file).file_name().unwrap();
+        std::fs::copy(root.join("tests").join(file), scratch.join(name)).unwrap();
+    }
+    let files: Vec<String> = [folder, scratch]
+        .iter()
+        .flat_map(|folder| std::fs::read_dir(folder).unwrap())
         .map(|entry| {
             entry
                 .unwrap()

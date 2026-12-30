@@ -2728,6 +2728,7 @@ version = "0.1.0"
 dependencies = [
  "craft-font-catalog",
  "craft-math",
+ "craft-opc",
  "deckcraft-engine",
  "deckcraft-fonts",
  "gridcraft-chart",
@@ -2739,6 +2740,9 @@ dependencies = [
  "serde_json",
  "stop",
  "tempfile",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
  "vello_cpu",
  "wordcraft-engine",
  "wordcraft-fonts",

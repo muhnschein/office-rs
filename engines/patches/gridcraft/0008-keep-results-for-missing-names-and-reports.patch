@@ -1,0 +1,294 @@
+diff --git a/crates/calc/src/eval.rs b/crates/calc/src/eval.rs
+index 66d506d..8376b22 100644
+--- a/crates/calc/src/eval.rs
++++ b/crates/calc/src/eval.rs
+@@ -433,6 +433,12 @@ impl<'h> Evaluator<'h> {
+         }
+     }
+ 
++    /// The error for a function, name or report the workbook doesn't have: `missing`, unless a
++    /// saved result may stand in for it.
++    pub(crate) fn unavailable(&self, missing: CellError) -> CellError {
++        if self.track_unavailable { CellError::UnavailableFunction } else { missing }
++    }
++
+     pub(crate) fn track_unavailable(&mut self) {
+         self.track_unavailable = true;
+     }
+@@ -692,7 +698,7 @@ impl<'h> Evaluator<'h> {
+     /// word to the name. `a_name_resolves_after_local_bindings_and_built_in_calls_as_excel_does`
+     /// in the tests pins this order.
+     fn name(&mut self, n: &str) -> Ev {
+-        self.name_or_error(n, CellError::Name)
++        self.name_or_error(n, self.unavailable(CellError::Name))
+     }
+ 
+     /// `name` with `missing` as the error for a name nothing defines.
+diff --git a/crates/calc/src/eval/call.rs b/crates/calc/src/eval/call.rs
+index 40cade5..65e8692 100644
+--- a/crates/calc/src/eval/call.rs
++++ b/crates/calc/src/eval/call.rs
+@@ -340,7 +340,7 @@ impl<'h> Evaluator<'h> {
+         let Some(spec) = gridcraft_functions::lookup(name) else {
+             // A defined name holding a LAMBDA, or a LET-bound lambda. `Walk::collect` in
+             // `eval/special.rs` follows such a call as a name lookup by the same rule.
+-            let missing = if self.track_unavailable { CellError::UnavailableFunction } else { CellError::Name };
++            let missing = self.unavailable(CellError::Name);
+             return match self.name_or_error(name, missing) {
+                 Ev::L(l) => self.apply_lambda(&l, args),
+                 Ev::V(Value::Error(x)) => err(x),
+diff --git a/crates/calc/src/pivotdata.rs b/crates/calc/src/pivotdata.rs
+index 90296cd..58cf79b 100644
+--- a/crates/calc/src/pivotdata.rs
++++ b/crates/calc/src/pivotdata.rs
+@@ -108,9 +108,10 @@ impl Evaluator<'_> {
+             }
+             pairs.push((field, item));
+         }
++        let no_report = self.unavailable(CellError::Ref);
+         let wb = self.host.workbook();
+         let sheet = wb.sheet(area.sheet).ok_or(CellError::Ref)?;
+-        let pt = sheet.pivots.iter().find(|p| p.last_range.is_some_and(|r| r.intersects(&area.range))).ok_or(CellError::Ref)?;
++        let pt = sheet.pivots.iter().find(|p| p.last_range.is_some_and(|r| r.intersects(&area.range))).ok_or(no_report)?;
+         // A report filter field may be named when the report shows exactly that one item.
+         let mut axis_pairs = Vec::with_capacity(pairs.len());
+         for (field, item) in pairs {
+@@ -132,10 +133,8 @@ impl Evaluator<'_> {
+         // refresh — never an index cached from a failed build, because the shared lookup keeps
+         // the first one set and undo or reopen could then never rebuild it.
+         if pt.data_index.cells().is_none() {
+-            let build = PIVOT_INDEXER.get().ok_or(CellError::Ref)?;
+-            if let Ok(cells) = build(wb, area.sheet, pt) {
+-                pt.data_index.set_cells(cells);
+-            }
++            let build = PIVOT_INDEXER.get().ok_or(no_report)?;
++            pt.data_index.set_cells(build(wb, area.sheet, pt).map_err(|_| no_report)?);
+         }
+         let cell = find(&pt.data_index, &data_field, &axis_pairs).ok_or(CellError::Ref)?;
+         // The value is the one the sheet shows, so the formula and the report cell always agree.
+diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
+index 426ed21..4fd028a 100644
+--- a/crates/calc/src/recalc.rs
++++ b/crates/calc/src/recalc.rs
+@@ -16,7 +16,7 @@ use gridcraft_core::{Array, CellError, CellRef, RangeRef, Value};
+ use gridcraft_formula::Expr;
+ use gridcraft_model::{CalcMode, Cell, Formula, Workbook};
+ 
+-use crate::eval::{Area, Evaluator, Host, NameCache, calls_volatile, precedents_with, stack_position};
++use crate::eval::{Area, Evaluator, Host, NameCache, NameLookup, calls_volatile, precedents_with, stack_position};
+ use crate::spill_index::{SpillIndex, indexing_pays};
+ 
+ /// Changed cells (in one `cells_changed`) from which a sheet's spill areas may be indexed.
+@@ -38,8 +38,8 @@ use graph::Intervals;
+ pub use graph::{FxHasher, Graph, Key};
+ use graph::{HashMap, HashSet, Node, Taken};
+ use pass_host::{PassHost, spills_as_before};
+-use saved_formulas::SavedFormula;
+ pub use saved_formulas::SavedFormulaReason;
++use saved_formulas::{MAX_SAVED_ARRAYS, SavedFormula, is_saved_whole};
+ 
+ /// Calculation state kept beside a workbook.
+ #[derive(Clone, Debug)]
+@@ -268,8 +268,8 @@ impl Calc {
+     }
+ 
+     /// Takes over a workbook as its file saved it, trusting the saved results as Excel does. Only
+-    /// formulas saved without a result, volatile ones (INDIRECT and OFFSET only when any other
+-    /// formula is calculated) and what reads either are calculated (in
++    /// formulas saved without a result (or an array without part of it), volatile ones (INDIRECT and
++    /// OFFSET only when any other formula is calculated) and what reads either are calculated (in
+     /// manual mode, only those without a result); a file that asks for it is calculated in full.
+     /// Saved results of formulas needing an unavailable workbook or function are kept as in
+     /// [`Calc::recalc_all_with_saved_unavailable`].
+@@ -284,6 +284,15 @@ impl Calc {
+         let blocked = |c: &Cell| c.value == Value::Error(CellError::Value) && c.formula.as_ref().is_some_and(|f| f.dynamic);
+         let has_result = |k: &Key| wb.sheet(k.0).and_then(|s| s.cell(k.1)).is_some_and(|c| !c.value.is_empty() && !blocked(c));
+         let mut stale: Vec<Key> = self.graph.nodes.keys().filter(|k| !has_result(k)).copied().collect();
++        for (sheet, sh) in wb.sheets.iter().enumerate() {
++            let mut left = sh.spill.len() + sh.cells.len();
++            stale.extend(
++                sh.cells
++                    .iter()
++                    .filter(|(at, cell)| !is_saved_whole(sh, *at, cell, &mut left) && has_result(&(sheet, *at)))
++                    .map(|(at, _)| (sheet, at)),
++            );
++        }
+         if wb.calc.mode != CalcMode::Manual {
+             stale.extend(self.volatile_formulas(wb, true));
+             // What INDIRECT and OFFSET give is only new when something they read is.
+@@ -310,9 +319,10 @@ impl Calc {
+     fn capture_saved_formulas(&mut self, wb: &Workbook) -> HashMap<Key, SavedFormulaReason> {
+         self.saved_formulas.clear();
+         let mut retained = HashMap::default();
++        let (mut names, mut room) = (NameLookup::default(), MAX_SAVED_ARRAYS);
+         for (sheet, sh) in wb.sheets.iter().enumerate() {
+             for (at, cell) in sh.cells.iter() {
+-                if let Some(saved) = SavedFormula::capture(wb, sheet, at, cell) {
++                if let Some(saved) = SavedFormula::capture(wb, &mut names, &mut room, (sheet, at), cell) {
+                     if saved.unparsed_external {
+                         retained.insert((sheet, at), SavedFormulaReason::ExternalWorkbook);
+                     }
+diff --git a/crates/calc/src/recalc/pass_host.rs b/crates/calc/src/recalc/pass_host.rs
+index 84d9d11..d69e1b9 100644
+--- a/crates/calc/src/recalc/pass_host.rs
++++ b/crates/calc/src/recalc/pass_host.rs
+@@ -402,8 +402,10 @@ impl PassHost<'_> {
+             return Value::Error(CellError::Calc);
+         }
+         // Resolve the fallback before storing the value or letting dependents read it.
++        let mut from_file = false;
+         let v = if let Some(saved) = saved {
+             let (value, reason) = saved.resolve(v);
++            from_file = reason.is_some();
+             if let Some(retained) = &mut self.retained {
+                 if let Some(reason) = reason {
+                     retained.insert(k, reason);
+@@ -435,8 +437,8 @@ impl PassHost<'_> {
+         self.taint |= outer_taint;
+         // A blank cell shows as 0 in a formula's result, inside an array as well (`=A1:A3`,
+         // FILTER or SORT of a range with blanks). GROUPBY and PIVOTBY lay out blank cells
+-        // of their own, which stay blank.
+-        let keep_blanks = matches!(&*expr, Expr::Call(n, _) if matches!(n.as_str(), "GROUPBY" | "PIVOTBY"));
++        // of their own, which stay blank, and a saved result is shown as the file has it.
++        let keep_blanks = from_file || matches!(&*expr, Expr::Call(n, _) if matches!(n.as_str(), "GROUPBY" | "PIVOTBY"));
+         let v = match v {
+             Value::Array(a) => {
+                 let a = if keep_blanks || !a.data.iter().any(|x| matches!(x, Value::Empty)) {
+diff --git a/crates/calc/src/recalc/saved_formulas.rs b/crates/calc/src/recalc/saved_formulas.rs
+index c5cf583..0146d1a 100644
+--- a/crates/calc/src/recalc/saved_formulas.rs
++++ b/crates/calc/src/recalc/saved_formulas.rs
+@@ -2,17 +2,19 @@
+ 
+ use std::sync::Arc;
+ 
+-use gridcraft_core::{Array, CellError, CellRef, Value};
+-use gridcraft_formula::{Expr, same_name, workbook_reference_ordinals};
+-use gridcraft_model::{Cell, Formula, Workbook};
++use gridcraft_core::{Array, CellError, CellRef, RangeRef, Value};
++use gridcraft_formula::{Expr, WORKBOOK_NAME_PREFIX, same_name, workbook_reference_ordinals};
++use gridcraft_model::{Cell, Formula, Sheet, Workbook};
+ 
+ use super::Key;
++use crate::eval::NameLookup;
+ use crate::is_known_function;
+ 
+ /// Why calculation is using a cell's saved result.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum SavedFormulaReason {
+     ExternalWorkbook,
++    /// A function or name nothing here defines, or GETPIVOTDATA without its report.
+     UnknownFunction,
+ }
+ 
+@@ -24,17 +26,18 @@ pub(super) struct SavedFormula {
+ }
+ 
+ impl SavedFormula {
+-    pub(super) fn capture(wb: &Workbook, sheet: usize, at: CellRef, cell: &Cell) -> Option<Self> {
++    /// `names` finds the workbook's names, and `room` is how many array cells may still be kept.
++    pub(super) fn capture(wb: &Workbook, names: &mut NameLookup, room: &mut u64, (sheet, at): Key, cell: &Cell) -> Option<Self> {
+         let formula = cell.formula.as_ref()?;
+         if !matches!(cell.value, Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_)) {
+             return None;
+         }
+         let external = workbook_reference_ordinals(&formula.text).any(|(_, ordinal)| ordinal > 0);
+-        let has_candidate = formula.with_expr(|e| external || contains_unknown_call(wb, sheet, e));
++        let has_candidate = formula.with_expr(|e| external || may_be_unavailable(wb, names, sheet, e));
+         if !external && has_candidate != Some(true) {
+             return None;
+         }
+-        Some(Self { formula: Arc::clone(formula), value: saved_result(wb, sheet, at, cell)?, unparsed_external: has_candidate.is_none() })
++        Some(Self { formula: Arc::clone(formula), value: saved_result(wb, room, sheet, at, cell)?, unparsed_external: has_candidate.is_none() })
+     }
+ 
+     pub(super) fn same_formula(&self, wb: &Workbook, (sheet, at): Key) -> bool {
+@@ -47,24 +50,39 @@ impl SavedFormula {
+     }
+ }
+ 
+-/// The largest saved array kept for its formula, in cells.
+-const MAX_SAVED_ARRAY: u64 = 1 << 20;
++/// Most cells of saved arrays kept for their formulas, in one workbook.
++pub(super) const MAX_SAVED_ARRAYS: u64 = 1 << 20;
+ 
+ /// What the file saved for the formula at `at`: its value, or the values over the area its array
+-/// fills. `None` when an array was saved without its other cells, or is too large to keep.
+-fn saved_result(wb: &Workbook, sheet: usize, at: CellRef, cell: &Cell) -> Option<Value> {
++/// fills, blank where the file has none. `None` when there is no `room` for the array.
++fn saved_result(wb: &Workbook, room: &mut u64, sheet: usize, at: CellRef, cell: &Cell) -> Option<Value> {
+     let sh = wb.sheet(sheet)?;
+-    let array = cell.formula.as_ref().and_then(|f| f.array);
+-    let Some(&area) = sh.spill_ranges.get(&at) else {
+-        return array.is_none_or(|r| r.is_single()).then(|| cell.value.clone());
+-    };
+-    if area.count() > MAX_SAVED_ARRAY {
+-        return None;
+-    }
++    let Some(area) = array_area(sh, at, cell) else { return Some(cell.value.clone()) };
++    *room = room.checked_sub(area.count())?;
+     let data = area.iter().map(|c| sh.value(c)).collect();
+     Array::new(area.height() as usize, area.width() as usize, data).map(|a| Value::Array(Arc::new(a)))
+ }
+ 
++/// The area the array of the formula at `at` fills, when that is more than its own cell.
++fn array_area(sh: &Sheet, at: CellRef, cell: &Cell) -> Option<RangeRef> {
++    let formula = cell.formula.as_ref()?;
++    sh.spill_ranges.get(&at).copied().or(formula.array).filter(|r| !r.is_single())
++}
++
++/// Whether the file saved a value for every cell the array of the formula at `at` fills, true
++/// without an array. `left` starts as the cells the sheet holds: the arrays of a sound sheet
++/// share none, so all looks together stay within that count, however large the areas are.
++pub(super) fn is_saved_whole(sh: &Sheet, at: CellRef, cell: &Cell, left: &mut usize) -> bool {
++    let Some(area) = array_area(sh, at, cell) else { return true };
++    let others = area.count() - 1;
++    if others > *left as u64 {
++        return false;
++    }
++    let saved = area.iter().filter(|c| *c != at).take_while(|c| sh.value_ref(*c).is_some_and(|v| !v.is_empty())).count();
++    *left = left.saturating_sub(saved);
++    saved as u64 == others
++}
++
+ fn unavailable_error(value: &Value) -> Option<SavedFormulaReason> {
+     match value {
+         Value::Error(CellError::UnavailableWorkbook) => Some(SavedFormulaReason::ExternalWorkbook),
+@@ -74,9 +92,22 @@ fn unavailable_error(value: &Value) -> Option<SavedFormulaReason> {
+     }
+ }
+ 
+-/// Walk in evaluation scope order. A LET value can use only earlier bindings; a LAMBDA's
++/// Whether the workbook defines `name`, as written on `sheet`: as a name or a table.
++fn is_defined(wb: &Workbook, names: &mut NameLookup, sheet: usize, name: &str) -> bool {
++    if let Some(bare) = name.strip_prefix(WORKBOOK_NAME_PREFIX) {
++        return names.find_workbook(wb, bare).is_some();
++    }
++    let (home, bare) = match name.rsplit_once('!') {
++        Some((qualifier, bare)) => (wb.sheet_index(qualifier), bare),
++        None => (Some(sheet), name),
++    };
++    home.is_some_and(|home| names.find(wb, bare, home).is_some() || wb.table(bare).is_some())
++}
++
++/// Whether `root` holds a call or a name nothing here defines, or a call of GETPIVOTDATA, whose
++/// report the file may not have. Walk in evaluation scope order. A LET value can use only earlier bindings; a LAMBDA's
+ /// parameters apply only to its body. An explicit stack handles long flat operator chains.
+-fn contains_unknown_call(wb: &Workbook, sheet: usize, root: &Expr) -> bool {
++fn may_be_unavailable(wb: &Workbook, names: &mut NameLookup, sheet: usize, root: &Expr) -> bool {
+     enum Visit<'a> {
+         Expr(&'a Expr),
+         Bind(&'a str),
+@@ -125,6 +156,12 @@ fn contains_unknown_call(wb: &Workbook, sheet: usize, root: &Expr) -> bool {
+                     }
+                 }
+             }
++            Expr::Name(name) => {
++                if !locals.iter().any(|local| same_name(local, name)) && !is_defined(wb, names, sheet, name) {
++                    return true;
++                }
++            }
++            Expr::Call(name, _) if name == "GETPIVOTDATA" => return true,
+             Expr::Call(name, args) => {
+                 // A literal Boolean condition always takes the scalar IF path. Conditions
+                 // that can change or produce an array keep the conservative scan of both arms.

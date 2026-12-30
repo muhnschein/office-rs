@@ -1,0 +1,117 @@
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index 5a27b8a..d4f923e 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -29,8 +29,8 @@ pub use python::{PyCode, PyOutput};
+ pub use sheet::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, LineIndex, Sheet, SheetUid, SheetViewMode, SheetViewZooms, Visibility, points_to_chars};
+ pub use store::CellStore;
+ pub use style::{
+-    Alignment, BorderLine, BorderStyle, Borders, Color, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, StyleId, StyleTable, Theme,
+-    Underline, VAlign, VertAlign,
++    Alignment, BorderLine, BorderStyle, Borders, Color, Fill, Font, Gradient, HAlign, NumFmt, PatternType, ReadingOrder, Style, StyleId, StyleTable,
++    Theme, Underline, VAlign, VertAlign,
+ };
+ pub use workbook::{
+     CalcMode, CalcSettings, DefinedName, DefinedNames, DocProps, EQUATION_BUDGET_MESSAGE, IndirectReferenceSyntax, MAX_EQUATION_LAYOUT_BYTES,
+diff --git a/crates/model/src/style.rs b/crates/model/src/style.rs
+index e43c87b..b0d0e5a 100644
+--- a/crates/model/src/style.rs
++++ b/crates/model/src/style.rs
+@@ -272,6 +272,18 @@ pub enum PatternType {
+     LightUp,
+     LightGrid,
+     LightTrellis,
++    /// Colours running into each other, from `Fill::fg` to `Fill::bg`.
++    Gradient(Gradient),
++}
++
++/// How a gradient fill runs. Files may hold more stops; the first and the last one are kept, and
++/// the middle one when the gradient ends as it began (`mirrored`).
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
++pub enum Gradient {
++    /// Along a line at `degree`, clockwise from left to right; `mirrored` runs back to `fg`.
++    Linear { degree: u16, mirrored: bool },
++    /// Outwards from a point, its place from the left and the top in percent.
++    From { left: u8, top: u8 },
+ }
+ 
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+diff --git a/crates/xlsx/src/styles.rs b/crates/xlsx/src/styles.rs
+index 6e58798..78f3cf3 100644
+--- a/crates/xlsx/src/styles.rs
++++ b/crates/xlsx/src/styles.rs
+@@ -6,8 +6,8 @@ use std::fmt::Write as _;
+ 
+ use gridcraft_model::style::{DxfStated, Protection};
+ use gridcraft_model::{
+-    Alignment, BorderLine, BorderStyle, Borders, Color, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, Underline, VAlign, VertAlign,
+-    Workbook,
++    Alignment, BorderLine, BorderStyle, Borders, Color, Fill, Font, Gradient, HAlign, NumFmt, PatternType, ReadingOrder, Style, Underline, VAlign,
++    VertAlign, Workbook,
+ };
+ 
+ use crate::tables::{INDEXED, builtin_format, builtin_id};
+@@ -148,6 +148,7 @@ fn pattern_name(p: PatternType) -> &'static str {
+         PatternType::LightUp => "lightUp",
+         PatternType::LightGrid => "lightGrid",
+         PatternType::LightTrellis => "lightTrellis",
++        PatternType::Gradient(_) => "solid",
+     }
+ }
+ 
+@@ -172,14 +173,41 @@ pub fn read_fill(e: &El, palette: &[u32], dxf: bool) -> Fill {
+         return Fill { pattern, fg, bg };
+     }
+     if let Some(g) = e.child("gradientFill") {
+-        // Approximated by the first stop's colour.
+-        if let Some(c) = g.kids("stop").next().and_then(|s| s.child("color")) {
+-            return Fill::solid(read_color(c, palette));
+-        }
++        return read_gradient(g, palette);
+     }
+     Fill::default()
+ }
+ 
++fn read_gradient(g: &El, palette: &[u32]) -> Fill {
++    let mut stops = g.kids("stop").filter_map(|s| s.child("color")).map(|c| read_color(c, palette));
++    let Some(fg) = stops.next() else { return Fill::default() };
++    let rest: Vec<Color> = stops.collect();
++    let Some(&last) = rest.last() else { return Fill::solid(fg) };
++    let mirrored = rest.len() > 1 && last == fg;
++    let bg = if mirrored { rest.get(rest.len() / 2 - 1).copied().unwrap_or(last) } else { last };
++    let number = |k: &str| g.attr(k).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
++    let percent = |k: &str| (number(k).clamp(0.0, 1.0) * 100.0).round() as u8;
++    let run = if g.attr("type") == Some("path") {
++        Gradient::From { left: percent("left"), top: percent("top") }
++    } else {
++        Gradient::Linear { degree: number("degree").rem_euclid(360.0).round() as u16, mirrored }
++    };
++    Fill { pattern: PatternType::Gradient(run), fg, bg }
++}
++
++fn gradient_xml(f: &Fill, run: Gradient) -> String {
++    let (attrs, mirrored) = match run {
++        Gradient::Linear { degree, mirrored } => (format!("degree=\"{degree}\""), mirrored),
++        Gradient::From { left, top } => {
++            let (x, y) = (num(f64::from(left) / 100.0), num(f64::from(top) / 100.0));
++            (format!("type=\"path\" left=\"{x}\" right=\"{x}\" top=\"{y}\" bottom=\"{y}\""), false)
++        }
++    };
++    let stop = |at: &str, c: &Color| format!("<stop position=\"{at}\"><color {}/></stop>", color_attrs(c));
++    let stops = if mirrored { stop("0", &f.fg) + &stop("0.5", &f.bg) + &stop("1", &f.fg) } else { stop("0", &f.fg) + &stop("1", &f.bg) };
++    format!("<fill><gradientFill {attrs}>{stops}</gradientFill></fill>")
++}
++
+ fn border_style(s: &str) -> BorderStyle {
+     match s {
+         "thin" => BorderStyle::Thin,
+@@ -539,6 +567,9 @@ fn fill_xml(f: &Fill, dxf: bool) -> String {
+     if f.pattern == PatternType::None {
+         return "<fill><patternFill patternType=\"none\"/></fill>".into();
+     }
++    if let PatternType::Gradient(run) = f.pattern {
++        return gradient_xml(f, run);
++    }
+     if dxf && f.pattern == PatternType::Solid {
+         let c = color_attrs(&f.fg);
+         return format!("<fill><patternFill patternType=\"solid\"><fgColor {c}/><bgColor {c}/></patternFill></fill>");

@@ -5,7 +5,7 @@ use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, News, Place, Refusal, Request, View, PICTURE,
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Refusal, Request, View, PICTURE,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -33,6 +33,7 @@ fn request(path: PathBuf) -> Request {
         limits: Limits::for_memory(0),
         on_start: || {},
         heap_used: || 0,
+        locale: Locale::default(),
     }
 }
 
