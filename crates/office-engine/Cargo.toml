@@ -18,6 +18,7 @@ wordcraft-layout = { path = "../../engines/src/wordcraft/crates/layout" }
 wordcraft-render = { path = "../../engines/src/wordcraft/crates/render" }
 wordcraft-fonts = { path = "../../engines/src/wordcraft/crates/fonts" }
 wordcraft-geom = { path = "../../engines/src/wordcraft/crates/geom" }
+craft-font-catalog = { path = "../../engines/src/craft-libs/crates/font-catalog" }
 gridcraft-engine = { path = "../../engines/src/gridcraft/crates/engine" }
 gridcraft-chart = { path = "../../engines/src/gridcraft/crates/chart" }
 craft-opc = { path = "../../engines/src/craft-libs/crates/opc" }
@@ -29,5 +30,6 @@ unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
 
 [dev-dependencies]
+deckcraft-fonts = { path = "../../engines/src/deckcraft/crates/fonts" }
 stop = { path = "../stop", features = ["test-support"] }
 tempfile = "3"

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 mod engine;
+mod fonts;
 mod painter;
 mod pictures;
 mod raster;
@@ -11,6 +12,7 @@ mod text;
 mod view;
 
 pub use engine::{Engine, Job, News, Request};
+pub use fonts::add_fonts;
 pub use painter::{Drawn, Painter};
 pub use raster::Raster;
 pub use region::Locale;
