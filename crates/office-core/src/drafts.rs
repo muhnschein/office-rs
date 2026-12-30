@@ -5,7 +5,8 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Result, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::mpsc::channel;
+use std::time::{Duration, SystemTime};
 
 const FOLDER: &str = "drafts";
 const SOURCE: &str = "source.json";
@@ -15,8 +16,6 @@ const SAVING: &str = "saving";
 const LOCK: &str = "lock";
 const HALF_WRITTEN: &str = "new";
 const HALF_GONE: &str = "gone";
-
-const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
@@ -149,14 +148,13 @@ fn remove(path: &Path) -> Result<()> {
 pub fn wait_for_the_app_before(data: &Path, within: Duration) -> Option<File> {
     DirBuilder::new().recursive(true).mode(0o700).create(data).ok()?;
     let lock = File::create(data.join(LOCK)).ok()?;
-    let started = Instant::now();
-    while lock.try_lock().is_err() {
-        if started.elapsed() >= within {
-            return None;
+    let (tell, locked) = channel();
+    std::thread::spawn(move || {
+        if lock.lock().is_ok() {
+            tell.send(lock).unwrap_or_default();
         }
-        std::thread::sleep(LOOK_AGAIN);
-    }
-    Some(lock)
+    });
+    locked.recv_timeout(within).ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -253,6 +251,8 @@ fn find(draft: Draft) -> Option<(Unsaved, Draft)> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    const HANG: Duration = Duration::from_secs(120);
 
     fn source(path: &str) -> Source {
         Source {
@@ -445,9 +445,9 @@ mod tests {
     fn the_app_waits_until_the_one_before_is_done() {
         let folder = tempfile::tempdir().unwrap();
         let data = folder.path().join("data");
-        let before = wait_for_the_app_before(&data, Duration::ZERO).unwrap();
+        let before = wait_for_the_app_before(&data, HANG).unwrap();
         assert!(wait_for_the_app_before(&data, Duration::ZERO).is_none());
-        let next = std::thread::spawn(move || wait_for_the_app_before(&data, Duration::MAX).is_some());
+        let next = std::thread::spawn(move || wait_for_the_app_before(&data, HANG).is_some());
         drop(before);
         assert!(next.join().unwrap());
     }
