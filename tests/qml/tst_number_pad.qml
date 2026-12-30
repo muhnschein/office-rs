@@ -148,6 +148,8 @@ Item {
     NumberPad {
         id: pad
 
+        roomWidth: root.width
+        roomHeight: root.height
         open: true
         onKey: {
             root.listen(text)

@@ -6,7 +6,7 @@ use gridcraft_engine::core::{CellRef, RangeRef};
 use gridcraft_engine::display::cell_text;
 use gridcraft_engine::model::python::is_py_formula;
 use gridcraft_engine::model::{Visibility, Workbook};
-use gridcraft_engine::{formula, functions as built_in, Session};
+use gridcraft_engine::{formula, functions as built_in, Clipboard, Session};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
@@ -21,9 +21,12 @@ const PASTE: &str = "paste";
 const PASTE_OWN: &str = "pasteOwn";
 const QUOTE: char = '"';
 const BETWEEN_CELLS: [char; 3] = ['\t', '\n', '\r'];
+const HIGHEST_ID_IN_EXCEL: u32 = 65_534;
 const NO_PYTHON: &str = "no Python here";
 const ROWS_BELOW: &str = "insertRowsBelow";
 const COLUMN_WIDTH: &str = "columnWidth";
+const FREEZE: &str = "freezePanes";
+const UNFREEZE: &str = "unfreezePanes";
 
 pub fn sheet_index(book: &Workbook, page: usize) -> Option<usize> {
     let visible = |index: &usize| book.sheets[*index].visibility == Visibility::Visible;
@@ -42,8 +45,12 @@ pub fn set_cell(session: &mut Session, page: usize, cell: &str, input: &str) -> 
     let book = book(session)?;
     let sheet = sheet_index(book, page).ok_or(NO_SHEET)?;
     let at = CellRef::parse(cell).ok_or(NO_CELL)?;
-    let shown = book.sheet(sheet).map(|sheet| offered(book, sheet, at));
-    if shown.as_deref() == Some(input) {
+    let unchanged = book.sheet(sheet).is_some_and(|sheet| {
+        let formula = sheet.cell(at).and_then(|cell| cell.formula.as_ref());
+        let calculates_again = formula.is_some_and(|formula| formula.array.is_none());
+        !calculates_again && offered(book, sheet, at) == input
+    });
+    if unchanged {
         return Ok(());
     }
     let input = typed_into(input, book, sheet, at);
@@ -66,6 +73,73 @@ pub fn use_tool(
     on_area(session, page, area, command, with).map(drop)
 }
 
+pub fn change_sheets(
+    session: &mut Session,
+    page: usize,
+    tool: &str,
+    value: &str,
+    highest_id: &mut u32,
+) -> Result<(), String> {
+    let sheet = sheet_index(book(session)?, page).ok_or(NO_SHEET)?;
+    let (command, with) = match tool {
+        "add" => return add_sheet(session, sheet.saturating_add(1), highest_id),
+        "rename" => ("sheet.rename", json!({"sheet": sheet, "name": value})),
+        "delete" => ("home.deleteSheet", json!({"sheet": sheet})),
+        _ => return Err(NO_TOOL.to_owned()),
+    };
+    let of_the_sheet = |copy: &Clipboard, book: &Workbook| copy.cut && copy.live_sheet(book) == Some(sheet);
+    let loses_cut = tool == "delete"
+        && session
+            .clipboard
+            .as_ref()
+            .zip(book(session).ok())
+            .is_some_and(|(copy, book)| of_the_sheet(copy, book));
+    run(session, command, with)?;
+    if loses_cut {
+        session.clipboard = None;
+    }
+    Ok(())
+}
+
+fn add_sheet(session: &mut Session, place: usize, highest_id: &mut u32) -> Result<(), String> {
+    run(session, "home.insertSheet", json!({"before": place}))?;
+    let id = highest_id.saturating_add(1);
+    if id <= HIGHEST_ID_IN_EXCEL {
+        let document = session.doc_mut().map_err(|e| e.to_string())?;
+        if let Some(sheet) = Arc::make_mut(&mut document.wb).sheet_mut(place) {
+            sheet.file_id = id;
+            *highest_id = id;
+        }
+    }
+    Ok(())
+}
+
+pub fn highest_sheet_id(book: &Workbook) -> u32 {
+    let kept = book.preserved.iter().flat_map(|kept| &kept.sheets);
+    let kept = kept.map(|sheet| sheet.sheet_id);
+    let own = book.sheets.iter().map(|sheet| sheet.file_id);
+    own.chain(kept).max().unwrap_or_default()
+}
+
+pub fn sheet_name_problem(book: &Workbook, page: usize, name: &str) -> &'static str {
+    let name = name.trim();
+    let own = sheet_index(book, page);
+    if name.is_empty() {
+        "blank"
+    } else if (0..book.sheets.len()).any(|other| Some(other) != own && is_named(book, other, name)) {
+        "taken"
+    } else if book.check_sheet_name(name, own).is_err() {
+        "refused"
+    } else {
+        ""
+    }
+}
+
+fn is_named(book: &Workbook, sheet: usize, name: &str) -> bool {
+    book.sheet(sheet)
+        .is_some_and(|sheet| sheet.name.to_lowercase() == name.to_lowercase())
+}
+
 fn given(
     session: &Session,
     page: usize,
@@ -75,6 +149,7 @@ fn given(
 ) -> Result<Option<Json>, String> {
     Ok(Some(match tool {
         ROWS_BELOW => rows_below(book(session)?, page, area)?.into(),
+        FREEZE => corner_to_freeze(value)?.into(),
         _ if value.is_empty() => return Ok(None),
         PASTE_OWN if session.clipboard.is_some() => return Ok(None),
         PASTE | PASTE_OWN => without_region(book(session)?, page, area, value)?.into(),
@@ -89,6 +164,11 @@ fn rows_below(book: &Workbook, page: usize, area: &str) -> Result<String, String
     let range = whole_merges(sheet, RangeRef::parse(area).ok_or(NO_CELL)?);
     let last = range.end.row + 1;
     Ok(format!("{}:{}", last + 1, last + range.height()))
+}
+
+fn corner_to_freeze(cell: &str) -> Result<String, String> {
+    let at = CellRef::parse(cell).filter(|at| at.row > 0 || at.col > 0);
+    at.map(|at| at.a1()).ok_or_else(|| NO_CELL.to_owned())
 }
 
 fn without_region(book: &Workbook, page: usize, area: &str, text: &str) -> Result<String, String> {
@@ -211,6 +291,8 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
         "deleteRows" => ("home.deleteRows", None),
         "deleteColumns" => ("home.deleteColumns", None),
         COLUMN_WIDTH => ("home.columnWidth", Some("chars")),
+        FREEZE => ("view.freezePanes", Some("cell")),
+        UNFREEZE => ("view.unfreezePanes", None),
         "sortUp" => ("data.sortAscending", Some("column")),
         "sortDown" => ("data.sortDescending", Some("column")),
         _ => return None,
@@ -229,6 +311,8 @@ pub fn keeps_places(tool: &str) -> bool {
             | "border"
             | "bold"
             | COLUMN_WIDTH
+            | FREEZE
+            | UNFREEZE
     )
 }
 

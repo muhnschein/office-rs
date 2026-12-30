@@ -12,10 +12,14 @@ Item {
     property bool wide
     property real viewX
     property real viewY
+    property bool resting
+    property bool stillAcross
+    property bool stillDown
     property real gapAt
     property real gapSize
     property real shownGapAt: gapAt
-    readonly property int revision: document ? document.revision : 0
+    property int revision: document ? document.revision : 0
+    property alias filled: view.filled
     readonly property bool open: revision > 0
     readonly property real fullWidth: document && revision > 0 ? Math.ceil(document.pageWidth(page) * zoom) : 0
     readonly property real fullHeight: document && revision > 0 ? Math.ceil(document.pageHeight(page) * zoom) : 0
@@ -38,6 +42,8 @@ Item {
         visible: paper.gapSize > 0
     }
     PageView {
+        id: view
+
         objectName: "view"
         anchors.fill: parent
         document: paper.open ? paper.document.number : 0
@@ -47,6 +53,9 @@ Item {
         zooming: paper.zooming
         viewX: paper.viewX
         viewY: paper.viewY
+        resting: paper.resting
+        stillAcross: paper.stillAcross
+        stillDown: paper.stillDown
         gapAt: paper.gapAt
         gapHeight: paper.gapSize
         onWhole: paper.whole(revision)

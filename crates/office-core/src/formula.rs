@@ -111,7 +111,7 @@ fn token(text: &str, at: usize) -> (usize, Token) {
     match first {
         '"' => (at + quoted(rest, '"'), Token::Other),
         '[' => (
-            at + rest.find(']').map_or(rest.len(), |end| end + 1),
+            at + rest.split_inclusive(']').next().map_or(rest.len(), str::len),
             Token::Other,
         ),
         '\'' => {
@@ -247,6 +247,13 @@ mod tests {
         assert_eq!((all[1].start, all[1].end), (12, 17));
         assert_eq!(names("=A:C+$2:$14+A1:B$2"), ["A:C", "2:14", "A1:B2"]);
         assert_eq!(names("=XFD1048576"), ["XFD1048576"]);
+    }
+
+    #[test]
+    fn a_stray_dollar_makes_no_reference() {
+        for text in ["=$$5:$$6", "=A$:B$", "=A1$"] {
+            assert_eq!(names(text), [""; 0], "{text}");
+        }
     }
 
     #[test]

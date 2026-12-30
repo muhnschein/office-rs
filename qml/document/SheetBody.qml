@@ -12,6 +12,8 @@ Item {
     property bool wide
     property real zoom: plainZoom
     property int page: document.firstPage
+    property var pageIds: []
+    property int revision
     property string mode
     property string cell
     property string original
@@ -30,11 +32,11 @@ Item {
     property real pull
     property real pullAside
     property bool late
+    property real touchedAt: -1
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
     readonly property bool occupied: mode !== ""
     readonly property bool blocked: blockedBy > 0
-    readonly property int revision: document.revision
     readonly property var block: revision > 0 && selecting ? document.block(page, from, to) : ({})
     readonly property var cellArea: areaOf(typing ? cell : "", revision)
     readonly property string current: typing ? cell : selecting && block.first ? block.first : ""
@@ -55,9 +57,28 @@ Item {
     }
 
     function nameAt(px, py) {
-        var x = px / zoom
-        var y = motion.toPaper(py) / zoom
+        var at = panes.toPaper(px, py)
+        var x = at.x / zoom
+        var y = (at.y === py ? motion.toPaper(py) : at.y) / zoom
         return document.place(page, x, y, x, y).name || ""
+    }
+
+    function touched(px, py) {
+        var at = panes.toPaper(px, py)
+        return { row: at.y !== py, column: at.x !== px, x: at.x / zoom }
+    }
+
+    function keepInPlace(name, touch) {
+        var apart = !!touch && !touch.column && panes.holdsColumn(areaOf(name, revision))
+        touchedAt = apart ? touch.x : -1
+        if (!touch)
+            return
+        if (touch.column)
+            grid.contentX = 0
+        if (touch.row) {
+            motion.arrive()
+            grid.contentY = 0
+        }
     }
 
     function inputOf(name) {
@@ -81,7 +102,8 @@ Item {
     }
 
     function searchFrom() {
-        return position()
+        var from = position()
+        return { page: from.page, x: from.x + panes.columnsTaken / zoom, y: from.y + panes.rowsTaken / zoom }
     }
 
     function makeRoom() {
@@ -96,8 +118,14 @@ Item {
         var area = finder.hit.areas[0]
         if (finder.hit.page !== page)
             show(finder.hit.page)
-        grid.contentX = within(grid.contentX, grid.width, area.x * zoom, area.width * zoom, grid.contentWidth)
-        grid.contentY = within(grid.contentY, grid.height, area.y * zoom, area.height * zoom, grid.contentHeight)
+        grid.contentX = beyond(panes.columnsKept, grid.contentX, grid.width, area.x * zoom, area.width * zoom, grid.contentWidth)
+        grid.contentY = beyond(panes.rowsKept, grid.contentY, grid.height, area.y * zoom, area.height * zoom, grid.contentHeight)
+    }
+
+    function beyond(kept, from, room, start, size, most) {
+        if (start + size <= kept)
+            return from
+        return Math.max(0, within(from + kept, room - kept, Math.max(kept, start), size, most) - kept)
     }
 
     function within(from, room, start, size, most) {
@@ -114,7 +142,7 @@ Item {
         if (selecting)
             drop()
         else if (name !== "" && !(typing && (name === cell || pointAt(name))) && commit())
-            type(name)
+            type(name, touched(px, py))
     }
 
     function hold(px, py) {
@@ -122,16 +150,17 @@ Item {
             return
         var name = nameAt(px, py)
         if (name !== "" && commit())
-            select(name)
+            select(name, touched(px, py))
     }
 
-    function type(name) {
+    function type(name, touch) {
         if (document.isLocked(page, name)) {
             //% "This cell can't be changed"
             Notices.show(qsTrId("office-sheet-protected"))
             drop()
             return
         }
+        keepInPlace(name, touch)
         mode = "typing"
         plain = document.keepsText(page, name)
         tools.wanted = false
@@ -143,7 +172,7 @@ Item {
         field.begin(original, true)
         read()
         motion.follow((cellArea.y + cellArea.height) * zoom)
-        showColumn(cellArea)
+        showCell()
     }
 
     function read() {
@@ -199,8 +228,9 @@ Item {
             type(next)
     }
 
-    function select(name) {
+    function select(name, touch) {
         field.finish()
+        keepInPlace(name, touch)
         mode = "selecting"
         held = name
         from = name
@@ -216,7 +246,7 @@ Item {
     }
 
     function openTools() {
-        if (!block.area)
+        if (!block.area || dragging)
             return
         var bottom = (block.area.y + block.area.height) * zoom
         var last = grid.contentY + motion.room - tools.fullHeight - Theme.itemSizeSmall
@@ -240,8 +270,11 @@ Item {
     }
 
     function show(sheet) {
-        if (!commit())
-            return
+        if (commit() && sheet !== page)
+            open(sheet)
+    }
+
+    function open(sheet) {
         field.finish()
         mode = ""
         motion.reset()
@@ -249,6 +282,44 @@ Item {
         sheets.currentIndex = sheet
         grid.contentX = 0
         grid.contentY = 0
+    }
+
+    function showNew() {
+        follow()
+        revision = document.revision
+    }
+
+    function follow() {
+        var before = pageIds
+        var shown = before[page]
+        var now = []
+        for (var sheet = 0; sheet < document.pageCount; ++sheet)
+            now.push(document.pageId(sheet))
+        pageIds = now
+        if (now.length === 0 || now.join() === before.join())
+            return
+        var added = now.filter(function(id) { return before.indexOf(id) < 0 })
+        if (before.length === 0)
+            open(document.firstPage)
+        else if (added.length > 0)
+            open(now.indexOf(added[0]))
+        else if (now.indexOf(shown) >= 0)
+            page = now.indexOf(shown)
+        else
+            open(Math.min(page, now.length - 1))
+    }
+
+    function changeSheets(sheet, tool, value) {
+        wait(document.changeSheets(sheet, tool, value))
+    }
+
+    function listSheets() {
+        if (!commit())
+            return
+        drop()
+        var list = pageStack.push(Qt.resolvedUrl("SheetsPage.qml"), { document: document, current: page })
+        list.picked.connect(show)
+        list.changed.connect(changeSheets)
     }
 
     function wait(step) {
@@ -259,6 +330,11 @@ Item {
     function use(name, value) {
         if (blocked)
             return
+        if (name === "freezePanes" && !panes.fits(areaOf(value, revision))) {
+            //% "The rows and columns to freeze don't fit on the screen"
+            Notices.show(qsTrId("office-sheet-freeze-too-large"), Notice.Long)
+            return
+        }
         var own = copying > 0 || copied !== "" && copied === Clipboard.text
         var step = name === "paste" ? document.changeArea(page, block.name, own ? "pasteOwn" : name, Clipboard.text)
                                     : document.changeArea(page, block.name, name, value)
@@ -266,14 +342,21 @@ Item {
             copying = step
         if (/^(paste|insert|delete|sort)/.test(name))
             wait(step)
+        else if (/freeze/i.test(name))
+            drop()
     }
 
     function openMore() {
         var start = document.block(page, block.name, held).name === block.name ? held : block.first
         var more = pageStack.push(Qt.resolvedUrl("SheetMorePage.qml"), {
-            bold: block.bold, rows: block.rows, column: start.replace(/[0-9]/g, "")
+            bold: block.bold, rows: block.rows, column: start.replace(/[0-9]/g, ""), cell: start, frozen: panes.there
         })
         more.picked.connect(tools.pick)
+    }
+
+    function showCell() {
+        var line = touchedAt < 0 ? undefined : document.columns(page, touchedAt, touchedAt)[0]
+        showColumn(line ? { x: line.start, width: line.size } : cellArea)
     }
 
     function showColumn(area) {
@@ -320,6 +403,7 @@ Item {
     Behavior on headHeight { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
 
     onBlockChanged: if (block.name) shown = block
+    Component.onCompleted: showNew()
     onRevisionChanged: if (selecting && !handled) add()
     onHandledChanged: {
         pull = 0
@@ -344,7 +428,7 @@ Item {
         id: released
 
         interval: 1
-        onTriggered: if (body.selecting && !body.dragging) body.openTools()
+        onTriggered: if (body.selecting) body.openTools()
     }
     Timer {
         function moved(place, way, last) {
@@ -370,6 +454,7 @@ Item {
     }
     Connections {
         target: body.document
+        onRevisionChanged: body.showNew()
         onTold: {
             if (question === body.question)
                 field.result = answer
@@ -415,19 +500,18 @@ Item {
             visible: body.document.pageCount > 1
             //% "Sheet"
             label: qsTrId("office-document-sheet")
-            currentIndex: body.page
+            value: body.revision > 0 ? body.document.pageName(body.page) : ""
+            enabled: !body.blocked
+            onPressed: currentIndex = body.page
             menu: ContextMenu {
                 Repeater {
                     model: body.document.pageCount
 
                     MenuItem {
-                        text: body.document.pageName(index)
+                        text: body.revision > 0 ? body.document.pageName(index) : ""
+                        onClicked: body.show(index)
                     }
                 }
-            }
-            onCurrentIndexChanged: {
-                if (currentIndex >= 0 && currentIndex !== body.page)
-                    body.show(currentIndex)
             }
         }
     }
@@ -484,13 +568,14 @@ Item {
         objectName: "letters"
         anchors {
             left: numbers.right
+            leftMargin: panes.columnsTaken
             right: grid.right
         }
         y: body.headHeight
         height: Theme.itemSizeExtraSmall * 0.6
         zoom: body.zoom
         leastZoom: pinch.least
-        view: grid.contentX
+        view: grid.contentX + panes.columnsTaken
         current: body.current.replace(/[0-9]/g, "")
         linesBetween: function(from, to) { return body.revision > 0 ? body.document.columns(body.page, from, to) : [] }
     }
@@ -501,14 +586,15 @@ Item {
         objectName: "numbers"
         anchors {
             top: letters.bottom
+            topMargin: panes.rowsTaken
             bottom: grid.bottom
         }
         width: widest.width + 2 * Theme.paddingMedium
         upright: true
         zoom: body.zoom
         leastZoom: pinch.least
-        view: grid.contentY
-        gapAt: motion.at
+        view: grid.contentY + panes.rowsTaken
+        cut: motion.cut
         gapSize: motion.size
         current: body.current.replace(/[A-Z]/g, "")
         linesBetween: function(from, to) { return body.revision > 0 ? body.document.rows(body.page, from, to) : [] }
@@ -516,8 +602,10 @@ Item {
         TextMetrics {
             id: widest
 
-            readonly property real end: body.revision > 0 ? body.document.pageHeight(body.page) - 1 : 0
-            readonly property var last: body.revision > 0 ? body.document.rows(body.page, end, end)[0] : undefined
+            readonly property var last: {
+                var end = body.revision > 0 ? body.document.pageHeight(body.page) - 1 : -1
+                return end > 0 ? body.document.rows(body.page, end, end)[0] : undefined
+            }
 
             font.pixelSize: Theme.fontSizeExtraSmall
             text: last ? last.name : ""
@@ -527,17 +615,48 @@ Item {
     Paper {
         id: paper
 
-        anchors.fill: grid
+        anchors {
+            fill: grid
+            leftMargin: panes.columnsSolid
+            topMargin: panes.rowsSolid
+        }
         document: body.document
+        revision: body.revision
         page: body.page
         zoom: body.zoom
         zooming: pinch.active
-        viewX: grid.contentX
-        viewY: grid.contentY
+        viewX: grid.contentX + panes.columnsSolid
+        viewY: grid.contentY + panes.rowsSolid
         gapAt: motion.at
         gapSize: motion.size
     }
 
+    FrozenPanes {
+        id: panes
+
+        objectName: "panes"
+        anchors.fill: grid
+        paper: paper
+        flick: grid
+        letters: letters
+        numbers: numbers
+        wanted: body.mode === ""
+        stirred: (touch.pressed || grid.dragging) && !pinch.active
+        leastZoom: pinch.least
+        roomAcross: body.width - numbers.width
+        roomDown: body.height - header.height - (document.pageCount > 1 ? sheets.contentHeight : 0) - letters.height
+    }
+
+    SheetMarks {
+        objectName: "searchMarks"
+        anchors.fill: grid
+        finder: body.finder
+        panes: panes
+        flick: grid
+        motion: motion
+        page: body.page
+        zoom: body.zoom
+    }
     WideFlick {
         id: grid
 
@@ -567,13 +686,17 @@ Item {
             if (body.finder.fresh && body.finder.count > 0)
                 body.goToHit()
         }
-        onSeenWidthChanged: if (body.typing && body.cellArea) body.showColumn(body.cellArea)
+        onSeenWidthChanged: if (body.typing && body.cellArea) body.showCell()
 
         SaveMenu {
             document: body.document
             pending: body.pending
             ready: body.commit
             onSearch: body.searchAsked("")
+            //% "Sheets"
+            other: qsTrId("office-sheets-title")
+            otherEnabled: !body.blocked
+            onOtherChosen: body.listSheets()
         }
         Item {
             id: space
@@ -582,20 +705,14 @@ Item {
             height: paper.fullHeight + motion.size
 
             Touch {
+                id: touch
+
                 objectName: "touch"
                 anchors.fill: parent
                 onPressed: grid.press(mouse.x)
                 onPositionChanged: grid.steer(mouse.x)
                 onTapped: body.tap(px, py)
                 onHeld: body.hold(px, py)
-            }
-            SearchMarks {
-                finder: body.finder
-                page: body.page
-                from: (Math.floor(grid.contentY / Screen.height) - 1) * Screen.height / body.zoom
-                to: from + 3 * Screen.height / body.zoom
-                zoom: body.zoom
-                motion: motion
             }
             CellFrame {
                 objectName: "selection"
@@ -609,7 +726,7 @@ Item {
                 model: body.typing ? body.references.slice(0, 60) : []
 
                 CellFrame {
-                    readonly property bool here: modelData.sheet === "" || modelData.sheet === body.document.pageName(body.page)
+                    readonly property bool here: modelData.sheet === "" || body.revision > 0 && modelData.sheet === body.document.pageName(body.page)
 
                     objectName: "reference"
                     area: here && body.revision > 0
@@ -742,6 +859,8 @@ Item {
         objectName: "pad"
         open: body.typing && !field.letters && pageStack.panelSize === 0
         beside: body.wide
+        roomWidth: body.width
+        roomHeight: body.height
         decimal: body.revision > 0 ? body.document.decimalMark() : "."
         onKey: field.press(text)
         onWord: field.word(name)

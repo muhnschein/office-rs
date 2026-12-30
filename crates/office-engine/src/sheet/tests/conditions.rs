@@ -48,11 +48,6 @@ fn numbers(book: &mut Workbook, values: &[f64]) {
     }
 }
 
-fn look(book: &BookView, cell: &str) -> Look {
-    let sheet = book.book.sheet(0).unwrap();
-    Look::of(&book.book, 0, sheet, at(cell), &mut CfCache::new())
-}
-
 fn bars(gradient: bool, values: &[f64]) -> Raster {
     let book = view(|book| {
         numbers(book, values);
@@ -187,6 +182,8 @@ fn icons_stand_at_the_left_beside_the_number_or_alone() {
     assert!(alone[0] < 5 && (12..20).contains(&alone[alone.len() - 1]));
     let centred = columns_inked(&icon_book(false, HAlign::Center));
     assert!(centred[0] > 40 && centred[centred.len() - 1] < 64);
+    let right = columns_inked(&icon_book(false, HAlign::Right));
+    assert!(right[0] > 80);
 }
 
 #[test]

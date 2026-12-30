@@ -1033,5 +1033,46 @@ Hold it for tools.</source>
         <source>Whole words only</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-sheet-unfreeze">
+        <source>Unfreeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-freeze">
+        <source>Freeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-freeze-too-large">
+        <source>The rows and columns to freeze don&apos;t fit on the screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-title">
+        <source>Sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-taken">
+        <source>Another sheet has this name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-refused">
+        <source>This name can&apos;t be used. Names can&apos;t contain : \ / ? * [ ] or start or end with &apos;</source>
+        <oldsource>This name can&apos;t be used. Leave out : \ / ? * [ ] and don&apos;t start or end with &apos;</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-rename">
+        <source>Rename</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-name">
+        <source>Sheet name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-new">
+        <source>New sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-delete">
+        <source>Delete</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

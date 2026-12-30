@@ -338,3 +338,32 @@ fn absurd_sizes_neither_hang_nor_crash() {
         }
     }
 }
+
+#[test]
+fn where_borders_cross_the_heavier_lies_on_top() {
+    let (thick, thin) = (
+        line(BorderStyle::Thick, Color::rgb(0, 0, 255)),
+        line(BorderStyle::Thin, Color::rgb(255, 0, 0)),
+    );
+    for upright_is_thick in [true, false] {
+        let book = view(|book| {
+            plain(book);
+            let (right, bottom) = if upright_is_thick {
+                (thick, thin)
+            } else {
+                (thin, thick)
+            };
+            for cell in ["B2", "B3", "C2", "C3"] {
+                let mut borders = Borders::default();
+                if cell.starts_with('B') {
+                    borders.right = right;
+                }
+                if cell.ends_with('2') {
+                    borders.bottom = bottom;
+                }
+                border(book, cell, borders);
+            }
+        });
+        assert_eq!(first_tile(&book).pixel(79, 39), Some([0, 0, 255, 255]));
+    }
+}

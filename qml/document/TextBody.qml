@@ -337,7 +337,7 @@ Item {
     }
 
     function gapPlace() {
-        return lowest() * zoom + Theme.paddingSmall
+        return lowest() * zoom + Theme.paddingSmall * Math.min(1, zoom / plainZoom)
     }
 
     function refold() {

@@ -16,11 +16,12 @@ pub fn ranges(text: &str, room: f64, measure: impl Fn(Range<usize>) -> f64) -> V
     let mut lines = Vec::new();
     let (mut start, mut good) = (0, 0);
     for (end, kind) in linebreaks(text) {
-        if good > start && !fits(start, end) {
+        let fitting = good > start && fits(start, end);
+        if good > start && !fitting {
             lines.push(trimmed(text, start..good));
             start = good;
         }
-        while end - start > SHORT || !fits(start, end) {
+        while !fitting && (end - start > SHORT || !fits(start, end)) {
             let cut = longest(text, start..end, |cut| fits(start, cut));
             if cut >= end {
                 break;

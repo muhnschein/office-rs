@@ -25,12 +25,16 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells, edits and 
 - Pinch: `Fingers` watches window's touches. Second finger down → takes both from everything below, so no tap, hold, scroll or back swipe. QML's own `PinchArea` doesn't start once a Flickable has first finger. `PinchZoom.qml` keeps point under fingers in place.
 - Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Until `PageView` says `whole`, marks and handles stay hidden and open gap stays where old picture has it. Picture as wide as screen can't grow, nor can letters of a table made smaller to fit; turned phone helps both. Largest size also bound by wordcraft: no page narrower than 144 points.
 - Sheets 0.4 to 3 times plain size, slides screen width to 5 times.
-- Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales them. Making texts during pinch costs frames.
+- Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales those in sight. Making texts during pinch, or moving ones out of sight, costs frames.
+- Frozen panes: up to three more `Paper`s (rows, columns, corner; `FrozenPanes.qml`) beside the grid's, own `LineNames`; none loaded while sheet has none. Grid's paper starts where they end: Silica dims parts one by one under an open menu, overlap would shine through. They don't look ahead the way they never scroll (`stillAcross`, `stillDown`). Gone while a cell is open or selected, so gap, frames, handles know one paper only.
+- Hidden frozen part rests: `PageView.resting` = no tile wishes, no painting; `Rest.qml` keeps last zoom, place, revision. Wakes when a finger touches the sheet, shows and takes touches once `PageView.filled`.
+- Tap in frozen part → grid goes back to its start that way, cell stays where it was. Finger's place decides, not cell's start: merged cell can reach over the edge.
+- Direction that takes over 60 % of the room isn't frozen until zoomed out; freezing one that large is refused before the step. Rows, columns added or deleted inside frozen part move its end (gridcraft patch 0011). Count from row 1, column A: file frozen while scrolled (rows above can't be reached in Excel) shows its first rows instead.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
 Row without saved height grows with its cells' font size, but not for merged cells or larger letters inside a string (gridcraft's rule): large title there can be cut off. Excel saves heights; files made by other programs often don't.
 
-Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
+Sheets don't show yet: right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
 
 ## Contents, links, notes
 
@@ -87,6 +91,7 @@ Sheets:
 - `commit()` takes typed text over, or refuses and names mistake. Save, undo, other cell, other sheet all go through it. Text not taken over yet counts as unsaved.
 - Copied text (`News::Copied`) comes from document thread, so results in it are right even in a slow sheet; written in phone's region, because paste reads it that way. Page remembers it: same text back from clipboard → `pasteOwn`, engine pastes its own copy with formulas and formats.
 - Cell with a format ending in `%`: offered as `12.5%`, because engine reads a bare 1 or more there as percent, less as fraction.
+- Sheets added, renamed, deleted on `SheetsPage` (pull-down menu; `Change::Sheets`). Each is one undo step, so no remorse timer. `SheetBody.follow()` knows sheets by `pageId` (gridcraft's `SheetUid`): stays on sheet shown when others come or go, opens one that is new or back. It runs before anything else reads new `revision`, else scroll place is lost. New sheet gets `sheetId` no sheet had since opening: `keep` pairs sheets by name and number, would weave leftovers of a deleted one into it. `ComboBox` only offers sheets, never holds the choice: Silica resets its index when items change.
 - Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
 
 Slides:

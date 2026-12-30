@@ -1,0 +1,38 @@
+diff --git a/crates/engine/src/cmd/sheet.rs b/crates/engine/src/cmd/sheet.rs
+index cd304e5..9c5ba81 100644
+--- a/crates/engine/src/cmd/sheet.rs
++++ b/crates/engine/src/cmd/sheet.rs
+@@ -118,6 +118,17 @@ fn shift_anchor(sh: &Sheet, a: Anchor, corner: (u32, u32, f32, f32), axis: Axis,
+     Anchor { cell: CellRef::new(nr, nc), dx: a.dx, dy: a.dy, width: (xn - x1).max(0.0) as f32, height: (yn - y1).max(0.0) as f32, mode: a.mode }
+ }
+ 
++/// Lines inserted between frozen ones are frozen too, and deleted ones leave the frozen part, as in Excel.
++fn shift_frozen_panes(sh: &mut Sheet, axis: Axis, at: u32, count: u32, insert: bool) {
++    let Some((mut rows, mut cols)) = sh.freeze else { return };
++    let (frozen, limit) = if axis == Axis::Rows { (&mut rows, MAX_ROWS) } else { (&mut cols, MAX_COLS) };
++    if at >= *frozen {
++        return;
++    }
++    *frozen = if insert { frozen.saturating_add(count).min(limit - 1) } else { *frozen - (*frozen - at).min(count) };
++    sh.set_frozen_panes((rows > 0 || cols > 0).then_some((rows, cols)));
++}
++
+ /// Shifts everything that has a position on the sheet for an insert/delete.
+ fn shift_sheet_features(sh: &mut Sheet, axis: Axis, at: u32, count: u32, insert: bool) {
+     let map_line = |v: u32| -> Option<u32> {
+@@ -313,6 +324,7 @@ fn insert_lines(s: &mut Session, p: &Json, axis: Axis) -> Result<Json> {
+                 }
+             }
+             shift_sheet_features(sh, axis, at, count, true);
++            shift_frozen_panes(sh, axis, at, count, true);
+             // New lines take the format of the line before (Excel's "Format Same As Above").
+             inherit_line_format(sh, axis, at, count);
+         }
+@@ -433,6 +445,7 @@ fn delete_sheet_lines(s: &mut Session, p: &Json, axis: Axis, preserve_table_body
+             // Last area first, so the earlier ones keep their positions.
+             for &(at, count) in &areas {
+                 shift_sheet_features(sh, axis, at, count, false);
++                shift_frozen_panes(sh, axis, at, count, false);
+             }
+         }
+         let edits: Vec<Edit> = areas.iter().map(|&(at, count)| Edit::Delete { axis, at, count }).collect();

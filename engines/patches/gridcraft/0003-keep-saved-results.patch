@@ -12,10 +12,10 @@ index f0af455..66d506d 100644
  
  /// Largest array a reference may expand to.
 diff --git a/crates/calc/src/eval/special.rs b/crates/calc/src/eval/special.rs
-index 6a0ae42..31a9f8a 100644
+index 6a0ae42..dad2ac8 100644
 --- a/crates/calc/src/eval/special.rs
 +++ b/crates/calc/src/eval/special.rs
-@@ -720,9 +720,19 @@ fn call_reads(wb: &Workbook, sheet: usize, written: &str, args: &[Expr], in_defi
+@@ -720,9 +720,27 @@ fn call_reads(wb: &Workbook, sheet: usize, written: &str, args: &[Expr], in_defi
              _ => *dynamic = true,
          }
      }
@@ -25,21 +25,29 @@ index 6a0ae42..31a9f8a 100644
 +    *dynamic |= is_volatile(n);
 +}
 +
-+/// Whether the built-in `name` gives a new result at every calculation, whatever changed.
++/// Whether the built-in `name` is calculated every time, whatever changed.
 +fn is_volatile(name: &str) -> bool {
-+    matches!(name, "INDIRECT" | "OFFSET" | "NOW" | "TODAY" | "RAND" | "RANDBETWEEN" | "RANDARRAY" | "CELL" | "INFO")
++    matches!(name, "INDIRECT" | "OFFSET") || changes_by_itself(name)
 +}
 +
-+/// Whether `e` itself calls a volatile function (names it uses are not followed).
-+pub(crate) fn calls_volatile(e: &Expr) -> bool {
++/// Whether the built-in `name` can give a new result while no cell changed. INDIRECT and OFFSET
++/// can't: they are volatile because what they read is only known once they are calculated.
++fn changes_by_itself(name: &str) -> bool {
++    matches!(name, "NOW" | "TODAY" | "RAND" | "RANDBETWEEN" | "RANDARRAY" | "CELL" | "INFO")
++}
++
++/// Whether `e` itself calls a volatile function (names it uses are not followed), `by_itself`: one
++/// that changes by itself.
++pub(crate) fn calls_volatile(e: &Expr, by_itself: bool) -> bool {
++    let wanted = if by_itself { changes_by_itself } else { is_volatile };
 +    let mut found = false;
-+    e.walk(&mut |x| found |= matches!(x, Expr::Call(n, _) if is_volatile(gridcraft_functions::lookup(n).map_or(n, |f| f.name))));
++    e.walk(&mut |x| found |= matches!(x, Expr::Call(n, _) if wanted(gridcraft_functions::lookup(n).map_or(n, |f| f.name))));
 +    found
  }
  
  #[cfg(test)]
 diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
-index e0ac423..faf11c7 100644
+index e0ac423..426ed21 100644
 --- a/crates/calc/src/recalc.rs
 +++ b/crates/calc/src/recalc.rs
 @@ -14,9 +14,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -54,7 +62,7 @@ index e0ac423..faf11c7 100644
  use crate::spill_index::{SpillIndex, indexing_pays};
  
  /// Changed cells (in one `cells_changed`) from which a sheet's spill areas may be indexed.
-@@ -253,13 +253,55 @@ impl Calc {
+@@ -253,13 +253,61 @@ impl Calc {
          Self::default()
      }
  
@@ -75,7 +83,8 @@ index e0ac423..faf11c7 100644
 +    }
 +
 +    /// Takes over a workbook as its file saved it, trusting the saved results as Excel does. Only
-+    /// formulas saved without a result, volatile ones and what reads either are calculated (in
++    /// formulas saved without a result, volatile ones (INDIRECT and OFFSET only when any other
++    /// formula is calculated) and what reads either are calculated (in
 +    /// manual mode, only those without a result); a file that asks for it is calculated in full.
 +    /// Saved results of formulas needing an unavailable workbook or function are kept as in
 +    /// [`Calc::recalc_all_with_saved_unavailable`].
@@ -91,17 +100,22 @@ index e0ac423..faf11c7 100644
 +        let has_result = |k: &Key| wb.sheet(k.0).and_then(|s| s.cell(k.1)).is_some_and(|c| !c.value.is_empty() && !blocked(c));
 +        let mut stale: Vec<Key> = self.graph.nodes.keys().filter(|k| !has_result(k)).copied().collect();
 +        if wb.calc.mode != CalcMode::Manual {
-+            stale.extend(self.volatile_formulas(wb));
++            stale.extend(self.volatile_formulas(wb, true));
++            // What INDIRECT and OFFSET give is only new when something they read is.
++            if !stale.is_empty() {
++                stale.extend(self.volatile_formulas(wb, false));
++            }
 +            stale = self.closure(wb, &stale, &[], false);
 +        }
 +        self.run_and_resolve(wb, stale, false, None);
 +    }
 +
-+    /// The formulas that call a volatile function, directly or possibly through a name: other
-+    /// dynamic formulas (GETPIVOTDATA, whole columns with a name) are left out.
-+    fn volatile_formulas(&self, wb: &Workbook) -> Vec<Key> {
-+        let volatile = |f: &Formula| f.with_expr(calls_volatile) == Some(true);
-+        let through_names = wb.names.iter().any(|n| gridcraft_formula::parse_name(&n.formula).is_ok_and(|e| calls_volatile(&e)));
++    /// The formulas that call a volatile function (`by_itself`: one that changes by itself),
++    /// directly or possibly through a name: other dynamic formulas (GETPIVOTDATA, whole columns
++    /// with a name) are left out.
++    fn volatile_formulas(&self, wb: &Workbook, by_itself: bool) -> Vec<Key> {
++        let volatile = |f: &Formula| f.with_expr(|e| calls_volatile(e, by_itself)) == Some(true);
++        let through_names = wb.names.iter().any(|n| gridcraft_formula::parse_name(&n.formula).is_ok_and(|e| calls_volatile(&e, by_itself)));
 +        let formula = |k: &Key| wb.sheet(k.0).and_then(|s| s.cell(k.1)).and_then(|c| c.formula.as_deref());
 +        self.graph.dynamic.iter().filter(|k| through_names || formula(k).is_some_and(volatile)).copied().collect()
 +    }
@@ -112,7 +126,7 @@ index e0ac423..faf11c7 100644
          self.saved_formulas.clear();
          let mut retained = HashMap::default();
          for (sheet, sh) in wb.sheets.iter().enumerate() {
-@@ -272,9 +314,6 @@ impl Calc {
+@@ -272,9 +320,6 @@ impl Calc {
                  }
              }
          }
@@ -122,7 +136,7 @@ index e0ac423..faf11c7 100644
          retained
      }
  
-@@ -668,6 +707,12 @@ impl Calc {
+@@ -668,6 +713,12 @@ impl Calc {
      /// The formulas to recalculate after `seeds` and every cell of `areas` changed: the seeds
      /// that are formulas, and everything that reads them, directly or through other formulas.
      fn dirty_closure(&self, wb: &Workbook, seeds: &[Key], areas: &[(usize, RangeRef)]) -> Vec<Key> {
@@ -135,7 +149,7 @@ index e0ac423..faf11c7 100644
          let mut seen: HashSet<Key> = HashSet::default();
          let mut queue: VecDeque<Key> = VecDeque::new();
          // Each range-index entry is listed once in the whole walk: many changed cells under one
-@@ -703,7 +748,7 @@ impl Calc {
+@@ -703,7 +754,7 @@ impl Calc {
                  }
              }
          }
@@ -272,10 +286,10 @@ index 98b989d..c19c5e2 100644
          }
      }
 diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
-index 71388b2..3b24ad2 100644
+index 728e264..09a0e03 100644
 --- a/crates/xlsx/src/read.rs
 +++ b/crates/xlsx/src/read.rs
-@@ -397,6 +397,7 @@ fn read_workbook_properties(cx: &mut Ctx<'_>, wb: &mut Workbook, xml: &El) {
+@@ -400,6 +400,7 @@ fn read_workbook_properties(cx: &mut Ctx<'_>, wb: &mut Workbook, xml: &El) {
          crate::import_iteration_limits(&mut wb.calc, c.attr_u32("iterateCount"), c.attr_f64("iterateDelta"), &mut cx.report);
          wb.calc.precision_as_displayed = !c.flag("fullPrecision", true);
          wb.calc.r1c1 = c.attr("refMode") == Some("R1C1");
@@ -284,7 +298,7 @@ index 71388b2..3b24ad2 100644
      if let Some(p) = xml.child("workbookProtection") {
          wb.protected_structure = p.flag("lockStructure", false);
 diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
-index 0fb447b..196a6c0 100644
+index c6ca720..51d55a5 100644
 --- a/crates/xlsx/src/sheet_read.rs
 +++ b/crates/xlsx/src/sheet_read.rs
 @@ -1011,7 +1011,14 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c

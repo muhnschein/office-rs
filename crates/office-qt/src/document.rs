@@ -89,6 +89,9 @@ pub struct Document {
     save: qt_method!(fn(&mut self)),
     saveOver: qt_method!(fn(&mut self)),
     changeArea: qt_method!(fn(&self, page: i32, area: QString, tool: QString, value: QString) -> i32),
+    changeSheets: qt_method!(fn(&self, page: i32, tool: QString, value: QString) -> i32),
+    sheetNameProblem: qt_method!(fn(&self, page: i32, name: QString) -> QString),
+    pageId: qt_method!(fn(&self, page: i32) -> QString),
     askResult: qt_method!(fn(&self, page: i32, cell: QString, input: QString) -> i32),
     told: qt_signal!(question: i32, answer: QString),
     copied: qt_signal!(step: i32, text: QString),
@@ -101,6 +104,7 @@ pub struct Document {
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
+    frozen: qt_method!(fn(&self, page: i32) -> QVariantMap),
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
@@ -222,6 +226,14 @@ impl Document {
         self.send(Change::Area {
             page: index(page),
             area: area.to_string(),
+            tool: tool.to_string(),
+            value: value.to_string(),
+        })
+    }
+
+    fn changeSheets(&self, page: i32, tool: QString, value: QString) -> i32 {
+        self.send(Change::Sheets {
+            page: index(page),
             tool: tool.to_string(),
             value: value.to_string(),
         })
@@ -479,8 +491,27 @@ impl Document {
         self.on_page(page, |view, page| view.page_size(page).1)
     }
 
+    fn pageId(&self, page: i32) -> QString {
+        let id = self.on_page(page, |view, page| view.page_id(page));
+        id.map_or_else(String::new, |id| id.to_string()).into()
+    }
+
+    fn sheetNameProblem(&self, page: i32, name: QString) -> QString {
+        let name = name.to_string();
+        self.on_page(page, |view, page| view.sheet_name_problem(page, &name).into())
+    }
+
     fn pageName(&self, page: i32) -> QString {
         self.on_page(page, |view, page| view.page_name(page).into())
+    }
+
+    fn frozen(&self, page: i32) -> QVariantMap {
+        self.on_page(page, |view, page| view.frozen(page)).map_or_else(
+            QVariantMap::default,
+            |(width, height)| {
+                QVariantMap::from([("width", QVariant::from(width)), ("height", height.into())])
+            },
+        )
     }
 
     fn columns(&self, page: i32, from: f64, to: f64) -> QVariantList {

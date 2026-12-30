@@ -25,11 +25,14 @@ Item {
         },
         pop: function() { root.more = null }
     })
+    property real numbersWidth
+    property real rowBelow
     property var steps: [
         typing, pointing, asking, answered, mistakes, nextCell, lastCell, columnInSight, selecting, tallSelection,
         dragging, pulling, colouring, making, widening, narrowed, refused, inserting, busy, undoing, leaving,
         copying, cutting, pasting, sorting, deletingRows, working, workDone, summing, summed, stretching, scrolling,
-        letGo, widenPointed, sortedColumn, listed, narrower, besideThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept, otherSheet, rowsSheet, locked
+        letGo, widenPointed, sortedColumn, listed, narrower, besideThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept,
+        tallRow, tallRowShown, pinching, toolsBack, otherSheet, rowsSheet, locked
     ]
     readonly property var page: loader.item
     readonly property var body: page && page.ready ? Find.named(page, "body").item : null
@@ -474,6 +477,7 @@ Item {
         Clipboard.text = "older"
         hold("B4")
         use("copy")
+        Find.same(body.copying > 0, true, "copy on its way")
     }
 
     function cutting() {
@@ -718,6 +722,42 @@ Item {
         if (file.working)
             return false
         Find.same(shows("L1").input, "=", "text that starts as a formula does")
+    }
+
+    function tallRow() {
+        numbersWidth = Find.named(body, "numbers").width
+        rowBelow = file.block(0, "A6", "A6").area.y
+        file.changeCell(0, "A5", "one\ntwo\nthree")
+        file.changeCell(0, "A123456", "1")
+    }
+
+    function tallRowShown() {
+        if (file.working)
+            return false
+        var numbers = Find.named(body, "numbers")
+        var area = file.block(0, "A6", "A6").area
+        Find.same(area.y > rowBelow, true, "row moved down by a taller one")
+        near(label(numbers, "6").middle, area.y + area.height / 2, "number of the row below a taller one")
+        Find.same(numbers.width > numbersWidth, true, "room for longer row numbers")
+    }
+
+    function pinching() {
+        body.select("B3")
+        motion.arrive()
+        Find.named(body, "pinch").active = true
+        motion.close()
+        motion.arrive()
+        body.openTools()
+        Find.same(motion.open, false, "tools during a pinch")
+        Find.named(body, "pinch").active = false
+    }
+
+    function toolsBack() {
+        if (!motion.open)
+            return false
+        motion.arrive()
+        body.drop()
+        motion.reset()
     }
 
     function otherSheet() {

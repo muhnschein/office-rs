@@ -9,11 +9,21 @@ PullDownMenu {
     property Document document: Document { }
     property bool pending
     property var ready: function() { return true }
+    property alias other: other.text
+    property alias otherEnabled: other.enabled
 
+    signal otherChosen()
     signal search()
 
     busy: document.saving
 
+    MenuItem {
+        id: other
+
+        objectName: "other"
+        visible: text !== ""
+        onClicked: menu.otherChosen()
+    }
     MenuItem {
         objectName: "save"
         //% "Save"
