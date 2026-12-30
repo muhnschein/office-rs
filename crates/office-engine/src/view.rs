@@ -143,6 +143,27 @@ impl View {
         Some((spot.page, spot.x, y))
     }
 
+    pub fn has_notes(&self, page: usize) -> bool {
+        match &self.content {
+            Content::Slides(slides) => slides.has_notes(page),
+            Content::Text(_) | Content::Book(_) => false,
+        }
+    }
+
+    pub fn notes(&self, page: usize) -> Vec<String> {
+        match &self.content {
+            Content::Slides(slides) => slides.notes(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn show_from(&self, page: usize) -> Vec<usize> {
+        match &self.content {
+            Content::Slides(slides) => slides.show_from(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
     pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
         match &self.content {
             Content::Text(text) => text.spot(page, x, y),
