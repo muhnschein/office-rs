@@ -8,6 +8,7 @@ TextField {
     property bool offered
 
     function offer() {
+        _editor.persistentSelection = true
         selectAll()
         offered = selectedText.length > 0
     }

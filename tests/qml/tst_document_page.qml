@@ -336,6 +336,15 @@ Item {
         Find.same(gap.reserved, 200, "room for a gap that grows")
         gap.arrive()
         Find.same(gap.size + " " + scroller.contentY, "200 " + (150 + Theme.paddingLarge), "gap that grew in sight")
+        gap.reset()
+        gap.fullSize = 100
+        scroller.contentY = 40
+        gap.lift = 30
+        gap.openAt(300)
+        gap.lift = 0
+        gap.fullSize = 110
+        gap.arrive()
+        Find.same(gap.size + " " + scroller.contentY, "110 70", "place after a gap grew on its way open under a head that moves")
         closeGap()
         gap.fullSize = 300
         Find.same(gap.moving + " " + gap.reserved, "false 0", "closed gap after its tools grew")

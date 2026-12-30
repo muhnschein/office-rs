@@ -129,7 +129,7 @@ Item {
         if (!open)
             return
         reserved = fullSize
-        run(fullSize, inSight())
+        run(fullSize, moving ? Math.max(contentAnimation.to, lowestView()) : inSight())
     }
 
     ParallelAnimation {

@@ -43,10 +43,13 @@ Item {
     readonly property bool dragging: handled || pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
     readonly property real barHeight: Theme.itemSizeSmall
-    readonly property real headRoom: mode === "" ? head.height : wide && typing ? 0 : barHeight
+    readonly property real headRoom: mode === "" ? header.height + (several ? listRoom : 0) : wide && typing ? 0 : barHeight
     readonly property bool pending: typing && field.editing && field.text !== original
+    readonly property bool several: document.pageCount > 1
 
     property real headHeight: headRoom
+    property real listHeight
+    property real listRoom
     property var shown: ({})
 
     function areaOf(name, revision) {
@@ -435,6 +438,7 @@ Item {
     Column {
         id: head
 
+        objectName: "head"
         width: parent.width
         opacity: body.mode === "" ? 1 : 0
         visible: opacity > 0
@@ -451,12 +455,14 @@ Item {
             id: sheets
 
             objectName: "sheets"
-            visible: body.document.pageCount > 1
+            visible: body.several
             //% "Sheet"
             label: qsTrId("office-document-sheet")
             value: body.revision > 0 ? body.document.pageName(body.page) : ""
             enabled: !body.blocked
             onPressed: currentIndex = body.page
+            onHeightChanged: if (height > 0) body.listRoom = height
+            onContentHeightChanged: if (contentHeight > 0) body.listHeight = contentHeight
             menu: ContextMenu {
                 Repeater {
                     model: body.document.pageCount
@@ -600,7 +606,7 @@ Item {
         stirred: (touch.pressed || grid.dragging) && !pinch.active
         leastZoom: pinch.least
         roomAcross: body.width - numbers.width
-        roomDown: body.height - header.height - (document.pageCount > 1 ? sheets.contentHeight : 0) - letters.height
+        roomDown: body.height - header.height - (body.several ? body.listHeight : 0) - letters.height
     }
 
     WideFlick {

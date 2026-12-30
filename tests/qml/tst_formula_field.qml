@@ -29,6 +29,7 @@ Item {
         field.begin("12", true)
         Find.same(now(), "12|2|", "selected text at the start")
         Find.same(line.selectedText + Qt.colorEqual(line.cursorColor, "transparent"), "12true", "marks that would cover the selected text")
+        Find.same(line._editor.persistentSelection, true, "selection that outlives the focus")
         line.select(0, 1)
         Find.same(Qt.colorEqual(line.cursorColor, Theme.primaryColor), true, "marks around a part of the text")
         line.selectAll()
