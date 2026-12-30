@@ -191,6 +191,7 @@ pub struct Recent {
     checked: qt_signal!(),
     pathAt: qt_method!(fn(&self, place: i32) -> QString),
     selectedPaths: qt_method!(fn(&self) -> QVariantList),
+    selectedUnsavedPaths: qt_method!(fn(&self) -> QVariantList),
     toggle: qt_method!(fn(&mut self, path: QString)),
     selectAll: qt_method!(fn(&mut self)),
     unselect: qt_method!(fn(&mut self)),
@@ -297,8 +298,17 @@ impl Recent {
     }
 
     fn selectedPaths(&self) -> QVariantList {
-        let paths = self.arranged.files.iter().filter(|file| self.is_selected(file));
-        paths
+        self.selected_files(|_| true)
+    }
+
+    fn selectedUnsavedPaths(&self) -> QVariantList {
+        self.selected_files(|path| self.is_unsaved(path))
+    }
+
+    fn selected_files(&self, wanted: impl Fn(&str) -> bool) -> QVariantList {
+        let files = self.arranged.files.iter();
+        files
+            .filter(|file| self.is_selected(file) && wanted(&file.path))
             .map(|file| QVariant::from(QString::from(file.path.as_str())))
             .collect()
     }

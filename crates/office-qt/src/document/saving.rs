@@ -33,8 +33,8 @@ impl Document {
         }
         self.drafting = true;
         self.drafted = false;
-        self.held_draft = true;
-        self.send_held();
+        self.ask_for_draft();
+        self.held_draft = self.typing.borrow().is_holding_back();
         self.savingChanged();
     }
 
@@ -46,6 +46,12 @@ impl Document {
             engine.send(Job::Save(self.accepted.clone()));
         }
         if std::mem::take(&mut self.held_draft) {
+            self.ask_for_draft();
+        }
+    }
+
+    fn ask_for_draft(&mut self) {
+        if let Some(engine) = &self.engine {
             engine.send(Job::KeepDraft);
             self.drafts_asked += 1;
         }

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
+use std::time::Duration;
 use tempfile::TempDir;
 
 static DATA: LazyLock<TempDir> = LazyLock::new(|| {
@@ -143,14 +144,33 @@ fn a_letter_changed_while_its_draft_is_written_waits_for_another() {
 }
 
 #[test]
-fn a_draft_waits_for_the_answer_to_a_tap() {
+fn letters_held_back_by_a_tap_get_a_draft_of_their_own() {
     let letter = open_letter();
     let letter = letter.pinned();
     letter.borrow().tap(1.0, 40.0);
     letter.borrow_mut().keepDraft();
-    assert!(letter.borrow().held_draft && letter.borrow().drafts_asked == 0);
+    assert_eq!(letter.borrow().drafts_asked, 1);
     letter.borrow_mut().hear(KEPT);
-    assert!(letter.borrow().drafting);
+    assert!(!letter.borrow().drafting);
+    letter.borrow().write(Input::Typed("a".to_owned()));
+    letter.borrow_mut().keepDraft();
+    letter.borrow_mut().hear(KEPT);
+    assert!(letter.borrow().drafting && !letter.borrow().drafted);
+}
+
+#[test]
+fn words_pasted_right_before_closing_are_in_the_draft() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    letter.borrow().paste("Pasted last. ".into());
+    assert!(letter.borrow().isMoving());
+    letter.borrow_mut().keepDraft();
+    assert!(office_engine::finish_owed_work(Duration::from_secs(60)));
+    let draft = letter.borrow().draft.clone().unwrap();
+    let kept = draft.read().unwrap();
+    let view = view_of("letter.docx", &kept.edited, Limits::for_meminfo("")).unwrap();
+    let paragraph = &view.writing().unwrap().paragraph;
+    assert!(paragraph.text.starts_with("Pasted last. "), "{}", paragraph.text);
 }
 
 fn fail_with_draft(news: &[bool]) -> String {

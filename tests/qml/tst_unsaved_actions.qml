@@ -5,6 +5,16 @@ import Kirjo 1.0
 import "find.js" as Find
 
 TwoDrafts {
+    id: window
+
+    function saved() {
+        for (var i = 0; i < files.count; ++i) {
+            if (files.itemAt(i).file.fileName === "budget.xlsx")
+                return files.itemAt(i).file
+        }
+        return {}
+    }
+
     steps: openTwo.concat([
         function() {
             if (!isHome() || home.document || names() !== "clock.xlsx")
@@ -33,6 +43,8 @@ TwoDrafts {
                 return false
             Find.same(Recent.unsaved.length + " " + Recent.selectedCount, "1 2", "files after keeping the changes")
             tap(tile(0))
+            Recent.toggle("/nowhere/Old letter.docx")
+            Find.same(Recent.selectedCount + " " + Recent.selectedUnsaved, "2 1", "a missing file selected with an unsaved one")
             home.showMore()
             return true
         },
@@ -64,7 +76,18 @@ TwoDrafts {
                 return false
             Find.same(Recent.unsaved.length, 0, "other unsaved files")
             Find.same(unsaved().visible, false, "heading without other unsaved files")
-            home.discardAll([Recent.latest.path])
+            if (!saved().picture)
+                return false
+            Recent.toggle(Recent.latest.path)
+            Recent.toggle(saved().path)
+            Find.same(Recent.selectedCount + " " + Recent.selectedUnsaved, "2 1", "a saved file selected with an unsaved one")
+            home.showMore()
+            return true
+        },
+        function() {
+            if (!Find.named(current, "discard"))
+                return false
+            Find.named(current, "discard").clicked(null)
             return true
         },
         function() {
@@ -76,6 +99,7 @@ TwoDrafts {
         function() {
             if (!isHome() || home.status !== PageStatus.Active || Recent.latest.unsaved)
                 return false
+            Find.same(saved().picture !== "", true, "picture of the saved file kept")
             home.save([folder + "nothing.xlsx", folder + "notes.rtf"])
             home.openOnceActive(folder + "budget.xlsx", "budget.xlsx")
             home.work()
@@ -94,4 +118,14 @@ TwoDrafts {
             return true
         }
     ])
+
+    Repeater {
+        id: files
+
+        model: Recent
+
+        Item {
+            readonly property var file: model
+        }
+    }
 }

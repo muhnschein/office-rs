@@ -176,10 +176,11 @@ Page {
 
     function showMore() {
         var paths = Recent.selectedPaths()
-        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title, unsaved: Recent.selectedUnsaved > 0 })
+        var unsaved = Recent.selectedUnsavedPaths()
+        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title, unsaved: unsaved.length > 0 })
         page.removal.connect(function() { homePage.remove(paths) })
-        page.saving.connect(function() { homePage.save(paths) })
-        page.discarding.connect(function() { homePage.discardAll(paths) })
+        page.saving.connect(function() { homePage.save(unsaved) })
+        page.discarding.connect(function() { homePage.discardAll(unsaved) })
     }
 
     function save(paths) {
