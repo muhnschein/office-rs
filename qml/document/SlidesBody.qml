@@ -27,6 +27,18 @@ Item {
 
     onEnlargedChanged: shownLast = -1
 
+    function position() {
+        var slide = at(flick.contentY)
+        var above = flick.contentY - top(slide)
+        var shown = step - above
+        var next = slide + 1 < count && above > step / 2 && Math.min(step, flick.height - shown) >= shown
+        return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
+    }
+
+    function moveTo(slide, x, y) {
+        flick.contentY = Math.max(0, Math.min(top(slide) + y * zoom, flick.contentHeight - flick.height))
+    }
+
     function size(zoom) {
         var open = document.revision > 0
         return {

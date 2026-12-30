@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::painter::STACK_BYTES;
 use crate::session::{Change, Failure, Saved, Session};
 use crate::view::View;
 use office_core::Limits;
@@ -8,8 +9,6 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 use stop::Wanted;
-
-const STACK_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct Request {

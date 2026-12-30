@@ -17,6 +17,7 @@ BuildRequires: qt5-qttools-linguist
 BuildRequires: desktop-file-utils
 
 Requires:   sailfishsilica-qt5 >= 0.10.9
+Requires:   qt5-qtsvg-plugin-imageformat-svg
 Requires:   qml(Nemo.KeepAlive)
 
 %define debug_package %{nil}
