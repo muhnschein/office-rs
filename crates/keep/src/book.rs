@@ -246,7 +246,30 @@ pub struct Book {
     own_looks: Vec<u64>,
     by_look: HashMap<u64, usize>,
     mixed: HashSet<u64>,
+    forgotten: HashSet<u64>,
     pub rough: bool,
+}
+
+fn plain_text(tree: &Tree, entry: Id) -> u64 {
+    let spoken = |id: &Id| {
+        let sound = tree.parent(*id).is_some_and(|above| tree.local(above) == "rPh");
+        tree.local(*id) == "t" && !sound
+    };
+    let all: Vec<_> = tree
+        .below(entry)
+        .filter(spoken)
+        .map(|id| tree.leaf_text(id))
+        .collect();
+    let all: String = all.iter().flat_map(|text| text.split_whitespace()).collect();
+    hash_of(all)
+}
+
+fn texts(package: &Package) -> Result<HashSet<u64>, Error> {
+    let Some(part) = book_part(package, "sharedStrings") else {
+        return Ok(HashSet::new());
+    };
+    let tree = package.tree(&part)?;
+    Ok(tree.kids(ROOT).map(|entry| plain_text(&tree, entry)).collect())
 }
 
 fn graft(n: &Tree, id: Id, o: Option<&Tree>, mut edits: Edits) -> Result<String, Error> {
@@ -277,7 +300,9 @@ fn graft(n: &Tree, id: Id, o: Option<&Tree>, mut edits: Edits) -> Result<String,
 }
 
 impl Book {
-    pub fn read(o: &Package, n: &Package, looks: Rc<(Looks, Looks)>) -> Result<Book, Error> {
+    pub fn read([o, b, n]: [&Package; 3], looks: Rc<(Looks, Looks)>) -> Result<Book, Error> {
+        let (mut old, new) = (texts(b)?, texts(n)?);
+        old.remove(&hash_of(""));
         let (o, n) = (Sheetful::read(o)?, Sheetful::read(n)?);
         let known = o.looks();
         Ok(Book {
@@ -302,6 +327,7 @@ impl Book {
             own_looks: known.cells,
             by_look: HashMap::new(),
             mixed: HashSet::new(),
+            forgotten: old.difference(&new).copied().collect(),
             rough: false,
         })
     }
@@ -604,20 +630,36 @@ impl Book {
         Ok(Some(splice(tree.src(), edits)?.into_bytes()))
     }
 
+    fn forget(&self, tree: &Tree) -> Edits {
+        let known = |entry: &Id| self.forgotten.contains(&plain_text(tree, *entry));
+        let blank = |entry: Id| {
+            let prefix = tree.prefix(entry);
+            let colon = if prefix.is_empty() { "" } else { ":" };
+            (tree.inside(entry), format!("<{prefix}{colon}t/>"))
+        };
+        self.o.entries.iter().copied().filter(known).map(blank).collect()
+    }
+
     pub fn shared_strings(&self) -> Result<Option<Vec<u8>>, Error> {
-        if self.added_strings.is_empty() {
-            return Ok(None);
-        }
         let xml = self.added_strings.concat();
         let Some(tree) = &self.o.strings else {
             let count = self.added_strings.len();
             let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
-            return Ok(Some(
-                format!("{head}<sst xmlns=\"{SHEET}\" count=\"{count}\" uniqueCount=\"{count}\">{xml}</sst>")
-                    .into_bytes(),
-            ));
+            let all =
+                format!("{head}<sst xmlns=\"{SHEET}\" count=\"{count}\" uniqueCount=\"{count}\">{xml}</sst>");
+            return Ok((count > 0).then(|| all.into_bytes()));
         };
-        let mut edits = Vec::new();
+        let mut edits = self.forget(tree);
+        if !xml.is_empty() {
+            self.add_strings(tree, xml, &mut edits);
+        }
+        if edits.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(splice(tree.src(), edits)?.into_bytes()))
+    }
+
+    fn add_strings(&self, tree: &Tree, xml: String, edits: &mut Edits) {
         for name in ["count", "uniqueCount"] {
             let old = tree.get(ROOT, name).and_then(|c| c.parse::<usize>().ok());
             edits.extend(
@@ -635,7 +677,6 @@ impl Book {
                 .map_or(tree.inside(ROOT).start, |k| tree.whole(k).end);
             edits.push((end..end, xml));
         }
-        Ok(Some(splice(tree.src(), edits)?.into_bytes()))
     }
 }
 
