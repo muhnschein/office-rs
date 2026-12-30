@@ -160,3 +160,33 @@ fn a_paragraph_that_moved_leaves_no_twin_of_its_number() {
         assert!(text_of(&got, MAIN).matches(&mark).count() <= 1, "{id}");
     }
 }
+
+fn reference(id: u32) -> String {
+    REFERENCE.replace("\"0\"", &format!("\"{id}\""))
+}
+
+#[test]
+fn a_comment_mark_the_engine_moves_past_another_keeps_its_number() {
+    let end = |id: u32| END.replace("\"0\"", &format!("\"{id}\""));
+    let ours = [end(0), end(1), end(2), reference(2), reference(0), reference(1)].concat();
+    let theirs = [end(0), reference(0), end(1), reference(1), end(2), reference(2)].concat();
+    let original = word(&para(&format!("{}{ours}", run("", "ab cd"))));
+    let engine = Engine::default().turning(&ours, &theirs);
+    let before = format!("{}{theirs}", run("", "ab cd"));
+    let less = theirs.replace(&reference(1), "");
+    for (after, how) in [
+        (format!("{}</w:p><w:p>{theirs}", run("", "ab")), How::Woven),
+        (format!("{}</w:p><w:p>{less}", run("", "ab cd")), How::Woven),
+        (format!("{theirs}{}", run("", "ab cd")), How::Woven),
+        (format!("{}{less}", run("", "ab cd")), How::Coarse),
+    ] {
+        let saved = engine.save(&original, |parts| swap(parts, MAIN, &before, &after));
+        let got = unzip(&saved.bytes);
+        for id in [0, 1, 2] {
+            let mark = format!("commentReference w:id=\"{id}\"");
+            let count = |text: &str| text.matches(&mark).count();
+            assert_eq!(count(text_of(&got, MAIN)), count(&after), "{id} {after}");
+        }
+        assert_eq!((saved.how, lost(&saved)), (how, vec![]), "{after}");
+    }
+}
