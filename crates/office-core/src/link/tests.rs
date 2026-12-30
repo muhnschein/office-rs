@@ -214,6 +214,7 @@ fn other_words_are_no_reason_to_warn() {
         "offers.example’s",
         "これです。それは",
         "価格。中国",
+        "www.offers.example。詳しく",
         "Конец.Начало",
         "ends here.It goes on",
         "archive.tar.gz",
