@@ -8,15 +8,18 @@ use office_core::tiles::Area;
 use office_core::typing::Edit;
 use office_core::Limits;
 use office_engine::{
-    Accepted, Align, Change, Engine, Format, Job, Look, News, OnSlide, Refusal, Request, SlideStep, TextStep,
-    View, Writing,
+    Accepted, Align, Change, Engine, Format, Job, Look, News, OnSlide, Refusal, Request, SaveProblem,
+    SlideStep, TextStep, View, Writing,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
+use zip::write::SimpleFileOptions;
+use zip::{ZipArchive, ZipWriter};
 
 const HANG: Duration = Duration::from_secs(120);
 const TITLE: Point = (85.0, 100.0);
@@ -186,15 +189,17 @@ impl Desk {
     }
 
     fn save_bytes(&mut self) -> Vec<u8> {
-        assert!(self.engine.send(Job::Save(Accepted::default())));
+        assert_eq!(self.try_save(Accepted::default()), Ok(()));
+        std::fs::read(&self.path).unwrap()
+    }
+
+    fn try_save(&mut self, accepted: Accepted) -> Result<(), SaveProblem> {
+        assert!(self.engine.send(Job::Save(accepted)));
         loop {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.view = view,
-                News::Saved(outcome) => {
-                    assert_eq!(outcome, Ok(Vec::new()));
-                    return std::fs::read(&self.path).unwrap();
-                }
-                _ => panic!("a deck is saved"),
+                News::Saved(outcome) => return outcome,
+                _ => panic!("a save is answered"),
             }
         }
     }
@@ -209,6 +214,62 @@ impl Desk {
         let tile = office_core::tiles::Tile { column: 0, row: 0 };
         self.view.paint(page, 0.25, tile).rgba
     }
+}
+
+fn signed(name: &str) -> Vec<u8> {
+    const KIND: &str = "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature";
+    const LINKS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+    let link = |kind: &str, target: &str| {
+        format!(r#"<Relationship Id="signed" Type="{KIND}/{kind}" Target="{target}"/></Relationships>"#)
+    };
+    let mut parts = ZipArchive::new(Cursor::new(sample(name))).unwrap();
+    let mut links = String::new();
+    let mut root = parts.by_name("_rels/.rels").unwrap();
+    root.read_to_string(&mut links).unwrap();
+    drop(root);
+    let origin = link("origin", "_xmlsignatures/origin.sigs");
+    let own = link("signature", "sig1.xml");
+    let mut deck = ZipWriter::new(Cursor::new(Vec::new()));
+    for at in 0..parts.len() {
+        let part = parts.by_index_raw(at).unwrap();
+        if part.name().unwrap() != "_rels/.rels" {
+            deck.raw_copy_file(part).unwrap();
+        }
+    }
+    for (path, words) in [
+        ("_rels/.rels", links.replace("</Relationships>", &origin)),
+        ("_xmlsignatures/origin.sigs", String::new()),
+        (
+            "_xmlsignatures/_rels/origin.sigs.rels",
+            format!(r#"<Relationships xmlns="{LINKS}">{own}"#),
+        ),
+        ("_xmlsignatures/sig1.xml", "<Signature/>".to_owned()),
+    ] {
+        deck.start_file(path, SimpleFileOptions::default()).unwrap();
+        deck.write_all(words.as_bytes()).unwrap();
+    }
+    deck.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_signed_deck_stays_as_it_is_until_the_loss_is_accepted() {
+    let before = signed("notes.pptx");
+    let mut desk = Desk::with(&before, Limits::for_memory(0));
+    desk.hold(1, TITLE);
+    desk.type_at_the_end();
+    desk.step(typed("!"));
+    let asked = desk.try_save(Accepted::default()).unwrap_err();
+    let SaveProblem::Lossy(losses) = &asked else {
+        panic!("the signature is asked about: {asked:?}");
+    };
+    assert_eq!(
+        losses.iter().map(|loss| loss.kind).collect::<Vec<_>>(),
+        ["signatures"]
+    );
+    assert!(std::fs::read(&desk.path).unwrap() == before && desk.view.unsaved);
+    assert_eq!(desk.try_save(Accepted::default().and(asked)), Ok(()));
+    let saved = deck_of(&std::fs::read(&desk.path).unwrap());
+    assert!(text_of(&saved, 1).contains("The! outer jetty"));
 }
 
 #[test]
