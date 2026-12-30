@@ -77,6 +77,46 @@ fn freezing_and_unfreezing_can_be_taken_back() {
     assert_eq!(frozen(&session, 0), None);
 }
 
+fn after(freeze: (u32, u32), area: &str, tool: &str) -> Option<(u32, u32)> {
+    let mut session = in_file(freeze);
+    use_tool(&mut session, 0, area, tool, "").unwrap();
+    let now = book(&session).sheet(0).unwrap().freeze;
+    session.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(book(&session).sheet(0).unwrap().freeze, Some(freeze));
+    now
+}
+
+#[test]
+fn rows_added_or_deleted_inside_the_frozen_part_move_its_end_in_the_same_step() {
+    for (area, tool, frozen) in [
+        ("A1", "insertRows", Some((4, 2))),
+        ("A2:A3", "insertRows", Some((5, 2))),
+        ("A4", "insertRows", Some((3, 2))),
+        ("A3", "insertRowsBelow", Some((3, 2))),
+        ("A2", "insertRowsBelow", Some((4, 2))),
+        ("A1", "deleteRows", Some((2, 2))),
+        ("A3:A9", "deleteRows", Some((2, 2))),
+        ("A1:A9", "deleteRows", Some((0, 2))),
+        ("A4", "deleteRows", Some((3, 2))),
+    ] {
+        assert_eq!(after((3, 2), area, tool), frozen, "{tool} at {area}");
+    }
+    assert_eq!(after((3, 0), "A1:A3", "deleteRows"), None);
+    assert_eq!(after((1_048_575, 0), "A1", "insertRows"), Some((1_048_575, 0)));
+}
+
+#[test]
+fn columns_added_or_deleted_inside_the_frozen_part_move_its_end() {
+    for (area, tool, frozen) in [
+        ("A1", "insertColumns", Some((3, 3))),
+        ("C1", "insertColumns", Some((3, 2))),
+        ("B1:D1", "deleteColumns", Some((3, 1))),
+        ("A1:B1", "deleteColumns", Some((3, 0))),
+    ] {
+        assert_eq!(after((3, 2), area, tool), frozen, "{tool} at {area}");
+    }
+}
+
 #[test]
 fn hidden_lines_take_no_room_in_the_frozen_part() {
     let mut session = in_file((3, 2));
@@ -120,4 +160,28 @@ fn panes_freeze_at_once_and_later_typing_still_shows() {
     };
     let drawn = sketch.step(3, typed).unwrap();
     assert_eq!(text(drawn.book.workbook(), 0, "A1"), "5");
+}
+
+#[test]
+fn what_is_typed_while_rows_are_added_shows_with_the_moved_panes() {
+    let mut real = in_file((1, 0));
+    let mut sketch = Sketch::new(1024);
+    assert!(sketch.settle(0, Some(&view(&real))).is_none());
+    let rows = Change::Area {
+        page: 0,
+        area: "A1".to_owned(),
+        tool: "insertRows".to_owned(),
+        value: String::new(),
+    };
+    let typed = Change::Cell {
+        page: 0,
+        cell: "A1".to_owned(),
+        input: "5".to_owned(),
+    };
+    assert!(sketch.step(1, rows).is_none());
+    assert!(sketch.step(2, typed).is_none());
+    use_tool(&mut real, 0, "A1", "insertRows", "").unwrap();
+    let drawn = sketch.settle(1, Some(&view(&real))).unwrap();
+    assert_eq!(text(drawn.book.workbook(), 0, "A1"), "5");
+    assert_eq!(drawn.book.frozen(0), Some((0.0, start_of(&real, "A3").1)));
 }

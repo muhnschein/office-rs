@@ -164,6 +164,15 @@ fn frozen_panes_stay_in_the_file_until_they_are_unfrozen() {
     desk.set_rent("1000");
     assert_eq!(desk.save(), Ok(vec![]));
     assert_eq!(on_disk(), Some((cell.x, cell.y)));
+    desk.step(Change::Area {
+        page: 0,
+        area: "A1".to_owned(),
+        tool: "insertRows".to_owned(),
+        value: String::new(),
+    });
+    assert_eq!(desk.save(), Ok(vec![]));
+    let moved = desk.shown.block(0, "B4", "B4").unwrap().area;
+    assert_eq!(on_disk(), Some((moved.x, moved.y)));
     desk.step(panes("unfreezePanes"));
     assert_eq!(desk.save(), Ok(vec![]));
     assert_eq!(on_disk(), None);
