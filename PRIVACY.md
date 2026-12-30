@@ -5,12 +5,15 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
 
 - **Your documents** stay on your phone. The app can reach the Documents and
   Downloads folders, memory cards and USB drives. It opens the files you pick
-  and doesn't change them.
+  or hand to it from another app, and doesn't change them.
 - **Stored by the app:** nothing. It keeps no list of the files you opened.
   Words and cells you copy go to the phone's clipboard, where other apps can
   read them until you copy something else.
-- **Links:** the About page links to the source code. Your browser opens it
-  when you tap it, not before.
+- **Links:** the About page links to the source code, this page, the list of
+  known problems and the sources of third-party software. Your browser opens a
+  link when you tap it, not before.
+- **Report a problem:** tapping it puts the versions of Kirjo and Sailfish OS on
+  the clipboard. Nothing is sent unless you paste them into a report yourself.
 - **None of these:** adverts, accounts, usage statistics, crash reports.
 
 Jolla's own [privacy policy](https://jolla.com/privacy-policy/) covers what the

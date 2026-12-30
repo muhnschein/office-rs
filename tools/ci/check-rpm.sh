@@ -64,11 +64,11 @@ for needed in $(readelf -d "$bin" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'
 done
 grep -q 'GNU LESSER GENERAL PUBLIC LICENSE' "$work/usr/share/$name/LICENSE" || fail "LGPL text not shipped"
 licenses=$work/usr/share/$name/licenses
-for crate in qmetaobject qttypes; do
-    grep -q "^== $crate " "$licenses/crates.txt" || fail "no notice for $crate shipped"
+for part in qmetaobject qttypes Caladea Carlito; do
+    grep -q "^== $part " "$licenses/crates.txt" || fail "no notice for $part shipped"
 done
 grep -q 'Copyright (C) 2018 Olivier Goffart' "$licenses/crates.txt" || fail "Qt binding's copyright line not shipped"
-grep -q 'The Rust Project Developers' "$licenses/rust-library.html" || fail "Rust library's notices not shipped"
+grep -q 'The Rust Standard Library is dual-licensed' "$licenses/crates.txt" || fail "Rust library's notices not shipped"
 fonts=$work/usr/share/$name/fonts
 for file in third_party/fonts/*/*; do
     cmp "$file" "$fonts/${file#third_party/fonts/}" || fail "$file not shipped as it is"
