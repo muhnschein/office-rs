@@ -178,7 +178,7 @@ Page {
         if (asRead)
             sharer.share([path])
         else
-            //% "Not shared: something else changed, moved or deleted this file. Save a copy and share that."
+            //% "Not shared: file changed or deleted"
             Notices.show(qsTrId("office-share-gone"), Notice.Long)
     }
 

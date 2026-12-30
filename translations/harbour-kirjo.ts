@@ -794,7 +794,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-share-gone">
-        <source>Not shared: something else changed, moved or deleted this file. Save a copy and share that.</source>
+        <source>Not shared: file changed or deleted</source>
+        <oldsource>Not shared: something else changed, moved or deleted this file. Save a copy and share that.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-new-read-only">
