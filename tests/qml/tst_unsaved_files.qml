@@ -19,7 +19,7 @@ ApplicationWindow {
             return true
         },
         function() { return change() },
-        function() { return openNext("signed.xlsx") },
+        function() { return openNext("budget.xlsx") },
         function() { return change() },
         function() { return openNext("talk.pptx") },
         function() {
@@ -31,7 +31,7 @@ ApplicationWindow {
         function() {
             if (!isHome() || Recent.latest.fileName !== "talk.pptx" || Recent.unsaved.length !== 2)
                 return false
-            Find.same(names(), "signed.xlsx clock.xlsx", "unsaved files below the latest")
+            Find.same(names(), "budget.xlsx clock.xlsx", "unsaved files below the latest")
             Find.same(unsaved().visible, true, "heading of the unsaved files")
             Find.same(Find.named(latest(), "unsavedLine").visible, false, "line under a saved file")
             Find.same(text(tile(1), "name"), "clock.xlsx", "name of the second unsaved file")
@@ -44,7 +44,7 @@ ApplicationWindow {
         function() {
             if (Recent.count !== 2)
                 return false
-            Find.same(Recent.latest.fileName + " " + names(), "signed.xlsx clock.xlsx", "files after clearing the list")
+            Find.same(Recent.latest.fileName + " " + names(), "budget.xlsx clock.xlsx", "files after clearing the list")
             Find.same(Find.named(latest(), "unsavedLine").visible, true, "line under an unsaved file")
             Find.same(Find.named(home, "clear").wanted, false, "menu entry to clear a list of unsaved files")
             home.openOnceActive(folder + "talk.pptx", "talk.pptx")
@@ -117,13 +117,6 @@ ApplicationWindow {
             return true
         },
         function() {
-            if (current.lost === undefined)
-                return false
-            Find.same(current.fileName + " " + current.lost.length + " " + current.lost[0].kind, "signed.xlsx 1 signatures", "loss told after saving from the list")
-            pageStack.navigateBack()
-            return true
-        },
-        function() {
             if (!isHome() || Recent.unsaved.length !== 1 || queue().busy)
                 return false
             Find.same(queue().failed, 0, "files that could not be saved")
@@ -165,7 +158,7 @@ ApplicationWindow {
             if (queue().busy)
                 return false
             Find.same(queue().failed, 1, "files that could not be saved, one missing")
-            home.openOnceActive(folder + "signed.xlsx", "signed.xlsx")
+            home.openOnceActive(folder + "budget.xlsx", "budget.xlsx")
             return true
         },
         function() {

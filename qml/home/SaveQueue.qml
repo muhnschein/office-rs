@@ -6,7 +6,6 @@ Item {
     id: queue
 
     property var paths: []
-    property var losses: []
     property int failed
     property Document current: null
     readonly property bool busy: paths.length > 0
@@ -15,7 +14,6 @@ Item {
 
     function start(list) {
         failed = 0
-        losses = []
         paths = list
         next.restart()
     }
@@ -25,13 +23,11 @@ Item {
         current.path = paths[0]
     }
 
-    function end(document, problem, lost) {
+    function end(document, problem) {
         if (document !== current)
             return
         if (problem)
             ++failed
-        if (lost.length > 0)
-            losses = losses.concat({ fileName: paths[0].split("/").pop(), lost: lost })
         current = null
         document.destroy()
         paths = paths.slice(1)
@@ -60,9 +56,9 @@ Item {
                 if (status === "ready" && !saving)
                     save()
                 else if (status === "failed")
-                    queue.end(document, problem, [])
+                    queue.end(document, problem)
             }
-            onSaved: queue.end(document, problem, lost)
+            onSaved: queue.end(document, problem)
         }
     }
 }

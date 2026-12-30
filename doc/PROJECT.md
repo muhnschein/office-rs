@@ -127,13 +127,13 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. Nothing writes into the file unasked; see Drafts.
 - Writing (`disk.rs`): whole new file `.kirjo-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
 - File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
-- Losses that can't be named (`EngineOnly`, or kind `Unknown`) → `lossy`, nothing written, page asks; `saveOver()` accepts whatever was asked since last `save()`, so `lossy` and `changed` can follow each other. Accepted once → not asked again for this document. Named losses told after saving.
+- Save would lose something file on disk still has → `lossy` with list of losses, nothing written, page lists them and asks. Yes covers that list only: more or other losses → asked again. After a save, what it lost counts as known, so next save asks only about more. Compared by kind and count, not which one; `formatting` and `unknown` count once. File changed outside → nothing counts as known. What can't be named (`EngineOnly`, kind `Unknown`) = own line in list; no room to compare → only that line, signatures and macros, since person's own deletions would count as losses. File closed to writing → `read-only`, no question. `saveOver()` accepts whatever was asked since last `save()`, so `lossy` and `changed` can follow each other.
 - Problems by name: `changed`, `lossy`, `read-only`, `full`, `unwritable`, `refused`, `memory`.
 - Save while keys wait behind an unanswered tap (`Typing`) → goes to engine after them.
 - Memory (`office_core::Room`) checked before each step, so engine thread never stops with edits in it. Saving plans with 3/4 of heap limit; rest for drawing and error. Estimates: unpacked XML and media of file, what first opening kept, text written since; factors measured per kind (letters of long, short, empty, many-styled paragraphs, tables; sheets of numbers, words, formulas; slides of shapes, lines; photos in all three), rounded up.
 - Engine's own write doesn't fit (needs 3 × media, about 5 × XML + 2 × model for text) → `memory`, document stays open. That fits but opening again doesn't → `EngineOnly`, so `lossy`. Photos in one letter: woven up to 1/16 to 1/13 of heap limit, writable up to 1/8 to 1/7 (engine holds each photo in next power of two).
 - `unsaved`: compared with last saved state, so undo back to it clears it.
-- Leaving page with unsaved changes asks nothing: draft is written, file is listed as "Not saved yet". Only if draft can't be written (storage full) → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs. Losses → own page after saving, not repeated while same.
+- Leaving page with unsaved changes asks nothing: draft is written, file is listed as "Not saved yet". Only if draft can't be written (storage full) → back on first page, question on top of it: Save, Discard, or back to text with edits kept; page object lives until answered. No way back while save runs.
 - App closed from home screen: no question, app waits up to 5 s for draft or save under way. Crash or lost memory: draft as of last pause in typing. Save cut off: old file or new one, never half.
 - `lost` counts what is gone, minus what person's edit removed. Chart sheet dropped by gridcraft (sheet renamed, cells moved) counts as lost chart.
 
@@ -167,7 +167,7 @@ Known gaps, text and slides:
 - Draft can't be written → notice, once per document.
 - File changed by something else since the draft → notice on opening, `changed` on saving. File gone → written anew. Draft that can't be opened → page says so; file itself opens after discarding.
 - Folders are the truth: list takes files with a draft from there, also ones `recent.json` lost.
-- Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so. Losses told afterwards, a page per file.
+- Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so.
 
 ## Sandbox
 

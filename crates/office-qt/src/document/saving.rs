@@ -12,7 +12,7 @@ impl Document {
     }
 
     pub(super) fn saveOver(&mut self) {
-        self.start_saving(self.accepted);
+        self.start_saving(self.accepted.clone());
     }
 
     fn start_saving(&mut self, accepted: Accepted) {
@@ -43,7 +43,7 @@ impl Document {
             return;
         };
         if std::mem::take(&mut self.held_save) {
-            engine.send(Job::Save(self.accepted));
+            engine.send(Job::Save(self.accepted.clone()));
         }
         if std::mem::take(&mut self.held_draft) {
             engine.send(Job::KeepDraft);
@@ -75,19 +75,24 @@ impl Document {
         }
     }
 
-    pub(super) fn end_saving(&mut self, outcome: Result<Vec<Loss>, SaveProblem>) {
+    pub(super) fn end_saving(&mut self, outcome: Result<(), SaveProblem>) {
         self.saving = false;
         self.savingChanged();
         match outcome {
-            Ok(lost) => {
+            Ok(()) => {
                 self.note_draft();
                 let stamp = desk::view(self.number).and_then(|view| view.stamp);
                 recent::renew(&self.path.to_string(), stamp);
-                self.saved(QString::default(), losses(&lost));
+                self.saved(QString::default(), QVariantList::default());
             }
             Err(problem) => {
-                self.accepted = self.accepted.and(problem);
-                self.saved(problem.name().into(), QVariantList::default());
+                let lost = match &problem {
+                    SaveProblem::Lossy(lost) => losses(lost),
+                    _ => QVariantList::default(),
+                };
+                let name = problem.name().into();
+                self.accepted = std::mem::take(&mut self.accepted).and(problem);
+                self.saved(name, lost);
             }
         }
     }
