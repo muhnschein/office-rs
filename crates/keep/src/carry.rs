@@ -122,7 +122,7 @@ pub fn carry<'a>(
             .iter()
             .any(|kind| print(b, kind) != print(n, kind));
         job.looks = Some(looks.clone());
-        job.book = Some(Book::read(o, n, looks)?);
+        job.book = Some(Book::read([o, b, n], looks)?);
     } else if let (Some(ours), Some(theirs)) = (book_part(o, "styles"), book_part(b, "styles")) {
         job.ids.learn_styles(&o.tree(&ours)?, &b.tree(&theirs)?);
     }

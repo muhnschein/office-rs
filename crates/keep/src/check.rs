@@ -137,7 +137,9 @@ fn compare(a: &[u8], b: &[u8], most: usize) -> Result<bool, Error> {
     if !parts.b_of_n.iter().all(|(y, x)| linked(x, y)) {
         return Ok(false);
     }
-    let skip = |y: &String| y.starts_with("docprops/") || (is_book && owned.contains(&Some(y.clone())));
+    let skip = |y: &String| {
+        y.is_empty() || y.starts_with("docprops/") || (is_book && owned.contains(&Some(y.clone())))
+    };
     let differs = |x: &str, y: &str| (a.print(x) != b.print(y) || parts.crossed(x, y)) && !followed(x, y);
     for (y, x) in parts.b_of_n.iter().filter(|(y, x)| !skip(y) && differs(x, y)) {
         if !is_xml(y) {
