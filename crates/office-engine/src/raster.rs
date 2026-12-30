@@ -16,7 +16,9 @@ impl Raster {
 
     pub fn take_argb(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.rgba)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_be_bytes([c[3], c[0], c[1], c[2]]))
             .collect()
     }

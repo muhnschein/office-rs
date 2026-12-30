@@ -41,7 +41,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 ## Local checks
 
 - Host deps (Ubuntu 24.04): `./tools/ci/install-host-deps.sh [nextest] [coverage] [mutants] [cross]`.
-- `make check` = rustfmt, comment lint, notices test, version check, catalogue drift, clippy (`clippy::all` denied), host tests incl. host QML (`tests/qml/host`: real app types, offscreen, no Silica).
+- `make check` = rustfmt, comment lint, notices test, version check, catalogue drift, `qmllint`, `shellcheck`, clippy (`clippy::all` denied), rustdoc, host tests incl. host QML (`tests/qml/host`: real app types, offscreen, no Silica).
 - Page tests (`tests/qml/tst_*.qml`, real Silica, Qt 5.6) run only on SDK target: `make rpm && make check-rpm` (docker, `libc6-i386`; also Harbour validator, linked libs, installability). QML change → run it, or say only CI did.
 - Missing tool (docker, cargo-mutants) → step skipped locally. Say which; CI runs all.
 - Local failure → rerun on untouched `main` before calling it environment.
@@ -67,7 +67,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 
 - Caveman-full = drop articles, filler, pleasantries, hedging. Fragments OK, short words. Identifiers, paths, code, errors exact.
 - No code comments, in any language: no why, no TODO, no doc comment, no commented-out code. Names and tests say what code does. `make check` runs `tools/no_comments.py`.
-- Kept, because a tool reads them: shebang; SPDX line; `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` above a `pub unsafe fn`; `# vX.Y.Z` after an action pinned by commit. Not checked: `third_party/`, CodeQL query copy, `doc/`, Markdown.
+- Kept, because a tool reads them: shebang; SPDX line; `//%` lupdate source text; bare `// NOSONAR`; `/// # Safety` above a `pub unsafe fn`; one-line `// SAFETY: why it is sound` right above `unsafe`; `# vX.Y.Z` after an action pinned by commit. Not checked: `third_party/`, CodeQL query copy, `doc/`, Markdown.
 - `doc/*.md`, this file: caveman-full. What is true now and why; no history.
 - `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `PRIVACY.md`, `CHANGELOG.md`, release notes, store and forum posts: plain prose for users, short.
 - User-visible change → own file `changelog.d/<PR number>.md`, same PR, one `- ` line per change, plain prose, no PR link (`tools/changelog.py --collect` adds it), `### <heading>` above lines optional. Number: open draft PR first, never guess. Repair of something never released → no line. `make changelog-check` checks form.

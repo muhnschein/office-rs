@@ -235,6 +235,8 @@ fn only_a_whole_date_may_end_with_a_dot() {
             "12.30.45.",
             "2025. 13. 45.",
             "2025. 12. 09. foo",
+            "2025.12.1.5",
+            "2025.1.2.0 18:00",
         ] {
             let mut session = open(&blank, &locale);
             enter(&mut session, 0, text);

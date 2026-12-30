@@ -42,8 +42,12 @@ pub fn set_cell(session: &mut Session, page: usize, cell: &str, input: &str) -> 
     let book = book(session)?;
     let sheet = sheet_index(book, page).ok_or(NO_SHEET)?;
     let at = CellRef::parse(cell).ok_or(NO_CELL)?;
-    let shown = book.sheet(sheet).map(|sheet| offered(book, sheet, at));
-    if shown.as_deref() == Some(input) {
+    let unchanged = book.sheet(sheet).is_some_and(|sheet| {
+        let formula = sheet.cell(at).and_then(|cell| cell.formula.as_ref());
+        let calculates_again = formula.is_some_and(|formula| formula.array.is_none());
+        !calculates_again && offered(book, sheet, at) == input
+    });
+    if unchanged {
         return Ok(());
     }
     let input = typed_into(input, book, sheet, at);

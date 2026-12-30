@@ -161,7 +161,9 @@ pub struct Ink {
     width: u16,
     height: u16,
     pub view: Affine,
+    seen: Rect,
     layers: u32,
+    pub letters: usize,
 }
 
 impl Ink {
@@ -177,7 +179,9 @@ impl Ink {
             width,
             height,
             view,
+            seen: Rect::new(0.0, 0.0, width.into(), height.into()),
             layers: 0,
+            letters: 0,
         }
     }
 
@@ -219,7 +223,10 @@ impl Ink {
     pub fn clipped(&mut self, clip: &Rect, draw: impl FnOnce(&mut Ink)) {
         self.ctx.set_transform(self.view);
         self.ctx.push_clip_path(&clip.to_path(0.1));
+        let seen = self.view.transform_rect_bbox(*clip).intersect(self.seen);
+        let outer = std::mem::replace(&mut self.seen, seen);
         draw(self);
+        self.seen = outer;
         self.ctx.pop_clip_path();
     }
 
@@ -303,12 +310,16 @@ impl Ink {
             let letter =
                 Affine::scale(line.size / face.upem.max(1.0)) * Affine::new([1.0, 0.0, slant, 1.0, 0.0, 0.0]);
             let outline = FontDb::global().outline(face, glyph.id);
+            let reach = outline.control_box();
             let strokes = if resolved.synth_bold { 2 } else { 1 };
             for stroke in 0..strokes {
                 let x = glyph.x + f64::from(stroke) * EMBOLDEN * line.size;
-                self.ctx
-                    .set_transform(self.view * at * Affine::translate((x, glyph.y)) * letter);
-                self.ctx.fill_path(&outline);
+                let place = self.view * at * Affine::translate((x, glyph.y)) * letter;
+                if place.transform_rect_bbox(reach).overlaps(self.seen) {
+                    self.ctx.set_transform(place);
+                    self.ctx.fill_path(&outline);
+                    self.letters += 1;
+                }
             }
         }
     }

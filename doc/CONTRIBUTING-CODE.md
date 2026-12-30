@@ -6,7 +6,7 @@ What Kirjo is: `PROJECT.md`.
 
 - Rust **1.95** everywhere (`rust-toolchain.toml`); storytold engines need it too. 5.2 SDK target ships rustc 1.75, so RPM's binary is cross-built with host cargo against SDK's gcc, Qt, sysroot (`tools/ci/lift-sdk.sh`, `tools/ci/cross-build.sh`); `mb2` only packages it.
 - `Cargo.lock` from current stable cargo honouring `.cargo/config.toml`'s `incompatible-rust-versions = "fallback"`: `cargo +stable update -p <crate>`.
-- `deny.toml` (cargo-deny 0.20.2): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below. Banned by name: video decoders, symphonia, HTTP, TLS. Advisories again weekly (`scheduled.yml`).
+- `deny.toml` (cargo-deny 0.20.2): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below. Banned by name: video decoders, symphonia, HTTP, TLS. Weekly (`scheduled.yml`): advisories again, clippy of newest stable Rust.
 - RPM reproducible: same commit, same RPM, byte for byte. No build path, time or host reaches it; every input pinned. CI checks it in hand-started runs only (`VERIFYING.md`).
 
 ## Engines
@@ -14,7 +14,7 @@ What Kirjo is: `PROJECT.md`.
 - `engines/pins`: commit of craft-libs, wordcraft, gridcraft, deckcraft. `tools/engines.sh` (part of every `make` target that builds) checks them out into `engines/src`, applies `engines/patches/<engine>/*.patch` in name order. Not in git.
 - One craft-libs for all three: `Cargo.toml` patches every craft-libs crate to our checkout. New craft crate in tree → add its line, else a second copy gets linked.
 - Own patch: edit in `engines/src/<engine>`, `git add -N . && git diff > ../../patches/<engine>/NNNN-what.patch`, then `ENGINES_DISCARD=1 ./tools/engines.sh`. Without that variable script refuses to throw edits away.
-- Patches today: deckcraft fits craft-libs' newer interface; video decoders, symphonia's sound decoders (AAC, MP3 and others; engines' own Opus and FLAC stay) and font downloads become optional and stay off; deckcraft's picture cache gets a limit we set; wordcraft lets go of a closed document's pictures; gridcraft's `TODAY()` and `NOW()` use local time instead of UTC, and it keeps drawings as read (0002), results saved in a file (0003, 0008), gradient fills (0005), formatting inside a string (0006), tells where zero lies in a data bar (0004), names months in the format's language (0007).
+- Patches today: deckcraft fits craft-libs' newer interface; video decoders, symphonia's sound decoders (AAC, MP3 and others; engines' own Opus and FLAC stay) and font downloads become optional and stay off; deckcraft's picture cache gets a limit we set; wordcraft lets go of a closed document's pictures; gridcraft keeps drawings as read (0002), results saved in a file (0003, 0008) and with their formula through edits (0009), gradient fills (0005), formatting inside a string (0006), draws table styles a file defines itself (0010), tells where zero lies in a data bar (0004), names months in the format's language (0007), takes `TODAY()` and `NOW()` from local time instead of UTC (0040).
 - Program limit 70 MB (`check-rpm.sh`). Release profile: small code, but speed for crates that draw, lay out, unpack.
 
 ## Rules

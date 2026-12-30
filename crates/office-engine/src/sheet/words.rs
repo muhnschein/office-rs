@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::cell::Cell;
-use super::ink::Ink;
+use super::ink::{opaque, Ink};
 use super::row::{Row, Words};
 use super::script::runs_backwards;
 use super::wrap::ranges;
@@ -20,6 +20,12 @@ pub struct Room {
     pub left: f64,
     pub right: f64,
     pub across: f64,
+    pub lines: Vec<GridLine>,
+}
+
+pub struct GridLine {
+    pub x: f64,
+    pub pixels: Rect,
 }
 
 #[derive(Clone, Copy)]
@@ -155,7 +161,7 @@ impl Cell {
             place.x1 = place.x1.max(room.across);
         }
         let mut free = place;
-        if let Some(room) = room.filter(|_| spills) {
+        if let Some(room) = room.as_ref().filter(|_| spills) {
             free.x0 = free.x0.min(room.left);
             free.x1 = free.x1.max(room.right);
         }
@@ -164,6 +170,15 @@ impl Cell {
         } else {
             self.limit(&block, place, free)
         };
+        if let Some(room) = room {
+            let start = self.row_start(width.min(limit), align, place);
+            let (start, end) = (start.max(free.x0), (start + width.min(limit)).min(free.x1));
+            ink.in_pixels(|ink| {
+                for line in room.lines.iter().filter(|line| start < line.x && line.x < end) {
+                    ink.rect(line.pixels, opaque([255; 3]));
+                }
+            });
+        }
         self.place(ink, &block, place, 1.0, limit, free);
     }
 
@@ -202,8 +217,12 @@ impl Cell {
     fn limit(&self, block: &Block, place: Rect, free: Rect) -> f64 {
         let width = block.width();
         let start = self.row_start(width, block.align, place);
-        let over = (free.x0 + PADDING - start).max(start + width + PADDING - free.x1);
-        let room = width - over;
+        let (left, right) = (free.x0 + PADDING - start, start + width + PADDING - free.x1);
+        let centred = matches!(
+            block.align,
+            HAlign::Center | HAlign::CenterAcross | HAlign::Distributed
+        );
+        let room = width - left.max(right) * if centred { 2.0 } else { 1.0 };
         if width * NARROWEST <= room {
             room
         } else {

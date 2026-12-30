@@ -67,7 +67,7 @@ index 90296cd..58cf79b 100644
          let cell = find(&pt.data_index, &data_field, &axis_pairs).ok_or(CellError::Ref)?;
          // The value is the one the sheet shows, so the formula and the report cell always agree.
 diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
-index faf11c7..bbbeee3 100644
+index 426ed21..4fd028a 100644
 --- a/crates/calc/src/recalc.rs
 +++ b/crates/calc/src/recalc.rs
 @@ -16,7 +16,7 @@ use gridcraft_core::{Array, CellError, CellRef, RangeRef, Value};
@@ -89,16 +89,18 @@ index faf11c7..bbbeee3 100644
  
  /// Calculation state kept beside a workbook.
  #[derive(Clone, Debug)]
-@@ -268,7 +268,7 @@ impl Calc {
+@@ -268,8 +268,8 @@ impl Calc {
      }
  
      /// Takes over a workbook as its file saved it, trusting the saved results as Excel does. Only
--    /// formulas saved without a result, volatile ones and what reads either are calculated (in
-+    /// formulas saved without a result (or an array without part of it), volatile ones and what reads either are calculated (in
+-    /// formulas saved without a result, volatile ones (INDIRECT and OFFSET only when any other
+-    /// formula is calculated) and what reads either are calculated (in
++    /// formulas saved without a result (or an array without part of it), volatile ones (INDIRECT and
++    /// OFFSET only when any other formula is calculated) and what reads either are calculated (in
      /// manual mode, only those without a result); a file that asks for it is calculated in full.
      /// Saved results of formulas needing an unavailable workbook or function are kept as in
      /// [`Calc::recalc_all_with_saved_unavailable`].
-@@ -283,6 +283,15 @@ impl Calc {
+@@ -284,6 +284,15 @@ impl Calc {
          let blocked = |c: &Cell| c.value == Value::Error(CellError::Value) && c.formula.as_ref().is_some_and(|f| f.dynamic);
          let has_result = |k: &Key| wb.sheet(k.0).and_then(|s| s.cell(k.1)).is_some_and(|c| !c.value.is_empty() && !blocked(c));
          let mut stale: Vec<Key> = self.graph.nodes.keys().filter(|k| !has_result(k)).copied().collect();
@@ -112,9 +114,9 @@ index faf11c7..bbbeee3 100644
 +            );
 +        }
          if wb.calc.mode != CalcMode::Manual {
-             stale.extend(self.volatile_formulas(wb));
-             stale = self.closure(wb, &stale, &[], false);
-@@ -304,9 +313,10 @@ impl Calc {
+             stale.extend(self.volatile_formulas(wb, true));
+             // What INDIRECT and OFFSET give is only new when something they read is.
+@@ -310,9 +319,10 @@ impl Calc {
      fn capture_saved_formulas(&mut self, wb: &Workbook) -> HashMap<Key, SavedFormulaReason> {
          self.saved_formulas.clear();
          let mut retained = HashMap::default();

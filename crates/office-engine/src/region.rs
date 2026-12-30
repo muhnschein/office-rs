@@ -11,7 +11,7 @@ const NO_LOCALE: &str = "C";
 const NO_LCID: u16 = 0x1000;
 const MOST_REGIONS: usize = 64;
 
-static BUILT: Mutex<Vec<(Locale, &'static Region)>> = Mutex::new(Vec::new());
+static BUILT: Mutex<Vec<(Locale, &Region)>> = Mutex::new(Vec::new());
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Locale {
@@ -176,6 +176,9 @@ fn date_without_closing_dot(text: &str, book: &Workbook) -> Option<String> {
     };
     let (first, second, third) = (number()?, number()?, number()?);
     let rest = parts.next()?;
+    if !rest.is_empty() && !rest.starts_with(' ') {
+        return None;
+    }
     let year = if region.date_order == DateOrder::Ymd {
         first
     } else {
@@ -303,7 +306,7 @@ impl DateCode {
     fn separator(&self) -> char {
         self.code
             .chars()
-            .find(|letter| matches!(letter, '.' | '-' | '/'))
+            .find(|letter| matches!(letter, '-'..='/'))
             .unwrap_or('/')
     }
 }

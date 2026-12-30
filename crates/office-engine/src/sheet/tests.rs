@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::ink::Font;
 use super::*;
+use craft_opc::{zip_entries, Limits, Package};
 use gridcraft_engine::model::{BorderLine, BorderStyle, Color, HAlign, ShapeFormat, ShapeKind, Style};
 use office_core::tiles::{Tile, TILE};
 
@@ -16,6 +17,27 @@ fn view(fill: impl FnOnce(&mut Workbook)) -> BookView {
     let mut book = Workbook::new();
     fill(&mut book);
     BookView::new(Arc::new(book), 1024)
+}
+
+fn reopened(book: &Workbook, change: impl Fn(&str, String) -> String) -> BookView {
+    let bytes = gridcraft_engine::io::save_bytes(book, "book.xlsx").unwrap();
+    let package = Package::open(&bytes, &Limits::new(100, 1 << 20, 1 << 20)).unwrap();
+    let part = |name: &str| {
+        let part = String::from_utf8(package.get(name).unwrap().to_vec()).unwrap();
+        change(name, part).into_bytes()
+    };
+    let parts: Vec<_> = package
+        .names()
+        .map(|name| (name.to_owned(), part(name)))
+        .collect();
+    let bytes = zip_entries(&parts).unwrap();
+    let book = gridcraft_engine::io::open_bytes("book.xlsx", &bytes).unwrap().0;
+    BookView::new(Arc::new(book), 1024)
+}
+
+fn look(book: &BookView, cell: &str) -> Look {
+    let sheet = book.book.sheet(0).unwrap();
+    Look::of(&book.book, 0, sheet, at(cell), &mut CfCache::new())
 }
 
 fn sheet(book: &mut Workbook) -> &mut Sheet {
@@ -71,7 +93,9 @@ fn whole_equals_tiles(view: &BookView, zoom: f64) -> usize {
 fn red_in(raster: &Raster) -> usize {
     raster
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[0] > 200 && p[1] < 60)
         .count()
 }
@@ -87,7 +111,7 @@ fn a_label_over_merged_rows_stays_in_its_cell_in_every_tile() {
     });
     assert_eq!(whole_equals_tiles(&book, 2.0), 0);
     let beside = book.paint(0, 2.0, &Area::new(360.0, 0.0, 300.0, 60.0));
-    assert!(beside.rgba.chunks_exact(4).all(|pixel| pixel[0] > 200));
+    assert!(beside.rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[0] > 200));
 }
 
 #[test]
@@ -240,7 +264,7 @@ fn text_reaching_left_into_a_tile_stops_at_a_merge() {
     });
     let dark = |x: f64| {
         let part = book.paint(0, 2.0, &Area::new(x, 0.0, 64.0, 30.0));
-        part.rgba.chunks_exact(4).any(|pixel| pixel[0] < 60)
+        part.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[0] < 60)
     };
     assert!(dark(103.0 * 16.0 - 80.0));
     assert!(!dark(62.0 * 16.0));
