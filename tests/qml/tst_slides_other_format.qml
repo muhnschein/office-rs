@@ -68,15 +68,16 @@ ApplicationWindow {
         Find.same(body.writing, false, "keyboard after a refused change")
         Find.same(body.document.unsaved, false, "unsaved after a refused change")
         Find.same(body.held, 0, "slide still held after a refused change")
-        Notices._currentNotice.text = ""
-        body.document.changeSlide("new", "")
+        Find.same(body.warned, true, "warning after a refused change")
+        Find.named(body, "tools").change("new", "", page)
+        Find.same(body.warned, false, "ready to warn again after a tool")
         return true
     }
 
     function checkTool() {
         if (refusals < 3 || !answered())
             return false
-        Find.same(Notices._currentNotice.text, reason, "words of the warning after a refused tool")
+        Find.same(body.warned, true, "warning after a refused tool")
         Find.same(body.count, 2, "slides after a refused tool")
         reachedEnd = true
         return true

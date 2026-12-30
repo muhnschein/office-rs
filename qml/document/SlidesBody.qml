@@ -171,6 +171,7 @@ Item {
 
     function type() {
         startsAfter = -1
+        warned = false
         motion.close()
         typesSoon = !front
         if (typesSoon)
@@ -226,6 +227,7 @@ Item {
         var slide = at(py)
         var word = spotOn(slide, px, py)
         hint.learned()
+        warned = false
         rest()
         shownLast = -1
         motion.close(py > motion.at)
@@ -274,7 +276,6 @@ Item {
         if (startsAfter >= 0 && count > startsAfter && inText)
             type()
         startsAfter = -1
-        warned = false
         if (writing && !inText)
             leave()
         refold()
@@ -628,6 +629,7 @@ Item {
                     onPencil: body.typeHere()
                     onWrite: body.type()
                     onChanged: {
+                        body.warned = false
                         body.seeking = true
                         body.startsAfter = name === "new" ? body.count : -1
                     }
