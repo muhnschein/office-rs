@@ -2729,7 +2729,9 @@ dependencies = [
 name = "office-engine"
 version = "0.1.0"
 dependencies = [
+ "craft-math",
  "deckcraft-engine",
+ "deckcraft-text",
  "gridcraft-chart",
  "gridcraft-engine",
  "image",

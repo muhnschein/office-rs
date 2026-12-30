@@ -158,7 +158,7 @@ fn newest_width_only(mut orders: Vec<Order>) -> Vec<Order> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::Spot;
+    use crate::text::{Spot, TextSpot};
     use wordcraft_engine::doc::{Document, Pos};
 
     fn order(job: Job) -> Order {
@@ -175,10 +175,12 @@ mod tests {
 
     #[test]
     fn a_drag_is_passed_over_only_when_the_same_drag_goes_on() {
-        let spot = || Spot {
-            at: Pos::default(),
-            caret: Pos::default(),
-            seen: Arc::new(Document::new()),
+        let spot = || {
+            Spot::Text(TextSpot {
+                at: Pos::default(),
+                caret: Pos::default(),
+                seen: Arc::new(Document::new()),
+            })
         };
         let kinds = [TextStep::Drag, TextStep::Stretch, TextStep::Caret, TextStep::Word];
         for (first, kind) in kinds.iter().enumerate() {

@@ -14,6 +14,7 @@ workspace = true
 keep = { path = "../keep" }
 office-core = { path = "../office-core" }
 stop = { path = "../stop" }
+craft-math = { path = "../../engines/src/craft-libs/crates/math" }
 wordcraft-engine = { path = "../../engines/src/wordcraft/crates/engine" }
 wordcraft-layout = { path = "../../engines/src/wordcraft/crates/layout" }
 wordcraft-render = { path = "../../engines/src/wordcraft/crates/render" }
@@ -22,6 +23,7 @@ wordcraft-geom = { path = "../../engines/src/wordcraft/crates/geom" }
 gridcraft-engine = { path = "../../engines/src/gridcraft/crates/engine" }
 gridcraft-chart = { path = "../../engines/src/gridcraft/crates/chart" }
 deckcraft-engine = { path = "../../engines/src/deckcraft/crates/engine" }
+deckcraft-text = { path = "../../engines/src/deckcraft/crates/text" }
 vello_cpu = "0.2"
 kurbo = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }

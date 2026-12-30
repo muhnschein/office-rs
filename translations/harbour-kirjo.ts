@@ -698,5 +698,90 @@
         <source>Kirjo only opens web and mail links.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-slide-notes">
+        <source>Notes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-position">
+        <source>Slide %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-more">
+        <source>Slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-new">
+        <source>New slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-duplicate">
+        <source>Duplicate slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-move">
+        <source>Move slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-place">
+        <source>%1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-show">
+        <source>Show slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-hide">
+        <source>Hide slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-delete">
+        <source>Delete slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-blank-title">
+        <source>Title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-blank-subtitle">
+        <source>Subtitle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-blank-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-hidden">
+        <source>Hidden</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-picture">
+        <source>Picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-gradient">
+        <source>Gradient</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-pattern">
+        <source>Pattern</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background">
+        <source>Background</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-type">
+        <source>Type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slides-hint">
+        <source>Tap a slide for full screen.
+Hold it for tools.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

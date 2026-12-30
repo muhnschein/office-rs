@@ -12,6 +12,7 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
   picture of that page. This stays in the app's own folder on the phone. An
   entry stays when the file itself is deleted. Hold a file to remove it from the
   list, or pick "Clear list" in the menu; the pictures go with the entries.
+- **Hint about slides:** the app remembers how often it has shown it to you.
 - **Sharing:** a file leaves the app only when you select it and tap Share. You
   then choose where it goes.
 - **Clipboard:** words and cells you copy go to the phone's clipboard, where

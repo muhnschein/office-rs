@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx. No cell or slide editing in UI yet; engine side already takes cell changes and saves.
+Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx and .pptx. No cell editing in UI yet; engine side already takes cell changes and saves.
 
 ## How a file gets on screen
 
@@ -17,6 +17,8 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and 
 - `PageView` (QML item, as large as the visible part) cuts the page into 512 px tiles. Two drawing threads (`Painter`) paint wanted tiles from the `View`, nearest first. Old tile stays until its replacement arrives.
 - Gap (tools open in the page): `PageView` moves tiles below `gapAt` down by `gapHeight` itself; nothing is painted again.
 - Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it; table whose longest words don't fit beside each other gets smaller letters and margins (down to half), so words and numbers stay whole; one word over 110 points wide may break instead. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
+- Title above slides stays put; only slides scroll.
+- Slide on the full screen (`SlidePage`, opened by a tap): one `Paper` per slide, `zoom` that fits it, neighbours painted ahead by `PagedView`. Upright it shows the speaker's notes below, turned only the slide. Hidden slides are left out, unless tapped themselves; numbers stay those of the file. Display stays on while it is in front (`Nemo.KeepAlive`). Notes come from deckcraft as plain paragraphs: no bullets, numbering, bold or links; equations in linear form, as `1/2`.
 - Zoom: `zoom` changes with fingers; tiles stay at zoom they were drawn at, stretched, until drawn anew (`office_core::layers`). Drawn anew once fingers lift, or earlier when pinch went far. Old layer goes when new one covers window: never white between.
 - Pinch: `Fingers` watches window's touches. Second finger down → takes both from everything below, so no tap, hold, scroll or back swipe. QML's own `PinchArea` doesn't start once a Flickable has first finger. `PinchZoom.qml` keeps point under fingers in place.
 - Text zoom: page only stretched while fingers are down; on release text is laid out anew at new size, still picture stays until new layout is painted whole. Words held and place under fingers are found again by document position (`Document.mark`, `marked`). Until `PageView` says `whole`, marks and handles stay hidden and open gap stays where old picture has it. Picture as wide as screen can't grow, nor can letters of a table made smaller to fit; turned phone helps both. Largest size also bound by wordcraft: no page narrower than 144 points.
@@ -59,6 +61,21 @@ Text:
 - Protected document: engine refuses change (`answered`) → keyboard closes, one notice per opening.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
+Slides:
+
+- Tap = full screen. Hold = slide is held: word under finger selected, tools open in gap below slide's number, other slides dimmed. Slide held beside its text → tools for slide only. Typing starts from pencil; then tap moves caret, also into another box. Tap beside text, on another slide, or while gap is open → nothing held. `Document.slide` = held slide: page, frame of text box, empty boxes, own background.
+- Gap = whole number of slides (`motion.cut`), so rotation and pinch need nothing. Gap open exactly while a slide is held and nobody types. Slide and tools taller than window (turned phone, zoomed) → tools stand at window's bottom edge, over the slide, until scrolled to their place.
+- Hint "Tap a slide for full screen. Hold it for tools.": first three decks, or until a slide was tapped or held. Scrolling hides it for this deck. Count lives in dconf, `/apps/harbour-kirjo/hints/slides` (Silica's `FirstTimeUseCounter`).
+- Our code asks deckcraft-text itself for lines of one text box (`slides/frame.rs`): engine's hit test knows no groups. Same text box, same field values as drawing (slide number, date), or caret stands beside letters; stored and drawn length of a field differ (`slides/fields.rs`).
+- Not editable: slide number, date of slide; locked and hidden shapes; charts, SmartArt (drawn from its fallback shapes, engine would lose the change). Text in groups and table cells is. Field in a selection goes in or out whole.
+- Bold, colour, size picked at a bare caret: engine has nowhere to keep that, so `slides/worn.rs` does, until next tap; letters typed after get it, in same undo step.
+- "Automatic" text colour = theme's first text colour, as PowerPoint writes it.
+- Autocorrect, smart quotes, automatic lists of deckcraft are off: phone's keyboard does that.
+- New slide: engine's choice of layout; layout without box for text → "Title and Content". Only slide can't be deleted.
+- Undo history: 1/16 of heap limit, oldest steps go first, newest always stays. Engine's own count misses tables, charts, list styles: `slides/cost.rs` adds them.
+- A tap or drag carries slides as finger saw them (`SlideSpot.seen`), is moved to the place in newest text.
+- Only changed slide is drawn again: `View.page_revision`.
+
 ## Recent files
 
 - `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
@@ -85,6 +102,7 @@ Text:
 | One picture in a slide, unpacked | same | grey box instead; WMF and EMF drawings get fewer pixels |
 | Pictures of text documents kept unpacked | 128 MiB for photos, 128 MiB for WMF and EMF drawings (engine's own) | least recently drawn go; all go when document closes |
 | Text drawn per cell | 1024 characters | rest left out |
+| Notes of a slide | 20,000 characters | rest left out |
 | Row or column in a sheet | at least 1 unit thick, unless hidden | thinner ones drawn 1 unit thick |
 
 `TODAY()` and `NOW()` follow phone's time zone; after a change of zone or day, cells catch up at next recalculation.

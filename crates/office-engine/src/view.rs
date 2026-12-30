@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::raster::Raster;
 use crate::sheet::BookView;
-use crate::slides::SlidesView;
+use crate::slides::{OnSlide, SlidePassage, SlidesView};
 use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
 use office_core::recent::{self, Stamp};
 use office_core::tiles::{Area, Tile};
@@ -34,6 +34,12 @@ pub(crate) enum Content {
     Slides(Box<SlidesView>),
 }
 
+pub(crate) enum Written {
+    Nowhere,
+    Text(Box<Passage>),
+    Slide(Box<SlidePassage>),
+}
+
 pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
@@ -43,7 +49,7 @@ pub struct View {
     pub can_redo: bool,
     pub unsaved: bool,
     pub(crate) content: Arc<Content>,
-    pub(crate) passage: Option<Passage>,
+    pub(crate) writing: Written,
 }
 
 impl View {
@@ -65,7 +71,8 @@ impl View {
     pub fn page_name(&self, page: usize) -> &str {
         match self.content.as_ref() {
             Content::Book(book) => book.page_name(page),
-            Content::Text(_) | Content::Slides(_) => "",
+            Content::Slides(slides) => slides.page_name(page),
+            Content::Text(_) => "",
         }
     }
 
@@ -96,6 +103,27 @@ impl View {
             Content::Text(text) => text.words(page, from, to),
             Content::Book(book) => book.place(page, to.0, to.1),
             Content::Slides(_) => None,
+        }
+    }
+
+    pub fn has_notes(&self, page: usize) -> bool {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.has_notes(page),
+            Content::Text(_) | Content::Book(_) => false,
+        }
+    }
+
+    pub fn notes(&self, page: usize) -> Vec<String> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.notes(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
+        }
+    }
+
+    pub fn show_from(&self, page: usize) -> Vec<usize> {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.show_from(page),
+            Content::Text(_) | Content::Book(_) => Vec::new(),
         }
     }
 
@@ -141,33 +169,65 @@ impl View {
         }
     }
 
+    pub fn page_revision(&self, page: usize) -> u64 {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.page_revision(page),
+            Content::Text(_) | Content::Book(_) => self.revision,
+        }
+    }
+
+    pub fn is_hidden(&self, page: usize) -> bool {
+        match self.content.as_ref() {
+            Content::Slides(slides) => slides.is_hidden(page),
+            Content::Text(_) | Content::Book(_) => false,
+        }
+    }
+
     pub fn writing(&self) -> Option<&Writing> {
-        self.passage.as_ref().map(Passage::writing)
+        match &self.writing {
+            Written::Nowhere => None,
+            Written::Text(passage) => Some(passage.writing()),
+            Written::Slide(passage) => Some(passage.writing()),
+        }
+    }
+
+    pub fn on_slide(&self) -> Option<&OnSlide> {
+        match &self.writing {
+            Written::Slide(passage) => Some(passage.slide()),
+            Written::Nowhere | Written::Text(_) => None,
+        }
     }
 
     pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
-        let (text, passage) = self.text()?;
-        passage.spot(text, page, (x, y))
+        match (self.content.as_ref(), &self.writing) {
+            (Content::Text(text), Written::Text(passage)) => passage.spot(text, page, (x, y)).map(Spot::Text),
+            (Content::Slides(slides), Written::Slide(passage)) => {
+                Some(Spot::Slide(passage.spot(slides.slides(), page, (x, y))))
+            }
+            _ => None,
+        }
     }
 
     pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
-        self.text()
-            .map_or_else(Vec::new, |(text, passage)| passage.marks(text, from, to))
+        match (self.content.as_ref(), &self.writing) {
+            (Content::Text(text), Written::Text(passage)) => passage.marks(text, from, to),
+            (_, Written::Slide(passage)) => passage.marks().to_vec(),
+            _ => Vec::new(),
+        }
     }
 
     pub fn selected_text(&self) -> String {
-        self.text()
-            .map_or_else(String::new, |(text, passage)| passage.selected_text(text))
+        match (self.content.as_ref(), &self.writing) {
+            (Content::Text(text), Written::Text(passage)) => passage.selected_text(text),
+            (_, Written::Slide(passage)) => passage.selected_text().to_owned(),
+            _ => String::new(),
+        }
     }
 
     pub fn styles(&self) -> Vec<(String, String)> {
-        self.text().map_or_else(Vec::new, |(text, _)| text.styles())
-    }
-
-    fn text(&self) -> Option<(&TextView, &Passage)> {
-        match (self.content.as_ref(), &self.passage) {
-            (Content::Text(text), Some(passage)) => Some((text, passage)),
-            _ => None,
+        match self.content.as_ref() {
+            Content::Text(text) => text.styles(),
+            Content::Book(_) | Content::Slides(_) => Vec::new(),
         }
     }
 
@@ -175,11 +235,17 @@ impl View {
         let (x, y) = (finite(x), finite(y));
         let spot = match self.content.as_ref() {
             Content::Text(text) => text.reading(page, y),
-            Content::Book(_) | Content::Slides(_) => recent::Spot {
+            Content::Book(book) => recent::Spot {
                 page,
                 x,
                 y,
-                name: self.page_name(page).to_owned(),
+                name: book.page_name(page).to_owned(),
+                ..recent::Spot::default()
+            },
+            Content::Slides(_) => recent::Spot {
+                page,
+                x,
+                y,
                 ..recent::Spot::default()
             },
         };

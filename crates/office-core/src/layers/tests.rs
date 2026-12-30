@@ -353,3 +353,13 @@ fn tiles_out_of_reach_are_dropped_from_the_front() {
     layers.keep(&[kept]);
     assert_eq!(layers.held(), [(layers.number(), kept)]);
 }
+
+#[test]
+fn a_viewer_that_moves_on_to_a_page_changed_less_recently_takes_its_tiles() {
+    let mut layers = Layers::default();
+    layers.show(5, 0, sight(2.0, 0.0, 0.0), false);
+    paint(&mut layers, "changed page");
+    layers.show(1, 6, sight(2.0, 0.0, 0.0), false);
+    let tile = layers.wanted(0.0)[0];
+    assert!(layers.put(tile, layers.stamp(), "older page"));
+}

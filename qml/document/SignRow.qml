@@ -45,20 +45,13 @@ BackgroundItem {
         truncationMode: TruncationMode.Fade
         color: Theme.highlightColor
     }
-    Rectangle {
+    Swatch {
         objectName: "swatch"
         anchors {
             left: word.right
             leftMargin: Theme.paddingLarge
             verticalCenter: parent.verticalCenter
         }
-        visible: row.swatch.length > 0
-        width: Theme.iconSizeSmall
-        height: width
-        color: row.swatch.length > 0 ? row.swatch : "transparent"
-        border {
-            width: Math.max(1, Theme.paddingSmall / 6)
-            color: Theme.highlightColor
-        }
+        fill: row.swatch
     }
 }
