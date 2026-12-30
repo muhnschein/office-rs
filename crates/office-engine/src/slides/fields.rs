@@ -109,6 +109,7 @@ mod tests {
         }
         let drawn = [2, 5, 6, 7, 8].map(|at| fields.drawn((0, at)).1);
         assert_eq!(drawn, [2, 3, 4, 8, 9]);
+        assert_eq!(fields.drawn((0, 4)), (0, 3));
         assert_eq!(fields.drawn((1, 4)), (1, 4));
     }
 

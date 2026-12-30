@@ -865,6 +865,42 @@ fn a_format_picked_between_letters_is_dropped_when_the_caret_goes_elsewhere() {
 }
 
 #[test]
+fn every_format_picked_between_letters_shows_in_the_tools() {
+    let mut desk = Desk::open("notes.pptx");
+    desk.hold(1, FIRST_LINE);
+    desk.change(SlideStep::Type);
+    for format in [
+        Format::Italic,
+        Format::Underline,
+        Format::Color("#ff8000".to_owned()),
+        Format::Font("Carlito".to_owned()),
+        Format::Highlight("#ffff00".to_owned()),
+    ] {
+        desk.format(format);
+    }
+    let picked = desk.look().clone();
+    assert!(picked.italic && picked.underline && !picked.bold);
+    assert_eq!(
+        (picked.color.as_str(), picked.font.as_str()),
+        ("#ff8000", "Carlito")
+    );
+    assert_eq!(picked.highlight, "#ffff00");
+    desk.step(typed("x"));
+    assert_eq!(*desk.look(), picked);
+}
+
+#[test]
+fn the_lower_part_of_a_slide_is_drawn_where_it_belongs() {
+    let desk = Desk::open("notes.pptx");
+    let dark = |row| {
+        let tile = office_core::tiles::Tile { column: 0, row };
+        let drawn = desk.view.paint(1, 2.0, tile).rgba;
+        drawn.chunks_exact(4).filter(|pixel| pixel[0] < 100).count()
+    };
+    assert!(dark(0) > 100 && dark(1) > 100);
+}
+
+#[test]
 fn an_empty_box_whose_file_has_no_text_part_takes_text() {
     let deck = with_box(|shape| {
         shape.text = None;
