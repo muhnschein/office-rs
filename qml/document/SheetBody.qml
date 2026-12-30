@@ -684,6 +684,8 @@ Item {
         objectName: "pad"
         open: body.typing && !field.letters && pageStack.panelSize === 0
         beside: body.wide
+        roomWidth: body.width
+        roomHeight: body.height
         decimal: body.revision > 0 ? body.document.decimalMark() : "."
         onKey: field.press(text)
         onWord: field.word(name)

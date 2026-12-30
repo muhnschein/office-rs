@@ -7,8 +7,10 @@ Rectangle {
 
     property bool open
     property bool beside
+    property real roomWidth
+    property real roomHeight
     property string decimal: "."
-    readonly property real fullSize: beside ? parent.width / 2 : wordHeight + 4 * Theme.itemSizeSmall
+    readonly property real fullSize: beside ? roomWidth / 2 : wordHeight + 4 * Theme.itemSizeSmall
     readonly property var names: [
         "letters", "SUM", "AVERAGE", "IF", "more",
         "7", "8", "9", "/", "(", "delete",
@@ -109,10 +111,10 @@ Rectangle {
         key("delete")
     }
 
-    x: parent.width - width
-    y: parent.height - height
-    width: beside ? fullSize * shown : parent.width
-    height: beside ? parent.height : fullSize * shown
+    x: roomWidth - width
+    y: roomHeight - height
+    width: beside ? fullSize * shown : roomWidth
+    height: beside ? roomHeight : fullSize * shown
     visible: shown > 0
     clip: shown < 1
     color: Qt.tint(Theme.overlayBackgroundColor, Theme.rgba(Theme.highlightBackgroundColor, 0.12))
