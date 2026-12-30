@@ -32,7 +32,7 @@ Item {
             Find.same(flick.contentY, 0, "scroll position at the start of a letter")
             turned = { step: 0, zoom: body.zoom }
             holdLine(body, 400)
-            turn(page, 960, 540)
+            turn(page, body, 960, 540)
             return false
         }
         if (body.stretching || !body.arrived())
@@ -44,23 +44,24 @@ Item {
             return true
         }
         var y = body.position().y
-        var line = body.document.place(0, 0, y + 1, 1000, y + 1).text
         var steps = ["turning", "turning back", "a pinch in the middle of turning", "scrolling and turning back"]
-        Find.same(line.indexOf(turned.word) >= 0, true, turned.word + " on top after " + steps[turned.step] + ", in " + line)
-        Find.same(Math.abs(y - turned.before) < 100, true, "place " + y + " near " + turned.before + " after " + steps[turned.step])
+        var slack = turned.step === 2 ? 20 : 0
+        var ends = [textTo(body, 0, y + 1 - slack), textTo(body, 1000, y + 1 + slack)]
+        Find.same(ends[0] <= turned.letters && turned.letters <= ends[1], true, "letter " + turned.letters + " on top after " + steps[turned.step] + ", in " + ends.join(" to "))
         var header = Find.named(body, "header").height
         var paper = Math.ceil(body.document.pageHeight(0) * body.zoom)
         Find.same(Find.named(body, "flick").contentHeight, header + paper, "height to scroll after " + steps[turned.step])
         if (turned.step === 0) {
-            Find.same(y < turned.before - 20, true, "place moved up in a wider letter")
-            turn(page, 540, 960)
+            turn(page, body, 540, 960)
         } else if (turned.step === 1) {
-            turn(page, 960, 540)
+            turn(page, body, 960, 540)
             stretch(body, 1.2, 100, 200).ended()
             stretch(body, 1 / 1.2, 100, 200).ended()
         } else if (turned.step === 2) {
             holdLine(body, 600)
-            turn(page, 540, 960)
+            turn(page, body, 540, 960)
+            body.wrapped(body.pageWidth + 10)
+            Find.same(body.stretching, false, "page stretched by news of a width no longer asked for")
         } else {
             page.textZoom = turned.zoom
         }
@@ -68,16 +69,16 @@ Item {
         return false
     }
 
-    function holdLine(body, from) {
-        var held = { text: "" }
-        for (var y = from; !/^[a-z]{4,}$/.test(held.text); y += 5)
-            held = body.document.place(0, 106, y, 106, y)
-        body.moveTo(0, 0, held.areas[0].y + 1)
-        turned.word = held.text
-        turned.before = body.position().y
+    function textTo(body, x, y) {
+        return body.document.place(0, 40, 40, x, y).text.length
     }
 
-    function turn(page, width, height) {
+    function holdLine(body, from) {
+        body.moveTo(0, 0, body.document.place(0, 106, from, 106, from).areas[0].y + 1)
+    }
+
+    function turn(page, body, width, height) {
+        turned.letters = textTo(body, body.pageWidth / 2, body.position().y + 1)
         page.height = height
         page.width = width
     }

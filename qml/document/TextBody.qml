@@ -112,12 +112,12 @@ Item {
 
     function wrapped(width) {
         pageWidth = width
-        if (!stretching && !arrived() && pinch.held) {
+        var place = document.kept()
+        if (!stretching && !arrived() && pinch.held && place.y === undefined) {
             stretchedZoom = asked
             stretching = true
             pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
         }
-        var place = document.kept()
         var gapBefore = shownGapAt
         var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
         var start = document.marked(startMark)
