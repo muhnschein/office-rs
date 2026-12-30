@@ -8,8 +8,8 @@ use office_core::tiles::Area;
 use office_core::typing::Edit;
 use office_core::Limits;
 use office_engine::{
-    Accepted, Align, Change, Engine, Format, Job, Look, News, OnSlide, Refusal, Request, SlideStep, TextStep,
-    View, Writing,
+    Accepted, Align, Change, Engine, Format, Job, Locale, Look, News, OnSlide, Refusal, Request, SlideStep,
+    TextStep, View, Writing,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -96,6 +96,7 @@ impl Desk {
             limits,
             on_start: || {},
             heap_used: || 0,
+            locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {

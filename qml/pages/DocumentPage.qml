@@ -9,7 +9,7 @@ Page {
 
     property alias path: file.path
     property string fileName
-    readonly property bool unsaved: file.unsaved
+    readonly property bool unsaved: file.unsaved || !!(body.item && body.item.pending)
     readonly property bool shown: ready && !saving.leaving
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
@@ -79,7 +79,8 @@ Page {
     }
 
     function saveAndLeave() {
-        saving.saveAndLeave()
+        if (!body.item || !body.item.commit || body.item.commit())
+            saving.saveAndLeave()
     }
 
     function remember() {
@@ -121,6 +122,8 @@ Page {
                 documentPage.leave()
         }
     }
+
+    onStatusChanged: if (status === PageStatus.Active && body.item && body.item.wake) body.item.wake()
 
     Document {
         id: file
@@ -180,6 +183,7 @@ Page {
         SheetBody {
             document: file
             title: documentPage.fileName
+            wide: documentPage.isLandscape
         }
     }
     Component {

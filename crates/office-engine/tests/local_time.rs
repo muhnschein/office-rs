@@ -2,7 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::tiles::Tile;
 use office_core::Limits;
-use office_engine::{Change, Engine, Job, News, Request, View};
+use office_engine::{Change, Engine, Job, Locale, News, Request, View};
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -16,6 +17,7 @@ const MARKED: [u8; 4] = [200, 30, 30, 255];
 struct Clock {
     engine: Engine,
     news: Receiver<News>,
+    steps: Cell<u64>,
 }
 
 impl Clock {
@@ -27,18 +29,26 @@ impl Clock {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
-        let clock = Clock { engine, news };
-        clock.view();
-        clock
+        let steps = Cell::new(0);
+        assert!(matches!(news.recv_timeout(HANG).unwrap(), News::Shown(_)));
+        Clock { engine, news, steps }
     }
 
-    fn view(&self) -> Arc<View> {
+    fn view_after(&self, step: u64) -> Arc<View> {
+        let mut shown = None;
         loop {
             match self.news.recv_timeout(HANG).unwrap() {
-                News::Shown(view) => return view,
-                News::Answered(_, outcome) => outcome.unwrap(),
+                News::Shown(view) => shown = Some(view),
+                News::Answered(answered, outcome) => {
+                    outcome.unwrap();
+                    if answered == step {
+                        return shown.unwrap();
+                    }
+                }
+                News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
                 News::Failed(failure) => panic!("{failure:?}"),
                 News::Saved(_) => panic!("nothing was to be saved"),
             }
@@ -46,18 +56,21 @@ impl Clock {
     }
 
     fn set(&self, cell: &str, input: String) -> Arc<View> {
+        let step = self.steps.get() + 1;
+        self.steps.set(step);
         assert!(self.engine.send(Job::Step(
-            1,
+            step,
             Change::Cell {
                 page: 0,
                 cell: cell.to_owned(),
                 input,
             }
         )));
-        self.view()
+        self.view_after(step)
     }
 
     fn result(&self, formula: &str) -> f64 {
+        self.set("A2", String::new());
         let view = self.set("A2", formula.to_owned());
         let (x, y) = (middle(&view, "A", true), middle(&view, "2", false));
         view.place(0, (x, y), (x, y)).unwrap().text.parse().unwrap()

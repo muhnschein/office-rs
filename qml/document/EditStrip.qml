@@ -7,17 +7,17 @@ Row {
 
     property QtObject document
     property bool writing
+    property bool blocked
+    property bool pending
+    property var ready: function() { return true }
     readonly property bool shown: writing || !!document && (document.canUndo || document.canRedo)
 
-    signal used()
+    signal used(int step)
 
     function use(redo) {
         Qt.inputMethod.commit()
-        if (redo)
-            document.redo()
-        else
-            document.undo()
-        used()
+        if (ready())
+            used(redo ? document.redo() : document.undo())
     }
 
     visible: shown
@@ -34,14 +34,14 @@ Row {
             objectName: ["undo", "redo"][index]
             width: name.width + 2 * Theme.paddingMedium
             height: Theme.itemSizeExtraSmall
-            enabled: !!strip.document && (index === 0 ? strip.document.canUndo : strip.document.canRedo)
+            enabled: !strip.blocked && !!strip.document && (index === 0 ? strip.document.canUndo : strip.document.canRedo && !strip.pending)
+            opacity: enabled ? 1 : Theme.opacityLow
             onClicked: strip.use(index === 1)
 
             Label {
                 id: name
 
                 anchors.centerIn: parent
-                opacity: parent.enabled ? 1 : Theme.opacityLow
                 text: modelData
             }
         }

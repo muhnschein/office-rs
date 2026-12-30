@@ -7,6 +7,8 @@ PullDownMenu {
     id: menu
 
     property Document document: Document { }
+    property bool pending
+    property var ready: function() { return true }
 
     busy: document.saving
 
@@ -14,7 +16,7 @@ PullDownMenu {
         objectName: "save"
         //% "Save"
         text: qsTrId("office-document-save")
-        enabled: menu.document.unsaved && !menu.document.saving
-        onClicked: menu.document.save()
+        enabled: (menu.document.unsaved || menu.pending) && !menu.document.saving
+        onClicked: if (menu.ready()) menu.document.save()
     }
 }

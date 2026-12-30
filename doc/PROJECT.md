@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx and .pptx. No cell editing in UI yet; engine side already takes cell changes and saves.
+Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells, edits and saves them.
 
 ## How a file gets on screen
 
@@ -16,7 +16,9 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and 
 - After each job it publishes a `View`: finished layout or workbook, never changed again, rising `revision`. Interface asks the last `View` for sizes, words, cells; never waits for the engine.
 - `PageView` (QML item, as large as the visible part) cuts the page into 512 px tiles. Two drawing threads (`Painter`) paint wanted tiles from the `View`, nearest first. Old tile stays until its replacement arrives.
 - Gap (tools open in the page): `PageView` moves tiles below `gapAt` down by `gapHeight` itself; nothing is painted again.
-- Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it; table whose longest words don't fit beside each other gets smaller letters and margins (down to half), so words and numbers stay whole; one word over 110 points wide may break instead. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none. Slides: deckcraft's.
+- Text: wordcraft's `Web` view, one long page as wide as the screen. Our patches there: pictures and tables shrink to the column, floating pictures and text boxes stay at their paragraph and push text aside; box made narrower gets taller; picture meant to lie behind text stays behind it; table whose longest words don't fit beside each other gets smaller letters and margins (down to half), so words and numbers stay whole; one word over 110 points wide may break instead. Sheets: own drawing (`office-engine/src/sheet`), gridcraft has none; shapes and pictures on them: deckcraft's; text squeezed up to 7 % before it counts as too wide, because Excel's letters are that much narrower. Slides: deckcraft's.
+- Sheets show numbers, dates, month names in phone's region (`Locale`, read from `QLocale::system()`; engine's own region when it knows tag, else built from Qt's values). Input: `region::typed_into` turns what was typed into American form `cell.set` wants. File keeps canonical values and codes.
+- Opening a sheet trusts results saved in file, as Excel does. Calculated on opening: formulas without saved result, clock and other volatile ones, what reads either; everything when file asks (`fullCalcOnLoad`). Formula needing another workbook or a macro keeps saved result.
 - Title above slides stays put; only slides scroll.
 - Slide on the full screen (`SlidePage`, opened by a tap): one `Paper` per slide, `zoom` that fits it, neighbours painted ahead by `PagedView`. Upright it shows the speaker's notes below, turned only the slide. Hidden slides are left out, unless tapped themselves; numbers stay those of the file. Display stays on while it is in front (`Nemo.KeepAlive`). Notes come from deckcraft as plain paragraphs: no bullets, numbering, bold or links; equations in linear form, as `1/2`.
 - Zoom: `zoom` changes with fingers; tiles stay at zoom they were drawn at, stretched, until drawn anew (`office_core::layers`). Drawn anew once fingers lift, or earlier when pinch went far. Old layer goes when new one covers window: never white between.
@@ -26,9 +28,9 @@ Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and 
 - Row numbers, column letters: `LineNames` makes texts for smallest zoom ahead, few per tick after opening; pinch only moves and scales them. Making texts during pinch costs frames.
 - Page units: points for text and slides, 1/96 inch for sheets. `zoom` = pixels per unit.
 
-Row without saved height grows with its text's size, but not for merged cells (gridcraft's rule): large title in a merged cell can be cut off. Excel saves heights; files made by other programs often don't.
+Row without saved height grows with its cells' font size, but not for merged cells or larger letters inside a string (gridcraft's rule): large title there can be cut off. Excel saves heights; files made by other programs often don't.
 
-Sheets don't show yet: frozen panes, right-to-left order, icon sets, dashed borders (drawn solid), equations, ink, pictures inside cells.
+Sheets don't show yet: frozen panes, right-to-left order of columns (Hebrew, Arabic text in such a sheet starts left, else it would be cut), borders slanting with turned headings, justified text, equations, ink, pictures inside cells, icon rules only Excel 2010 and later know.
 
 ## Contents, links, notes
 
@@ -60,6 +62,19 @@ Text:
 - Font list: document's font first, then Word's usual ones and all of phone. Not installed → says so; engine draws with nearest one.
 - Protected document: engine refuses change (`answered`) → keyboard closes, one notice per opening.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
+
+Sheets:
+
+- gridcraft recalculates inside every change, up to seconds in a slow sheet. So second thread, "sketch" (`office-engine/src/sketching.rs`, `sheet/sketch.rs`), keeps copy of workbook that calculates nothing by itself: shows typed value at once, answers `Question`s (`News::Told`: result of half-typed formula). Real view replaces sketch when done.
+- All news of a sheet pass sketch thread; it numbers `revision`, puts steps not yet in real view back on top. Panic there, or half of heap limit in use → empty sketch that answers nothing until next real view; waiting steps are kept.
+- Rows moved, sort, paste, undo, redo can't be sketched: page takes no taps until answered (`blockedBy`), busy sign after 0.6 s.
+- Steps not taken together: ten quick entries in a slow sheet = ten recalculations, save waits for them.
+- Tap = type, hold = select. Typing: `FormulaField` in gap below row, own `NumberPad` (beside sheet in landscape), Sailfish keyboard behind "abc". Selecting: `SheetTools` in gap, rarer ones on `SheetMorePage`.
+- Formulas typed and shown American way (dot, comma between values); plain numbers, dates in phone's region. Tapped cell goes into formula when caret stands where a value may (`office_core::formula::point`), replaces reference under caret. Other sheets' cells: only by typing.
+- `commit()` takes typed text over, or refuses and names mistake. Save, undo, other cell, other sheet all go through it. Text not taken over yet counts as unsaved.
+- Copied text (`News::Copied`) comes from document thread, so results in it are right even in a slow sheet; written in phone's region, because paste reads it that way. Page remembers it: same text back from clipboard → `pasteOwn`, engine pastes its own copy with formulas and formats.
+- Cell with a format ending in `%`: offered as `12.5%`, because engine reads a bare 1 or more there as percent, less as fraction.
+- Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
 
 Slides:
 

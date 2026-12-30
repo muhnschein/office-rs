@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use super::script::stretches;
 use crate::raster::Raster;
 use kurbo::{Affine, BezPath, Rect, Shape};
 use std::sync::Arc;
-use vello_cpu::{peniko, Image, ImageSource, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
+use vello_cpu::color::PremulRgba8;
+use vello_cpu::{
+    peniko, Image, ImageSource, PaintType, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources,
+};
 use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
-use wordcraft_fonts::{shape, FaceRef, FontDb};
+use wordcraft_fonts::{shape_run, FaceRef, FontDb, ShapedGlyph};
 
 const SLANT: f64 = -0.21;
 const EMBOLDEN: f64 = 0.03;
+const MOST_LAYERS: u32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Font<'a> {
@@ -39,30 +44,50 @@ impl Line {
             .char_indices()
             .nth(most)
             .map_or(text, |(end, _)| &text[..end]);
+        let mut line = Line::empty(font);
+        for (range, backwards) in stretches(text, None) {
+            line.push(&text[range], font, backwards);
+        }
+        line
+    }
+
+    pub fn stretch(text: &str, font: &Font, backwards: bool) -> Line {
+        let mut line = Line::empty(font);
+        line.push(text, font, backwards);
+        line
+    }
+
+    fn empty(font: &Font) -> Line {
         let main = resolve(font.family, font.bold, font.italic);
         let (up, down) = line_metrics(main.face.get());
         let k = font.size / main.face.get().upem.max(1.0);
-        let mut line = Line {
+        Line {
             glyphs: Vec::new(),
             faces: vec![main],
             size: font.size,
             width: 0.0,
             up: up * k,
             down: down * k,
-        };
-        let mut run = String::new();
-        let mut face = 0;
-        for c in text.chars() {
-            let wanted = line.face_for(c, font);
-            if wanted != face {
-                line.push_run(&run, face);
-                run.clear();
-                face = wanted;
-            }
-            run.push(c);
         }
-        line.push_run(&run, face);
-        line
+    }
+
+    fn push(&mut self, text: &str, font: &Font, backwards: bool) {
+        let mut runs: Vec<(usize, &str)> = Vec::new();
+        let (mut start, mut face) = (0, 0);
+        for (at, c) in text.char_indices() {
+            let wanted = self.face_for(c, font);
+            if wanted != face {
+                runs.push((face, &text[start..at]));
+                (start, face) = (at, wanted);
+            }
+        }
+        runs.push((face, &text[start..]));
+        if backwards {
+            runs.reverse();
+        }
+        for (face, run) in runs {
+            self.push_run(run, face, backwards);
+        }
     }
 
     pub fn height(&self) -> f64 {
@@ -94,13 +119,17 @@ impl Line {
         })
     }
 
-    fn push_run(&mut self, run: &str, face: usize) {
+    fn push_run(&mut self, run: &str, face: usize, backwards: bool) {
         if run.is_empty() {
             return;
         }
         let shaped = self.faces[face].face.get();
         let k = self.size / shaped.upem.max(1.0);
-        for glyph in shape(shaped, run, &[], |c| c) {
+        let mut glyphs = shape_run(shaped, run, &[], |c| c, backwards);
+        if backwards {
+            turn_round(&mut glyphs);
+        }
+        for glyph in glyphs {
             self.glyphs.push(Glyph {
                 face,
                 id: glyph.gid,
@@ -109,6 +138,13 @@ impl Line {
             });
             self.width += f64::from(glyph.x_advance) * k;
         }
+    }
+}
+
+fn turn_round(glyphs: &mut [ShapedGlyph]) {
+    glyphs.reverse();
+    for cluster in glyphs.chunk_by_mut(|a, b| a.cluster == b.cluster) {
+        cluster.reverse();
     }
 }
 
@@ -125,6 +161,7 @@ pub struct Ink {
     width: u16,
     height: u16,
     pub view: Affine,
+    layers: u32,
 }
 
 impl Ink {
@@ -140,20 +177,36 @@ impl Ink {
             width,
             height,
             view,
+            layers: 0,
         }
     }
 
+    pub fn bounds(&self) -> Rect {
+        Rect::new(0.0, 0.0, self.width.into(), self.height.into())
+    }
+
     pub fn finish(mut self) -> Raster {
+        Raster {
+            width: self.width.into(),
+            height: self.height.into(),
+            rgba: self.render(),
+        }
+    }
+
+    fn render(&mut self) -> Vec<u8> {
         self.ctx.flush();
         let mut rgba = vec![0u8; usize::from(self.width) * usize::from(self.height) * 4];
         if let Some(pixels) = PixmapMut::new(self.width, self.height, &mut rgba) {
             self.ctx.render(pixels, &mut Resources::new());
         }
-        Raster {
-            width: self.width.into(),
-            height: self.height.into(),
-            rgba,
-        }
+        rgba
+    }
+
+    fn flatten(&mut self) {
+        let pixels = self.render();
+        self.ctx.reset();
+        self.layers = 0;
+        self.lay(self.bounds(), &pixels);
     }
 
     pub fn within(&mut self, inner: Affine, draw: impl FnOnce(&mut Ink)) {
@@ -189,6 +242,14 @@ impl Ink {
         self.ctx.stroke_path(path);
     }
 
+    pub fn painted(&mut self, rect: &Rect, paint: impl Into<PaintType>, placed: Affine) {
+        self.ctx.set_transform(self.view);
+        self.ctx.set_paint(paint);
+        self.ctx.set_paint_transform(placed);
+        self.ctx.fill_rect(rect);
+        self.ctx.reset_paint_transform();
+    }
+
     pub fn picture(&mut self, rect: &Rect, picture: &Arc<Pixmap>) {
         let (width, height) = (f64::from(picture.width()), f64::from(picture.height()));
         self.ctx.set_transform(self.view);
@@ -201,6 +262,36 @@ impl Ink {
             .set_paint_transform(Affine::translate((rect.x0, rect.y0)) * fit);
         self.ctx.fill_rect(rect);
         self.ctx.reset_paint_transform();
+    }
+
+    pub fn layer(&mut self, place: Rect, draw: impl FnOnce(Rect) -> Vec<u8>) {
+        let place = place.expand().intersect(self.bounds());
+        if place.is_zero_area() {
+            return;
+        }
+        if self.layers == MOST_LAYERS {
+            self.flatten();
+        }
+        self.layers += 1;
+        self.lay(place, &draw(place));
+    }
+
+    fn lay(&mut self, place: Rect, pixels: &[u8]) {
+        let pixels: Vec<PremulRgba8> = pixels
+            .chunks_exact(4)
+            .map(|c| PremulRgba8 {
+                r: c[0],
+                g: c[1],
+                b: c[2],
+                a: c[3],
+            })
+            .collect();
+        let (width, height) = (place.width() as u16, place.height() as u16);
+        if pixels.len() != usize::from(width) * usize::from(height) {
+            return;
+        }
+        let layer = Arc::new(Pixmap::from_parts(pixels, width, height));
+        self.in_pixels(|ink| ink.picture(&place, &layer));
     }
 
     pub fn line(&mut self, line: &Line, at: Affine, colour: peniko::Color) {
@@ -251,6 +342,22 @@ mod tests {
     }
 
     #[test]
+    fn letters_from_right_to_left_are_set_in_that_order() {
+        let shown = |text: &str| {
+            let line = Line::set(text, &FONT, 10);
+            line.glyphs
+                .iter()
+                .map(|glyph| (glyph.face, glyph.id))
+                .collect::<Vec<_>>()
+        };
+        let one = |text: &str| shown(text)[0];
+        assert_ne!(one("א"), one("ב"));
+        assert_eq!(shown("אב"), [one("ב"), one("א")]);
+        assert_eq!(shown("1 אב"), [one("ב"), one("א"), (0, one(" ").1), one("1")]);
+        assert_eq!(shown("a אב"), [one("a"), one(" "), one("ב"), one("א")]);
+    }
+
+    #[test]
     fn nothing_outside_the_clip_is_painted() {
         let mut ink = Ink::new(8, 4, Affine::scale(2.0));
         ink.clipped(&Rect::new(1.0, 0.0, 2.0, 2.0), |ink| {
@@ -262,5 +369,23 @@ mod tests {
             .map(|pixel| pixel[3])
             .collect();
         assert_eq!(row, [0, 0, 255, 255, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn many_layers_come_out_in_order_on_what_was_there() {
+        let mut ink = Ink::new(40, 4, Affine::IDENTITY);
+        ink.rect(Rect::new(0.0, 0.0, 40.0, 4.0), opaque([255; 3]));
+        for step in 0..30_u8 {
+            let left = f64::from(step);
+            ink.layer(Rect::new(left, 1.0, left + 2.0, 2.0), |place| {
+                [step, 0, 0, 255].repeat((place.width() * place.height()) as usize)
+            });
+            assert!(ink.layers <= MOST_LAYERS);
+        }
+        let raster = ink.finish();
+        let row: Vec<u8> = (0..30).filter_map(|x| raster.pixel(x, 1)).map(|p| p[0]).collect();
+        assert_eq!(row, (0..30).collect::<Vec<u8>>());
+        assert_eq!(raster.pixel(35, 1), Some([255; 4]));
+        assert_eq!(raster.pixel(3, 0), Some([255; 4]));
     }
 }

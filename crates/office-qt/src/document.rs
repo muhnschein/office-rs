@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::useless_transmute)]
 mod finding;
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, recent, slide, text};
+use crate::{desk, locale, recent, slide, text};
 use office_core::recent::Spot as Reading;
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Change, Engine, Job, Line, Mark, News, Place, Refusal, Request, Spot, TextStep, View, Writing,
+    Accepted, Block, Change, Engine, Job, Line, Mark, News, Place, Question, Refusal, Request, Spot,
+    TextStep, View, Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -85,6 +87,16 @@ pub struct Document {
     saved: qt_signal!(problem: QString, lost: QVariantList),
     save: qt_method!(fn(&mut self)),
     saveOver: qt_method!(fn(&mut self)),
+    changeArea: qt_method!(fn(&self, page: i32, area: QString, tool: QString, value: QString) -> i32),
+    askResult: qt_method!(fn(&self, page: i32, cell: QString, input: QString) -> i32),
+    told: qt_signal!(question: i32, answer: QString),
+    copied: qt_signal!(step: i32, text: QString),
+    block: qt_method!(fn(&self, page: i32, from: QString, to: QString) -> QVariantMap),
+    sum: qt_method!(fn(&self, page: i32, area: QString) -> QString),
+    beside: qt_method!(fn(&self, page: i32, cell: QString, down: i32, right: i32) -> QString),
+    keepsText: qt_method!(fn(&self, page: i32, cell: QString) -> bool),
+    isLocked: qt_method!(fn(&self, page: i32, cell: QString) -> bool),
+    decimalMark: qt_method!(fn(&self) -> QString),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -118,6 +130,7 @@ pub struct Document {
     held_save: bool,
     told_unsaved: Cell<bool>,
     held: Option<Reading>,
+    asked: Cell<u64>,
 }
 
 impl Document {
@@ -165,6 +178,7 @@ impl Document {
             width: self.layoutWidth,
             limits,
             on_start: heap::limit_document_thread,
+            locale: locale::of_the_phone(),
             heap_used: heap::used_bytes,
         };
         self.status = OPENING.into();
@@ -181,6 +195,8 @@ impl Document {
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
+            News::Told(question, answer) => self.told(whole(question), answer.unwrap_or_default().into()),
+            News::Copied(step, text) => self.copied(whole(step), text.into()),
             News::Saved(outcome) => self.end_saving(outcome),
         }
     }
@@ -195,10 +211,40 @@ impl Document {
 
     fn changeCell(&self, page: i32, cell: QString, input: QString) -> i32 {
         self.send(Change::Cell {
-            page: usize::try_from(page).unwrap_or(usize::MAX),
+            page: index(page),
             cell: cell.to_string(),
             input: input.to_string(),
         })
+    }
+
+    fn changeArea(&self, page: i32, area: QString, tool: QString, value: QString) -> i32 {
+        self.send(Change::Area {
+            page: index(page),
+            area: area.to_string(),
+            tool: tool.to_string(),
+            value: value.to_string(),
+        })
+    }
+
+    fn askResult(&self, page: i32, cell: QString, input: QString) -> i32 {
+        self.ask(Question {
+            page: index(page),
+            cell: cell.to_string(),
+            input: input.to_string(),
+        })
+    }
+
+    fn ask(&self, question: Question) -> i32 {
+        let number = self.asked.get() + 1;
+        let taken = self
+            .engine
+            .as_ref()
+            .is_some_and(|engine| engine.ask(number, question));
+        if !taken {
+            return 0;
+        }
+        self.asked.set(number);
+        whole(number)
     }
 
     fn tap(&self, x: f64, y: f64) {
@@ -471,6 +517,38 @@ impl Document {
         })
     }
 
+    fn block(&self, page: i32, from: QString, to: QString) -> QVariantMap {
+        self.on_page(page, |view, page| {
+            view.block(page, &from.to_string(), &to.to_string())
+                .map_or_else(QVariantMap::default, block)
+        })
+    }
+
+    fn sum(&self, page: i32, area: QString) -> QString {
+        let sum = self.on_page(page, |view, page| view.sum(page, &area.to_string()));
+        sum.unwrap_or_default().into()
+    }
+
+    fn beside(&self, page: i32, cell: QString, down: i32, right: i32) -> QString {
+        let next = self.on_page(page, |view, page| {
+            view.beside(page, &cell.to_string(), down.into(), right.into())
+        });
+        next.unwrap_or_default().into()
+    }
+
+    fn isLocked(&self, page: i32, cell: QString) -> bool {
+        self.on_page(page, |view, page| view.locked(page, &cell.to_string()))
+    }
+
+    fn keepsText(&self, page: i32, cell: QString) -> bool {
+        self.on_page(page, |view, page| view.keeps_text(page, &cell.to_string()))
+    }
+
+    fn decimalMark(&self) -> QString {
+        let mark = self.on_page(0, |view, _| view.decimal().to_string());
+        mark.into()
+    }
+
     fn mark(&mut self, name: i32, page: i32, x: f64, y: f64) {
         match self.on_page(page, |view, page| view.mark(page, x, y)) {
             Some(mark) => self.places.insert(name, mark),
@@ -569,6 +647,10 @@ impl Drop for Document {
     }
 }
 
+fn index(page: i32) -> usize {
+    usize::try_from(page).unwrap_or(usize::MAX)
+}
+
 pub fn whole<T>(number: T) -> i32
 where
     i32: TryFrom<T>,
@@ -586,6 +668,20 @@ fn lines(lines: Vec<Line>) -> QVariantList {
         .into()
     };
     lines.into_iter().map(line).collect()
+}
+
+fn block(block: Block) -> QVariantMap {
+    QVariantMap::from([
+        ("name", QVariant::from(QString::from(block.name))),
+        ("first", QString::from(block.first).into()),
+        ("last", QString::from(block.last).into()),
+        ("number", QString::from(block.number).into()),
+        ("cells", whole(block.cells).into()),
+        ("rows", whole(block.rows).into()),
+        ("bold", block.bold.into()),
+        ("columnWidth", block.column_width.into()),
+        ("area", map(&block.area).into()),
+    ])
 }
 
 pub fn map(area: &Area) -> QVariantMap {

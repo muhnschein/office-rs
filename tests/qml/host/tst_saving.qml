@@ -36,7 +36,7 @@ QtObject {
             root.same(saving, false, "saving after save " + root.rounds)
             if (root.rounds === 1) {
                 root.same(unsaved, true, "change made during the save still unsaved")
-                root.same(place(0, 0, 0, 150, 45).text, "1,000.00 €", "rent in the save")
+                root.same(place(0, 0, 0, 150, 45).text, "2 000,00 €".replace(" ", String.fromCharCode(160)), "rent typed during the save")
                 saveOver()
             } else {
                 root.same(unsaved, false, "unsaved after the last save")
@@ -60,7 +60,7 @@ QtObject {
     property Document again: Document {
         layoutWidth: 400
         onStatusChanged: if (status === "ready" && lastStep === 0 && !working) {
-            root.same(place(0, 0, 0, 150, 45).text, "2,000.00 €", "rent in the file")
+            root.same(place(0, 0, 0, 150, 45).text, "2 000,00 €".replace(" ", String.fromCharCode(160)), "rent in the file")
             root.same(root.told.join(), "1,2", "answered steps")
             root.same(root.rounds, 2, "saves, one of three asked for during another")
             changeCell(0, "B3", "3000")

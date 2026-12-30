@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
 use crate::painter::STACK_BYTES;
+use crate::region::Locale;
 use crate::saving::{Accepted, Loss, Saver};
 use crate::session::{Change, Failure, Refusal, Session};
+use crate::sketching::{draw, Hint};
 use crate::text::TextStep;
 use crate::view::View;
-use office_core::Limits;
+use office_core::{DocumentKind, Limits};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
-use stop::Wanted;
+use stop::{Wanted, Watch};
 
 #[derive(Clone, Debug)]
 pub struct Request {
     pub path: PathBuf,
     pub width: f64,
     pub limits: Limits,
+    pub locale: Locale,
     pub on_start: fn(),
     pub heap_used: fn() -> u64,
 }
@@ -40,16 +43,26 @@ struct Order {
     owed: Option<Wanted>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    pub page: usize,
+    pub cell: String,
+    pub input: String,
+}
+
 pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
+    Told(u64, Option<String>),
+    Copied(u64, String),
     Saved(Result<Vec<Loss>, SaveProblem>),
 }
 
 pub struct Engine {
     orders: Sender<Order>,
     open: Wanted,
+    sketch: Option<Sender<Hint>>,
 }
 
 impl Engine {
@@ -57,24 +70,60 @@ impl Engine {
         let (orders, waiting) = channel();
         let open = Wanted::default();
         let watch = open.watch();
-        let work = move || {
-            (request.on_start)();
-            let work = || watch.run(|| work(&request, &waiting, &tell));
-            let outcome = catch_unwind(AssertUnwindSafe(work)).unwrap_or(Some(Err(Failure::Damaged)));
-            if let Some(Err(failure)) = outcome {
-                tell(News::Failed(failure));
-            }
+        let is_sheet =
+            DocumentKind::of_file_name(&request.path.to_string_lossy()) == Some(DocumentKind::Sheet);
+        let sketch = if is_sheet {
+            let (hints, heard) = channel();
+            let news = hints.clone();
+            let (limits, heap_used) = (request.limits, request.heap_used);
+            start("sketch", request.on_start, move || {
+                draw(limits, heap_used, &heard, &tell);
+            })?;
+            start("document", request.on_start, move || {
+                read(&request, watch, &waiting, &|told| {
+                    drop(news.send(Hint::News(told)))
+                });
+            })?;
+            Some(hints)
+        } else {
+            start("document", request.on_start, move || {
+                read(&request, watch, &waiting, &tell)
+            })?;
+            None
         };
-        thread::Builder::new()
-            .name("document".to_owned())
-            .stack_size(STACK_BYTES)
-            .spawn(work)?;
-        Ok(Engine { orders, open })
+        Ok(Engine { orders, open, sketch })
     }
 
     pub fn send(&self, job: Job) -> bool {
+        if let (Some(sketch), Job::Step(number, change)) = (&self.sketch, &job) {
+            drop(sketch.send(Hint::Step(*number, change.clone())));
+        }
         let owed = job.must_finish().then(|| self.open.clone());
         self.orders.send(Order { job, owed }).is_ok()
+    }
+
+    pub fn ask(&self, number: u64, question: Question) -> bool {
+        let asked = Hint::Ask(number, question);
+        self.sketch
+            .as_ref()
+            .is_some_and(|sketch| sketch.send(asked).is_ok())
+    }
+}
+
+fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    let work = move || {
+        on_start();
+        work();
+    };
+    let thread = thread::Builder::new().name(name.to_owned());
+    thread.stack_size(STACK_BYTES).spawn(work).map(drop)
+}
+
+fn read(request: &Request, watch: Watch, waiting: &Receiver<Order>, tell: &impl Fn(News)) {
+    let work = || watch.run(|| work(request, waiting, tell));
+    let outcome = catch_unwind(AssertUnwindSafe(work)).unwrap_or(Some(Err(Failure::Damaged)));
+    if let Some(Err(failure)) = outcome {
+        tell(News::Failed(failure));
     }
 }
 
@@ -93,7 +142,11 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.answers.push((number, Ok(())));
                 }
                 Job::Step(number, change) => {
-                    untold.answers.push((number, session.step(number, &change)));
+                    let answer = session.step(number, &change);
+                    if let Some(text) = answer.is_ok().then(|| session.copied(&change)).flatten() {
+                        tell(News::Copied(number, text));
+                    }
+                    untold.answers.push((number, answer));
                     untold.stale = true;
                 }
                 Job::Save(accepted) => {

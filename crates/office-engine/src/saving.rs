@@ -47,7 +47,8 @@ impl Saver {
         let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
         let original = keep::transitional(&bytes).unwrap_or(bytes);
         let before = (request.heap_used)();
-        let session = Session::from_bytes(&name, &original, request.limits)?.with_stamp(disk.stamp());
+        let session = Session::from_bytes(&name, &original, request.limits, &request.locale)?;
+        let session = session.with_stamp(disk.stamp());
         let room = Room {
             kind,
             heap_bytes: request.limits.heap_bytes,

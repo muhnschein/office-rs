@@ -4,7 +4,7 @@ use office_core::tiles::{Area, Tile};
 use office_core::typing::{Edit, Input, Paragraph, Step, Typing, Written};
 use office_core::Limits;
 use office_engine::{
-    Accepted, Align, Change, Engine, Format, Job, Look, News, Request, Row, Spot, TextStep, View,
+    Accepted, Align, Change, Engine, Format, Job, Locale, Look, News, Request, Row, Spot, TextStep, View,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -108,6 +108,7 @@ impl Desk {
             path,
             width: WIDTH,
             limits: Limits::for_memory(0),
+            locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
         };
@@ -175,6 +176,7 @@ impl Desk {
                 }
             }
             News::Failed(failure) => panic!("{failure:?}"),
+            News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
             News::Saved(_) => panic!("nothing was saved"),
         }
     }

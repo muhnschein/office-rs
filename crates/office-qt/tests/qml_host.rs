@@ -17,6 +17,7 @@ fn copy_files(from: &Path, to: &Path) {
 fn host_qml_tests_pass() {
     std::env::set_var("QT_QPA_PLATFORM", "offscreen");
     std::env::set_var("QT_QUICK_BACKEND", "software");
+    std::env::set_var("LC_ALL", "fi_FI.UTF-8");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let copy = tempfile::tempdir().unwrap();
     let documents = copy.path().join("tests/documents");

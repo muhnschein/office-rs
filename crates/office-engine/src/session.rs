@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
 use crate::pictures::Pictures;
+use crate::region::Locale;
 use crate::saving::{quietly, Accepted, Loss, Saver};
-use crate::sheet::BookView;
+use crate::sheet::{edit, BookView};
 use crate::slides::{Deck, Edited, SlideStep, SlidesView};
 use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View, Written};
@@ -60,6 +61,12 @@ pub enum Change {
         cell: String,
         input: String,
     },
+    Area {
+        page: usize,
+        area: String,
+        tool: String,
+        value: String,
+    },
     Undo,
     Redo,
     Text(TextStep),
@@ -82,7 +89,7 @@ enum Open {
 }
 
 impl Open {
-    fn from_bytes(name: &str, bytes: &[u8]) -> Result<Open, Failure> {
+    fn from_bytes(name: &str, bytes: &[u8], locale: &Locale) -> Result<Open, Failure> {
         let kind = DocumentKind::of_file_name(name).ok_or(Failure::Unknown)?;
         let failed = |error: &dyn Display| Failure::from_engine(&error.to_string());
         Ok(match kind {
@@ -98,6 +105,7 @@ impl Open {
             }
             DocumentKind::Sheet => {
                 let mut session = gridcraft_engine::Session::new();
+                session.set_system_region(locale.region());
                 let base64 = gridcraft_engine::io::base64_encode(bytes);
                 let file = json!({"name": name, "base64": base64, "readOnly": true});
                 session.execute("file.open", file).map_err(|e| failed(&e))?;
@@ -179,7 +187,11 @@ impl Open {
                 let layout = session.layout();
                 Content::Text(Box::new(TextView::new(session.doc.clone(), layout, pictures)))
             }
-            Open::Book(session) => Content::Book(BookView::new(workbook(session)?, limits.cell_characters)),
+            Open::Book(session) => {
+                let decoded = before.and_then(Content::decoded).unwrap_or_default();
+                let book = BookView::with_pictures(workbook(session)?, limits.cell_characters, decoded);
+                Content::Book(Box::new(book))
+            }
             Open::Slides(deck) => {
                 let before = before.and_then(|content| match content {
                     Content::Slides(before) => Some(before.as_ref()),
@@ -215,17 +227,11 @@ impl Open {
         Ok(())
     }
 
-    fn set_cell(&mut self, page: usize, cell: &str, input: &str) -> Result<(), Refusal> {
-        let Open::Book(session) = self else {
-            return Err(Refusal::default());
-        };
-        let book = workbook(session).map_err(|_| Refusal::default())?;
-        let sheet = BookView::new(book, 0)
-            .sheet_index(page)
-            .ok_or_else(Refusal::default)?;
-        let input = json!({"sheet": sheet, "cell": cell, "input": input});
-        session.execute("cell.set", input).map_err(Refusal::from_engine)?;
-        Ok(())
+    fn book(&mut self) -> Result<&mut gridcraft_engine::Session, Refusal> {
+        match self {
+            Open::Book(session) => Ok(session),
+            Open::Text(_) | Open::Slides(_) => Err(Refusal::default()),
+        }
     }
 }
 
@@ -250,12 +256,18 @@ fn weight_of(block: &Block) -> u64 {
 }
 
 pub fn resave(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
-    Open::from_bytes(name, bytes)?.to_bytes()
+    Open::from_bytes(name, bytes, &Locale::default())?.to_bytes()
 }
 
 pub fn view_of(name: &str, bytes: &[u8], limits: Limits) -> Result<View, Failure> {
     let usual = keep::transitional(bytes);
-    Session::from_bytes(name, usual.as_deref().unwrap_or(bytes), limits)?.view()
+    Session::from_bytes(
+        name,
+        usual.as_deref().unwrap_or(bytes),
+        limits,
+        &Locale::default(),
+    )?
+    .view()
 }
 
 pub(crate) struct Session {
@@ -329,15 +341,14 @@ fn same_document(one: &Document, other: &Document) -> bool {
 }
 
 impl Session {
-    pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits) -> Result<Session, Failure> {
-        let mut open = Open::from_bytes(name, bytes)?;
+    pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits, locale: &Locale) -> Result<Session, Failure> {
+        let mut open = Open::from_bytes(name, bytes, locale)?;
         if let Open::Slides(deck) = &mut open {
             deck.limit_history(&limits);
         }
         let pictures = match open {
             Open::Text(_) => Some(Pictures::InText),
-            Open::Slides(_) => Some(Pictures::in_slides(&limits)),
-            Open::Book(_) => None,
+            Open::Slides(_) | Open::Book(_) => Some(Pictures::in_slides(&limits)),
         };
         Ok(Session {
             first_weight: open.weight(),
@@ -410,7 +421,15 @@ impl Session {
     pub fn step(&mut self, number: u64, change: &Change) -> Result<(), Refusal> {
         self.last_step = number;
         match change {
-            Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
+            Change::Cell { page, cell, input } => {
+                edit::set_cell(self.open.book()?, *page, cell, input).map_err(Refusal)
+            }
+            Change::Area {
+                page,
+                area,
+                tool,
+                value,
+            } => edit::use_tool(self.open.book()?, *page, area, tool, value).map_err(Refusal),
             Change::Undo => self.run("edit.undo"),
             Change::Redo => self.run("edit.redo"),
             Change::Text(step) => match &mut self.open {
@@ -422,6 +441,13 @@ impl Session {
                 Open::Slides(deck) => deck.change(step),
                 Open::Text(_) | Open::Book(_) => Err(Refusal::default()),
             },
+        }
+    }
+
+    pub fn copied(&mut self, change: &Change) -> Option<String> {
+        match change {
+            Change::Area { tool, .. } if edit::copies(tool) => edit::copied(self.open.book().ok()?),
+            _ => None,
         }
     }
 
@@ -445,92 +471,6 @@ impl Session {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_last_copy_is_kept_and_without_exports() {
-        let bytes = include_bytes!("../../../tests/documents/letter.docx");
-        let Ok(Open::Text(mut session)) = Open::from_bytes("letter.docx", bytes) else {
-            panic!("a letter opens as text");
-        };
-        let start = session.sel.focus.clone();
-        let mut writer = Writer::default();
-        for letters in [2, 1] {
-            let mut end = start.clone();
-            end.off = letters;
-            session.set_selection(wordcraft_engine::Selection {
-                anchor: start.clone(),
-                focus: end,
-            });
-            writer.step(&mut session, &TextStep::Copy(String::new())).unwrap();
-        }
-        assert_eq!(session.clipboard_text, "T");
-        assert!(session.clip_history.is_empty());
-        assert_eq!(session.clipboard_html.len() + session.clipboard_rtf.len(), 0);
-    }
-
-    #[test]
-    fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
-        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
-        let mut session = Session::from_bytes("budget.xlsx", bytes, Limits::for_memory(0)).unwrap();
-        let mut points = |cell: &str| {
-            let change = Change::Cell {
-                page: 1,
-                cell: cell.to_owned(),
-                input: "7".to_owned(),
-            };
-            stop::testing::points(|| session.step(1, &change).unwrap())
-        };
-        assert_eq!(points("H40"), 0);
-        assert!(points("A2") > 0);
-    }
-
-    #[test]
-    fn letters_typed_and_undone_leave_a_letter_as_it_was_saved() {
-        let bytes = include_bytes!("../../../tests/documents/letter.docx");
-        let mut session = Session::from_bytes("letter.docx", bytes, Limits::for_memory(0)).unwrap();
-        assert!(!session.view().unwrap().unsaved);
-        let Open::Text(letter) = &mut session.open else {
-            panic!("a letter is text");
-        };
-        letter.run_ime("text.insert", &json!({"text": "x"})).unwrap();
-        assert!(session.view().unwrap().unsaved);
-        session.step(1, &Change::Undo).unwrap();
-        assert!(!session.view().unwrap().unsaved);
-        session.step(2, &Change::Redo).unwrap();
-        assert!(session.view().unwrap().unsaved);
-    }
-
-    #[test]
-    fn an_open_sheet_keeps_no_second_copy_of_its_file() {
-        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
-        let Open::Book(book) = Open::from_bytes("budget.xlsx", bytes).unwrap() else {
-            panic!("a budget is a book");
-        };
-        assert!(book.journal.is_empty());
-    }
-
-    #[test]
-    fn every_failure_has_the_name_the_page_asks_for() {
-        let page = include_str!("../../../qml/pages/DocumentPage.qml");
-        for failure in [
-            Failure::Unknown,
-            Failure::Missing,
-            Failure::CardOut,
-            Failure::Unreadable,
-            Failure::TooLarge,
-            Failure::Locked,
-        ] {
-            assert!(
-                page.contains(&format!("case \"{}\":", failure.name())),
-                "{failure:?}"
-            );
-        }
-        assert_eq!(
-            (Failure::Damaged.name(), Failure::Refused.name()),
-            ("damaged", "refused")
-        );
-    }
-}
+mod saved_tests;
+#[cfg(test)]
+mod tests;

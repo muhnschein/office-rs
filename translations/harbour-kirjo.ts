@@ -618,6 +618,188 @@
         <source>Your changes are saved. The saved file no longer has:</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-functions-title">
+        <source>Functions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-functions-none">
+        <source>No functions found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-letters">
+        <source>abc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-protected">
+        <source>This cell can&apos;t be changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-values">
+        <source>Check the values: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-mistake">
+        <source>There is a mistake in this formula</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-refused">
+        <source>This change is not possible here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-cells">
+        <source>Cells</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-bold">
+        <source>Bold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-on">
+        <source>On</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-fill-down">
+        <source>Fill down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort">
+        <source>Sort</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort-up">
+        <source>A to Z</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort-down">
+        <source>Z to A</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-lines">
+        <source>Rows and columns</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-above">
+        <source>Add rows above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-below">
+        <source>Add rows below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-delete-rows" numerus="yes">
+        <source>Delete %n rows</source>
+        <translation>
+            <numerusform>Delete %n row</numerusform>
+            <numerusform>Delete %n rows</numerusform>
+        </translation>
+    </message>
+    <message id="office-sheet-column-width">
+        <source>Column width</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-cells" numerus="yes">
+        <source>%n cells</source>
+        <translation>
+            <numerusform>%n cell</numerusform>
+            <numerusform>%n cells</numerusform>
+        </translation>
+    </message>
+    <message id="office-sheet-sum">
+        <source>Sum</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-place">
+        <source>%1 to %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-cut">
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-paste">
+        <source>Paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-clear">
+        <source>Clear</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number">
+        <source>Number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-colour">
+        <source>Fill colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border">
+        <source>Border</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-general">
+        <source>General</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-whole">
+        <source>Whole number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-decimals">
+        <source>2 decimals</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-thousands">
+        <source>Thousands</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-percent">
+        <source>Percent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-date">
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-colour-none">
+        <source>No colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-all">
+        <source>All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-outside">
+        <source>Outside</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-custom">
+        <source>Custom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-back">
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-width-unit">
+        <source>Characters</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-text-protected">
         <source>This document is protected against this change</source>
         <translation type="unfinished"></translation>

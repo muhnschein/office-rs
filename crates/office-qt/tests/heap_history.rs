@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::Limits;
-use office_engine::{Change, Engine, Format, Job, News, Request, TextStep, View};
+use office_engine::{Change, Engine, Format, Job, Locale, News, Request, TextStep, View};
 use office_qt::heap;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
@@ -81,6 +81,7 @@ fn undo_steps_of_a_large_table_stay_within_their_share_of_the_heap() {
         },
         on_start: || {},
         heap_used: heap::used_bytes,
+        locale: Locale::default(),
     };
     let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
     let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::Limits;
-use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep, View};
+use office_engine::{
+    Accepted, Change, Engine, Job, Locale, Loss, News, Request, SaveProblem, TextStep, View,
+};
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{symlink, PermissionsExt};
@@ -45,7 +47,7 @@ fn view_of(news: News) -> Arc<View> {
     match news {
         News::Shown(view) => view,
         News::Failed(failure) => panic!("{failure:?}"),
-        News::Answered(..) | News::Saved(_) => panic!("expected a view"),
+        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => panic!("expected a view"),
     }
 }
 
@@ -60,6 +62,7 @@ impl Desk {
             path,
             width: 400.0,
             limits: Limits::for_memory(0),
+            locale: Locale::default(),
             on_start: || {},
             heap_used,
         };
@@ -71,9 +74,12 @@ impl Desk {
     fn step(&mut self, change: Change) {
         assert!(self.engine.send(Job::Step(1, change)));
         self.shown = view_of(self.news.recv_timeout(HANG).unwrap());
-        match self.news.recv_timeout(HANG).unwrap() {
-            News::Answered(1, Ok(())) => {}
-            _ => panic!("expected the step to be done"),
+        loop {
+            match self.news.recv_timeout(HANG).unwrap() {
+                News::Shown(view) => self.shown = view,
+                News::Answered(1, Ok(())) => return,
+                _ => panic!("expected the step to be done"),
+            }
         }
     }
 
@@ -87,7 +93,9 @@ impl Desk {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.shown = view,
                 News::Saved(outcome) => return outcome,
-                News::Failed(_) | News::Answered(..) => panic!("expected the save to end"),
+                News::Failed(_) | News::Answered(..) | News::Told(..) | News::Copied(..) => {
+                    panic!("expected the save to end")
+                }
             }
         }
     }
@@ -205,17 +213,14 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
                 told.push("saved".to_owned());
             }
             News::Failed(failure) => panic!("{failure:?}"),
+            News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
         }
     }
-    let wanted = [
-        "rent 1 unsaved true",
-        "answer 1",
-        "rent 1 unsaved false",
-        "saved",
-        "rent 2 unsaved true",
-        "answer 2",
-    ];
-    assert_eq!(told, wanted);
+    let (views, ends): (Vec<String>, Vec<String>) =
+        told.into_iter().partition(|event| event.starts_with("rent"));
+    assert_eq!(ends, ["answer 1", "saved", "answer 2"]);
+    assert!(!views.contains(&"rent 2 unsaved false".to_owned()));
+    assert_eq!(views.last().unwrap(), "rent 2 unsaved true");
     assert_eq!(rent_on_disk(path), "1");
 }
 

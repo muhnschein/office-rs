@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::raster::Raster;
-use crate::sheet::BookView;
+use crate::sheet::{BookView, Decoded};
 use crate::slides::{OnSlide, SlidePassage, SlidesView};
 use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
 use office_core::recent::{self, Stamp};
@@ -28,9 +28,22 @@ pub struct Place {
     pub turned: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub name: String,
+    pub first: String,
+    pub last: String,
+    pub cells: u64,
+    pub area: Area,
+    pub number: String,
+    pub bold: bool,
+    pub rows: u32,
+    pub column_width: f64,
+}
+
 pub(crate) enum Content {
     Text(Box<TextView>),
-    Book(BookView),
+    Book(Box<BookView>),
     Slides(Box<SlidesView>),
 }
 
@@ -50,6 +63,15 @@ pub struct View {
     pub unsaved: bool,
     pub(crate) content: Arc<Content>,
     pub(crate) writing: Written,
+}
+
+impl Content {
+    pub fn decoded(&self) -> Option<Decoded> {
+        match self {
+            Content::Book(book) => Some(book.decoded()),
+            Content::Text(_) | Content::Slides(_) => None,
+        }
+    }
 }
 
 impl View {
@@ -271,6 +293,37 @@ impl View {
             Content::Book(_) | Content::Slides(_) => spot.y,
         };
         Some((spot.page, spot.x, y))
+    }
+
+    pub fn block(&self, page: usize, from: &str, to: &str) -> Option<Block> {
+        self.book()?.block(page, from, to)
+    }
+
+    pub fn sum(&self, page: usize, area: &str) -> Option<String> {
+        self.book()?.sum(page, area)
+    }
+
+    pub fn beside(&self, page: usize, cell: &str, down: i64, right: i64) -> Option<String> {
+        self.book()?.beside(page, cell, down, right)
+    }
+
+    pub fn locked(&self, page: usize, cell: &str) -> bool {
+        self.book().is_some_and(|book| book.locked(page, cell))
+    }
+
+    pub fn keeps_text(&self, page: usize, cell: &str) -> bool {
+        self.book().is_some_and(|book| book.keeps_text(page, cell))
+    }
+
+    pub fn decimal(&self) -> char {
+        self.book().map_or('.', BookView::decimal)
+    }
+
+    pub(crate) fn book(&self) -> Option<&BookView> {
+        match &*self.content {
+            Content::Book(book) => Some(book),
+            Content::Text(_) | Content::Slides(_) => None,
+        }
     }
 
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {
