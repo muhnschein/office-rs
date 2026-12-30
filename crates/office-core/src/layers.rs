@@ -145,6 +145,7 @@ impl<T> Layers<T> {
         let wrapped_anew = sight.page.0 != self.sight.page.0;
         if page != before.page {
             self.clear();
+            self.wrapped_in = revision;
         } else if wrapped_anew || zoom != before.zoom {
             self.set_aside();
         }
@@ -233,6 +234,7 @@ impl<T> Layers<T> {
     pub fn clear(&mut self) {
         self.old.clear();
         self.front = Layer::numbered(self.front.number.wrapping_add(1));
+        self.wrapped_in = 0;
     }
 }
 
