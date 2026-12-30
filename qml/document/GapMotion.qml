@@ -17,6 +17,7 @@ Item {
     property bool open
     property real next: -1
     property real inset
+    property real backTo
     property real room: flick ? flick.height : 0
     readonly property bool moving: animation.running
 
@@ -46,6 +47,8 @@ Item {
 
     function begin(place) {
         next = -1
+        if (lift < 0)
+            backTo = flick.contentY <= -lift ? flick.contentY : 0
         cut = place / zoom
         reserved = fullSize
         open = true
@@ -115,7 +118,8 @@ Item {
         var hidden = Math.max(0, Math.min(size, flick.contentY - at))
         var last = Math.max(0, paperHeight - (lift === 0 ? flick.height : room))
         var kept = flick.contentY - (keepBelow ? size : hidden)
-        run(0, kept > 0 ? Math.max(0, Math.min(last, kept + lift)) : 0)
+        var place = kept > 0 ? kept + lift : next < 0 ? backTo : 0
+        run(0, Math.max(0, Math.min(last, place)))
     }
 
     function run(sizeTo, contentTo) {

@@ -42,7 +42,7 @@ pub fn text(book: &Workbook, page: usize, cell: &str) -> String {
     display::cell_text(book, sheet, CellRef::parse(cell).unwrap())
 }
 
-fn texts(session: &Session, cells: &str) -> Vec<String> {
+pub fn texts(session: &Session, cells: &str) -> Vec<String> {
     let of = |cell| text(book(session), 0, cell);
     cells.split(' ').map(of).collect()
 }
@@ -53,7 +53,7 @@ fn style(session: &Session, cell: &str) -> Style {
     book.styles.get(id).clone()
 }
 
-fn tool(session: &mut Session, area: &str, tool: &str, value: &str) {
+pub fn tool(session: &mut Session, area: &str, tool: &str, value: &str) {
     use_tool(session, 0, area, tool, value).unwrap();
 }
 

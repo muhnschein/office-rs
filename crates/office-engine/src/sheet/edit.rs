@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::select::whole_merges;
+use super::sorting::lines_around;
 use crate::region::{offered, typed_into};
 use gridcraft_engine::cmd::formulas::function_list;
 use gridcraft_engine::core::{CellRef, RangeRef};
@@ -27,6 +28,8 @@ const ROWS_BELOW: &str = "insertRowsBelow";
 const COLUMN_WIDTH: &str = "columnWidth";
 const FREEZE: &str = "freezePanes";
 const UNFREEZE: &str = "unfreezePanes";
+const SORT_UP: &str = "sortUp";
+const SORT_DOWN: &str = "sortDown";
 
 pub fn sheet_index(book: &Workbook, page: usize) -> Option<usize> {
     let visible = |index: &usize| book.sheets[*index].visibility == Visibility::Visible;
@@ -67,9 +70,14 @@ pub fn use_tool(
 ) -> Result<(), String> {
     let (command, option) = command(tool).ok_or(NO_TOOL)?;
     let given = given(session, page, area, tool, value)?;
-    let with = option
+    let mut with = option
         .zip(given)
         .map_or_else(|| json!({}), |(option, given)| json!({option: given}));
+    if matches!(tool, SORT_UP | SORT_DOWN) {
+        if let Some(lines) = lines_around(book(session)?, page, area) {
+            with["range"] = lines.a1().into();
+        }
+    }
     on_area(session, page, area, command, with).map(drop)
 }
 
@@ -293,8 +301,8 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
         COLUMN_WIDTH => ("home.columnWidth", Some("chars")),
         FREEZE => ("view.freezePanes", Some("cell")),
         UNFREEZE => ("view.unfreezePanes", None),
-        "sortUp" => ("data.sortAscending", Some("column")),
-        "sortDown" => ("data.sortDescending", Some("column")),
+        SORT_UP => ("data.sortAscending", Some("column")),
+        SORT_DOWN => ("data.sortDescending", Some("column")),
         _ => return None,
     })
 }

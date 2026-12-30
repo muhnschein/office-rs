@@ -12,7 +12,9 @@ Item {
     property real seenAt
     property real roomBefore
     property var steps: [
-        scrolled, held, letGo, stoodStill, typed, doneTyping, stoodStill, held, leftForAnotherPage, stoodStill
+        scrolled, held, letGo, stoodStill, typed, doneTyping, stoodStill, held, leftForAnotherPage, stoodStill,
+        hardlyScrolled, typedAbove, dropped, stoodStill, heldAbove, heldAnother, dropped, stoodStill, atTheTop, typedAbove, dropped,
+        stoodStill, turned, hardlyScrolled, typedAbove, heldAnother, dropped, stoodStill
     ]
     readonly property var pageStack: ({ panelSize: 0 })
     readonly property var motion: Find.named(body, "motion")
@@ -69,6 +71,48 @@ Item {
         page.visible = false
         body.drop()
         page.visible = true
+    }
+
+    function startAt(place) {
+        grid.contentY = place
+        seenAt = rowAt()
+    }
+
+    function hardlyScrolled() {
+        if (!settled || head.opacity < 1)
+            return false
+        startAt(40)
+    }
+
+    function turned() {
+        page.width = 1200
+        page.height = 900
+        body.wide = true
+    }
+
+    function atTheTop() {
+        startAt(0)
+    }
+
+    function typedAbove() {
+        body.type("B3")
+    }
+
+    function heldAbove() {
+        body.select("B3")
+    }
+
+    function heldAnother() {
+        if (!settled || head.visible)
+            return false
+        body.select("B5")
+    }
+
+    function dropped() {
+        if (!settled || head.visible)
+            return false
+        Find.same(grid.contentY, 0, "place of a sheet that has nothing more to give")
+        body.drop()
     }
 
     function stoodStill() {

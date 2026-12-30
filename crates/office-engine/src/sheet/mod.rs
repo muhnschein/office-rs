@@ -17,6 +17,7 @@ mod script;
 mod select;
 mod shapes;
 pub(crate) mod sketch;
+mod sorting;
 mod words;
 mod wrap;
 
@@ -675,5 +676,7 @@ mod select_tests;
 mod sheets_tests;
 #[cfg(test)]
 mod sketch_tests;
+#[cfg(test)]
+mod sorting_tests;
 #[cfg(test)]
 mod tests;
