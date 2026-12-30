@@ -44,6 +44,7 @@ ApplicationWindow {
         if (refusals < 1 || !answered())
             return false
         Find.same(body.warned, true, "warning after a refused change")
+        Find.same(Notices._currentNotice.text, "This document is protected", "words of the warning")
         Find.same(body.writing, false, "keyboard after a refused change")
         Find.same(body.document.unsaved, false, "unsaved after a refused change")
         body.tap(40 * body.zoom, 40 * body.zoom)
@@ -54,6 +55,7 @@ ApplicationWindow {
         if (!answered())
             return false
         Find.same(body.writing, true, "writing after another tap")
+        Find.same(body.warned, false, "ready to warn again after another tap")
         body.document.paste("x")
         return true
     }

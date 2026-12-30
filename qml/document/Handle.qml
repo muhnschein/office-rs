@@ -12,11 +12,15 @@ MouseArea {
     property bool above
     property real grabX
     property real grabY
+    property real startX
+    property real startY
+    property bool dragged
     property bool held
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
     signal taken(real px, real py)
     signal movedTo(real px, real py)
+    signal tapped()
 
     function line(x, y) {
         var point = mapToItem(space, x, y)
@@ -25,11 +29,19 @@ MouseArea {
     function take(x, y) {
         grabX = x - width / 2
         grabY = above ? y - height : y
-        var at = line(x, y)
-        taken(at.x, at.y)
-        held = true
+        startX = x
+        startY = y
+        dragged = false
     }
     function move(x, y) {
+        if (!dragged && Math.max(Math.abs(x - startX), Math.abs(y - startY)) < Theme.startDragDistance)
+            return
+        if (!dragged) {
+            var from = line(startX, startY)
+            dragged = true
+            taken(from.x, from.y)
+            held = true
+        }
         var at = line(x, y)
         movedTo(at.x, at.y)
     }
@@ -44,6 +56,10 @@ MouseArea {
     onPressedChanged: {
         if (!pressed)
             held = false
+    }
+    onClicked: {
+        if (!dragged)
+            tapped()
     }
 
     Rectangle {

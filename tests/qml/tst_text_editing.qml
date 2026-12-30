@@ -55,7 +55,13 @@ ApplicationWindow {
         { until: gapOpen, check: readingAgain },
         { until: farDown, check: caretStaysInSight },
         { until: answered, check: caretInTheLastLine },
-        { until: gapOpen, check: scrolledToTheEnd }
+        { until: gapOpen, check: scrolledToTheEnd },
+        { until: gapShutAfterTap, check: tapHandle },
+        { until: gapOpen, check: toolsAtCaret },
+        { until: gapOpen, check: boldAtCaret },
+        { until: gapShutAfterTap, check: pastedAtCaret },
+        { until: gapOpen, check: dragHandleWithTools },
+        { until: gapShutAfterTap, check: writingAfterDrag }
     ]
 
     function brightness(name) {
@@ -179,6 +185,8 @@ ApplicationWindow {
         Find.same(Find.named(tools, "writingTools").visible, true, "tools for writing after a hold while writing")
         Find.same(tools.height, 3 * Theme.itemSizeSmall, "height of the tools for writing")
         Find.same(file.selectedText(), "The", "held word")
+        Find.same(Find.named(tools, "cut").enabled, true, "Cut with a held word")
+        Find.same(motion.at, lowest(), "gap right at the lower end of the word's line")
         Find.same(motion.size, motion.fullSize, "height of the open gap")
         Find.same(motion.at >= lowest(), true, "gap below the word")
         Find.same(motion.at - lowest() < file.end.height * body.zoom, true, "gap right below the word")
@@ -254,7 +262,7 @@ ApplicationWindow {
     function gapFollowsNarrowPage() {
         Find.same(motion.open, true, "gap after the page became narrower")
         Find.same(file.selectedText(), "The", "word held after the page became narrower")
-        Find.same(Math.abs(motion.at - body.lowest() * body.zoom - Theme.paddingSmall) < 1, true, "gap below the word on the narrower page")
+        Find.same(Math.abs(motion.at - body.lowest() * body.zoom) < 1, true, "gap below the word on the narrower page")
         Find.named(tools, "color").clicked(null)
     }
 
@@ -487,6 +495,58 @@ ApplicationWindow {
         var flick = Find.named(body, "flick")
         body.scrollTo(2 * flick.contentHeight)
         Find.same(flick.contentY, motion.size, "end of a short text with the tools open")
+        send(function() { body.tap(40 * body.zoom, 40 * body.zoom) })
+    }
+
+    function tapHandle() {
+        var handle = Find.named(body, "caretHandle")
+        handle.take(handle.width / 2, 5)
+        handle.move(handle.width / 2, 4 + Theme.startDragDistance)
+        Find.same(handle.held, false, "caret handle dragged by a tremble of the finger")
+        stepBefore = file.lastStep - 1
+        handle.clicked(null)
+        Find.same(body.writing, false, "keyboard's focus while the tools stand at the caret")
+    }
+
+    function toolsAtCaret() {
+        Find.same(Find.named(tools, "writingTools").visible, true, "tools for writing at the caret")
+        Find.same(Find.named(tools, "cut").enabled, false, "Cut without held words")
+        Find.same(Find.named(tools, "copy").enabled, false, "Copy without held words")
+        Find.same(Find.named(tools, "paste").enabled, true, "Paste at the caret")
+        Find.same(Find.named(body, "caret").visible, true, "caret above its tools")
+        Find.same(motion.at, (file.caret.y + file.caret.height) * body.zoom, "tools right below the caret's line")
+        boldBefore = file.look.bold
+        send(function() { Find.named(tools, "bold").clicked(null) })
+    }
+
+    function boldAtCaret() {
+        Find.same(file.look.bold, !boldBefore, "bold for the next letters")
+        Find.same(body.caretTools, true, "tools at the caret after bold")
+        cutBefore = file.revision
+        send(function() { Find.named(tools, "paste").clicked(null) })
+    }
+
+    function pastedAtCaret() {
+        Find.same(file.revision > cutBefore, true, "text drawn anew after a paste at the caret")
+        Find.same(body.writing, true, "writing after a paste at the caret")
+        stepBefore = file.lastStep - 1
+        Find.named(body, "caretHandle").clicked(null)
+    }
+
+    function dragHandleWithTools() {
+        var handle = Find.named(body, "caretHandle")
+        send(function() {
+            handle.take(handle.width / 2, 5)
+            handle.move(handle.width / 2, 5 + Theme.startDragDistance)
+        })
+        Find.same(handle.held, true, "caret handle dragged")
+        Find.same(motion.open, false, "tools while the caret is dragged")
+        handle.held = false
+        handle.clicked(null)
+    }
+
+    function writingAfterDrag() {
+        Find.same(body.writing, true, "writing after the caret was dragged")
     }
 
     function draw() {

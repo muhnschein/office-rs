@@ -110,6 +110,9 @@ ApplicationWindow {
         near(gap.y - flick.contentY, gapPlace, "gap on screen while the old picture is shown")
         Find.same(handle.opacity, 0, "handle on the old picture")
         Find.same(Find.named(body, "marks").shown, false, "marks on the old picture")
+        body.unfolding = true
+        body.refold()
+        Find.same(body.unfolding, true, "gap waits for the new picture")
         body.tap(1, 1)
         Find.same(file.moving, false, "tap on the old picture")
         Find.same(body.hold(60 * body.zoom, 20 * body.zoom), false, "hold on the old picture")
@@ -118,6 +121,7 @@ ApplicationWindow {
         view.whole(body.revision)
         Find.same(handle.opacity, 1, "handle once the new picture is there")
         Find.same(Find.named(body, "marks").shown, true, "marks once the new picture is there")
+        Find.same(body.unfolding, false, "gap placed once the new picture is there")
         near(gap.y, motion.at, "gap once the new picture is there")
     }
 
@@ -127,7 +131,7 @@ ApplicationWindow {
         Find.same(flick.contentX, 0, "sideways place after the pinch")
         Find.same(file.selecting, true, "word held after the pinch")
         Find.same(motion.open, true, "gap after the pinch")
-        near(motion.at, body.lowest() * body.zoom + Theme.paddingSmall, "gap below the held word")
+        near(motion.at, body.lowest() * body.zoom, "gap below the held word")
         Find.same(Math.abs(file.start.y * body.zoom - flick.contentY - placeBefore) < 40 * body.zoom, true, "held word stays near its place on screen")
         Find.same(page.backNavigation, true, "back swipe after the pinch")
         widthBefore = body.pageWidth
@@ -141,7 +145,7 @@ ApplicationWindow {
 
     function gapStaysUnderFingers() {
         Find.same(body.stretching, true, "text still follows the fingers after it was wrapped")
-        near(motion.at, body.lowest() * body.zoom + Theme.paddingSmall, "gap below the held word under the fingers")
+        near(motion.at, body.lowest() * body.zoom, "gap below the held word under the fingers")
         Find.named(body, "fingers").ended()
     }
 

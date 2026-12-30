@@ -457,7 +457,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-protected">
-        <source>This document is protected against this change</source>
+        <source>This document is protected</source>
+        <oldsource>This document is protected against this change</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-share">
@@ -506,6 +507,10 @@
     </message>
     <message id="office-document-lost-hint">
         <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-saved">
+        <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

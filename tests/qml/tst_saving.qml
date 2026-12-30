@@ -111,6 +111,7 @@ ApplicationWindow {
         if (body.document.unsaved || saving.outcome)
             return false
         Find.same(current.backNavigation, true, "way back after a save")
+        Find.same(Notices._currentNotice.text, "Saved", "words after a save")
         change("3000")
         saving.leaving = true
         Find.same(current.shown, false, "sheet in sight while leaving")

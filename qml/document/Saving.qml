@@ -49,6 +49,9 @@ Item {
             tellLosses(ended.lost)
         else if (leaving && !document.unsaved)
             pageStack.pop()
+        else if (ended)
+            //% "Saved"
+            Notices.show(qsTrId("office-document-saved"), Notice.Short)
     }
 
     function tellProblem(problem) {
