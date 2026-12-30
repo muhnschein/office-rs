@@ -230,7 +230,7 @@ Item {
         page.height = 480
         comesBack(body, 1, 0, 20, "place just under the top of a slide")
         comesBack(body, 1, 0, -30, "place just above a slide")
-        body.moveTo(2, 0, 200)
+        body.moveTo(body.count - 1, 0, 200)
         var end = flick.contentY
         Find.same(Math.round(end), Math.round(flick.contentHeight - flick.height), "scroll position past the last slide")
         var at = body.position()

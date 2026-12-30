@@ -91,6 +91,9 @@ GuideWindow {
     }
 
     function closeSearch() {
+        var before = flick.contentY
+        body.revealHeld()
+        Find.same([before > 0, flick.contentY].join(), "true," + before, "place once the phone was turned beside open notes")
         named("closeSearch").clicked(null)
         Find.same([bar.visible, body.noted, motion.open].join(), "false,-1,false", "search closed over open notes")
     }
