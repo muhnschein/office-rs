@@ -100,7 +100,7 @@ index 2398e47..18bc2d6 100644
              joined: false,
          };
 diff --git a/crates/layout/src/para/lines.rs b/crates/layout/src/para/lines.rs
-index c71f19c..db488b9 100644
+index c71f19c..4c838ea 100644
 --- a/crates/layout/src/para/lines.rs
 +++ b/crates/layout/src/para/lines.rs
 @@ -35,6 +35,8 @@ struct Breaker<'e> {
@@ -126,16 +126,11 @@ index c71f19c..db488b9 100644
              layout_2013: settings.effective_compat_mode() >= wordcraft_doc::COMPAT_MODE_CURRENT,
              tight_indent: settings.do_not_suppress_indentation
                  && settings.effective_compat_mode() < wordcraft_doc::COMPAT_MODE_CURRENT
-@@ -1122,6 +1125,14 @@ impl Scan {
+@@ -1122,6 +1125,9 @@ impl Scan {
              // the leader; a stop between the indent and the margin stays where it is.
              stop = TabStop { pos: self.right_edge, align: TabAlign::Right, leader: stop.leader };
          }
-+        if ptab.is_none()
-+            && bk.narrow
-+            && stop.align == TabAlign::Center
-+            && super::narrow::wider_than_centred(pl.clusters.get(j + 1..).unwrap_or_default(), (self.right_edge - stop.pos).max(0.0))
-+        {
-+            // Text too wide to stand centred there ends at the edge, as from a right tab.
++        if ptab.is_none() && bk.narrow && super::narrow::ends_at_edge(&stop, pl.clusters.get(j + 1..).unwrap_or_default(), self.x, self.right_edge) {
 +            stop = TabStop { pos: self.right_edge, align: TabAlign::Right, leader: stop.leader };
 +        }
          // A positional tab whose place the text has passed goes there on the next line
@@ -156,10 +151,10 @@ index 7c6d4b9..9f8f301 100644
      pub fitted: &'a [(usize, f32)],
 diff --git a/crates/layout/src/para/narrow.rs b/crates/layout/src/para/narrow.rs
 new file mode 100644
-index 0000000..18ab172
+index 0000000..2166934
 --- /dev/null
 +++ b/crates/layout/src/para/narrow.rs
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,97 @@
 +//! Indents and tab stops are set for paper. The web view's column can be much narrower, so there they
 +//! are drawn together: small ones keep their size, large ones leave room for the text.
 +use super::{ClKind, Cluster, ResolvedPara, TabAlign, TabLeader, TabStop};
@@ -173,6 +168,8 @@ index 0000000..18ab172
 +const DEEP: f32 = 0.3;
 +/// The share of the column whose tab stops stay where they are.
 +const NEAR_TABS: f32 = 0.25;
++/// The share of the column that left stops stay in, for the text after them.
++const LEFT_TABS: f32 = 0.65;
 +/// This many tabs in a row push text aside rather than line it up.
 +const PUSHING_TABS: usize = 4;
 +
@@ -222,7 +219,7 @@ index 0000000..18ab172
 +    let Some(first) = rp.tabs.iter().find(|t| t.pos > near) else { return };
 +    let (from, to) = if plain(first) { (first.pos, drawn_in(first.pos, width)) } else { (near, near) };
 +    let share = |t: &TabStop| match t.align {
-+        _ if plain(t) => 0.65,
++        _ if plain(t) => LEFT_TABS,
 +        TabAlign::Center => 0.8,
 +        _ => 1.0,
 +    };
@@ -233,15 +230,19 @@ index 0000000..18ab172
 +    }
 +}
 +
-+/// Whether the text of the tab before `clusters`, centred on a stop, needs more than `room` on each
-+/// side of it.
-+pub(super) fn wider_than_centred(clusters: &[Cluster], room: f32) -> bool {
-+    let mut width = 0.0;
++/// Whether the text of a tab at `x`, in `clusters`, has to end at `edge`, as from a right tab: it is
++/// too wide to stand centred on `stop`, or doesn't fit after the dots or line up to a far left stop.
++pub(super) fn ends_at_edge(stop: &TabStop, clusters: &[Cluster], x: f32, edge: f32) -> bool {
 +    let text = clusters.iter().take_while(|c| !matches!(c.kind, ClKind::Tab | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak));
-+    text.map(|c| c.adv).any(|adv| {
-+        width += adv;
-+        width / 2.0 > room
-+    })
++    let (width, room) = (|| text.map(|c| c.adv).sum::<f32>(), (edge - stop.pos).max(0.0));
++    match stop.align {
++        TabAlign::Center => width() / 2.0 > room,
++        TabAlign::Left if stop.leader != TabLeader::None && stop.pos > LEFT_TABS * edge => {
++            let width = width();
++            width > room && x + width <= edge
++        }
++        _ => false,
++    }
 +}
 +
 +/// The distance of default tab stops for `text` in a column `width` wide: where many tabs in a row
@@ -292,10 +293,10 @@ index ef531da..8ee8d7c 100644
  mod nested_table;
 diff --git a/crates/layout/src/tests/narrow.rs b/crates/layout/src/tests/narrow.rs
 new file mode 100644
-index 0000000..c8047a6
+index 0000000..55c9460
 --- /dev/null
 +++ b/crates/layout/src/tests/narrow.rs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,200 @@
 +//! Indents and tab stops set for paper, in the web view's narrower column.
 +use super::*;
 +use crate::para::{Line, ParaLayout};
@@ -399,6 +400,29 @@ index 0000000..c8047a6
 +        }
 +        let middles = ["a\tbc", "a\t2 May"].map(|text| centred(text, mode, &[2, text.len()]).iter().sum::<f32>() / 2.0);
 +        assert!((middles[0] - middles[1]).abs() < 0.1, "short ones share their middle: {middles:?}");
++    }
++}
++
++fn dotted(at: f32) -> impl Fn(&mut ParaProps) {
++    move |p| p.tabs = Some(vec![TabStop { pos: at, align: TabAlign::Left, leader: TabLeader::Dot }])
++}
++
++#[test]
++fn a_page_number_after_dots_to_a_far_left_stop_stays_on_the_line() {
++    for mode in [12, 14, 15] {
++        for (at, text) in [(425.0, "Appendix\t123"), (425.0, "The rules of the club and its house\t7"), (310.0, "Coffee\t$1,250.00")] {
++            let end = drawn_with(text, mode, &dotted(at), &[text.len()])[0];
++            assert!((end - COLUMN).abs() < 0.1, "{text} mode {mode}: {end}");
++        }
++    }
++}
++
++#[test]
++fn a_dotted_left_stop_keeps_its_place_before_text_that_fits_or_wraps() {
++    let long = format!("Chair\t{TEXT}, {TEXT}");
++    for (at, text, end) in [(100.0, long.as_str(), 100.0), (425.0, long.as_str(), COLUMN), (310.0, "Chair\t5", 310.0), (425.0, "Chair\t", COLUMN)] {
++        let dots = web(text, &dotted(at)).lines[0].xs[6];
++        assert!((dots - end).abs() < 0.1, "{at} {text}: {dots}");
 +    }
 +}
 +
