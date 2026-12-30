@@ -10,6 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "prebuilt" / "licenses"
 FETCHED = ROOT / "licenses"
 FONT_FOLDERS = ("fonts", "assets/fonts")
+FONTS = ROOT / "third_party" / "fonts"
 TARGET = "aarch64-unknown-linux-gnu"
 LICENSE_FILE = re.compile(r"(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE)", re.IGNORECASE)
 
@@ -124,13 +125,25 @@ def rust_library(rust, texts):
                  "https://github.com/rust-lang/rust", "The Rust Project Developers", texts.numbered([page]))
 
 
+def fonts(texts):
+    caladea = ["Copyright 2012 Huerta Tipografia", (FONTS / "caladea" / "LICENSE.txt").read_text(encoding="utf-8").strip()]
+    carlito = [(FONTS / "carlito" / "OFL.txt").read_text(encoding="utf-8").strip()]
+    chromium = "https://commondatastorage.googleapis.com/chromeos-localmirror/distfiles/crosextrafonts-20130214.tar.gz"
+    return [
+        entry("Caladea", "1.002", "Apache-2.0", chromium, "Huerta Tipografia", texts.numbered(caladea)),
+        entry("Carlito", "1.104", "OFL-1.1", "https://github.com/googlefonts/carlito", "The Carlito Project Authors",
+              texts.numbered(carlito)),
+    ]
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rust = pathlib.Path(run("rustc", "--print", "sysroot").strip()) / "share" / "doc" / "rust"
     apache = (rust / "licenses" / "Apache-2.0.txt").read_text(encoding="utf-8").strip()
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGET))
     texts = Texts()
-    notices = [rust_library(rust, texts)] + [notice(p, apache, texts) for p in third_party(metadata, linked_crates())]
+    notices = [rust_library(rust, texts)] + fonts(texts)
+    notices += [notice(p, apache, texts) for p in third_party(metadata, linked_crates())]
     (OUT / "crates.txt").write_text("\n".join(notices + texts.printed()), encoding="utf-8")
 
 

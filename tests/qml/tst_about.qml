@@ -50,8 +50,10 @@ Item {
         var list = Find.named(parts, "parts")
         var shown = list.model
         Find.same(shown[0].name, "Rust standard library", "first part")
-        var binding = shown.map(function (part) { return part.name }).indexOf("qmetaobject")
+        var names = shown.map(function (part) { return part.name })
+        var binding = names.indexOf("qmetaobject")
         Find.same(binding > 0, true, "Qt binding is listed")
+        Find.same(names.indexOf("Caladea") > 0 && names.indexOf("Carlito") > 0, true, "fonts are listed")
         for (var i = 0; i < shown.length; ++i) {
             if (App.partText(parts.notices, i).length === 0 || shown[i].licence.length === 0)
                 console.error("FAILED: no licence for " + shown[i].name)
