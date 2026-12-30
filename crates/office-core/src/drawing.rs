@@ -67,6 +67,18 @@ impl<T> TileStore<T> {
         self.tiles.retain(|tile, _| wanted.contains(tile));
     }
 
+    pub fn get(&self, tile: Tile) -> Option<&T> {
+        self.tiles.get(&tile).map(|(_, picture)| picture)
+    }
+
+    pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
+        self.tiles.keys().copied()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
+
     pub fn get_mut(&mut self, tile: Tile) -> Option<&mut T> {
         self.tiles.get_mut(&tile).map(|(_, picture)| picture)
     }
