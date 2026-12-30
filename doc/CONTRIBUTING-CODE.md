@@ -14,7 +14,8 @@ What Kirjo is: `PROJECT.md`.
 - `engines/pins`: commit of craft-libs, wordcraft, gridcraft, deckcraft. `tools/engines.sh` (part of every `make` target that builds) checks them out into `engines/src`, applies `engines/patches/<engine>/*.patch` in name order. Not in git.
 - One craft-libs for all three: `Cargo.toml` patches every craft-libs crate to our checkout. New craft crate in tree → add its line, else a second copy gets linked.
 - Own patch: edit in `engines/src/<engine>`, `git add -N . && git diff > ../../patches/<engine>/NNNN-what.patch`, then `ENGINES_DISCARD=1 ./tools/engines.sh`. Without that variable script refuses to throw edits away.
-- Patches today: deckcraft fits craft-libs' newer interface; video decoders, symphonia's sound decoders (AAC, MP3 and others; engines' own Opus and FLAC stay) and font downloads become optional and stay off; deckcraft's picture cache gets a limit we set; wordcraft lets go of a closed document's pictures; gridcraft's `TODAY()` and `NOW()` use local time instead of UTC; wordcraft lays web view out for a phone, reads the app's own fonts, sets letters without ligatures unless the file asks (as Word does); wordcraft and deckcraft draw letters Caladea lacks (Greek, Cyrillic) in Liberation Serif.
+- Patches today: deckcraft fits craft-libs' newer interface; video decoders, symphonia's sound decoders (AAC, MP3 and others; engines' own Opus and FLAC stay) and font downloads become optional and stay off; deckcraft's picture cache gets a limit we set; wordcraft lets go of a closed document's pictures; gridcraft's `TODAY()` and `NOW()` use local time instead of UTC; wordcraft lays web view out for a phone, reads the app's own fonts, sets letters without ligatures unless the file asks (as Word does); wordcraft and deckcraft draw letters Caladea lacks (Greek, Cyrillic) in Liberation Serif. `0050-stop-points` in each engine ends work nobody wants.
+- Stop point: `stop::point()` unwinds the thread once nobody holds the job's `Wanted`. Belongs into loops over lines, cells, formulas, shapes, XML events. Never while a process-wide lock is held or inside a `LazyLock`: unwinding poisons them. `Job` that must survive closing → `Job::must_finish`.
 - Program limit 70 MB (`check-rpm.sh`). Release profile: small code, but speed for crates that draw, lay out, unpack.
 
 ## Rules
@@ -27,7 +28,7 @@ What Kirjo is: `PROJECT.md`.
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
 - CodeQL scans shipped code: no `crates/*/tests`, no `third_party`. `rust/access-invalid-pointer` is our copy (`.github/codeql/rust-queries`): silent on `#[derive(QObject)]` signal offsets; its query test runs in same job.
 - RPM ships notices of every linked crate and Rust's library (`tools/third_party_notices.py`, `licenses/` in package). Crate without licence text → its repository's text goes into `licenses/<repository>.txt`, else build fails.
-- Rulesets require jobs "CI passed" and "SonarQube passed" (`tools/ci/passed.sh`): red unless every job they need is green or skipped for a named reason. New job → add to `needs` there. Fork PR can't scan, so "SonarQube passed" stays red on it.
+- Rulesets require jobs "CI passed" and "SonarQube passed" (`tools/ci/passed.sh`): red unless every job they need is green or skipped for a named reason. On draft neither exists, so draft can't merge: skipped job of same name would count as passed, hence other name there. New job → add to `needs` there. Fork PR can't scan, so "SonarQube passed" stays red on it.
 - Actions pinned to commit, version in trailing comment. `zizmor` audits workflows.
 - SPDX line 1 of every source file (line 2 after a shebang). `third_party/` keeps own licences; `PATCH.md` beside each says origin and changes.
 
@@ -38,6 +39,7 @@ crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing que
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/harbour-kirjo         binary (exported C main)
+crates/stop                  ends work nobody wants any more; engines call it
 crates/realfiles             opens the real-files set; not shipped
 qml/                         pages/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
