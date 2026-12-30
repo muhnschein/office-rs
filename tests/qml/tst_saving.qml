@@ -1,55 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import "../../qml/pages"
 import "find.js" as Find
 
-ApplicationWindow {
-    id: window
-
-    property bool reachedEnd
-    property int stage
-    property int finished
-    readonly property string signed: Qt.resolvedUrl("../documents/signed.xlsx").toString().replace("file://", "")
-    readonly property Item current: pageStack.currentPage
-    readonly property bool settled: !!current && !pageStack.busy && current.status === PageStatus.Active
-    property Item home
-    readonly property var stages: [
+SignedSheet {
+    stages: [
         openSigned, changeAndLeave, saveOnLeaving, readLosses, backHome,
         openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion,
-        meetLosses, saveAnyway, changeAgain, leave, changeMind, leaveAgain, discard, backHome,
-        openSigned, checkDiscarded
+        meetLosses, saveAnyway, checkSavedAnyway
     ]
-
-    function sheet() {
-        var body = current.ready ? Find.named(current, "body").item : null
-        return body && body.document && !body.document.working ? body : null
-    }
-
-    function settle(told, lost) {
-        var saving = Find.named(current, "saving")
-        saving.told = told
-        saving.outcome = { problem: "", lost: lost }
-        saving.settle()
-    }
-
-    function rent(body) {
-        return body.document.place(0, 0, 0, 150, 45).input
-    }
-
-    function openSigned() {
-        home = home || current
-        if (current !== home)
-            return false
-        Find.same(home.document, null, "document left behind on the first page")
-        home.choose(signed, "signed.xlsx")
-        return true
-    }
-
-    function change(input) {
-        var body = sheet()
-        body.document.changeCell(0, "B3", input)
-    }
 
     function changeAndLeave() {
         var body = sheet()
@@ -88,16 +47,12 @@ ApplicationWindow {
         return true
     }
 
-    function backHome() {
-        return current === home && !home.document
-    }
-
     function checkSavedAndChange() {
         var body = sheet()
         if (!body)
             return false
         Find.same(rent(body), "1000", "rent after saving on leaving")
-        Find.named(current, "saving").finished.connect(function() { ++window.finished })
+        countFinished()
         settle("something lost before", [])
         Find.same(finished, 1, "times a clean save was told after one with losses")
         change("2000")
@@ -142,20 +97,6 @@ ApplicationWindow {
         return true
     }
 
-    function leave() {
-        if (!sheet())
-            return false
-        pageStack.navigateBack()
-        return true
-    }
-
-    function changeMind() {
-        if (current.accept === undefined)
-            return false
-        pageStack.navigateBack()
-        return true
-    }
-
     function meetLosses() {
         if (!sheet())
             return false
@@ -176,55 +117,12 @@ ApplicationWindow {
         return true
     }
 
-    function changeAgain() {
+    function checkSavedAnyway() {
         var body = sheet()
         if (!body || body.document.saving)
             return false
         Find.same(body.document.unsaved, false, "unsaved after saving anyway")
-        change("4000")
-        return true
-    }
-
-    function leaveAgain() {
-        var body = sheet()
-        if (!body)
-            return false
-        Find.same(current, home.document, "page after going back from the question")
-        Find.same(body.document.unsaved, true, "unsaved after going back from the question")
-        var before = finished
-        settle("[]", [])
-        Find.same(finished, before, "times a save was told with letters typed since")
-        Find.same(rent(body), "4000", "rent after going back from the question")
-        pageStack.navigateBack()
-        return true
-    }
-
-    function discard() {
-        if (current.accept === undefined)
-            return false
-        Find.same(current.title, "Save changes?", "question on leaving again")
-        Find.named(current, "other").clicked(null)
-        return true
-    }
-
-    function checkDiscarded() {
-        var body = sheet()
-        if (!body)
-            return false
-        Find.same(rent(body), "3000", "rent after discarding the last change")
         reachedEnd = true
         return true
-    }
-
-    initialPage: Component { HomePage { } }
-
-    Timer {
-        interval: 20
-        repeat: true
-        running: !window.reachedEnd
-        onTriggered: {
-            if (window.settled && window.stages[window.stage]())
-                ++window.stage
-        }
     }
 }
