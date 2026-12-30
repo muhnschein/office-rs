@@ -11,8 +11,15 @@ Item {
     property bool reachedEnd
     property var pageStack: ({ panelSize: 0 })
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var checks: ({ budget: checkBudget, talk: checkTalk, locked: checkLocked })
-    property var waiting: ["budget", "talk", "locked"]
+    readonly property var files: ["budget.xlsx", "talk.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx"]
+    readonly property var checks: [checkBudget, checkTalk, checkLocked, checkHidden, checkValues, checkOld, checkDamaged]
+    property var waiting: [0, 1, 2, 3, 4, 5, 6]
+
+    function comesBack(body, page, x, y, what) {
+        body.moveTo(page, x, y)
+        var at = body.position()
+        Find.same([at.page, Math.round(at.x), Math.round(at.y)].join(" "), [page, x, y].join(" "), what)
+    }
 
     function stretch(body, by, px, py) {
         var fingers = Find.named(body, "fingers")
@@ -68,6 +75,15 @@ Item {
     }
 
     function checkBudget(page, body) {
+        comesBack(body, 1, 0, 300, "place on the second sheet")
+        stretch(body, 2, 200, 100).ended()
+        comesBack(body, 1, 0, 300, "place on a larger sheet")
+        stretch(body, 0.5, 200, 100).ended()
+        body.moveTo(0, 0, 1e6)
+        var sheet = Find.named(body, "grid")
+        Find.same(sheet.contentY, sheet.contentHeight - sheet.height, "scroll position past the end of a sheet")
+        body.moveTo(0, 0, 0)
+        var gap = Find.named(body, "gap")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")
         if (numbers.filling || letters.filling)
@@ -238,6 +254,7 @@ Item {
     function checkTalk(page, body) {
         Find.same(!!Find.named(body, "save"), true, "Save in the menu of slides")
         Find.same(body.count, 3, "slides in the list")
+        Find.same(Find.named(body, "flick").contentY, 0, "place of slides opened for the first time")
         Find.same(Find.named(body, "header").description, "3 slides", "slides in the header")
         Find.same(Math.abs(Find.named(body, "slide").fullWidth - page.width) <= 1, true, "slide fills the width")
         var slide = Find.named(body, "slide")
@@ -255,8 +272,27 @@ Item {
         fingers.ended()
         Find.same(body.enlarged, 1, "smallest slides fill the width")
         Find.same(flick.contentX + " " + flick.contentWidth, "0 " + page.width, "nothing beside the smallest slides")
+        checkSlidePlaces(page, body, flick)
         checkTurned(page, body, flick)
         checkPassing(page, body, flick)
+    }
+
+    function checkSlidePlaces(page, body, flick) {
+        page.height = 480
+        comesBack(body, 1, 0, 20, "place just under the top of a slide")
+        comesBack(body, 1, 0, -30, "place just above a slide")
+        body.moveTo(2, 0, 200)
+        var end = flick.contentY
+        Find.same(Math.round(end), Math.round(flick.contentHeight - flick.height), "scroll position past the last slide")
+        var at = body.position()
+        body.moveTo(0, 0, 0)
+        Find.same(flick.contentY, 0, "scroll position at the first slide")
+        body.moveTo(at.page, at.x, at.y)
+        Find.same(Math.round(flick.contentY), Math.round(end), "scroll position back at the last slide")
+        stretch(body, 3, 100, 100).ended()
+        comesBack(body, 1, 0, 20, "place on a larger slide")
+        stretch(body, 0.1, 100, 100).ended()
+        page.height = 960
     }
 
     function checkTurned(page, body, flick) {
@@ -430,12 +466,56 @@ Item {
         Find.same(gap.moving + " " + gap.reserved, "false 0", "closed gap after its tools grew")
     }
 
+    function checkHidden(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text, "Comments, headers and footers of this file are not shown", "note on a text")
+        Find.same(note.height > note.implicitHeight, true, "room for the note")
+        var end = note.mapToItem(body, 0, note.height).y
+        Find.same(Find.named(body, "touch").mapToItem(body, 0, 0).y, end, "text starts below the note")
+        Find.same(Find.named(body, "paper").mapToItem(body, 0, 0).y, end, "drawing starts below the note")
+    }
+
+    function checkValues(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text.indexOf("Only values"), 0, "note on an ods")
+        Find.same(note.height > note.implicitHeight, true, "room for the note on an ods")
+        var letters = Find.named(body, "letters")
+        Find.same(letters.y >= note.mapToItem(body, 0, note.height).y, true, "sheet starts below the note")
+        var head = note.parent
+        var title = head.children[0]
+        Find.same(title.title, "budget.ods", "title above the note")
+        Find.same(head.height, title.height + note.height, "header with the note below the title")
+        body.turned = true
+        Find.same(head.height, Math.max(title.height, note.height), "header with the note beside the title")
+        Find.same(title.x, note.x + note.width, "title starts after the note")
+        Find.same(title.x + title.width, head.width, "title ends at the edge")
+        Find.same(note.y >= 0 && note.y + note.implicitHeight <= head.height, true, "whole note in the header")
+        body.type("B3")
+        Find.same(body.mode, "", "typing in a sheet that can't be changed")
+        Find.same(Notices._currentNotice.text, "Kirjo can only change spreadsheets saved as xlsx", "words about a sheet that can't be changed")
+        Find.same(Find.named(body, "other").visible, false, "adding and renaming sheets in a sheet that can't be changed")
+        body.select("B3")
+        Find.same(Find.named(body, "tools").fixed + " " + !!Find.named(body, "copy"), "true true", "tools in a sheet that can't be changed")
+    }
+
+    function checkOld(page, body) {
+        Find.same(body.count, 2, "slides of an old presentation")
+        var note = Find.named(body, "note")
+        Find.same(note.text + note.height, "0", "note on slides that are shown whole")
+    }
+
+    function checkDamaged(page, body) {
+        var note = Find.named(body, "note")
+        Find.same(note.text, "Some parts of this file can't be shown", "note on slides")
+        Find.same(note.height > note.implicitHeight, true, "room for a note on slides")
+    }
+
     function look() {
-        waiting = waiting.filter(function(name) {
-            var page = pages.itemAt(["budget", "talk", "locked"].indexOf(name)).item
+        waiting = waiting.filter(function(number) {
+            var page = pages.itemAt(number).item
             if (!page || !page.ready && !page.failed)
                 return true
-            return checks[name](page, Find.named(page, "body").item) === false
+            return checks[number](page, Find.named(page, "body").item) === false
         })
         reachedEnd = waiting.length === 0
     }
@@ -463,7 +543,7 @@ Item {
     Repeater {
         id: pages
 
-        model: ["budget.xlsx", "talk.pptx", "locked.docx"]
+        model: root.files
 
         Loader {
             Component.onCompleted: setSource("../../qml/pages/DocumentPage.qml", {

@@ -87,6 +87,12 @@ Item {
         if (!open || Math.abs(place - at) < 1)
             return
         cut = place / zoom
+        show()
+    }
+
+    function show() {
+        if (!open)
+            return
         var target = Math.max(0, lowestView(), Math.min(flick.contentY, at - inset))
         if (moving)
             run(fullSize, target)

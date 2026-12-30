@@ -1,48 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import "../../qml/pages"
+import Kirjo 1.0
 import "find.js" as Find
 
-ApplicationWindow {
-    id: window
-
-    property bool reachedEnd
-    property int stage
-    readonly property string signed: Qt.resolvedUrl("../documents/signed.xlsx").toString().replace("file://", "")
-    readonly property Item current: pageStack.currentPage
-    readonly property bool settled: !!current && !pageStack.busy && current.status === PageStatus.Active
-    property Item home
-    readonly property var stages: [
-        openSigned, changeAndLeave, saveOnLeaving, readLosses, backHome,
-        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion,
-        meetLosses, saveAnyway, changeAgain, leave, changeMind, leaveAgain, discard, backHome,
-        openSigned, checkDiscarded
+EditedSheet {
+    stages: [
+        openSheet, changeAndLeave, saveOnLeaving, keepSignature, leaveUnsaved, saveOnLeaving, loseSignature, backHome, checkListed,
+        openSheet, checkSaved
     ]
-
-    function sheet() {
-        var body = current.ready ? Find.named(current, "body").item : null
-        return body && body.document && !body.document.working ? body : null
-    }
-
-    function rent(body) {
-        return body.document.place(0, 0, 0, 150, 45).input
-    }
-
-    function openSigned() {
-        home = home || current
-        if (current !== home)
-            return false
-        Find.same(home.document, null, "document left behind on the first page")
-        home.picked = { fileName: "signed.xlsx", filePath: signed }
-        home.settle()
-        return true
-    }
-
-    function change(input) {
-        var body = sheet()
-        body.document.changeCell(0, "B3", input)
-    }
 
     function changeAndLeave() {
         var body = sheet()
@@ -74,147 +40,52 @@ ApplicationWindow {
     function readLosses() {
         if (current.lost === undefined)
             return false
-        Find.same(current.words(current.lost[0].kind, current.lost[0].count), "1 digital signature", "loss told")
-        Find.same(current.lost.length, 1, "losses told")
+        Find.same(Find.named(current, "explanation").text, "Kirjo can't keep everything in signed.xlsx. The saved file would no longer have:", "words about losses")
+        Find.same(Find.named(current, "header").title, "Lose parts of the document?", "question about losses")
+        Find.same(Find.named(current, "header").acceptText + ", " + Find.named(current, "header").cancelText, "Save anyway, Cancel", "answers to the question about losses")
+        Find.same(current.words(current.lost[0].kind, current.lost[0].count), "1 digital signature", "loss asked about")
+        Find.same(current.lost.length, 1, "losses asked about")
         Find.same(Find.named(current, "losses").count, 1, "losses listed")
-        pageStack.navigateBack()
         return true
     }
 
-    function backHome() {
-        return current === home && !home.document
-    }
-
-    function checkSavedAndChange() {
-        var body = sheet()
-        if (!body)
+    function keepSignature() {
+        if (!readLosses())
             return false
-        Find.same(rent(body), "1000", "rent after saving on leaving")
-        body.type("B3")
-        Find.named(body, "field").put("2000", 4)
-        Find.same(body.document.unsaved + " " + current.unsaved, "false true", "typed amount counts as unsaved")
-        return true
-    }
-
-    function saveByMenu() {
-        var body = sheet()
-        if (!body)
-            return false
-        Find.same(Find.named(body, "grid").pullDownMenu.busy, false, "sign of a save before it")
-        Find.named(body, "save").clicked()
-        Find.same(Find.named(body, "save").enabled, false, "Save in the menu during a save")
-        Find.same(Find.named(body, "grid").pullDownMenu.busy, true, "sign of a save during it")
-        Find.same(current.backNavigation, false, "way back during a save")
-        return true
-    }
-
-    function failAndMeetAnotherVersion() {
-        var body = sheet()
-        if (!body || body.document.saving)
-            return false
-        var saving = Find.named(current, "saving")
-        if (body.document.unsaved || saving.outcome)
-            return false
-        Find.same(current.backNavigation, true, "way back after a save")
-        change("3000")
-        saving.leaving = true
-        Find.same(current.shown, false, "sheet in sight while leaving")
-        saving.outcome = { problem: "full", lost: [] }
-        saving.settle()
-        Find.same(current.shown, true, "sheet back in sight after a failed save")
-        saving.outcome = { problem: "changed", lost: [] }
-        saving.settle()
-        return true
-    }
-
-    function keepAnotherVersion() {
-        if (current.accept === undefined)
-            return false
-        Find.same(current.title, "Replace the file?", "question about a changed file")
         current.reject()
         return true
     }
 
-    function leave() {
-        if (!sheet())
+    function loseSignature() {
+        if (!readLosses())
             return false
-        pageStack.navigateBack()
-        return true
-    }
-
-    function changeMind() {
-        if (current.accept === undefined)
-            return false
-        pageStack.navigateBack()
-        return true
-    }
-
-    function meetLosses() {
-        if (!sheet())
-            return false
-        var saving = Find.named(current, "saving")
-        Find.same(saving.words("memory"), "Not saved: this document is too large to be saved on this phone", "words about a document too large to be saved")
-        saving.outcome = { problem: "lossy", lost: [] }
-        saving.settle()
-        return true
-    }
-
-    function saveAnyway() {
-        if (current.accept === undefined)
-            return false
-        Find.same(current.title, "Lose parts of the document?", "question about losses")
-        Find.same(current.text.indexOf("signed.xlsx") > 0, true, "file named in the question about losses")
-        Find.same(current.acceptText + ", " + current.cancelText, "Save anyway, Cancel", "answers to the question about losses")
         current.accept()
         return true
     }
 
-    function changeAgain() {
-        var body = sheet()
-        if (!body || body.document.saving)
-            return false
-        Find.same(body.document.unsaved, false, "unsaved after saving anyway")
-        change("4000")
-        return true
-    }
-
-    function leaveAgain() {
+    function leaveUnsaved() {
         var body = sheet()
         if (!body)
             return false
-        Find.same(current, home.document, "page after going back from the question")
-        Find.same(body.document.unsaved, true, "unsaved after going back from the question")
-        Find.same(rent(body), "4000", "rent after going back from the question")
+        Find.same(current.shown, true, "sheet back in sight after keeping the signature")
+        Find.same(rent(body) + " " + body.document.unsaved, "1000 true", "rent and unsaved after keeping the signature")
         pageStack.navigateBack()
         return true
     }
 
-    function discard() {
-        if (current.accept === undefined)
+    function checkListed() {
+        if (Recent.latest.presence !== "here" || !Recent.latest.picture)
             return false
-        Find.same(current.title, "Save changes?", "question on leaving again")
-        Find.named(current, "other").clicked(null)
+        Find.same(Recent.latest.fileName, "signed.xlsx", "newest file after saving on leaving")
         return true
     }
 
-    function checkDiscarded() {
+    function checkSaved() {
         var body = sheet()
         if (!body)
             return false
-        Find.same(rent(body), "3000", "rent after discarding the last change")
+        Find.same(rent(body), "1000", "rent after saving on leaving")
         reachedEnd = true
         return true
-    }
-
-    initialPage: Component { HomePage { } }
-
-    Timer {
-        interval: 20
-        repeat: true
-        running: !window.reachedEnd
-        onTriggered: {
-            if (window.settled && window.stages[window.stage]())
-                ++window.stage
-        }
     }
 }

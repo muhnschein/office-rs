@@ -8,7 +8,7 @@ Item {
 
     property Document document: Document { }
     property string title
-    property bool wide
+    property bool turned
     property real zoom: plainZoom
     property int page: document.firstPage
     property var pageIds: []
@@ -39,12 +39,13 @@ Item {
     readonly property var block: revision > 0 && selecting ? document.block(page, from, to) : ({})
     readonly property var cellArea: areaOf(typing ? cell : "", revision)
     readonly property string current: typing ? cell : selecting && block.first ? block.first : ""
-    readonly property bool handled: startHandle.pressed || endHandle.pressed || pointHandle.pressed
+    readonly property bool handled: startHandle.held || endHandle.held || pointHandle.held
     readonly property bool dragging: handled || pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
     readonly property real barHeight: Theme.itemSizeSmall
-    readonly property real headRoom: mode === "" ? header.height + (several ? listRoom : 0) : wide && typing ? 0 : barHeight
+    readonly property real headRoom: mode === "" ? header.height + (several ? listRoom : 0) : turned && typing ? 0 : barHeight
     readonly property bool pending: typing && field.editing && field.text !== original
+    readonly property bool fixed: revision > 0 && document.isFixed()
     readonly property bool several: document.pageCount > 1
 
     property real headHeight: headRoom
@@ -91,6 +92,16 @@ Item {
         return document.place(page, x, y, x, y).input
     }
 
+    function position() {
+        return { page: page, x: grid.contentX / zoom, y: motion.toPaper(grid.contentY) / zoom }
+    }
+
+    function moveTo(sheet, x, y) {
+        show(sheet)
+        grid.contentX = Math.max(0, Math.min(x * zoom, grid.contentWidth - grid.width))
+        grid.contentY = Math.max(0, Math.min(y * zoom, grid.contentHeight - grid.height))
+    }
+
     function tap(px, py) {
         if (motion.covers(py) || blocked)
             return
@@ -111,6 +122,11 @@ Item {
     }
 
     function type(name, touch, seen) {
+        if (fixed) {
+            //% "Kirjo can only change spreadsheets saved as xlsx"
+            Notices.show(qsTrId("office-sheet-other-format"), Notice.Long)
+            return
+        }
         if (document.isLocked(page, name)) {
             //% "This cell can't be changed"
             Notices.show(qsTrId("office-sheet-protected"))
@@ -236,6 +252,7 @@ Item {
         mode = ""
         motion.reset()
         page = sheet
+        sheets.currentIndex = sheet
         grid.contentX = 0
         grid.contentY = 0
     }
@@ -354,7 +371,7 @@ Item {
         var name = nameAt(Math.max(0, px), Math.max(0, py))
         if (name === "")
             return
-        if (pointHandle.pressed)
+        if (pointHandle.held)
             pointAt(document.block(page, pointedCell, name).name)
         else
             to = name
@@ -445,11 +462,13 @@ Item {
 
         Behavior on opacity { FadeAnimation {} }
 
-        PageHeader {
+        NotedHeader {
             id: header
 
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
+            note: body.document.note
+            sideBySide: body.turned
         }
         ComboBox {
             id: sheets
@@ -645,7 +664,7 @@ Item {
             pending: body.pending
             ready: body.commit
             //% "Sheets"
-            other: qsTrId("office-sheets-title")
+            other: body.fixed ? "" : qsTrId("office-sheets-title")
             otherEnabled: !body.blocked
             onOtherChosen: body.listSheets()
         }
@@ -751,6 +770,7 @@ Item {
                     last: body.shown.last || ""
                     number: body.shown.number || "General"
                     filled: true
+                    fixed: body.fixed
                     pasting: Clipboard.hasText
                     columnWidth: body.shown.columnWidth || 0
                     onTool: body.use(name, value)
@@ -767,7 +787,7 @@ Item {
                 motion: motion
                 zoom: body.zoom
                 area: body.block.area
-                onPressed: body.grab(false)
+                onTaken: body.grab(false)
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
             Handle {
@@ -779,7 +799,7 @@ Item {
                 motion: motion
                 zoom: body.zoom
                 area: body.corner(body.block.area)
-                onPressed: body.grab(true)
+                onTaken: body.grab(true)
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
             Handle {
@@ -809,7 +829,7 @@ Item {
 
         objectName: "pad"
         open: body.typing && !field.letters && pageStack.panelSize === 0
-        beside: body.wide
+        beside: body.turned
         roomWidth: body.width
         roomHeight: body.height
         decimal: body.revision > 0 ? body.document.decimalMark() : "."

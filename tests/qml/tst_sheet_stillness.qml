@@ -88,7 +88,7 @@ Item {
     function turned() {
         page.width = 1200
         page.height = 900
-        body.wide = true
+        body.turned = true
     }
 
     function atTheTop() {

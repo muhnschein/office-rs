@@ -582,13 +582,18 @@ Item {
         Find.same(handle.pressed, true, "handle under the finger")
     }
 
+    function pullOff(handle) {
+        finger.mouseMove(handle, handle.width / 2, handle.height / 2 + Theme.startDragDistance + 1, -1, Qt.LeftButton)
+        Find.same(handle.held, true, "handle after the finger moved")
+    }
+
     function moveTo(handle, px, py) {
         finger.mouseMove(Find.named(body, "touch"), px, py + handle.height / 2 + Theme.paddingMedium, -1, Qt.LeftButton)
     }
 
     function lift(handle) {
         finger.mouseRelease(handle, 0, 0, Qt.LeftButton, Qt.NoModifier, -1)
-        Find.same(handle.pressed, false, "handle after the finger left")
+        Find.same(handle.pressed || handle.held, false, "handle after the finger left")
     }
 
     function stretching() {
@@ -599,7 +604,9 @@ Item {
         motion.arrive()
         var handle = Find.named(body, "endHandle")
         press(handle)
-        Find.same(motion.open, false, "gap while a handle is held")
+        Find.same(motion.open, true, "gap under a finger that rests on a handle")
+        pullOff(handle)
+        Find.same(motion.open, false, "gap while a handle is dragged")
         Find.same(page.backNavigation, false, "way back while a handle is held")
         motion.arrive()
         var to = middle("C4")
@@ -640,6 +647,7 @@ Item {
         tap("B3")
         var handle = Find.named(body, "pointHandle")
         press(handle)
+        pullOff(handle)
         var to = middle("C5")
         moveTo(handle, to.x, to.y)
         Find.same(field.text, "=B3:C5", "cells under the handle in a formula")
@@ -685,7 +693,7 @@ Item {
 
     function narrower() {
         Find.named(body, "grid").contentX = 0
-        body.wide = true
+        body.turned = true
         body.type("C3")
     }
 
@@ -701,7 +709,7 @@ Item {
         var numbers = Find.named(body, "numbers")
         Find.same(sign.x >= 0 && sign.x + sign.width <= numbers.width && sign.y >= 0 && sign.y + sign.height <= letters.y + letters.height, true,
                   "busy sign in the corner of the sheet")
-        body.wide = false
+        body.turned = false
         field.cancelled()
     }
 

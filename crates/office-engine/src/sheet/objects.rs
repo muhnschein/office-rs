@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::ink::{opaque, translucent, Font, Ink, Line};
-use gridcraft_chart::{render_sparkline_vector, HAlign, Measure, Prim, VAlign};
+use gridcraft_chart::{
+    render_sparkline_vector, render_with_labels, resolve, ChartLabels, HAlign, Measure, Prim, VAlign,
+};
 use gridcraft_engine::calc::evaluate;
 use gridcraft_engine::core::Value;
 use gridcraft_engine::model::{Chart, Sparkline, Workbook};
@@ -31,8 +33,16 @@ fn chart_line(text: &str, size: f32, bold: bool) -> Line {
 }
 
 pub fn chart_parts(book: &Workbook, sheet: usize, chart: &Chart) -> Vec<Prim> {
-    let data = gridcraft_chart::resolve(book, sheet, chart);
-    gridcraft_chart::render(chart, &data, chart.anchor.width, chart.anchor.height, &ChartFont)
+    let data = resolve(book, sheet, chart);
+    let (width, height) = (chart.anchor.width, chart.anchor.height);
+    render_with_labels(
+        chart,
+        &data,
+        width,
+        height,
+        &ChartFont,
+        &ChartLabels::for_workbook(book),
+    )
 }
 
 pub fn paint_chart(ink: &mut Ink, parts: &[Prim], rect: Rect) {
@@ -176,4 +186,96 @@ pub fn polygon(points: &[[f32; 2]], closed: bool) -> BezPath {
         path.close_path();
     }
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gridcraft_engine::core::{region, CellRef};
+    use gridcraft_engine::Session;
+
+    fn book() -> Workbook {
+        let bytes = include_bytes!("../../../../tests/documents/charts.xlsx");
+        let base64 = gridcraft_engine::io::base64_encode(bytes);
+        let file = serde_json::json!({"name": "charts.xlsx", "base64": base64, "readOnly": true});
+        let mut session = Session::new();
+        session.execute("file.open", file).unwrap();
+        session.doc().unwrap().wb.as_ref().clone()
+    }
+
+    fn turned_labels(book: &Workbook, chart: usize) -> Vec<(String, f32)> {
+        chart_parts(book, 0, &book.sheets[0].charts[chart])
+            .into_iter()
+            .filter_map(|part| match part {
+                Prim::Text { text, rotation, .. } => Some((text, rotation)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn labels(book: &Workbook, chart: usize) -> Vec<String> {
+        let turned = turned_labels(book, chart);
+        turned.into_iter().map(|(text, _)| text).collect()
+    }
+
+    #[test]
+    fn labels_asked_for_one_series_show_what_it_asks_and_spare_the_others() {
+        let shown = labels(&book(), 0);
+        let named = |name: &str| shown.iter().filter(|text| *text == name).count();
+        assert_eq!((named("Bread"), named("Soup")), (3, 0), "{shown:?}");
+    }
+
+    #[test]
+    fn labels_without_an_angle_of_their_own_are_level() {
+        let shown = turned_labels(&book(), 0);
+        let level = |(text, angle): &&(String, f32)| text == "Bread" && *angle == 0.0;
+        assert_eq!(shown.iter().filter(level).count(), 3, "{shown:?}");
+    }
+
+    #[test]
+    fn a_long_series_name_is_cut_before_each_label_repeats_it() {
+        let mut book = book();
+        let name = Value::Text("é".repeat(20_000).into());
+        book.sheet_mut(0).unwrap().set_value(CellRef::new(0, 1), name);
+        let longest = labels(&book, 0).iter().map(|text| text.chars().count()).max();
+        assert_eq!(longest, Some(255));
+    }
+
+    #[test]
+    fn axis_labels_follow_the_workbooks_dates_and_region() {
+        let mut book = book();
+        let years = labels(&book, 1);
+        assert!(years.contains(&"2028".to_owned()), "{years:?}");
+        assert!(!years.contains(&"2024".to_owned()), "{years:?}");
+        book.region = region::lookup("de-DE");
+        let sheet = book.sheet_mut(0).unwrap();
+        for (row, value) in [(1, 0.5), (2, 1.0), (3, 1.5)] {
+            for column in [1, 2] {
+                sheet.set_value(CellRef::new(row, column), Value::Number(value));
+            }
+        }
+        let decimals = labels(&book, 0);
+        assert!(decimals.contains(&"0,4".to_owned()), "{decimals:?}");
+    }
+
+    #[test]
+    fn labels_of_a_scatter_chart_show_the_x_values_of_their_own_series() {
+        let mut book = book();
+        let chart = &mut book.sheet_mut(0).unwrap().charts[0];
+        chart.kind = gridcraft_engine::model::ChartKind::Scatter;
+        for (series, x) in chart
+            .series
+            .iter_mut()
+            .zip(["Meals!$B$2:$B$4", "Meals!$D$2:$D$4"])
+        {
+            series.categories = Some(x.to_owned());
+        }
+        let mut asked = chart.series[0].labels.unwrap();
+        (asked.series_name, asked.category_name) = (true, true);
+        chart.series[1].labels = Some(asked);
+        let shown = labels(&book, 0);
+        for label in ["Soup, 2027", "Soup, 2028", "Soup, 2029"] {
+            assert!(shown.contains(&label.to_owned()), "{shown:?}");
+        }
+    }
 }

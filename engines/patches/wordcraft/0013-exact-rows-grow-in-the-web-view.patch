@@ -1,0 +1,133 @@
+diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
+index 8d88776..e4062bc 100644
+--- a/crates/layout/src/table.rs
++++ b/crates/layout/src/table.rs
+@@ -1033,6 +1033,10 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
+         let mut row_insets = 0.0f32;
+         let mut row_below = 0.0f32;
+         let mut row_edge = 0.0f32;
++        // On the web view's narrowed columns text takes more lines than its exact height was made
++        // for, and a long page has room: the row grows to the height its cells show.
++        let grows = ctx.opts.view == ViewMode::Web && row.props.height_rule == HeightRule::Exact;
++        let mut row_shown = 0.0f32;
+         // Every cell an empty one with a hidden end-of-cell mark: the row is only its borders.
+         let mut collapsed = true;
+         // Word gives every cell in a row the row's largest top and bottom margins: a cell without
+@@ -1177,6 +1181,9 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
+             let end = h - margins[2] - band_b;
+             if cell.props.vmerge != VMerge::Restart {
+                 rh = rh.max(h);
++                if grows && turned.is_none() {
++                    row_shown = row_shown.max(shown_bottom(story, &items).map_or(0.0, |b| b + margins[2] + band_b));
++                }
+             }
+             row_insets = row_insets.max(insets);
+             row_below = row_below.max(margins[2] + band_b);
+@@ -1207,7 +1214,7 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
+         // An exact height gains only the bottom margin: it runs from the top border to the bottom
+         // of the text area (a 35pt row with 4pt margins steps 39pt).
+         let rh = match (row.props.height, row.props.height_rule) {
+-            (Some(h), HeightRule::Exact) if h > 0.0 => h + row_bottom,
++            (Some(h), HeightRule::Exact) if h > 0.0 => (h + row_bottom).max(row_shown),
+             (Some(h), _) if h > 0.0 => rh.max(h + row_insets),
+             _ => rh,
+         };
+@@ -1226,6 +1233,28 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
+     finish_table_rows(ctx, TableRows { story, table: t, path, depth, cell_text, rows, heights, bottoms, edges, x, total })
+ }
+ 
++/// The bottom of the lowest item of a cell of `story` that an exact row height would cut: a line
++/// with text or an object on it, or a nested table's cell. Blank lines and the space after the
++/// text don't count, so a row made low to space others stays low; nor do floating objects, which
++/// aren't cut.
++fn shown_bottom(story: StoryRef, items: &[Placed]) -> Option<f32> {
++    let bottom = |it: &Placed| match it {
++        Placed::Lines { story: s, .. } if *s != story => None,
++        Placed::Lines { para, l0, l1, y, turn, .. } if !turn.is_turned() => {
++            let lines = para.lines.get(*l0..*l1)?;
++            let last = lines.iter().enumerate().rev().find(|(i, l)| {
++                let clusters = para.clusters.get(l.c0..l.c1).unwrap_or_default();
++                (l0 + i == para.label_line() && para.label.is_some())
++                    || clusters.iter().any(|c| c.kind == ClKind::Text || (matches!(c.kind, ClKind::Object(_)) && c.obj_h + c.obj_d > 0.0))
++            })?;
++            Some(y + last.1.top + last.1.height - lines.first()?.top)
++        }
++        Placed::Lines { .. } | Placed::Cell { .. } => Some(it.vertical_span().1),
++        _ => None,
++    };
++    items.iter().filter_map(bottom).reduce(f32::max)
++}
++
+ /// Where a cell's end mark stands: its path depth, its top and the areas of the cell's
+ /// floating tables (see [`hide_end_mark_below_float`]).
+ struct EndMark<'a> {
+diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
+index 5cb0a9a..71c5a15 100644
+--- a/crates/layout/src/tests.rs
++++ b/crates/layout/src/tests.rs
+@@ -44,6 +44,7 @@ mod textbox;
+ mod times_twin_fallback;
+ mod tracked_effects;
+ mod vertical;
++mod web_exact_rows;
+ mod web_notes;
+ 
+ const WRAP_TEST_FONT: &str = "Source Sans 3";
+diff --git a/crates/layout/src/tests/web_exact_rows.rs b/crates/layout/src/tests/web_exact_rows.rs
+new file mode 100644
+index 0000000..431bab2
+--- /dev/null
++++ b/crates/layout/src/tests/web_exact_rows.rs
+@@ -0,0 +1,52 @@
++//! Exact row heights in the web view: a table narrowed to the window wraps its text to more lines
++//! than its rows were made for, so they grow to show it.
++
++use super::*;
++use wordcraft_doc::props::HeightRule;
++
++const LONG: &str = "A line that fits on paper and wraps in a narrow window";
++
++/// The height of the first row and the areas of its cells' lines in `view`, 200 pt wide: a table
++/// of 400 pt whose row is exactly `height` high and whose first cell is `cell`.
++fn row(view: ViewMode, height: f32, cell: wordcraft_doc::table::Cell) -> (f32, f32) {
++    crate::test_fonts();
++    let mut d = Document::new();
++    let mut t = Table::new(2, 2, 400.0);
++    t.rows[0].props.height = Some(height);
++    t.rows[0].props.height_rule = HeightRule::Exact;
++    t.rows[0].cells[0] = cell;
++    d.body.insert(0, Arc::new(Block::Table(t)));
++    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions { view, web_width: 200.0, ..Default::default() });
++    let first = |i: &&Placed| match i {
++        Placed::Cell { row: 0, cell: 0, .. } => true,
++        Placed::Lines { path, .. } => path.0.starts_with(&[0, 0, 0]),
++        _ => false,
++    };
++    let spans: Vec<(bool, f32, f32)> =
++        l.pages[0].items.iter().filter(first).map(|i| (matches!(i, Placed::Cell { .. }), i.vertical_span().0, i.vertical_span().1)).collect();
++    let (_, top, bottom) = *spans.iter().find(|s| s.0).unwrap();
++    let text = spans.iter().filter(|s| !s.0).map(|s| s.2).fold(0.0, f32::max);
++    (bottom - top, text - top)
++}
++
++fn cell(paras: &[&str]) -> wordcraft_doc::table::Cell {
++    let blocks = paras.iter().map(|t| wordcraft_doc::para_block(Paragraph::with_text(t, Default::default()))).collect();
++    wordcraft_doc::table::Cell { blocks, ..Default::default() }
++}
++
++#[test]
++fn exact_rows_grow_to_their_text_in_the_web_view_only() {
++    let (height, text) = row(ViewMode::Web, 20.0, cell(&[LONG]));
++    assert!(text > 40.0, "the text wraps: {text}");
++    assert!(height >= text, "row {height} text {text}");
++    for view in [ViewMode::Print, ViewMode::Read, ViewMode::Draft] {
++        assert!((row(view, 20.0, cell(&[LONG])).0 - 20.0).abs() < 0.01, "{view:?}");
++    }
++}
++
++#[test]
++fn exact_rows_stay_exact_in_the_web_view_when_nothing_shown_needs_more() {
++    for (height, paras) in [(60.0, &["short"][..]), (3.0, &[""]), (3.0, &[" "]), (22.0, &["short", "", ""])] {
++        assert!((row(ViewMode::Web, height, cell(paras)).0 - height).abs() < 0.01, "{height} {paras:?}");
++    }
++}

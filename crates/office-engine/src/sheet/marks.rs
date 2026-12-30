@@ -53,8 +53,8 @@ impl Buttons {
 
 impl Cell {
     pub fn paint_marks(&self, ink: &mut Ink, sheet: &Sheet, buttons: &Buttons) {
-        if let Some(filtered) = buttons.at(self.at) {
-            self.paint_button(ink, filtered);
+        if let Some((button, filtered)) = self.button(buttons).zip(buttons.at(self.at)) {
+            self.paint_button(ink, button, filtered);
         }
         if let Some(comment) = sheet.comments.get(&self.at) {
             let colour = if comment.threaded { THREAD } else { NOTE };
@@ -65,14 +65,15 @@ impl Cell {
         }
     }
 
-    fn paint_button(&self, ink: &mut Ink, filtered: bool) {
+    pub fn button(&self, buttons: &Buttons) -> Option<Rect> {
         let room = self.rect.inset(-BUTTON_MARGIN);
         let side = BUTTON.min(room.width()).min(room.height());
-        if side <= 0.0 {
-            return;
-        }
         let button = Rect::new(room.x1 - side, room.y1 - side, room.x1, room.y1);
-        let unit = side / BUTTON;
+        buttons.at(self.at).filter(|_| side > 0.0).map(|_| button)
+    }
+
+    fn paint_button(&self, ink: &mut Ink, button: Rect, filtered: bool) {
+        let unit = button.width() / BUTTON;
         let rounded = |rect: Rect| rect.to_rounded_rect(2.0 * unit).to_path(0.05);
         ink.fill(&rounded(button), opaque(BUTTON_EDGE));
         ink.fill(&rounded(button.inset(-0.75 * unit)), opaque(BUTTON_FACE));

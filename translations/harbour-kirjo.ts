@@ -13,12 +13,10 @@
     </message>
     <message id="office-about-source">
         <source>Source code</source>
-        <oldsource>Source code and licence</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-source-description">
         <source>Free software, LGPL 2.1 or later</source>
-        <oldsource>Kirjo is free software under the LGPL-2.1.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
@@ -30,15 +28,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-menu-open">
-        <source>Open document</source>
+        <source>Open file</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-empty">
-        <source>No document open</source>
+        <source>No files opened yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-empty-hint">
-        <source>Pull down to open a document</source>
+        <source>Pull down to open one</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-copy">
@@ -86,6 +84,177 @@
     </message>
     <message id="office-document-opening">
         <source>Opening document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-out-of-reach">
+        <source>Kirjo isn&apos;t allowed to open files in this folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-out-of-reach-hint">
+        <source>Move the file to Documents, Downloads or a memory card</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-slide">
+        <source>Continue at slide %1, %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-sheet">
+        <source>Continue at sheet “%1”, %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-heading">
+        <source>Continue at “%1”, %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-text">
+        <source>Continue reading, %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-today">
+        <source>today %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-yesterday">
+        <source>yesterday</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-gone">
+        <source>File not found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-card-out">
+        <source>Memory card not inserted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-forgotten" numerus="yes">
+        <source>Removed %n files from the list</source>
+        <translation>
+            <numerusform>Removed %n file from the list</numerusform>
+            <numerusform>Removed %n files from the list</numerusform>
+        </translation>
+    </message>
+    <message id="office-recent-forget">
+        <source>Remove from list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-missing">
+        <source>This file is gone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-card-out">
+        <source>This file is on a memory card that isn&apos;t inserted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-missing-hint">
+        <source>It was moved, renamed or deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-cleared">
+        <source>Cleared the list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-menu-clear">
+        <source>Clear list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-short-yesterday">
+        <source>Yesterday</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-short-card-out">
+        <source>Card not inserted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-menu-select-all">
+        <source>Select all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-menu-unselect">
+        <source>Clear selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-select-share">
+        <source>Share</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-select-more">
+        <source>More actions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-select-stop">
+        <source>Stop selecting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-selected" numerus="yes">
+        <source>%n selected</source>
+        <translation>
+            <numerusform>%n selected</numerusform>
+            <numerusform>%n selected</numerusform>
+        </translation>
+    </message>
+    <message id="office-home-recent">
+        <source>Recent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-short-changed">
+        <source>Changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-changed">
+        <source>Changed since you opened it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-not-saved">
+        <source>Couldn&apos;t change the list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-tagline">
+        <source>Office suite for Sailfish OS</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint-title">
+        <source>Tip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-hint">
+        <source>Touch and hold a word or a cell to open its tools.</source>
+        <oldsource>Touch and hold a word, or tap a cell, to open its tools.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts">
+        <source>Third-party software</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-parts-description">
+        <source>Licences and source code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy">
+        <source>Privacy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-privacy-description">
+        <source>No data is collected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report">
+        <source>Report a problem</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-about-report-description">
+        <source>Copies the app and system version to the clipboard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-part-source">
+        <source>Source code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-notes">
+        <source>Notes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-position">
+        <source>Slide %1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-color">
@@ -387,15 +556,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lost-unknown">
-        <source>Parts Kirjo can&apos;t read</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-lost-title">
-        <source>Saved with losses</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-lost-explanation">
-        <source>Your changes are saved. The saved file no longer has:</source>
+        <source>Possibly some formatting, pictures or notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-functions-title">
@@ -641,7 +802,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-protected">
-        <source>This document is protected against this change</source>
+        <source>This document is protected</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-share">
@@ -673,7 +834,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-text">
-        <source>Kirjo can&apos;t keep everything in %1 this time. Parts it doesn&apos;t know, such as some formatting, pictures or notes, would be gone from the file.</source>
+        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-accept">
@@ -692,12 +853,83 @@
         <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-sheet-unfreeze">
-        <source>Unfreeze panes</source>
+    <message id="office-document-saved">
+        <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-sheet-freeze">
-        <source>Freeze panes</source>
+    <message id="office-document-note-values-only">
+        <source>Only values are shown, without formulas and formatting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-note-old-sheet">
+        <source>Charts, pictures, comments and conditional formatting of xls files are not shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-note-parts-missing">
+        <source>Some parts of this file can&apos;t be shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-note-parts-hidden">
+        <source>Comments, headers and footers of this file are not shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-not-yet">
+        <source>Presentations from LibreOffice can&apos;t be opened yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-empty">
+        <source>This file is empty</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-old">
+        <source>This file is from an Office version older than 1997</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-unknown-hint">
+        <source>Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-not-yet-hint">
+        <source>Save it as pptx in LibreOffice to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-unreadable-hint">
+        <source>You may not have permission to read it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-empty-hint">
+        <source>If you downloaded it, try the download again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-large-hint">
+        <source>Open it on a computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-locked-hint">
+        <source>Save it without a password to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-too-old-hint">
+        <source>Save it in a newer format on a computer to open it here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-card-out-hint">
+        <source>Insert the card and open the file again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-other-format">
+        <source>Kirjo can only change text documents saved as docx or odt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lost-parts" numerus="yes">
+        <source>%n pictures, notes or other parts</source>
+        <translation>
+            <numerusform>%n picture, note or other part</numerusform>
+            <numerusform>%n pictures, notes or other parts</numerusform>
+        </translation>
+    </message>
+    <message id="office-sheet-other-format">
+        <source>Kirjo can only change spreadsheets saved as xlsx</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-freeze-too-large">
@@ -708,13 +940,20 @@
         <source>Sheets</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-sheet-unfreeze">
+        <source>Unfreeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-freeze">
+        <source>Freeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-sheets-taken">
         <source>Another sheet has this name</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheets-refused">
         <source>This name can&apos;t be used. Names can&apos;t contain : \ / ? * [ ] or start or end with &apos;</source>
-        <oldsource>This name can&apos;t be used. Leave out : \ / ? * [ ] and don&apos;t start or end with &apos;</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheets-rename">
@@ -731,61 +970,6 @@
     </message>
     <message id="office-sheets-delete">
         <source>Delete</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-tagline">
-        <source>Office suite for Sailfish OS</source>
-        <oldsource>An office suite for Sailfish OS.</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-hint-title">
-        <source>Tip</source>
-        <oldsource>Good to know</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-hint">
-        <source>Touch and hold a word, or tap a cell, to open its tools.</source>
-        <oldsource>Touch and hold a word, or tap a cell, to open the editing tools.</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-parts">
-        <source>Third-party software</source>
-        <oldsource>Parts made by others</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-parts-description">
-        <source>Licences and source code</source>
-        <oldsource>Their names and licences</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-privacy">
-        <source>Privacy</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-privacy-description">
-        <source>No data is collected</source>
-        <oldsource>Kirjo collects no data</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-report">
-        <source>Report a problem</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-report-description">
-        <source>Copies the app and system version to the clipboard</source>
-        <oldsource>The versions are copied for your report.</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-part-source">
-        <source>Source code</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-slide-notes">
-        <source>Notes</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-slide-position">
-        <source>Slide %1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

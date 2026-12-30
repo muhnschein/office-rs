@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use std::ops::Range;
 use unicode_linebreak::{linebreaks, BreakOpportunity};
+use unicode_segmentation::UnicodeSegmentation;
 
 const SHORT: usize = 48;
 
@@ -46,7 +47,7 @@ fn trimmed(text: &str, line: Range<usize>) -> Range<usize> {
 }
 
 fn longest(text: &str, word: Range<usize>, fits: impl Fn(usize) -> bool) -> usize {
-    let after = |at: usize| at + text[at..].chars().next().map_or(1, char::len_utf8);
+    let after = |at: usize| at + text[at..].graphemes(true).next().map_or(1, str::len);
     let mut good = after(word.start).min(word.end);
     let mut step = 1;
     while good < word.end {
@@ -83,6 +84,12 @@ mod tests {
             ["a", "incom", "prehe", "nsibl", "e b"]
         );
         assert_eq!(wrapped("word", 0.0), ["w", "o", "r", "d"]);
+    }
+
+    #[test]
+    fn a_broken_word_keeps_each_sign_with_its_letter() {
+        assert_eq!(wrapped("परियोजना", 7.0), ["परियोज", "ना"]);
+        assert_eq!(wrapped("e\u{301}e\u{301}", 1.0), ["e\u{301}", "e\u{301}"]);
     }
 
     #[test]

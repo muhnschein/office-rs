@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::engine::{News, Question};
+use crate::note::Note;
 use crate::session::Change;
 use crate::sheet::sketch::{Drawn, Sketch};
 use crate::view::{Content, View};
+use office_core::recent::Stamp;
 use office_core::Limits;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::Receiver;
@@ -20,6 +22,9 @@ struct Desk<'a, T> {
     heap_used: fn() -> u64,
     shown: Option<Arc<Content>>,
     revision: u64,
+    stamp: Option<Stamp>,
+    note: Option<Note>,
+    fixed: bool,
     tell: &'a T,
 }
 
@@ -30,6 +35,9 @@ pub(crate) fn draw(limits: Limits, heap_used: fn() -> u64, heard: &Receiver<Hint
         heap_used,
         shown: None,
         revision: 0,
+        stamp: None,
+        note: None,
+        fixed: false,
         tell,
     };
     while let Ok(hint) = heard.recv() {
@@ -66,6 +74,7 @@ impl<T: Fn(News)> Desk<'_, T> {
                 (self.tell)(News::Told(number, answer));
             }
             Hint::News(News::Shown(view)) => {
+                (self.stamp, self.note, self.fixed) = (view.stamp, view.note, view.fixed);
                 let book = view.book().filter(|_| self.has_room());
                 match self.guarded(|sketch| sketch.settle(view.last_step, book)) {
                     Some(drawn) => self.show_drawn(drawn),
@@ -94,6 +103,10 @@ impl<T: Fn(News)> Desk<'_, T> {
     fn show_drawn(&mut self, drawn: Drawn) {
         self.show(&View {
             revision: 0,
+            stamp: self.stamp,
+            note: self.note,
+            fixed: self.fixed,
+            laid_out_for: None,
             last_step: drawn.last,
             can_undo: true,
             can_redo: false,
@@ -119,6 +132,10 @@ impl<T: Fn(News)> Desk<'_, T> {
             can_undo: view.can_undo,
             can_redo: view.can_redo,
             unsaved: view.unsaved,
+            stamp: view.stamp,
+            note: view.note,
+            fixed: view.fixed,
+            laid_out_for: None,
             passage: None,
             content,
         })));

@@ -1,0 +1,395 @@
+diff --git a/crates/layout/src/notes.rs b/crates/layout/src/notes.rs
+index b2ed5d0..4d51727 100644
+--- a/crates/layout/src/notes.rs
++++ b/crates/layout/src/notes.rs
+@@ -1,10 +1,11 @@
+ use super::boxes::{BoxInput, BoxLayout, layout_box};
+ use super::ctx::Ctx;
+ use super::floats::left_out_objects;
+-use super::page::PageBuilder;
++use super::page::{PageBuilder, items_bottom};
+ use super::placed::Placed;
+ use super::{
+-    Block, Blocks, Border, Document, HashMap, HideDeleted, InlineObject, Page, ParaLayout, Paragraph, Rect, StoryRef, TextDirection, fields, para,
++    Block, Blocks, Border, Document, HashMap, HideDeleted, InlineObject, Page, ParaLayout, Paragraph, Rect, StoryRef, TextDirection, ViewMode,
++    fields, para,
+ };
+ 
+ /// Footnote and endnote numbers (each kind counted separately), in document order, as each
+@@ -325,15 +326,20 @@ impl NoteBox {
+ /// depend on the pages they land on, which (barely) depend on the numbers' widths.
+ pub(crate) const MAX_NOTE_PASSES: usize = 3;
+ 
+-/// Place endnotes `ids` below the text so far: a separator (the document's own, else a short
+-/// line), then each note, moving to the next column or page when one doesn't fit.
++/// Place endnotes `ids` (in Web layout the footnotes, then the endnotes) below the text so far: a
++/// separator (the document's own for the first note's kind, else a short line), then each note,
++/// moving to the next column or page when one doesn't fit. Draft and Outline show no notes (Word).
+ pub(crate) fn place_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, ids: Vec<u32>, block: usize) {
+-    if ids.is_empty() || pb.web {
+-        return;
++    let Some(first) = ids.first().filter(|_| !pb.web || ctx.opts.view == ViewMode::Web) else { return };
++    // Objects may hang below the last paragraph of the one long page.
++    if pb.web {
++        pb.y = pb.pages.last().map_or(pb.y, |p| pb.y.max(items_bottom(&p.items)));
+     }
+-    // The document's own endnote separator, else a short line.
++    // The document's own separator, else a short line.
+     let width = pb.col_w();
+-    if let Some((items, h)) = ctx.doc.endnote_separators.separator.as_ref().map(|b| sep_box(ctx, b, width)) {
++    let footnotes = ctx.doc.parts.get(first).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footnote);
++    let seps = if footnotes { &ctx.doc.footnote_separators } else { &ctx.doc.endnote_separators };
++    if let Some((items, h)) = seps.separator.as_ref().map(|b| sep_box(ctx, b, width)) {
+         let (x, y) = (pb.col_x(), pb.y);
+         if let Some(pg) = pb.page() {
+             pg.items.extend(items.into_iter().map(|mut it| {
+@@ -355,6 +361,7 @@ pub(crate) fn place_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, ids: Vec<u32>,
+         let Some(part) = ctx.doc.parts.get(&id) else { continue };
+         let blocks = part.blocks.clone();
+         let BoxLayout { items, height: h, .. } = layout_box(ctx, BoxInput::other(StoryRef::Part(id), &blocks, pb.col_w(), 0, None));
++        let h = if pb.web { h.max(items_bottom(&items)) } else { h };
+         // A note longer than the room left continues at a line break in the next column or on
+         // a new page (Word). Each page takes at least a line, so this ends; the page cap is a
+         // backstop (the rest then runs off the last page).
+diff --git a/crates/layout/src/page.rs b/crates/layout/src/page.rs
+index 18a1edc..691536b 100644
+--- a/crates/layout/src/page.rs
++++ b/crates/layout/src/page.rs
+@@ -622,6 +622,18 @@ pub(crate) fn item_bottom(y: f32, para: &ParaLayout, l0: usize, l1: usize) -> Op
+     Some(y + l.top + l.height - f.top)
+ }
+ 
++/// The bottom of the lowest text or object among `items`.
++pub(crate) fn items_bottom(items: &[Placed]) -> f32 {
++    items
++        .iter()
++        .filter_map(|it| match it {
++            Placed::Lines { y, para, l0, l1, .. } => item_bottom(*y, para, *l0, *l1),
++            Placed::Object { rect, spin, .. } => Some(spin.bounds(*rect).bottom()),
++            _ => None,
++        })
++        .fold(0.0f32, f32::max)
++}
++
+ /// Where body text starts: the top margin, or below the header if it's taller. A negative top
+ /// margin is exact (ECMA-376 §17.6.11): the text starts at its size and the header overlaps it.
+ pub(crate) fn body_top_for(ctx: &mut Ctx, sect: &SectionProps, header: Option<u32>) -> f32 {
+diff --git a/crates/layout/src/pass.rs b/crates/layout/src/pass.rs
+index dd541f8..a34147e 100644
+--- a/crates/layout/src/pass.rs
++++ b/crates/layout/src/pass.rs
+@@ -9,7 +9,7 @@ use super::headers::{
+     HfLinks, bookmark_names, bookmark_pages, headers_footers, headers_footers_refer_to_pages, marks_key, mirror_even_pages, section_side,
+ };
+ use super::notes::{MAX_NOTE_PAGES, NoteSeps, note_info, place_endnotes};
+-use super::page::{PageBuilder, body_top_for, foot_top_for, item_bottom};
++use super::page::{PageBuilder, body_top_for, foot_top_for, items_bottom};
+ use super::placed::Placed;
+ use super::table_flow::place_table;
+ use super::{
+@@ -283,14 +283,14 @@ pub(super) fn with_flow_page(doc: &Document, test: impl FnOnce(&mut Ctx<'_>, &mu
+     test(&mut ctx, &mut page);
+ }
+ 
+-/// Endnotes in document order, with the section of their reference; placed at the end of a
+-/// section that keeps them there, else at the end of the document.
+-fn endnote_queue(ctx: &Ctx) -> VecDeque<(u32, usize)> {
++/// The notes of `kind` in document order, with the section of their reference. Endnotes are placed
++/// at the end of a section that keeps them there, else at the end of the document.
++fn note_queue(ctx: &Ctx, kind: wordcraft_doc::PartKind) -> VecDeque<(u32, usize)> {
+     let mut ids: Vec<(u32, u32, usize)> = ctx
+         .fields
+         .notes
+         .iter()
+-        .filter(|(id, _)| ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Endnote))
++        .filter(|(id, _)| ctx.doc.parts.get(id).is_some_and(|p| p.kind == kind))
+         .map(|(id, n)| (n.order, *id, n.section))
+         .collect();
+     ids.sort();
+@@ -505,14 +505,15 @@ fn place_section_blocks<'p>(
+     (block, discarded)
+ }
+ 
+-/// Endnotes at the end of the section: those referenced so far. Whether there were any.
++/// Endnotes at the end of the section: those referenced so far. Whether there were any. The
++/// continuous views keep them all for the end of the document, below the footnotes.
+ fn section_endnotes(
+     ctx: &mut Ctx,
+     pb: &mut PageBuilder,
+     endnotes: &mut VecDeque<(u32, usize)>,
+     (sect, si, block): (&SectionProps, usize, usize),
+ ) -> bool {
+-    if ctx.doc.note_options(sect, true).pos != wordcraft_doc::section::NotePos::SectEnd || pb.pages.is_empty() {
++    if pb.web || ctx.doc.note_options(sect, true).pos != wordcraft_doc::section::NotePos::SectEnd || pb.pages.is_empty() {
+         return false;
+     }
+     let mut here = Vec::new();
+@@ -562,16 +563,7 @@ fn finish_pages(pb: PageBuilder, doc: &Document, sections: &[(usize, &SectionPro
+ /// The web page is one long page as high as its text and the objects in it.
+ fn fit_web_page(pages: &mut [Page]) {
+     let Some(p) = pages.first_mut() else { return };
+-    let bottom = p
+-        .items
+-        .iter()
+-        .filter_map(|it| match it {
+-            Placed::Lines { y, para, l0, l1, .. } => item_bottom(*y, para, *l0, *l1),
+-            Placed::Object { rect, spin, .. } => Some(spin.bounds(*rect).bottom()),
+-            _ => None,
+-        })
+-        .fold(0.0f32, f32::max);
+-    p.h = bottom + 36.0;
++    p.h = items_bottom(&p.items) + 36.0;
+ }
+ 
+ /// The floats found above their anchors, if they aren't all in the `early` floats' wrap areas.
+@@ -681,7 +673,7 @@ pub(crate) fn layout_pass(
+     let web_sect = mode.reflow.then(|| reflow_sect(first_sect, opts));
+     let sect_ref = web_sect.as_ref().unwrap_or(first_sect);
+     let mut pb = new_page_builder(sect_ref, first_sect.page_num_format, early, mode.web, !may_rewrap && !mode.reflow);
+-    let mut endnotes = endnote_queue(&ctx);
++    let mut endnotes = note_queue(&ctx, wordcraft_doc::PartKind::Endnote);
+     // Text boxes laid out in balancing attempts that were thrown away.
+     let mut boxes_discarded = 0usize;
+     let mut block = 0usize;
+@@ -731,8 +723,10 @@ pub(crate) fn layout_pass(
+     if pb.pages.is_empty() {
+         pb.new_page(0, sect_ref.margin_top.abs());
+     }
+-    // The rest of the endnotes after the last paragraph.
+-    let rest: Vec<u32> = endnotes.into_iter().map(|(id, _)| id).collect();
++    // The rest of the endnotes after the last paragraph. Web layout has no page bottoms: its
++    // footnotes go there too, first.
++    let footnotes = if opts.view == ViewMode::Web { note_queue(&ctx, wordcraft_doc::PartKind::Footnote) } else { VecDeque::new() };
++    let rest = footnotes.into_iter().chain(endnotes).map(|(id, _)| id).collect();
+     place_endnotes(&mut ctx, &mut pb, rest, block);
+     let mut pages = finish_pages(pb, doc, sections, mode.web);
+     if mode.web {
+diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
+index 8ee8d7c..5cb0a9a 100644
+--- a/crates/layout/src/tests.rs
++++ b/crates/layout/src/tests.rs
+@@ -44,6 +44,7 @@ mod textbox;
+ mod times_twin_fallback;
+ mod tracked_effects;
+ mod vertical;
++mod web_notes;
+ 
+ const WRAP_TEST_FONT: &str = "Source Sans 3";
+ 
+diff --git a/crates/layout/src/tests/web_notes.rs b/crates/layout/src/tests/web_notes.rs
+new file mode 100644
+index 0000000..6841bc5
+--- /dev/null
++++ b/crates/layout/src/tests/web_notes.rs
+@@ -0,0 +1,211 @@
++//! Web layout is one long page: footnotes and endnotes go below the last text of the document.
++use super::*;
++use wordcraft_doc::para::{Float, NoteKind, Wrap};
++use wordcraft_doc::section::{NotePos, NoteProps, NoteRestart};
++use wordcraft_doc::{PartKind, Table};
++
++const WIDTH: f32 = 360.0;
++
++fn web(view: ViewMode) -> LayoutOptions {
++    LayoutOptions { view, web_width: WIDTH, ..Default::default() }
++}
++
++fn lay_web(d: &Document) -> DocLayout {
++    layout(d, &mut LayoutCache::new(), &web(ViewMode::Web))
++}
++
++fn endnote(d: &mut Document, pos: &Pos, text: &str) -> u32 {
++    let id = d.add_part(PartKind::Endnote, vec![wordcraft_doc::para_block(Paragraph::with_text(text, Default::default()))]);
++    d.insert_object(pos, InlineObject::NoteRef { kind: NoteKind::Endnote, id, custom: String::new() }, &Default::default()).unwrap();
++    id
++}
++
++/// The top and bottom of each paragraph of the notes `l` places, in the order placed.
++fn placed_notes(d: &Document, l: &DocLayout) -> Vec<(u32, f32, f32)> {
++    l.pages
++        .iter()
++        .flat_map(|p| &p.items)
++        .filter_map(|it| match it {
++            Placed::Lines { story: StoryRef::Part(id), .. }
++                if d.parts.get(id).is_some_and(|p| matches!(p.kind, PartKind::Footnote | PartKind::Endnote)) =>
++            {
++                let (top, bottom) = it.vertical_span();
++                Some((*id, top, bottom))
++            }
++            _ => None,
++        })
++        .collect()
++}
++
++fn note_ids(d: &Document, l: &DocLayout) -> Vec<u32> {
++    placed_notes(d, l).iter().map(|n| n.0).collect()
++}
++
++/// Two sections, each keeping its endnotes at its end, with footnotes in the text, in a table's
++/// cell and in a text box: the footnotes in reading order, then the endnotes in reading order.
++fn noted() -> (Document, Vec<u32>) {
++    let mut d = Document::from_text("First\nEnds a section\nBox here\nLast");
++    let own = SectionProps {
++        endnote_pr: NoteProps { pos: Some(NotePos::SectEnd), ..Default::default() },
++        footnote_pr: NoteProps { num_restart: Some(NoteRestart::EachPage), ..Default::default() },
++        ..Default::default()
++    };
++    d.last_section = own.clone();
++    d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().section = Some(Box::new(own));
++    d.body.insert(1, Arc::new(Block::Table(Table::new(1, 2, 300.0))));
++    let last = footnote(&mut d, &Pos::body(4, 4), "Note of the last paragraph.");
++    let end_b = endnote(&mut d, &Pos::body(4, 0), "Second endnote.");
++    let end_a = endnote(&mut d, &Pos::body(0, 0), "First endnote.");
++    let boxed = text_box_at(&mut d, &Pos::body(3, 0), "Box", 144.0, 40.0, Default::default());
++    let e = d.end_of(StoryRef::Part(boxed));
++    let in_box = footnote(&mut d, &e, "Note of the box.");
++    let in_cell = footnote(&mut d, &Pos::new(StoryRef::Body, Path(vec![1, 0, 1, 0].into()), 0), "Note of the cell.");
++    let first = footnote(&mut d, &Pos::body(0, 3), &"A first note long enough for several lines. ".repeat(6));
++    (d, vec![first, in_cell, in_box, last, end_a, end_b])
++}
++
++#[test]
++fn every_note_is_placed_once_below_the_text() {
++    let (d, ids) = noted();
++    let l = lay_web(&d);
++    let notes = placed_notes(&d, &l);
++    assert_eq!(note_ids(&d, &l), ids);
++    let page = &l.pages[0];
++    let body = |it: &&Placed| matches!(it, Placed::Lines { story: StoryRef::Body, .. });
++    let text = page.items.iter().filter(body).map(|it| it.vertical_span().1).fold(0.0, f32::max);
++    let rules: Vec<_> = page
++        .items
++        .iter()
++        .filter_map(|it| if let Placed::Rule { x0, x1, y0, y1, .. } = it { (y0 == y1 && *y0 > text).then_some((*x0, *x1, *y0)) } else { None })
++        .collect();
++    assert_eq!(rules.len(), 1, "one separator: {rules:?}");
++    assert!((rules[0].1 - rules[0].0 - NOTE_SEP_W).abs() < 0.01 && rules[0].2 < notes[0].1);
++    assert!(notes.windows(2).all(|w| w[1].1 >= w[0].2 - 0.01), "{notes:?}");
++    assert!(page.h > notes.last().unwrap().2 && page.h < notes.last().unwrap().2 + 60.0);
++    for it in &page.items {
++        if let Placed::Lines { story: StoryRef::Part(id), para, x, .. } = it
++            && ids.contains(id)
++        {
++            assert!(*x >= 18.0 && para.lines.iter().all(|ln| x + ln.right <= WIDTH - 18.0 + 0.01));
++        }
++    }
++    // Without pages the numbers go on, as the reference marks show them.
++    let numbers = note_numbers(&d, HideDeleted::default());
++    assert_eq!(ids.iter().map(|id| numbers[id]).collect::<Vec<_>>(), [1, 2, 3, 4, 1, 2]);
++}
++
++#[test]
++fn draft_and_outline_show_no_notes() {
++    let (d, _) = noted();
++    for view in [ViewMode::Draft, ViewMode::Outline] {
++        assert_eq!(note_ids(&d, &layout(&d, &mut LayoutCache::new(), &web(view))), [0u32; 0], "{view:?}");
++    }
++}
++
++#[test]
++fn a_deleted_reference_s_note_is_left_out_and_a_hidden_one_s_stays() {
++    let mut d = Document::from_text("Alpha Beta");
++    let second = footnote(&mut d, &Pos::body(0, 10), "Second.");
++    let first = footnote(&mut d, &Pos::body(0, 5), "First.");
++    let mark = (Pos::body(0, 5), Pos::body(0, 5 + wordcraft_doc::para::OBJ.len_utf8()));
++    let mut hidden = d.clone();
++    hidden.format_range(&mark.0, &mark.1, &|c| c.hidden = Some(true)).unwrap();
++    assert_eq!(note_ids(&hidden, &lay_web(&hidden)), [first, second]);
++    d.format_range(&mark.0, &mark.1, &|c| c.del = Some(0)).unwrap();
++    let opts = LayoutOptions { hide_deleted: true, ..web(ViewMode::Web) };
++    assert_eq!(note_ids(&d, &layout(&d, &mut LayoutCache::new(), &opts)), [second]);
++}
++
++#[test]
++fn notes_stay_below_objects_hanging_under_the_last_paragraph_and_inside_a_note() {
++    let mut d = Document::from_text("Last");
++    let second = footnote(&mut d, &Pos::body(0, 4), "Second.");
++    let first = footnote(&mut d, &Pos::body(0, 4), "First.");
++    let shape = |w, h| rect_shape(w, h, Float { wrap: Wrap::Square, ..Default::default() });
++    d.insert_object(&Pos::body(0, 0), shape(60.0, 200.0), &Default::default()).unwrap();
++    let in_first = d.start_of(StoryRef::Part(first));
++    d.insert_object(&in_first, shape(50.0, 120.0), &Default::default()).unwrap();
++    let l = lay_web(&d);
++    let bottom = |width: f32| {
++        l.pages[0].items.iter().find_map(|it| match it {
++            Placed::Object { rect, .. } if rect.w == width => Some(rect.bottom()),
++            _ => None,
++        })
++    };
++    let notes = placed_notes(&d, &l);
++    assert_eq!(notes.iter().map(|n| n.0).collect::<Vec<_>>(), [first, second]);
++    assert!(notes[0].1 >= bottom(60.0).unwrap(), "{notes:?} {:?}", bottom(60.0));
++    assert!(notes[1].1 >= bottom(50.0).unwrap(), "{notes:?} {:?}", bottom(50.0));
++}
++
++#[test]
++fn the_document_s_own_separator_is_drawn_above_the_notes() {
++    let (mut d, ids) = noted();
++    let own = Paragraph::with_text("Notes", Default::default());
++    d.footnote_separators.separator = Some(vec![wordcraft_doc::para_block(own)]);
++    let l = lay_web(&d);
++    let of = |s: StoryRef| {
++        let at = |it: &Placed| matches!(it, Placed::Lines { story, .. } if *story == s);
++        l.pages[0].items.iter().filter(|it| at(it)).map(Placed::vertical_span).collect::<Vec<_>>()
++    };
++    let own = of(DECOR_STORY);
++    assert_eq!(own.len(), 1);
++    assert!(own[0].1 <= of(StoryRef::Part(ids[0]))[0].0 + 0.01);
++}
++
++#[test]
++fn notes_that_refer_to_themselves_or_each_other_end() {
++    let mut d = Document::from_text("Text");
++    let a = footnote(&mut d, &Pos::body(0, 4), "A");
++    let in_a = d.end_of(StoryRef::Part(a));
++    let b = footnote(&mut d, &in_a, "B");
++    for (at, id) in [(a, a), (b, a), (b, b)] {
++        let mark = InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() };
++        let end = d.end_of(StoryRef::Part(at));
++        d.insert_object(&end, mark, &Default::default()).unwrap();
++    }
++    // Only references in the text (its tables and boxes) have notes, as on paper.
++    assert_eq!(note_ids(&d, &lay_web(&d)), [a]);
++}
++
++#[test]
++fn laying_out_again_after_an_edit_gives_the_fresh_layout() {
++    let (mut d, ids) = noted();
++    let mut cache = LayoutCache::new();
++    layout(&d, &mut cache, &web(ViewMode::Web));
++    let in_note = d.start_of(StoryRef::Part(ids[1]));
++    d.insert_text(&in_note, &"More words in the note. ".repeat(5), &Default::default()).unwrap();
++    footnote(&mut d, &Pos::body(0, 0), "A new first note.");
++    let again = layout(&d, &mut cache, &web(ViewMode::Web));
++    let fresh = lay_web(&d);
++    assert_eq!(placed_notes(&d, &again).len(), ids.len() + 1);
++    assert_eq!(format!("{:?}", again.pages), format!("{:?}", fresh.pages));
++}
++
++#[test]
++fn clicks_carets_and_selections_work_in_a_note() {
++    let (d, ids) = noted();
++    let l = lay_web(&d);
++    for id in ids {
++        let story = StoryRef::Part(id);
++        let at = Pos::new(story, Path::top(0), 7);
++        let c = l.caret(&at).unwrap();
++        let (x, y) = (c.x, c.top + c.height / 2.0);
++        assert_eq!(l.story_at(0, x, y), Some(story));
++        assert_eq!(l.hit(0, x, y, story), Some(at.clone()));
++        let rects = l.selection_rects(&d, &d.start_of(story), &at, 0);
++        assert!(matches!(rects[..], [(0, r)] if r.w > 0.0 && r.y <= y && r.bottom() >= y), "{rects:?}");
++    }
++}
++
++#[test]
++fn many_notes_take_linear_work() {
++    let make = |n: usize| {
++        let mut d = Document::from_text(&"Text\n".repeat(n));
++        for i in 0..n {
++            footnote(&mut d, &Pos::body(i, 4), "Note");
++        }
++        d
++    };
++    linear::assert_linear_steps("notes in web layout", 100, make, |d| drop(std::hint::black_box(lay_web(d))));
++}

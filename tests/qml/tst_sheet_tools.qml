@@ -18,6 +18,17 @@ Item {
     width: 540
     height: 960
 
+    function checkFixed() {
+        var whole = tools.fullHeight
+        tools.fixed = true
+        Find.same(!!Find.named(tools, "copy"), true, "copy in a sheet that can't be changed")
+        Find.same(!!Find.named(tools, "cut") || !!Find.named(tools, "paste"), false, "changes in a sheet that can't be changed")
+        Find.same(Find.named(tools, "open-more").visible, false, "more tools in a sheet that can't be changed")
+        Find.same(tools.fullHeight < whole, true, "less room for fewer tools")
+        tools.fixed = false
+        Find.same(!!Find.named(tools, "cut"), true, "cut in a sheet that can be changed")
+    }
+
     function press(area, name) {
         var button = Find.named(area, name)
         if (!button || !button.visible) {
@@ -231,6 +242,7 @@ Item {
         checkColours()
         checkStrip()
         checkSummary()
+        checkFixed()
         reachedEnd = true
     }
 }

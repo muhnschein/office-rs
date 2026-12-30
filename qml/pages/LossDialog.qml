@@ -2,8 +2,8 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 
-Page {
-    id: lossPage
+Dialog {
+    id: question
 
     property string fileName
     property var lost: []
@@ -88,11 +88,14 @@ Page {
         case "properties":
             //% "%n document properties"
             return qsTrId("office-lost-properties", count)
+        case "parts":
+            //% "%n pictures, notes or other parts"
+            return qsTrId("office-lost-parts", count)
         case "formatting":
             //% "Some formatting"
             return qsTrId("office-lost-formatting")
         default:
-            //% "Parts Kirjo can't read"
+            //% "Possibly some formatting, pictures or notes"
             return qsTrId("office-lost-unknown")
         }
     }
@@ -104,32 +107,38 @@ Page {
 
         objectName: "losses"
         anchors.fill: parent
-        model: lossPage.lost
+        model: question.lost
         header: Column {
             width: list.width
 
-            PageHeader {
-                //% "Saved with losses"
-                title: qsTrId("office-lost-title")
-                description: lossPage.fileName
+            DialogHeader {
+                objectName: "header"
+                dialog: question
+                //% "Lose parts of the document?"
+                title: qsTrId("office-lossy-title")
+                //% "Save anyway"
+                acceptText: qsTrId("office-lossy-accept")
+                //% "Cancel"
+                cancelText: qsTrId("office-replace-cancel")
             }
             Label {
+                objectName: "explanation"
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                //% "Your changes are saved. The saved file no longer has:"
-                text: qsTrId("office-lost-explanation")
+                //% "Kirjo can't keep everything in %1. The saved file would no longer have:"
+                text: qsTrId("office-lossy-text").arg(question.fileName)
             }
         }
         delegate: Label {
             x: Theme.horizontalPageMargin
             width: list.width - 2 * x
-            height: Theme.itemSizeExtraSmall
-            verticalAlignment: Text.AlignVCenter
-            truncationMode: TruncationMode.Fade
-            text: lossPage.words(modelData.kind, modelData.count)
+            topPadding: Theme.paddingMedium
+            bottomPadding: Theme.paddingMedium
+            wrapMode: Text.Wrap
+            text: question.words(modelData.kind, modelData.count)
         }
 
         VerticalScrollDecorator { }

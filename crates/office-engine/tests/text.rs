@@ -111,6 +111,7 @@ impl Desk {
             locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
+            heap_taken_here: || 0,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
@@ -1027,6 +1028,50 @@ fn a_text_box_is_written_in_where_it_is_tapped() {
 }
 
 #[test]
+fn a_passage_taken_past_its_text_or_note_reaches_as_far_as_that_goes() {
+    let mut desk = Desk::open(sample("notes.docx"));
+    let top = middle(&word(&desk.view, "The"));
+    let bottom = (120.0, desk.view.page_size(0).1 - 44.0);
+    for (held, end, past) in [(top, true, bottom), (bottom, false, (20.0, 40.0))] {
+        desk.run(TextStep::Word(spot(&desk.view, held)));
+        let word = desk.view.selected_text();
+        assert!(!word.is_empty());
+        for grabbed in [false, true] {
+            if grabbed {
+                desk.run(TextStep::Grab { end });
+                desk.run(TextStep::Drag(desk.view.reach(0, held.0, held.1).unwrap()));
+            }
+            let there = desk.view.reach(0, past.0, past.1).unwrap();
+            desk.run(if grabbed {
+                TextStep::Drag(there)
+            } else {
+                TextStep::Stretch(there)
+            });
+            let passage = desk.view.selected_text();
+            assert!(passage.len() > word.len(), "{passage}");
+            assert!(
+                if end {
+                    passage.starts_with(&word)
+                } else {
+                    passage.ends_with(&word)
+                },
+                "{passage}"
+            );
+        }
+        desk.run(TextStep::Drop);
+        desk.run(TextStep::Caret(desk.view.reach(0, past.0, past.1).unwrap()));
+        assert_eq!(desk.view.selected_text(), "");
+    }
+    desk.tap(bottom);
+    let note = paragraph_of(&desk.view).text.clone();
+    desk.run(TextStep::Drag(desk.view.reach(0, top.0, top.1).unwrap()));
+    assert_eq!(paragraph_of(&desk.view).text, note);
+    desk.run(TextStep::Grab { end: true });
+    desk.run(TextStep::Drag(desk.view.reach(0, top.0, top.1).unwrap()));
+    assert_ne!(paragraph_of(&desk.view).text, note);
+}
+
+#[test]
 fn a_floating_box_isnt_taken_for_a_letter_of_the_text_it_hangs_on() {
     let document = made(
         "start\nbody text",
@@ -1177,4 +1222,36 @@ fn rows_are_added_and_deleted_only_in_a_table() {
     assert_eq!(rows(&desk.saved()), before + 2);
     desk.format(Format::Row(Row::Delete));
     assert_eq!(rows(&desk.saved()), before + 1);
+}
+
+#[test]
+fn a_style_given_to_some_words_changes_their_whole_paragraph() {
+    let mut desk = Desk::open(sample("letter.docx"));
+    let styles = desk.view.styles();
+    let (id, name) = styles.iter().find(|(id, _)| id == "Heading2").unwrap().clone();
+    desk.select("Radishes", "between");
+    let (words, before) = (desk.view.selected_text(), look(&desk.view).clone());
+    desk.format(Format::Style(id));
+    let after = look(&desk.view).clone();
+    assert_eq!(after.style, name);
+    assert_eq!(desk.view.selected_text(), words);
+    desk.undo();
+    assert_eq!(*look(&desk.view), before);
+    assert_eq!(desk.view.selected_text(), words);
+    desk.give(Input::Command(Change::Redo));
+    desk.settle();
+    assert_eq!(*look(&desk.view), after);
+}
+
+#[test]
+fn an_empty_row_can_be_deleted_at_the_caret() {
+    let mut desk = Desk::open(sample("letter.docx"));
+    desk.hold("East");
+    desk.format(Format::Row(Row::Above));
+    let writing = desk.view.writing().unwrap();
+    assert!(!writing.selecting && writing.look.table);
+    let with_empty_row = desk.text();
+    desk.format(Format::Row(Row::Delete));
+    assert_ne!(desk.text(), with_empty_row);
+    assert!(desk.text().contains("East"));
 }

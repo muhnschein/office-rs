@@ -48,6 +48,8 @@ fn drawing_stops_before_documents_and_the_app_lives_on() {
 
     heap::set_budget(100 * MIB as u64);
     assert_eq!(heap::exhausted(), Exhausted::default());
+    assert!(heap::has_drawing_room(86 * MIB as i64));
+    assert!(!heap::has_drawing_room(88 * MIB as i64));
     assert!(fits(140 * MIB));
     assert!(!fits(160 * MIB));
     assert!(fits(140 * MIB));

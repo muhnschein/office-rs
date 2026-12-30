@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::Limits;
-use office_engine::{
-    Accepted, Change, Engine, Job, Locale, Loss, News, Request, SaveProblem, TextStep, View,
-};
+use office_engine::{Accepted, Change, Engine, Job, Locale, News, Request, SaveProblem, TextStep, View};
 use office_qt::heap::{self, Exhausted};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +17,7 @@ const HANG: Duration = Duration::from_secs(120);
 #[global_allocator]
 static HEAP: heap::CountingHeap = heap::CountingHeap;
 
-type Outcome = Result<Vec<Loss>, SaveProblem>;
+type Outcome = Result<(), SaveProblem>;
 type Made<'a> = &'a dyn Fn() -> Vec<u8>;
 
 fn noise(bytes: usize) -> Vec<u8> {
@@ -74,6 +72,38 @@ fn paragraphs(count: usize) -> Vec<u8> {
     })
 }
 
+fn odt(text: &str) -> Vec<u8> {
+    remade("notes.odt", |name, part| {
+        if name == "content.xml" {
+            let whole = String::from_utf8(part.clone()).unwrap();
+            let end = whole.rfind("</office:text>").unwrap();
+            *part = format!("{}{text}{}", &whole[..end], &whole[end..]).into_bytes();
+        }
+    })
+}
+
+fn odt_paragraphs(count: usize) -> Vec<u8> {
+    let paragraph = |number| format!("<text:p>{number} beds of leeks</text:p>");
+    odt(&(0..count).map(paragraph).collect::<String>())
+}
+
+fn odt_photos(bytes: usize) -> Vec<u8> {
+    let mut picture = Vec::new();
+    let mut letter = ZipArchive::new(Cursor::new(photos(bytes))).unwrap();
+    let mut part = letter.by_name("word/media/image1.png").unwrap();
+    part.read_to_end(&mut picture).unwrap();
+    let frame = concat!(
+        "<text:p><draw:frame text:anchor-type=\"as-char\" svg:width=\"5cm\" svg:height=\"5cm\">",
+        "<draw:image xlink:href=\"Pictures/photo.png\" xlink:type=\"simple\"/>",
+        "</draw:frame></text:p>"
+    );
+    let mut file = ZipWriter::new_append(Cursor::new(odt(frame))).unwrap();
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    file.start_file("Pictures/photo.png", stored).unwrap();
+    file.write_all(&picture).unwrap();
+    file.finish().unwrap().into_inner()
+}
+
 enum Heard {
     News(News),
     Stopped(Exhausted),
@@ -98,6 +128,7 @@ impl Desk {
             },
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            heap_taken_here: heap::taken_here,
             locale: Locale::default(),
         };
         let tell = move |news| tell.send(Heard::News(news)).unwrap_or_default();
@@ -164,8 +195,8 @@ fn saved_within(path: &Path, heap_bytes: usize, edits: Edits) -> Vec<Outcome> {
     });
     edits(&desk, &view);
     let mut outcomes = vec![desk.save(Accepted::default())];
-    if outcomes[0] == Err(SaveProblem::Lossy) {
-        outcomes.push(desk.save(Accepted::default().and(SaveProblem::Lossy)));
+    if let Err(lossy @ SaveProblem::Lossy(_)) = outcomes[0].clone() {
+        outcomes.push(desk.save(Accepted::default().and(lossy)));
     }
     desk.write("more ");
     outcomes
@@ -174,15 +205,15 @@ fn saved_within(path: &Path, heap_bytes: usize, edits: Edits) -> Vec<Outcome> {
 fn strictness(outcomes: &[Outcome]) -> usize {
     match outcomes {
         [Ok(_)] => 0,
-        [Err(SaveProblem::Lossy), Ok(_)] => 1,
+        [Err(SaveProblem::Lossy(_)), Ok(_)] => 1,
         [Err(SaveProblem::Memory)] => 2,
         other => panic!("{other:?}"),
     }
 }
 
-fn strictness_with_less_and_less(made: Made, edits: Edits, heaps_mib: &[usize]) -> Vec<usize> {
+fn strictness_with_less_and_less(name: &str, made: Made, edits: Edits, heaps_mib: &[usize]) -> Vec<usize> {
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("large.docx");
+    let path = folder.path().join(name);
     std::fs::write(&path, made()).unwrap();
     let save = |heap_mib: &usize| strictness(&saved_within(&path, heap_mib * MIB, edits));
     heaps_mib.iter().map(save).collect()
@@ -198,11 +229,25 @@ fn no_save_runs_out_of_memory_however_little_is_left() {
         desk.write("leeks ");
     };
     let write_lines = |desk: &Desk, _: &View| desk.write(&lines);
-    let of_photos = strictness_with_less_and_less(&photos, &copy_and_write, &[400, 220, 180, 120, 80]);
-    let of_text = strictness_with_less_and_less(&text, &write_lines, &[240, 90, 70]);
+    let of_photos =
+        strictness_with_less_and_less("a.docx", &photos, &copy_and_write, &[400, 220, 180, 120, 80]);
+    let of_text = strictness_with_less_and_less("a.docx", &text, &write_lines, &[240, 90, 70]);
     for found in [&of_photos, &of_text] {
         assert!(found.is_sorted(), "{found:?}");
         assert_eq!((found.first(), found.last()), (Some(&0), Some(&2)), "{found:?}");
     }
     assert!(of_photos.contains(&1), "{of_photos:?}");
+}
+
+#[test]
+fn no_save_of_an_odt_runs_out_of_memory_right_after_another_file() {
+    let write = |desk: &Desk, _: &View| desk.write("leeks ");
+    let text = || odt_paragraphs(3000);
+    let photos = || odt_photos(40 * MIB);
+    let of_photos = strictness_with_less_and_less("a.odt", &photos, &write, &[480, 280]);
+    let of_text = strictness_with_less_and_less("a.odt", &text, &write, &[130, 66, 58]);
+    for found in [&of_photos, &of_text] {
+        assert!(found.is_sorted(), "{found:?}");
+        assert_eq!((found.first(), found.last()), (Some(&0), Some(&2)), "{found:?}");
+    }
 }

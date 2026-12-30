@@ -8,6 +8,7 @@ Item {
 
     property Document document: Document { }
     property string title
+    property bool turned
     property real enlarged: 1
     readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
     readonly property real zoom: fit * enlarged
@@ -26,6 +27,18 @@ Item {
     property var place: ({ x: 0, y: 0, slide: 0 })
 
     onEnlargedChanged: shownLast = -1
+
+    function position() {
+        var slide = at(flick.contentY)
+        var above = flick.contentY - top(slide)
+        var shown = step - above
+        var next = slide + 1 < count && above > step / 2 && Math.min(step, flick.height - shown) >= shown
+        return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
+    }
+
+    function moveTo(slide, x, y) {
+        flick.contentY = Math.max(0, Math.min(top(slide) + y * zoom, flick.contentHeight - flick.height))
+    }
 
     function size(zoom) {
         var open = document.revision > 0
@@ -75,13 +88,15 @@ Item {
         flick.contentY = Math.max(0, place)
     }
 
-    PageHeader {
+    NotedHeader {
         id: header
 
         objectName: "header"
         title: body.title
         //% "%n slides"
         description: qsTrId("office-document-slides", body.document.pageCount)
+        note: body.document.note
+        sideBySide: body.turned
     }
     WideFlick {
         id: flick

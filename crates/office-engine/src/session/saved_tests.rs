@@ -78,7 +78,7 @@ fn run(session: &mut Session, steps: &[(&str, serde_json::Value)]) {
 }
 
 fn reopened(session: &Session) -> Session {
-    let written = session.open.to_bytes().unwrap();
+    let written = session.written(&[]).unwrap().bytes;
     Session::from_bytes("book.xlsx", &written, Limits::for_memory(0), &Locale::default()).unwrap()
 }
 

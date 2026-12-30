@@ -1,0 +1,381 @@
+diff --git a/crates/model/src/chart.rs b/crates/model/src/chart.rs
+index d0c48a1a..0bc8e7d0 100644
+--- a/crates/model/src/chart.rs
++++ b/crates/model/src/chart.rs
+@@ -217,6 +217,14 @@ impl Default for Trendline {
+     }
+ }
+ 
++/// The most characters of a data label's text: a name of any length would be laid out once per
++/// point.
++const MAX_LABEL_CHARS: usize = 255;
++
++fn shortened(text: &str) -> String {
++    text.chars().take(MAX_LABEL_CHARS).collect()
++}
++
+ /// How a scatter chart joins its points (`c:scatterStyle`): with straight or smooth lines,
+ /// with markers, or both. A series' own `c:spPr/a:ln/a:noFill` still removes its line and its
+ /// `c:marker/c:symbol none` its markers.
+@@ -963,17 +971,17 @@ impl Chart {
+         if own.is_some_and(|p| p.delete) {
+             return None;
+         }
+-        if let Some(text) = own.and_then(|p| p.text.clone()) {
+-            return Some(text);
++        if let Some(text) = own.and_then(|p| p.text.as_deref()) {
++            return Some(shortened(text));
+         }
+         let v = s.values.get(i).copied().flatten()?;
+         let mut parts = Vec::new();
+         if let Some(d) = &s.labels {
+             if d.series_name {
+-                parts.push(s.name.clone());
++                parts.push(shortened(&s.name));
+             }
+             if d.category_name {
+-                parts.push(self.categories.get(i).cloned().unwrap_or_default());
++                parts.push(self.categories.get(i).map(|n| shortened(n)).unwrap_or_default());
+             }
+         }
+         if self.series_data_labels(s) {
+@@ -988,7 +996,7 @@ impl Chart {
+             "
+ ",
+         );
+-        Some(parts.join(sep))
++        Some(shortened(&parts.join(&shortened(sep))))
+     }
+ 
+     /// Does scatter series `s` draw a line through its points? The chart's style decides, unless
+@@ -1202,6 +1210,20 @@ pub fn nice_scale(lo: f64, hi: f64) -> (f64, f64, f64) {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn a_pie_labels_text_is_shortened_whatever_part_is_long() {
++        let long = "x".repeat(20_000);
++        let labels = DataLabels { series_name: true, category_name: true, percent: true, separator: Some(long.clone()), ..Default::default() };
++        let mut c = Chart::sample(ChartType::Pie);
++        c.categories = vec![long.clone(); 4];
++        let s = c.series[0].clone();
++        let whole = Series { name: long.clone(), labels: Some(labels.clone()), ..s.clone() };
++        assert_eq!(c.point_label(&whole, 0).map(|t| t.chars().count()), Some(MAX_LABEL_CHARS));
++        let own = PointLabel { idx: 0, text: Some(long), ..Default::default() };
++        let typed = Series { labels: Some(DataLabels { points: vec![own], ..labels }), ..s };
++        assert_eq!(c.point_label(&typed, 0).map(|t| t.chars().count()), Some(MAX_LABEL_CHARS));
++    }
++
+     #[test]
+     fn tiny_data_keeps_its_own_scale() {
+         let (min, max, step) = axis_scale(1e-13, 5e-13, None, None, None, 8, true);
+diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
+index e3171cb2..aca81b8e 100644
+--- a/crates/render/src/chart.rs
++++ b/crates/render/src/chart.rs
+@@ -188,20 +188,6 @@ pub(crate) fn series_line(ctx: &Ctx, c: &Chart, i: usize, s: &deckcraft_model::c
+     }
+ }
+ 
+-/// A category label on two lines, split at its middle space or dash ("03.11.2025 - 09.11.2025").
+-fn split_label(name: &str) -> String {
+-    let chars: Vec<char> = name.chars().collect();
+-    let mid = chars.len() / 2;
+-    let best = chars.iter().enumerate().filter(|(_, c)| c.is_whitespace()).map(|(i, _)| i).min_by_key(|i| i.abs_diff(mid));
+-    match best {
+-        Some(i) if i > 0 && i + 1 < chars.len() => {
+-            let (a, b) = chars.split_at(i);
+-            format!("{}\n{}", a.iter().collect::<String>().trim_end(), b.iter().collect::<String>().trim_start())
+-        }
+-        _ => name.to_string(),
+-    }
+-}
+-
+ /// How the category names under a plot are set so that none prints over its neighbour.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ struct NameLayout {
+@@ -1744,9 +1730,10 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
+     if total <= 0.0 {
+         return;
+     }
+-    let r = (area.width().min(area.height()) / 2.0) * 0.95;
+     let cen = area.center();
+-    let dl = s.labels.as_ref();
++    let hole = if c.kind == ChartType::Doughnut { c.hole_size.clamp(0.1, 0.9) } else { 0.0 };
++    let labels = pie_labels(rctx, c, s, &vals, total, base);
++    let r = pie_radius(&labels, area.size(), hole);
+     let mut a0 = -std::f64::consts::FRAC_PI_2;
+     for (i, v) in vals.iter().enumerate() {
+         let sweep = v / total * std::f64::consts::TAU;
+@@ -1763,63 +1750,173 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
+         ctx.set_paint(color(Rgba::WHITE, 1.0));
+         ctx.set_stroke(kurbo::Stroke::new(1.0));
+         ctx.stroke_path(&p);
+-        if let Some(text) = c.point_label(s, i) {
+-            // The point's own style, else the series' labels', else the chart's: white on the
+-            // slices themselves, unless the chart's text was given a colour (#1366).
+-            let own = dl.and_then(|d| d.point(i));
+-            let size = own.and_then(|p| p.size).or(dl.and_then(|d| d.size)).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(base);
+-            let bold = own.and_then(|p| p.bold).or(dl.and_then(|d| d.bold)).unwrap_or(false);
+-            let col = own
+-                .and_then(|p| p.color.as_ref())
+-                .or(dl.and_then(|d| d.color.as_ref()))
+-                .map(|cr| rctx.color(cr, None))
+-                .unwrap_or(if c.text_color.is_some() { text_col } else { Rgba::WHITE });
+-            let rows = text.lines().count().max(1) as f64;
+-            let cols = text.lines().map(|l| l.chars().count()).max().unwrap_or(1).max(1) as f64;
+-            let (w, h) = ((cols * size * 0.6 + 8.0).max(60.0), (rows * size * 1.2 + 4.0).max(20.0));
+-            let mid = a0 + sweep / 2.0;
+-            let (dir_x, dir_y) = (mid.cos(), mid.sin());
+-            // `c:dLblPos`: inside at the centre or near the rim, outside the rim, or the best
+-            // fit: inside, unless the slice is thinner than the label where it would sit. A
+-            // best-fit label moved by hand (`c:manualLayout`) is moved from the outside-end
+-            // place, the label's box just outside the rim: PowerPoint measures the offset from there.
+-            let pos = own.and_then(|p| p.position.as_deref()).or(dl.and_then(|d| d.position.as_deref())).unwrap_or("bestFit");
+-            let offset = own.and_then(|p| p.offset);
+-            let outside = r + 4.0 + (w * dir_x.abs() + h * dir_y.abs()) / 2.0;
+-            let dist = match pos {
+-                "bestFit" if offset.is_some() => outside,
+-                "ctr" => r * 0.5,
+-                "inEnd" => r * 0.8,
+-                "outEnd" => outside,
+-                _ if sweep * r * 0.65 < h => outside,
+-                _ => r * 0.65,
+-            };
+-            let mut lp = Point::new(cen.x + dist * dir_x, cen.y + dist * dir_y);
+-            if let Some((ox, oy)) = offset {
+-                lp.x += ox.clamp(-1.0, 1.0) * area.width();
+-                lp.y += oy.clamp(-1.0, 1.0) * area.height();
+-            }
+-            let rect = Rect::new(lp.x - w / 2.0, lp.y - h / 2.0, lp.x + w / 2.0, lp.y + h / 2.0);
+-            if dl.is_some_and(|d| d.leader_lines) && (lp - cen).hypot() > r {
+-                // A thin line in the text colour from the slice's rim to the label's box.
+-                let rim = Point::new(cen.x + r * dir_x, cen.y + r * dir_y);
+-                let mut line = BezPath::new();
+-                line.move_to(rim);
+-                line.line_to(box_entry(rim, rect));
+-                ctx.set_transform(m);
+-                ctx.set_paint(color(col, 1.0));
+-                ctx.set_stroke(kurbo::Stroke::new(0.75));
+-                ctx.stroke_path(&line);
+-            }
+-            label(ctx, rctx, m, &text, rect, LabelStyle { size, align: Align::Center, anchor: Anchor::Middle, col, bold });
+-        }
+         a0 += sweep;
+     }
+-    if c.kind == ChartType::Doughnut {
++    if hole > 0.0 {
+         ctx.set_transform(m);
+         ctx.set_paint(color(Rgba::WHITE, 1.0));
+-        ctx.fill_path(&kurbo::Circle::new(cen, r * c.hole_size.clamp(0.1, 0.9)).to_path(0.1));
++        ctx.fill_path(&kurbo::Circle::new(cen, r * hole).to_path(0.1));
++    }
++    // The labels go over every slice and the hole.
++    for l in &labels {
++        draw_pie_label(
++            ctx,
++            rctx,
++            &PieFrame { transform: m, area, radius: r, hole, text_color: c.text_color.is_some().then_some(text_col) },
++            l,
++            text_col,
++        );
++    }
++}
++
++/// The most slices whose labels are drawn: more can't be read.
++const MAX_PIE_LABELS: usize = 200;
++/// The least of its radius a pie keeps when it makes room for labels beside it.
++const LEAST_PIE: f64 = 0.6;
++
++/// One slice's label: its text in its own style, else the series labels', else the chart's (#1366).
++struct PieLabel {
++    text: String,
++    size: f64,
++    bold: bool,
++    color: Option<Rgba>,
++    /// About how wide and tall the text is.
++    extent: kurbo::Size,
++    /// The angle of the slice's middle, and how far the slice sweeps.
++    mid: f64,
++    sweep: f64,
++    position: String,
++    offset: Option<(f64, f64)>,
++    leader: bool,
++}
++
++struct PieFrame {
++    transform: Affine,
++    area: Rect,
++    radius: f64,
++    /// The hole's radius as a share of the pie's; 0 for a pie.
++    hole: f64,
++    /// The colour the chart's text was given, if any.
++    text_color: Option<Rgba>,
++}
++
++fn pie_labels(rctx: &Ctx, c: &Chart, s: &deckcraft_model::chart::Series, vals: &[f64], total: f64, base: f64) -> Vec<PieLabel> {
++    if vals.len() > MAX_PIE_LABELS {
++        return Vec::new();
++    }
++    let dl = s.labels.as_ref();
++    let mut start = -std::f64::consts::FRAC_PI_2;
++    let label_of = |(i, v): (usize, &f64)| {
++        let sweep = v / total * std::f64::consts::TAU;
++        let mid = start + sweep / 2.0;
++        start += sweep;
++        let text = c.point_label(s, i)?;
++        let own = dl.and_then(|d| d.point(i));
++        let size = own.and_then(|p| p.size).or(dl.and_then(|d| d.size)).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(base);
++        let rows = text.lines().count().max(1) as f64;
++        let cols = text.lines().map(|l| l.chars().count()).max().unwrap_or(1).max(1) as f64;
++        Some(PieLabel {
++            size,
++            bold: own.and_then(|p| p.bold).or(dl.and_then(|d| d.bold)).unwrap_or(false),
++            color: own.and_then(|p| p.color.as_ref()).or(dl.and_then(|d| d.color.as_ref())).map(|cr| rctx.color(cr, None)),
++            extent: kurbo::Size::new(cols * size * 0.55, rows * size * 1.2),
++            mid,
++            sweep,
++            position: own.and_then(|p| p.position.as_deref()).or(dl.and_then(|d| d.position.as_deref())).unwrap_or("bestFit").into(),
++            offset: own.and_then(|p| p.offset),
++            leader: dl.is_some_and(|d| d.leader_lines),
++            text,
++        })
++    };
++    vals.iter().enumerate().filter_map(label_of).collect()
++}
++
++/// The pie's radius: nearly half the area, less what its labels need beside it.
++fn pie_radius(labels: &[PieLabel], area: kurbo::Size, hole: f64) -> f64 {
++    let full = area.width.min(area.height) / 2.0 * 0.95;
++    let mut r = full;
++    // A smaller pie puts more labels beside it, which may need more room again.
++    for _ in 0..4 {
++        let beside = labels.iter().filter(|l| l.offset.is_none() && l.beside(r, hole));
++        let least = beside.map(|l| l.widest_pie(area)).fold(r, f64::min);
++        if least >= r {
++            break;
++        }
++        r = least.max(full * LEAST_PIE);
+     }
++    r
++}
++
++impl PieLabel {
++    /// The label's box: at least as large as a short text needs with some air.
++    fn boxed(&self) -> (f64, f64) {
++        ((self.extent.width * 0.6 / 0.55 + 8.0).max(60.0), (self.extent.height + 4.0).max(20.0))
++    }
++
++    /// Does the label sit outside the rim of a pie of radius `r`? `c:dLblPos` says so, or the
++    /// best fit: inside, unless the text would reach past its slice's sides or the rim.
++    fn beside(&self, r: f64, hole: f64) -> bool {
++        let inside = |p: &str| matches!(p, "ctr" | "inEnd");
++        // A ring's labels sit in the ring.
++        if hole > 0.0 || inside(&self.position) {
++            return false;
++        }
++        let at = kurbo::Vec2::from_angle(self.mid) * r * 0.65;
++        let corner = kurbo::Vec2::new(at.x.abs() + self.extent.width / 2.0, at.y.abs() + self.extent.height / 2.0);
++        self.position == "outEnd" || self.offset.is_some() || self.sweep * r * 0.65 < self.boxed().1 || corner.hypot() > r * 1.05
++    }
++
++    /// How far from the centre the middle of a label beside a pie of radius `r` is.
++    fn distance_beside(&self, r: f64) -> f64 {
++        let dir = kurbo::Vec2::from_angle(self.mid);
++        let (w, h) = self.boxed();
++        r + 4.0 + (w * dir.x.abs() + h * dir.y.abs()) / 2.0
++    }
++
++    /// The radius up to which the label stays in `area` beside the pie.
++    fn widest_pie(&self, area: kurbo::Size) -> f64 {
++        let dir = kurbo::Vec2::from_angle(self.mid);
++        let along = |room: f64, text: f64, dir: f64| if dir.abs() < 1e-3 { f64::INFINITY } else { (room - text) / 2.0 / dir.abs() };
++        let farthest = along(area.width, self.extent.width, dir.x).min(along(area.height, self.extent.height, dir.y));
++        farthest - self.distance_beside(0.0)
++    }
++
++    /// The middle of the label. One moved by hand (`c:manualLayout`) is moved from just outside
++    /// the rim, where PowerPoint measures the offset from.
++    fn place(&self, frame: &PieFrame) -> Point {
++        let r = frame.radius;
++        let dist = match self.position.as_str() {
++            _ if frame.hole > 0.0 => r * (1.0 + frame.hole) / 2.0,
++            "ctr" => r * 0.5,
++            "inEnd" => r * 0.8,
++            _ if self.beside(r, frame.hole) => self.distance_beside(r),
++            _ => r * 0.65,
++        };
++        let (ox, oy) = self.offset.unwrap_or_default();
++        let moved = kurbo::Vec2::new(ox.clamp(-1.0, 1.0) * frame.area.width(), oy.clamp(-1.0, 1.0) * frame.area.height());
++        frame.area.center() + kurbo::Vec2::from_angle(self.mid) * dist + moved
++    }
++}
++
++fn draw_pie_label(ctx: &mut RenderContext, rctx: &Ctx, frame: &PieFrame, l: &PieLabel, text_col: Rgba) {
++    let (cen, r, m) = (frame.area.center(), frame.radius, frame.transform);
++    let at = l.place(frame);
++    let on_slice = (at - cen).hypot() <= r;
++    // White on the slices themselves, unless the chart's text was given a colour.
++    let col = l.color.or(frame.text_color).unwrap_or(if on_slice { Rgba::WHITE } else { text_col });
++    let rect = Rect::from_center_size(at, l.boxed());
++    if l.leader && !on_slice {
++        // A thin line in the text colour from the slice's rim to the label's box.
++        let rim = cen + kurbo::Vec2::from_angle(l.mid) * r;
++        let mut line = BezPath::new();
++        line.move_to(rim);
++        line.line_to(box_entry(rim, rect));
++        ctx.set_transform(m);
++        ctx.set_paint(color(col, 1.0));
++        ctx.set_stroke(kurbo::Stroke::new(0.75));
++        ctx.stroke_path(&line);
++    }
++    label(ctx, rctx, m, &l.text, rect, LabelStyle { size: l.size, align: Align::Center, anchor: Anchor::Middle, col, bold: l.bold });
+ }
+ 
+ /// `v` kept within `lo..=hi` without `f64::clamp`'s panic when `lo > hi` (a chart smaller than
+@@ -2199,6 +2296,45 @@ mod tests {
+         assert_eq!(apart(&[at(10.0), at(10.1), at(50.0), at(12.0), at(50.0)], 2.5), [at(10.0), at(50.0), at(12.0)]);
+     }
+ 
++    fn pie_label(text: &str, mid: f64, sweep: f64) -> PieLabel {
++        PieLabel {
++            text: text.into(),
++            size: 10.0,
++            bold: false,
++            color: None,
++            extent: kurbo::Size::new(text.len() as f64 * 5.5, 12.0),
++            mid,
++            sweep,
++            position: "bestFit".into(),
++            offset: None,
++            leader: false,
++        }
++    }
++
++    #[test]
++    fn a_pie_shrinks_only_for_labels_beside_it_and_keeps_them_in_its_area() {
++        let area = kurbo::Size::new(400.0, 300.0);
++        let up = -std::f64::consts::FRAC_PI_2;
++        assert_eq!(pie_radius(&[pie_label("50%", 0.0, 3.0)], area, 0.0), 142.5);
++        for (text, mid) in [("Other", up), ("Household spending", 0.0)] {
++            let labels = [pie_label(text, mid, 0.05)];
++            let radius = pie_radius(&labels, area, 0.0);
++            let frame = PieFrame { transform: Affine::IDENTITY, area: Rect::new(0.0, 0.0, 400.0, 300.0), radius, hole: 0.0, text_color: None };
++            let text = Rect::from_center_size(labels[0].place(&frame), labels[0].extent);
++            assert!(radius < 142.5 && radius >= 85.0, "{radius}");
++            assert_eq!(text.intersect(frame.area), text, "{text:?}");
++        }
++        assert_eq!(pie_radius(&[pie_label(&"x".repeat(255), 0.0, 0.05)], area, 0.0), 142.5 * LEAST_PIE);
++    }
++
++    #[test]
++    fn a_text_wider_than_its_slice_goes_beside_the_pie_and_a_rings_stays_in_the_ring() {
++        let wide = pie_label("Entertainment and subscriptions", 0.0, 1.5);
++        assert!(wide.beside(100.0, 0.0) && !wide.beside(100.0, 0.5));
++        assert!(!pie_label("Rent", 0.0, 1.5).beside(100.0, 0.0));
++        assert!(!PieLabel { position: "ctr".into(), ..pie_label("Rent", 0.0, 0.01) }.beside(100.0, 0.0));
++    }
++
+     #[test]
+     fn a_smooth_scatter_line_to_a_far_point_is_joined_straight() {
+         let plot = Rect::new(0.0, 0.0, 400.0, 300.0);

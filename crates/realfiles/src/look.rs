@@ -110,9 +110,10 @@ fn open(path: &Path, limits: Limits, tell: Sender<Event>) -> std::io::Result<Eng
         path: path.to_owned(),
         width: f64::from(WIDTH) / TEXT_ZOOM,
         limits,
+        locale: Locale::default(),
         on_start: heap::limit_document_thread,
         heap_used: heap::used_bytes,
-        locale: Locale::default(),
+        heap_taken_here: heap::taken_here,
     };
     Engine::open(request, move |news| {
         let outcome = match news {

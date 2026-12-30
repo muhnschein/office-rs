@@ -13,7 +13,8 @@ Item {
     property int revision
     property real pageWidth
     readonly property real plainZoom: Theme.fontSizeSmall / 11
-    readonly property real asked: width / Math.max(1, document.layoutWidth)
+    property real textZoom: plainZoom
+    readonly property real asked: Math.min(textZoom, width / Math.max(1, leastPageWidth))
     readonly property real zoom: stretching ? stretchedZoom : asked
     property bool stretching
     property real stretchedZoom
@@ -29,6 +30,7 @@ Item {
     property var heldSpot
     property real pulledFrom
     readonly property bool selecting: document.writing && document.selecting
+    readonly property bool caretTools: (motion.open || motion.next >= 0) && tools.editing && !selecting
     readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
     readonly property bool dragging: pulling || pinch.active
     readonly property real band: Screen.height / Math.max(0.01, zoom)
@@ -40,6 +42,8 @@ Item {
     property bool unfolding
     property bool seeking
     property string seen
+    property var topBefore
+    readonly property real layoutWidth: document.layoutWidth
 
     signal zoomed(real to)
 
@@ -51,6 +55,40 @@ Item {
         return { x: px / zoom, y: motion.toPaper(py) / zoom }
     }
 
+    function position() {
+        return { page: 0, x: 0, y: motion.toPaper(flick.contentY) / zoom }
+    }
+
+    function show(y) {
+        scrollTo(motion.toView(y * zoom))
+    }
+
+    function moveTo(page, x, y) {
+        show(y)
+        keep()
+    }
+
+    function keep() {
+        document.keep(0, 0, topBefore === undefined ? position().y : topBefore)
+    }
+
+    function turning() {
+        if (!stretching)
+            topBefore = position().y
+        else if (!pinch.active)
+            pinch.hold(0, 0)
+    }
+
+    function scrolled() {
+        if (stretching && !pinch.active)
+            pinch.hold(width / 2, height / 2)
+        if (stretching)
+            return
+        topBefore = undefined
+        if (!arrived())
+            keep()
+    }
+
     function tap(px, py) {
         if (waiting || motion.covers(py))
             return
@@ -58,6 +96,7 @@ Item {
     }
 
     function write(at) {
+        warned = false
         Qt.inputMethod.commit()
         document.tap(at.x, at.y)
         caretHandle.wanted = true
@@ -68,6 +107,7 @@ Item {
         if (waiting || motion.covers(py))
             return false
         var at = spot(px, py)
+        warned = false
         rest()
         tools.editing = editing
         motion.close(py > motion.at)
@@ -125,6 +165,17 @@ Item {
         Qt.inputMethod.show()
     }
 
+    function toggleTools() {
+        if (motion.open) {
+            type()
+            return
+        }
+        warned = false
+        rest()
+        tools.editing = true
+        motion.openAt(gapPlace())
+    }
+
     function rest() {
         if (!writing)
             return
@@ -135,16 +186,28 @@ Item {
         Qt.inputMethod.hide()
     }
 
+    function reason(problem) {
+        if (problem === "other format") {
+            //% "Kirjo can only change text documents saved as docx or odt"
+            return qsTrId("office-text-other-format")
+        }
+        if (/protected|only comments|is limited|is locked/.test(problem)) {
+            //% "This document is protected"
+            return qsTrId("office-text-protected")
+        }
+        return ""
+    }
+
     function refuse(problem) {
-        if (!/protected|only comments|is limited|is locked/.test(problem))
+        var why = reason(problem)
+        if (!why)
             return
         keys.focus = false
         Qt.inputMethod.hide()
         if (warned)
             return
         warned = true
-        //% "This document is protected against this change"
-        Notices.show(qsTrId("office-text-protected"), Notice.Long)
+        Notices.show(why, Notice.Long)
     }
 
     function holdsWord() {
@@ -152,18 +215,21 @@ Item {
     }
 
     function lowest() {
-        var bottom = document.end.y + document.end.height
+        var end = selecting ? document.end : document.caret
+        var bottom = end.y + end.height
+        if (!selecting)
+            return bottom
         return document.marks(document.end.y, bottom).reduce(function(lowest, area) {
             return Math.max(lowest, area.y + area.height)
         }, bottom)
     }
 
     function gapPlace() {
-        return lowest() * zoom + Theme.paddingSmall * Math.min(1, zoom / plainZoom)
+        return lowest() * zoom
     }
 
     function refold() {
-        if (dragging || stretching || document.moving)
+        if (dragging || stretching || waiting || document.moving)
             return
         var wanted = unfolding
         var held = heldSpot
@@ -174,7 +240,7 @@ Item {
             write(held)
             return
         }
-        if (!selecting) {
+        if (!selecting && (writing || !caretTools)) {
             motion.close()
             return
         }
@@ -206,7 +272,9 @@ Item {
 
     function wrapped(width, before) {
         pageWidth = width
-        if (!stretching && !arrived() && pinch.held) {
+        topBefore = undefined
+        var place = document.kept()
+        if (!stretching && !arrived() && pinch.held && place.y === undefined) {
             stretchedZoom = asked
             stretching = true
             pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
@@ -215,10 +283,15 @@ Item {
         var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
         oldGapAt = gapBefore / zoom
         waiting = !undrawn
-        if (!stretching)
-            return
-        if (selecting)
+        if (selecting || caretTools)
             motion.cut = gapPlace() / zoom
+        if (!stretching) {
+            if (place.y !== undefined)
+                show(place.y)
+            motion.show()
+            oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
+            return
+        }
         if (seen === stamp(before))
             seen = stamp(revision)
         var spot = document.marked(heldMark)
@@ -242,6 +315,8 @@ Item {
         refold()
     }
 
+    onLayoutWidthChanged: if (!stretching) keep()
+    onWaitingChanged: refold()
     onWritingChanged: editing = writing || resting
     onPullingChanged: {
         if (pulling)
@@ -288,12 +363,13 @@ Item {
         contentHeight: height
 
         SaveMenu { document: body.document }
-        PageHeader {
+        NotedHeader {
             id: header
 
             objectName: "header"
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
+            note: body.document.note
         }
         EditStrip {
             id: strip
@@ -308,6 +384,7 @@ Item {
         Paper {
             id: paper
 
+            objectName: "paper"
             anchors.fill: flick
             document: body.document
             zoom: body.zoom
@@ -339,10 +416,7 @@ Item {
             contentWidth: body.stretching ? paper.fullWidth : width
             contentHeight: paper.fullHeight + motion.reserved
             onHeightChanged: body.reveal()
-            onContentYChanged: {
-                if (body.stretching && moving && !pinch.active)
-                    pinch.hold(width / 2, height / 2)
-            }
+            onContentYChanged: if (moving) body.scrolled()
 
             Item {
                 id: space
@@ -389,11 +463,15 @@ Item {
                     document: body.document.number
                     active: body.document.writing
                     onTyped: caretHandle.wanted = false
+                    onActiveFocusChanged: {
+                        if (activeFocus && body.visible)
+                            Qt.inputMethod.show()
+                    }
 
                     Rectangle {
                         objectName: "caret"
                         anchors.fill: parent
-                        visible: body.writing && !body.selecting && !body.waiting
+                        visible: (body.writing || body.caretTools) && !body.selecting && !body.waiting
                         color: Theme.highlightBackgroundColor
                     }
                 }
@@ -424,7 +502,8 @@ Item {
                     property bool wanted
 
                     objectName: "caretHandle"
-                    visible: held || wanted && body.writing && !body.selecting
+                    height: motion.open ? gap.paperAbove : Theme.itemSizeSmall
+                    visible: held || body.caretTools || wanted && body.writing && !body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting
                     space: space
@@ -436,6 +515,12 @@ Item {
                         body.pullFrom(py)
                         body.document.grab(true)
                     }
+                    onHeldChanged: {
+                        if (!held && !body.writing)
+                            body.type()
+                    }
+                    onTapped: body.toggleTools()
+                    onMissed: body.tap(px, py)
                     onMovedTo: body.pull(px, py)
                 }
                 Handle {
@@ -460,7 +545,7 @@ Item {
                     id: endHandle
 
                     objectName: "endHandle"
-                    height: motion.open ? gap.paperAbove + Theme.paddingSmall : Theme.itemSizeSmall
+                    height: motion.open ? gap.paperAbove : Theme.itemSizeSmall
                     visible: held || body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting

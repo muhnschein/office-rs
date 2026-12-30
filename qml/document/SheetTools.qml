@@ -9,6 +9,7 @@ Item {
     property string last
     property string number: "General"
     property bool filled
+    property bool fixed
     property bool pasting
     property real columnWidth
     property string open
@@ -21,7 +22,7 @@ Item {
     readonly property real choiceHeight: Theme.itemSizeExtraSmall
     readonly property real setHeight: ({ colour: swatchRow.height, columnWidth: slider.height })[open] || 0
     readonly property real fullHeight: titleHeight + (open === ""
-                                                      ? actionRow.height + openers.height
+                                                      ? actionRow.height + (fixed ? 0 : openers.height)
                                                       : setHeight + Math.ceil(choices.length / columns) * choiceHeight)
     readonly property var actions: [
         //% "Cut"
@@ -147,7 +148,7 @@ Item {
         visible: tools.open === ""
 
         Repeater {
-            model: tools.actions
+            model: tools.actions.filter(function(action) { return !tools.fixed || action.name === "copy" })
 
             SignButton {
                 objectName: modelData.name
@@ -166,7 +167,7 @@ Item {
         y: actionRow.y + actionRow.height
         width: parent.width
         height: Math.max(Theme.itemSizeSmall, numberTexts.height)
-        visible: tools.open === ""
+        visible: tools.open === "" && !tools.fixed
 
         BackgroundItem {
             id: numberOpener

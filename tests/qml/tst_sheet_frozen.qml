@@ -487,7 +487,7 @@ Item {
 
     function turned() {
         if (body.width === 540) {
-            body.wide = true
+            body.turned = true
             body.width = 960
             body.height = 540
         }
@@ -502,7 +502,7 @@ Item {
         Find.same(body.cell + " " + grid.contentY + " " + (motion.at + motion.size <= grid.contentY + motion.room), "C2 0 true",
                   "heading tapped in landscape")
         body.drop()
-        body.wide = false
+        body.turned = false
         body.width = 540
         body.height = 960
     }
