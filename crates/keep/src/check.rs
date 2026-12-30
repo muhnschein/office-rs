@@ -5,7 +5,7 @@ use crate::book::{book_part, main_part, Looks};
 use crate::charts::is_followed;
 use crate::ids::{entries, Space, LISTED};
 use crate::package::{is_xml, Package, Rel};
-use crate::parts::Parts;
+use crate::parts::{is_outdated, Parts};
 use crate::sense::{slides, Pairing, Sense, Twins};
 use crate::xml::{Id, Tree, ROOT};
 use crate::Error;
@@ -15,7 +15,6 @@ const PROPERTIES: &[&str] = &[
     "extended-properties",
     "custom-properties",
     "calcChain",
-    "thumbnail",
     "fontTable",
 ];
 
@@ -113,7 +112,8 @@ fn read(package: &Package, part: &str, looks: Option<&Looks>, pairing: Pairing) 
 
 fn same_rels(parts: &Parts, x: &str, y: &str) -> bool {
     let (x_rels, y_rels) = (parts.b.rels(x), parts.n.rels(y));
-    let count = |rels: &[Rel]| rels.iter().filter(|r| !PROPERTIES.contains(&r.short())).count();
+    let counts = |rel: &&Rel| !PROPERTIES.contains(&rel.short()) && !is_outdated(rel);
+    let count = |rels: &[Rel]| rels.iter().filter(counts).count();
     let pairs = parts.pairs(x, y);
     if pairs
         .iter()
