@@ -120,7 +120,7 @@ Item {
         zoom: body.zoom
         leastZoom: pinch.least
         view: grid.contentY
-        gapAt: motion.at
+        cut: motion.cut
         gapSize: motion.size
         current: body.held ? body.held.name.replace(/[A-Z]/g, "") : ""
         linesBetween: function(from, to) { return body.document.rows(body.page, from, to) }

@@ -12,26 +12,53 @@ MouseArea {
     property bool above
     property real grabX
     property real grabY
+    property real startX
+    property real startY
+    property bool dragged
     property bool held
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
     signal taken(real px, real py)
     signal movedTo(real px, real py)
+    signal tapped()
+    signal missed(real px, real py)
 
     function line(x, y) {
         var point = mapToItem(space, x, y)
         return Qt.point(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
     }
+    function isKnob(x, y) {
+        var fromLine = above ? height - y : y
+        return Math.abs(x - width / 2) <= Theme.paddingLarge + Theme.paddingSmall
+                && fromLine <= Theme.paddingLarge + 2 * Theme.paddingMedium
+    }
     function take(x, y) {
         grabX = x - width / 2
         grabY = above ? y - height : y
-        var at = line(x, y)
-        taken(at.x, at.y)
-        held = true
+        startX = x
+        startY = y
+        dragged = false
     }
     function move(x, y) {
+        if (!dragged && Math.max(Math.abs(x - startX), Math.abs(y - startY)) < Theme.startDragDistance)
+            return
+        if (!dragged) {
+            var from = line(startX, startY)
+            dragged = true
+            taken(from.x, from.y)
+            held = true
+        }
         var at = line(x, y)
         movedTo(at.x, at.y)
+    }
+    function click(x, y) {
+        if (dragged)
+            return
+        var point = mapToItem(space, x, y)
+        if (isKnob(x, y))
+            tapped()
+        else
+            missed(point.x, point.y)
     }
 
     x: area ? area.x * zoom - width / 2 : 0
@@ -45,6 +72,7 @@ MouseArea {
         if (!pressed)
             held = false
     }
+    onClicked: click(mouse.x, mouse.y)
 
     Rectangle {
         y: handle.above ? handle.height - height : 0

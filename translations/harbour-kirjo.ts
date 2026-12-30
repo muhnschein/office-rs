@@ -619,7 +619,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-protected">
-        <source>This document is protected against this change</source>
+        <source>This document is protected</source>
+        <oldsource>This document is protected against this change</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-unsaved">
@@ -685,6 +686,10 @@
     </message>
     <message id="office-home-not-discarded">
         <source>Couldn&apos;t discard the changes. Is the phone&apos;s storage full?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-saved">
+        <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

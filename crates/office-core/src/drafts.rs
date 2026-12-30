@@ -274,6 +274,13 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_is_gone_cannot_be_written_to_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        assert!(sync_folder(&folder.path().join("draft")).is_ok());
+        assert!(sync_folder(&folder.path().join("gone/draft")).is_err());
+    }
+
+    #[test]
     fn a_draft_is_found_again_after_a_restart_until_it_is_discarded() {
         let data = tempfile::tempdir().unwrap();
         let (mut drafts, unsaved) = Drafts::load(Some(data.path()));
