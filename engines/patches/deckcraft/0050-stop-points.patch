@@ -1,0 +1,48 @@
+diff --git a/crates/render/Cargo.toml b/crates/render/Cargo.toml
+index 1191ee8..8300a14 100644
+--- a/crates/render/Cargo.toml
++++ b/crates/render/Cargo.toml
+@@ -10,6 +10,7 @@ description = "DeckCraft renderer: slides, layouts and masters to pixels (vello_
+ workspace = true
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ deckcraft-geom = { workspace = true }
+ deckcraft-color = { workspace = true }
+ craft-metafile = { workspace = true }
+diff --git a/crates/render/src/renderer.rs b/crates/render/src/renderer.rs
+index 4e4072c..b8a71ca 100644
+--- a/crates/render/src/renderer.rs
++++ b/crates/render/src/renderer.rs
+@@ -412,6 +412,7 @@ impl Renderer {
+     }
+ 
+     fn shape_at(&mut self, ctx: &mut RenderContext, f: &Frame, rctx: &Ctx, s: &Shape, parent: Affine, depth: usize) {
++        stop::point();
+         if depth > 32 || (s.hidden && !f.opts.show_hidden) || self.skipped(f.opts.skip, s.id) {
+             return;
+         }
+diff --git a/crates/text/Cargo.toml b/crates/text/Cargo.toml
+index 23db94f..358c444 100644
+--- a/crates/text/Cargo.toml
++++ b/crates/text/Cargo.toml
+@@ -10,6 +10,7 @@ description = "DeckCraft text layout: runs to shaped glyph lines with bullets, i
+ workspace = true
+ 
+ [dependencies]
++stop = { path = "../../../../../crates/stop" }
+ craft = { workspace = true, features = ["text"] }
+ deckcraft-model = { workspace = true }
+ deckcraft-geom = { workspace = true }
+diff --git a/crates/text/src/breaking.rs b/crates/text/src/breaking.rs
+index 3d5d885..239114d 100644
+--- a/crates/text/src/breaking.rs
++++ b/crates/text/src/breaking.rs
+@@ -167,6 +167,7 @@ pub(crate) fn break_lines(p: &ParaShaped, params: &BreakParams) -> Vec<RawLine>
+         return vec![RawLine { start: 0, end: 0, next: 0 }];
+     }
+     while start < n {
++        stop::point();
+         let avail = if lines.is_empty() { first_w } else { rest_w };
+         let x0 = if lines.is_empty() { x0_first } else { x0_rest };
+         let mut x = 0.0;
