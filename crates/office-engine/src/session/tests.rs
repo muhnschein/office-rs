@@ -405,3 +405,20 @@ fn photos_in_a_sheet_share_the_limit_of_those_in_slides() {
         Session::from_bytes("budget.xlsx", bytes, Limits::for_memory(0), &Locale::default()).unwrap();
     assert!(matches!(session.pictures.as_deref(), Some(Pictures::InSlides)));
 }
+
+#[test]
+fn a_recalculation_can_stop_and_a_cell_nobody_reads_needs_none() {
+    let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
+    let limits = Limits::for_memory(0);
+    let mut session = Session::from_bytes("budget.xlsx", bytes, limits, &Locale::default()).unwrap();
+    let mut points = |cell: &str| {
+        let change = Change::Cell {
+            page: 1,
+            cell: cell.to_owned(),
+            input: "7".to_owned(),
+        };
+        stop::testing::points(|| session.step(1, &change).unwrap())
+    };
+    assert_eq!(points("H40"), 0);
+    assert!(points("A2") > 0);
+}

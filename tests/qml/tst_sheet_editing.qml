@@ -252,12 +252,12 @@ Item {
         motion.arrive()
         body.accept()
         Find.same(body.cell + " " + grid.contentY, "A2 0", "first row in sight after enter")
-        body.type("B9")
+        body.type("B5")
         motion.arrive()
-        var before = motion.at - grid.contentY
+        grid.contentY = motion.at - 100
         body.accept()
-        Find.same(body.cell, "B10", "cell after enter further down")
-        near(motion.at - grid.contentY, before, "place of the gap after enter")
+        Find.same(body.cell, "B6", "cell after enter further down")
+        near(motion.at - grid.contentY, 100 - motion.lift, "place of the gap after enter")
         body.drop()
     }
 

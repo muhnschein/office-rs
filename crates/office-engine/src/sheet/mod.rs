@@ -349,6 +349,7 @@ impl BookView {
             let here: Vec<&RangeRef> = near.iter().filter(across).collect();
             for column in self.columns_with_ink(page, sheet, row, range) {
                 let at = CellRef::new(row, column);
+                stop::point();
                 if !here.iter().any(|merge| merge.contains(at)) {
                     let cell = cell(RangeRef::new(at, at), false);
                     slots.state(at, cell.look.style.borders);
@@ -378,6 +379,7 @@ impl BookView {
             .map(|cell| cell.at)
             .collect();
         for cell in &cells {
+            stop::point();
             let value = sheet.value(cell.at);
             if !value.is_empty() {
                 let content = Content {

@@ -70,6 +70,20 @@ Sheets:
 - Sheets added, renamed, deleted on `SheetsPage` (pull-down menu; `Change::Sheets`). Each is one undo step, so no remorse timer. `SheetBody.follow()` knows sheets by `pageId` (gridcraft's `SheetUid`): stays on sheet shown when others come or go, opens one that is new or back. It runs before anything else reads new `revision`, else scroll place is lost. New sheet gets `sheetId` no sheet had since opening: `keep` pairs sheets by name and number, would weave leftovers of a deleted one into it. `ComboBox` only offers sheets, never holds the choice: Silica resets its index when items change.
 - Changes go through `gridcraft`'s own commands (`sheet/edit.rs`). Protected cell → refused.
 
+## Fonts
+
+Line and page breaks need fonts as wide as Microsoft's; those can't be shipped. Engines swap in look-alikes by name:
+
+| Asked for | Drawn with | From |
+|---|---|---|
+| Calibri | Carlito | our package, `third_party/fonts` |
+| Cambria | Caladea 1.002 (2013); newer 1.001 has other widths. Greek, Cyrillic: Liberation Serif | our package; Sailfish |
+| Arial, Times New Roman, Courier New | Liberation Sans, Serif, Mono | Sailfish (`sailfish-fonts`) |
+| Aptos (Office default since 2023) | Inter in text and sheets, Liberation Sans in slides; other widths, no free look-alike known | wordcraft; Sailfish |
+| Unknown sans-serif | Carlito | our package |
+
+`office_engine::add_fonts` names our folder to both font lookups (wordcraft's for text and sheets, craft-libs' for slides) before first use; font file is read when a document needs its family. `tests/qml/tst_fonts.qml` measures all five on SDK target.
+
 ## Limits
 
 | What | Limit | Then |
@@ -86,7 +100,9 @@ Sheets:
 
 `TODAY()` and `NOW()` follow phone's time zone; after a change of zone or day, cells catch up at next recalculation.
 
-Crash inside an engine → caught, document counts as damaged. Closing a document doesn't interrupt a job under way; engines have no way to stop one.
+Crash inside an engine → caught, document counts as damaged.
+
+Closing a document ends its work: opening, layout, recalculation, drawing stop at next stop point (`crates/stop`), memory is freed. A save, and every change queued before it, still runs to its end; changes queued after it are dropped. No stop point inside vello (one tile already being filled: many large blurred shadows can take seconds), picture decoding, unpacking; within one paragraph of tens of thousands of words, some steps run to their end (a fraction of a second).
 
 Text more than about 370,000 points down (thousands of pages): line crossing a tile edge can show a one-pixel step; engine places lines in 32-bit numbers.
 

@@ -8,7 +8,7 @@ use vello_cpu::{
     peniko, Image, ImageSource, PaintType, Pixmap, PixmapMut, RenderContext, RenderSettings, Resources,
 };
 use wordcraft_fonts::word::{line_metrics, resolve, Resolved};
-use wordcraft_fonts::{shape_run, FaceRef, FontDb, ShapedGlyph};
+use wordcraft_fonts::{feature, ligatures_are_ornament, shape_run, FaceRef, Feature, FontDb, ShapedGlyph};
 
 const SLANT: f64 = -0.21;
 const EMBOLDEN: f64 = 0.03;
@@ -125,7 +125,7 @@ impl Line {
         }
         let shaped = self.faces[face].face.get();
         let k = self.size / shaped.upem.max(1.0);
-        let mut glyphs = shape_run(shaped, run, &[], |c| c, backwards);
+        let mut glyphs = shape_run(shaped, run, &separate_letters(run), |c| c, backwards);
         if backwards {
             turn_round(&mut glyphs);
         }
@@ -146,6 +146,14 @@ fn turn_round(glyphs: &mut [ShapedGlyph]) {
     for cluster in glyphs.chunk_by_mut(|a, b| a.cluster == b.cluster) {
         cluster.reverse();
     }
+}
+
+fn separate_letters(run: &str) -> Vec<Feature> {
+    if !ligatures_are_ornament(run) {
+        return Vec::new();
+    }
+    let off = ["-liga", "-clig", "-kern"];
+    off.into_iter().filter_map(feature).collect()
 }
 
 pub fn opaque(c: [u8; 3]) -> peniko::Color {
@@ -366,6 +374,27 @@ mod tests {
         assert_eq!(shown("אב"), [one("ב"), one("א")]);
         assert_eq!(shown("1 אב"), [one("ב"), one("א"), (0, one(" ").1), one("1")]);
         assert_eq!(shown("a אב"), [one("a"), one(" "), one("ב"), one("א")]);
+    }
+
+    #[test]
+    fn letters_neither_join_nor_move_together() {
+        for text in ["AVAToffice", "ТАТоВ"] {
+            let alone = |c: char| Line::set(&c.to_string(), &FONT, 1).width;
+            let line = Line::set(text, &FONT, 100);
+            assert_eq!(line.glyphs.len(), text.chars().count());
+            assert!((line.width - text.chars().map(alone).sum::<f64>()).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_symbol_or_another_alphabet_does_not_join_letters_but_scripts_that_need_it_do() {
+        for text in ["Office VAT ($)", "Office VAT (฿)", "office, ᵃ 事務所 офис"] {
+            assert_eq!(separate_letters(text).len(), 3, "{text}");
+        }
+        for text in ["سلام", "नमस्ते", "ខ្មែរ", "👩\u{200d}🚀", "1\u{fe0f}\u{20e3}"]
+        {
+            assert_eq!(separate_letters(text).len(), 0, "{text}");
+        }
     }
 
     #[test]

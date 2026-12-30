@@ -37,7 +37,6 @@ Row {
             width: name.width + 2 * Theme.paddingMedium
             height: Theme.itemSizeExtraSmall
             enabled: !strip.blocked && !!strip.document && (index === 0 ? strip.document.canUndo : strip.document.canRedo && !strip.pending)
-            opacity: enabled ? 1 : Theme.opacityLow
             onClicked: strip.use(index === 1)
 
             Label {
