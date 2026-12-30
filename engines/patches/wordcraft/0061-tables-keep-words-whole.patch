@@ -153,7 +153,7 @@ index dd541f8..d764707 100644
  }
  
 diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
-index 97f222f..24d5ca1 100644
+index 97f222f..87ebf67 100644
 --- a/crates/layout/src/table.rs
 +++ b/crates/layout/src/table.rs
 @@ -339,6 +339,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
@@ -169,7 +169,7 @@ index 97f222f..24d5ca1 100644
  }
  
 +/// The web view sets a table's text no smaller than this share of its size; past it, words break.
-+const SMALLEST_SHRINK: f32 = 0.5;
++const SMALLEST_SHRINK: f32 = 0.35;
 +/// The share of the view a table's words may take: a little is left, so that none breaks by rounding.
 +const WHOLE_WORDS: f32 = 0.98;
 +/// The widest column, for its longest word, that the web view sets a table's text smaller for, points.

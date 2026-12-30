@@ -22,7 +22,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
@@ -123,7 +122,7 @@ pub struct Document {
     picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
-    kept: qt_method!(fn(&mut self) -> QVariantMap),
+    kept: qt_method!(fn(&self) -> QVariantMap),
     places: BTreeMap<i32, Mark>,
     engine: Option<Engine>,
     sent: Cell<u64>,
@@ -627,28 +626,13 @@ impl Document {
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {
-        if self.held.is_none() && self.awaits_layout() {
-            self.held = desk::view(self.number)
-                .zip(usize::try_from(page).ok())
-                .map(|(view, page)| view.reading(page, x, y));
-        }
+        self.held = self.on_page(page, |view, page| Some(view.reading(page, x, y)));
     }
 
-    fn kept(&mut self) -> QVariantMap {
-        let Some(spot) = self.held.take() else {
-            return QVariantMap::default();
-        };
-        let place = self.find(&spot);
-        if self.awaits_layout() {
-            self.held = Some(spot);
-        }
-        place
-    }
-
-    fn awaits_layout(&self) -> bool {
-        desk::view(self.number)
-            .and_then(|view| view.laid_out_for)
-            .is_some_and(|width| (width - self.layoutWidth).abs() > SAME_WIDTH)
+    fn kept(&self) -> QVariantMap {
+        self.held
+            .as_ref()
+            .map_or_else(QVariantMap::default, |spot| self.find(spot))
     }
 
     fn find(&self, spot: &Reading) -> QVariantMap {

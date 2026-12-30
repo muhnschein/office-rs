@@ -90,7 +90,7 @@ Dialog {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 visible: text.length > 0
-                wrapMode: Text.WrapAnywhere
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 textFormat: Text.PlainText
                 font.pixelSize: Theme.fontSizeLarge
                 text: question.target()
@@ -100,7 +100,7 @@ Dialog {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 visible: text.length > 0
-                wrapMode: Text.WrapAnywhere
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 textFormat: Text.PlainText
                 color: question.opens ? Theme.secondaryColor : Theme.primaryColor
                 text: question.details()

@@ -15,6 +15,7 @@ Item {
     property real size
     property real reserved
     property bool open
+    property bool fitting
     property real next: -1
     property real inset
     property real room: flick ? flick.height : 0
@@ -49,10 +50,10 @@ Item {
         cut = place / zoom
         reserved = fullSize
         open = true
-        run(fullSize, inSight())
+        run(fullSize, openView())
     }
 
-    function inSight() {
+    function openView() {
         return Math.max(0, flick.contentY + lift, lowestView())
     }
 
@@ -65,7 +66,7 @@ Item {
         var by = place - at
         cut = place / zoom
         flick.contentY = Math.max(0, flick.contentY + by)
-        flick.contentY = inSight()
+        flick.contentY = openView()
     }
 
     function keepInSight() {
@@ -77,13 +78,21 @@ Item {
         return Math.min(at - inset, at + fullSize + Theme.paddingLarge - room)
     }
 
+    function shownFrom(y) {
+        return Math.max(0, lowestView(), Math.min(y, at - inset))
+    }
+
+    function inSight() {
+        return open && at + size > flick.contentY && at < flick.contentY + room
+    }
+
     function moveTo(place) {
         if (next >= 0)
             next = place
         if (!open || Math.abs(place - at) < 1)
             return
         cut = place / zoom
-        var target = Math.max(0, lowestView(), Math.min(flick.contentY, at - inset))
+        var target = shownFrom(flick.contentY)
         if (moving)
             run(fullSize, target)
         else
@@ -127,8 +136,18 @@ Item {
     onFullSizeChanged: {
         if (!open)
             return
+        if (moving || inSight()) {
+            reserved = fullSize
+            run(fullSize, openView())
+            return
+        }
+        var grown = flick.contentY >= at + size ? fullSize - size : 0
+        fitting = true
+        reserved = Math.max(reserved, fullSize)
+        size = fullSize
+        flick.contentY += grown
         reserved = fullSize
-        run(fullSize, inSight())
+        fitting = false
     }
 
     ParallelAnimation {

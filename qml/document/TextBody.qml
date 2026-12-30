@@ -16,7 +16,6 @@ Item {
     readonly property real plainZoom: Theme.fontSizeSmall / 11
     readonly property real asked: width / Math.max(1, document.layoutWidth)
     readonly property real zoom: stretching ? stretchedZoom : asked
-    readonly property real layoutWidth: document.layoutWidth
     property bool stretching
     property real stretchedZoom
     property bool waiting
@@ -48,6 +47,9 @@ Item {
     property int talePlace
     property int origin
     property real originInset
+    property bool kept
+    property real insideGap
+    property bool gapWasShown
     readonly property real tapReach: Theme.itemSizeExtraSmall / 2
     readonly property bool occupied: writing || selecting
     readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
@@ -398,8 +400,8 @@ Item {
         oldGapAt = gapBefore / zoom
         waiting = !undrawn
         if (!stretching) {
-            var away = gapBefore + motion.size <= flick.contentY || gapBefore >= flick.contentY + flick.height
-            if (motion.open && !motion.moving && away)
+            motion.arrive()
+            if (motion.open)
                 motion.cut = gapPlace() / zoom
             putBack(document.kept())
             oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
@@ -425,20 +427,34 @@ Item {
 
     function moveTo(page, x, y) {
         scrollTo(motion.toView(y * zoom))
-        keep()
     }
 
     function putBack(place) {
         if (place.y !== undefined)
-            moveTo(place.page, place.x, place.y)
+            scrollTo(insideGap > 0 ? motion.at + Math.min(insideGap, motion.size) : motion.toView(place.y * zoom))
+        if (gapWasShown && motion.open && !motion.inSight())
+            scrollTo(motion.shownFrom(flick.contentY))
+        kept = true
     }
 
     function keep() {
+        if (stretching || kept)
+            return
         document.keep(0, 0, position().y)
+        insideGap = motion.covers(flick.contentY) ? flick.contentY - motion.at : 0
+        gapWasShown = motion.inSight()
+        kept = true
+    }
+
+    function noticeScroll() {
+        var end = Math.max(0, flick.contentHeight - flick.height)
+        if (!motion.fitting && Math.abs(flick.contentY - end) >= 1)
+            kept = false
     }
 
     function scrollTo(y) {
         var end = Math.max(flick.height, Math.ceil(document.pageHeight(0) * zoom)) + motion.reserved - flick.height
+        kept = false
         flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
     }
 
@@ -449,7 +465,12 @@ Item {
     }
 
     onWritingChanged: editing = writing || resting
-    onLayoutWidthChanged: if (!stretching) keep()
+    onWidthChanged: {
+        if (!stretching)
+            pinch.held = undefined
+        keep()
+        turned.restart()
+    }
     onPullingChanged: {
         if (pulling)
             motion.close()
@@ -566,10 +587,12 @@ Item {
             contentHeight: paper.fullHeight + motion.reserved
             onMovementStarted: body.atHit = false
             onHeightChanged: {
+                body.keep()
                 body.reveal()
                 body.keepHit()
             }
             onContentYChanged: {
+                body.noticeScroll()
                 if (body.stretching && moving && !pinch.active)
                     pinch.hold(width / 2, height / 2)
             }
@@ -778,6 +801,7 @@ Item {
         inset: Theme.itemSizeMedium
         room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
+        onOpenChanged: body.kept = false
         onMovingChanged: {
             body.reveal()
             body.bringFound()
@@ -804,6 +828,15 @@ Item {
         BackTools {
             title: body.told.title || ""
             onClicked: body.goBack()
+        }
+    }
+    Timer {
+        id: turned
+
+        interval: 1
+        onTriggered: {
+            if (body.kept && !body.stretching && body.arrived())
+                body.putBack(body.document.kept())
         }
     }
     Timer {
