@@ -6,7 +6,7 @@ MouseArea {
     id: handle
 
     property Item space
-    property GapMotion motion
+    property Item motion
     property var area
     property real zoom
     property bool above

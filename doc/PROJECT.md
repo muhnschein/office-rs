@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx. No cell or slide editing in UI yet; engine side already takes cell changes and saves.
+Today: opens .docx, .xlsx, .pptx, shows them, copies words and cells; edits and saves .docx and .pptx. No cell editing in UI yet; engine side already takes cell changes and saves.
 
 ## How a file gets on screen
 
@@ -51,6 +51,21 @@ Text:
 - Font list: document's font first, then Word's usual ones and all of phone. Not installed → says so; engine draws with nearest one.
 - Protected document: engine refuses change (`answered`) → keyboard closes, one notice per opening.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
+
+Slides:
+
+- Tap = full screen. Hold = slide is held: word under finger selected, tools open in gap below slide's number, other slides dimmed. Slide held beside its text → tools for slide only. Typing starts from pencil; then tap moves caret, also into another box. Tap beside text, on another slide, or while gap is open → nothing held. `Document.slide` = held slide: page, frame of text box, empty boxes, own background.
+- Gap = whole number of slides (`motion.cut`), so rotation and pinch need nothing. Gap open exactly while a slide is held and nobody types. Slide and tools taller than window (turned phone, zoomed) → tools stand at window's bottom edge, over the slide, until scrolled to their place.
+- Hint "Tap a slide for full screen. Hold it for tools.": first three decks, or until a slide was tapped or held. Scrolling hides it for this deck. Count lives in dconf, `/apps/harbour-kirjo/hints/slides` (Silica's `FirstTimeUseCounter`).
+- Our code asks deckcraft-text itself for lines of one text box (`slides/frame.rs`): engine's hit test knows no groups. Same text box, same field values as drawing (slide number, date), or caret stands beside letters; stored and drawn length of a field differ (`slides/fields.rs`).
+- Not editable: slide number, date of slide; locked and hidden shapes; charts, SmartArt (drawn from its fallback shapes, engine would lose the change). Text in groups and table cells is. Field in a selection goes in or out whole.
+- Bold, colour, size picked at a bare caret: engine has nowhere to keep that, so `slides/worn.rs` does, until next tap; letters typed after get it, in same undo step.
+- "Automatic" text colour = theme's first text colour, as PowerPoint writes it.
+- Autocorrect, smart quotes, automatic lists of deckcraft are off: phone's keyboard does that.
+- New slide: engine's choice of layout; layout without box for text → "Title and Content". Only slide can't be deleted.
+- Undo history: 1/16 of heap limit, oldest steps go first, newest always stays. Engine's own count misses tables, charts, list styles: `slides/cost.rs` adds them.
+- A tap or drag carries slides as finger saw them (`SlideSpot.seen`), is moved to the place in newest text.
+- Only changed slide is drawn again: `View.page_revision`.
 
 ## Limits
 

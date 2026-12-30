@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+use super::frame::Place;
+use deckcraft_engine::model::resolve::{self, Ctx};
+use deckcraft_engine::model::text::{Paragraph, RunKind, TextBody};
+use deckcraft_engine::model::{Presentation, Shape};
+use deckcraft_text::datetime::{field_text, is_date_field, DateTime};
+use deckcraft_text::Fields;
+
+pub struct PageFields {
+    number: String,
+    footer: String,
+    now: Option<DateTime>,
+}
+
+struct Field {
+    start: usize,
+    stored: usize,
+    drawn: usize,
+}
+
+pub struct DrawnFields(Vec<Vec<Field>>);
+
+impl PageFields {
+    pub fn of(deck: &Presentation, page: usize) -> PageFields {
+        PageFields {
+            number: deck.slide_number(page).to_string(),
+            footer: deck.header_footer.footer_text.clone(),
+            now: DateTime::now_local(),
+        }
+    }
+}
+
+impl Fields for PageFields {
+    fn field(&self, kind: &str) -> Option<String> {
+        self.field_in(kind, None)
+    }
+
+    fn field_in(&self, kind: &str, language: Option<&str>) -> Option<String> {
+        match kind {
+            "slidenum" => Some(self.number.clone()),
+            "footer" => Some(self.footer.clone()),
+            _ if is_date_field(kind) => field_text(kind, language, self.now?),
+            _ => None,
+        }
+    }
+}
+
+impl DrawnFields {
+    pub fn of(ctx: &Ctx, shape: &Shape, body: &TextBody, fields: &dyn Fields) -> DrawnFields {
+        let paragraph = |paragraph: &Paragraph| {
+            let mut start = 0;
+            let mut found = Vec::new();
+            for run in &paragraph.runs {
+                let stored = run.char_len();
+                if let RunKind::Field { field } = &run.kind {
+                    let language = resolve::run(ctx, shape, paragraph, &run.props).lang;
+                    let drawn = fields.field_in(field, language.as_deref());
+                    let drawn = drawn.map_or(stored, |text| text.chars().count());
+                    found.push(Field { start, stored, drawn });
+                }
+                start += stored;
+            }
+            found
+        };
+        DrawnFields(body.paragraphs.iter().map(paragraph).collect())
+    }
+
+    pub fn drawn(&self, (para, at): Place) -> Place {
+        let mut drawn = at;
+        for field in self.0.get(para).into_iter().flatten() {
+            if at >= field.start + field.stored {
+                drawn = drawn + field.drawn - field.stored;
+            } else if at > field.start {
+                drawn = drawn.min(drawn + field.start + field.drawn - at);
+            }
+        }
+        (para, drawn)
+    }
+
+    pub fn stored(&self, (para, at): Place) -> Place {
+        let mut at = at;
+        for field in self.0.get(para).into_iter().flatten() {
+            if at >= field.start + field.drawn {
+                at = at + field.stored - field.drawn;
+            } else if at > field.start {
+                let nearer_end = 2 * (at - field.start) >= field.drawn;
+                return (para, field.start + if nearer_end { field.stored } else { 0 });
+            } else {
+                break;
+            }
+        }
+        (para, at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DrawnFields, Field};
+
+    fn field(start: usize, stored: usize, drawn: usize) -> Field {
+        Field { start, stored, drawn }
+    }
+
+    #[test]
+    fn places_beside_fields_survive_the_way_to_the_drawing_and_back() {
+        let fields = DrawnFields(vec![vec![field(2, 3, 1), field(6, 1, 4)]]);
+        for place in [0, 1, 2, 5, 6, 7, 8] {
+            assert_eq!(fields.stored(fields.drawn((0, place))), (0, place));
+        }
+        let drawn = [2, 5, 6, 7, 8].map(|at| fields.drawn((0, at)).1);
+        assert_eq!(drawn, [2, 3, 4, 8, 9]);
+        assert_eq!(fields.drawn((1, 4)), (1, 4));
+    }
+
+    #[test]
+    fn a_place_inside_a_field_goes_to_its_nearer_end() {
+        let fields = DrawnFields(vec![vec![field(2, 1, 4)]]);
+        assert_eq!([3, 4, 5, 6].map(|at| fields.stored((0, at)).1), [2, 3, 3, 3]);
+    }
+}

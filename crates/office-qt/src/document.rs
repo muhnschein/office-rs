@@ -2,7 +2,7 @@
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, text};
+use crate::{desk, slide, text};
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
@@ -52,6 +52,8 @@ pub struct Document {
     end: qt_property!(QVariantMap; NOTIFY stepped),
     composed: qt_property!(QVariantList; NOTIFY stepped),
     look: qt_property!(QVariantMap; NOTIFY stepped),
+    slide: qt_property!(QVariantMap; NOTIFY stepped),
+    touchedPage: qt_property!(i32),
     stepped: qt_signal!(),
     lostWord: qt_signal!(),
     working: qt_property!(bool; READ isWorking NOTIFY workingChanged),
@@ -70,6 +72,7 @@ pub struct Document {
     copy: qt_method!(fn(&self) -> QString),
     cut: qt_method!(fn(&self) -> QString),
     format: qt_method!(fn(&self, name: QString, value: QString)),
+    changeSlide: qt_method!(fn(&self, name: QString, value: QString)),
     marks: qt_method!(fn(&self, from: f64, to: f64) -> QVariantList),
     selectedText: qt_method!(fn(&self) -> QString),
     styles: qt_method!(fn(&self) -> QVariantList),
@@ -86,6 +89,7 @@ pub struct Document {
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     hasNotes: qt_method!(fn(&self, page: i32) -> bool),
+    isHidden: qt_method!(fn(&self, page: i32) -> bool),
     notes: qt_method!(fn(&self, page: i32) -> QVariantList),
     showFrom: qt_method!(fn(&self, page: i32) -> QVariantList),
     mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
@@ -231,8 +235,14 @@ impl Document {
         }
     }
 
+    fn changeSlide(&self, name: QString, value: QString) {
+        if let Some(step) = slide::step(&name.to_string(), value.to_string()) {
+            self.send(Change::Slide(step));
+        }
+    }
+
     fn touch(&self, x: f64, y: f64, step: fn(Spot) -> TextStep) {
-        let spot = desk::view(self.number).and_then(|view| view.spot(0, x, y));
+        let spot = self.on_page(self.touchedPage, |view, page| view.spot(page, x, y));
         if let Some(spot) = spot {
             self.send(Change::Text(step(spot)));
         }
@@ -344,6 +354,7 @@ impl Document {
             Some(writing) => self.follow(writing, view.last_step),
             None => Vec::new(),
         };
+        self.slide = view.on_slide().map_or_else(QVariantMap::default, slide::on_slide);
         desk::publish(self.number, view);
         self.post_all(steps);
         self.send_held_save();
@@ -383,6 +394,7 @@ impl Document {
         self.writing = false;
         self.selecting = false;
         self.composed = QVariantList::default();
+        self.slide = QVariantMap::default();
         self.typing.replace(Typing::default());
         self.changed();
         self.stepped();
@@ -427,6 +439,10 @@ impl Document {
 
     fn hasNotes(&self, page: i32) -> bool {
         self.on_page(page, |view, page| view.has_notes(page))
+    }
+
+    fn isHidden(&self, page: i32) -> bool {
+        self.on_page(page, |view, page| view.is_hidden(page))
     }
 
     fn notes(&self, page: i32) -> QVariantList {
@@ -505,7 +521,7 @@ fn lines(lines: Vec<Line>) -> QVariantList {
     lines.into_iter().map(line).collect()
 }
 
-fn map(area: &Area) -> QVariantMap {
+pub fn map(area: &Area) -> QVariantMap {
     QVariantMap::from([
         ("x", QVariant::from(area.x)),
         ("y", area.y.into()),

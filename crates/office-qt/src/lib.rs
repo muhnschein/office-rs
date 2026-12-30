@@ -11,6 +11,7 @@ mod keyboard;
 mod page_view;
 mod paper;
 mod qml_check;
+mod slide;
 mod start;
 mod text;
 mod translation;

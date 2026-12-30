@@ -11,7 +11,7 @@ spectrum, a whole range of colours or things.
 
 Work has just started. The app opens .docx, .xlsx and .pptx files, and you can
 copy words from texts and cells from spreadsheets. You can edit and save .docx
-files; spreadsheets and presentations come next.
+and .pptx files; spreadsheets come next.
 
 It works offline and collects nothing about you: see [PRIVACY.md](PRIVACY.md).
 
