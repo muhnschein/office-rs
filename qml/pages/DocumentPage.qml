@@ -15,6 +15,10 @@ Page {
     readonly property real textZoom: Theme.fontSizeSmall / 11
     readonly property real sheetZoom: Theme.fontSizeMedium / (11 * 96 / 72)
 
+    function replaced() {
+        return file.replaced()
+    }
+
     function problem(name) {
         switch (name) {
         case "unknown":

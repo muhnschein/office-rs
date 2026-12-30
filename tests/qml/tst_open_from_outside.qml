@@ -10,9 +10,10 @@ Item {
     property bool reachedEnd
     property var window
     property Item earlier
-    property var steps: [openFirst, openAgain, openOther, openDuringTransition, openOutOfReach, openFailedAgain, openShared]
+    property var steps: [openFirst, openAgain, openReplaced, replace, openReplacement, openOther, openDuringTransition, openOutOfReach, openFailedAgain, openShared]
     property var settled
     readonly property string folder: Qt.resolvedUrl("../documents/").toString()
+    readonly property string replaced: "file://" + StandardPaths.home + "/replaced.docx"
     readonly property string outOfReach: "file://" + StandardPaths.home + "/Music/gone.docx"
 
     function open(url, answered) {
@@ -45,6 +46,31 @@ Item {
                 return false
             Find.same(current === earlier, true, "page kept for a file that is open already")
             return true
+        }
+    }
+
+    function openReplaced(page) {
+        open(replaced)
+        return function(current) {
+            if (!shows("replaced.docx")(current))
+                return false
+            Find.same(current.failed, false, "letter that is replaced later opens")
+            earlier = current
+            return true
+        }
+    }
+
+    function replace(page) {
+        var request = new XMLHttpRequest()
+        request.open("PUT", replaced)
+        request.send("another letter")
+        return function() { return request.readyState === XMLHttpRequest.DONE }
+    }
+
+    function openReplacement(page) {
+        open(replaced)
+        return function(current) {
+            return current !== earlier && shows("replaced.docx")(current)
         }
     }
 

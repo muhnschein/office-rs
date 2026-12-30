@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::{desk, heap};
-use office_core::DocumentKind;
+use office_core::{DocumentKind, Stamp};
 use office_engine::{Engine, Job, Line, News, Place, Request, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const OPENING: &str = "opening";
@@ -38,7 +38,9 @@ pub struct Document {
     columns: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     rows: qt_method!(fn(&self, page: i32, from: f64, to: f64) -> QVariantList),
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
+    replaced: qt_method!(fn(&self) -> bool),
     engine: Option<Engine>,
+    stamp: Option<Stamp>,
 }
 
 impl Document {
@@ -70,6 +72,7 @@ impl Document {
             self.changed();
             return;
         }
+        self.stamp = Stamp::at(Path::new(&path));
         let limits = desk::limits();
         self.number = desk::next_number();
         self.kind = DocumentKind::of_file_name(&path)
@@ -123,6 +126,11 @@ impl Document {
         self.problem = problem.into();
         self.pageCount = 0;
         self.changed();
+    }
+
+    fn replaced(&self) -> bool {
+        let now = Stamp::at(Path::new(&self.path.to_string()));
+        now.is_some() && now != self.stamp
     }
 
     fn pageWidth(&self, page: i32) -> f64 {

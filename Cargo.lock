@@ -2704,6 +2704,9 @@ dependencies = [
 [[package]]
 name = "office-core"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "office-engine"

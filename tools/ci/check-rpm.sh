@@ -85,6 +85,7 @@ qml_check() {
         dbus-run-session "/usr/bin/$name" --qml-check "$@"
 }
 mkdir -p "$work/home"
+cp tests/documents/letter.docx "$work/home/replaced.docx"
 set --
 for page in $(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name '*.qml' | sort | sed 's|^|/|'); do
     set -- "$@" "$page"

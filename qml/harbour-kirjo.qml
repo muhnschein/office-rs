@@ -21,7 +21,7 @@ ApplicationWindow {
         var home = pageStack.find(function(page) { return page.openOnceActive !== undefined })
         var path = waiting
         waiting = ""
-        if (pageStack.find(function(page) { return page.path === path && !page.failed }))
+        if (pageStack.find(function(page) { return page.path === path && !page.failed && !page.replaced() }))
             return
         if (pageStack.currentPage !== home)
             pageStack.pop(home, PageStackAction.Immediate)
