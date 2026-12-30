@@ -8,29 +8,58 @@ Item {
 
     property Document document: Document { }
     property string title
+    property bool front: true
     property bool turned
     property real enlarged: 1
     readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
     readonly property real zoom: fit * enlarged
-    readonly property bool dragging: pinch.active
+    readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
+    readonly property bool dragging: pulling || pinch.active
     readonly property int count: document.pageCount
     readonly property real slideWidth: size(zoom).x
     readonly property real slideHeight: size(zoom).y
     readonly property real labelHeight: Theme.itemSizeExtraSmall
     readonly property real step: slideHeight + labelHeight
     readonly property real near: Theme.itemSizeHuge
-    readonly property int atOnce: Math.min(count, Math.ceil((flick.height + 2 * near) / (size(fit).y + labelHeight)) + 1)
+    readonly property real leastZoom: Math.min(fit, Screen.width * fit / Math.max(1, width))
+    readonly property int atOnce: Math.ceil((tallest + 2 * near) / (size(leastZoom).y + labelHeight)) + 1
     readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
 
+    property real tallest: Screen.height
     property int shownLast: -1
     property real placedAt
     property var place: ({ x: 0, y: 0, slide: 0 })
 
+    readonly property var on: document.slide || ({})
+    readonly property int held: on.held ? on.page : -1
+    readonly property bool inText: held >= 0 && !!on.frame
+    readonly property bool selecting: inText && document.selecting
+    readonly property real room: Math.max(flick.height, (width > Screen.width ? Screen.width : Screen.height) - header.height)
+    readonly property bool toolsFit: step + motion.fullSize + Theme.paddingLarge <= room
+    readonly property real toolsAt: toolsFit ? motion.at
+                                                : Math.max(held * step, Math.min(motion.at, flick.contentY + room - motion.size))
+    readonly property alias writing: keys.focus
+    property int startsAfter: -1
+    property bool seeking
+    property bool typesSoon
+    property bool resting
+    property bool warned
+    property var fixedEnd
+    readonly property var movingEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
+
     onEnlargedChanged: shownLast = -1
+    onWidthChanged: {
+        motion.arrive()
+        afterTurn.restart()
+    }
+    onHeightChanged: {
+        tallest = Math.max(tallest, height)
+        afterTurn.restart()
+    }
 
     function position() {
         var slide = at(flick.contentY)
-        var above = flick.contentY - top(slide)
+        var above = motion.toPaper(flick.contentY) - slide * step
         var shown = step - above
         var next = slide + 1 < count && above > step / 2 && Math.min(step, flick.height - shown) >= shown
         return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
@@ -49,7 +78,7 @@ Item {
     }
 
     function at(y) {
-        return Math.max(0, Math.min(count - 1, Math.floor(y / step)))
+        return Math.max(0, Math.min(count - 1, Math.floor(motion.toPaper(y) / step + 1e-6)))
     }
 
     function remember() {
@@ -69,8 +98,21 @@ Item {
             reveal(shownLast)
     }
 
+    function revealHeld() {
+        if (!motion.open || motion.moving || writing)
+            return
+        var from = held * step
+        if (toolsFit) {
+            flick.contentY = seen(flick.contentY, room, from, motion.at + motion.size, flick.contentHeight)
+            return
+        }
+        var word = selecting ? document.start : document.caret
+        var top = inText ? Math.max(from, from + word.y * zoom - Theme.itemSizeSmall) : from
+        flick.contentY = seen(flick.contentY, room - motion.size, top, wordBottom() + Theme.itemSizeSmall, flick.contentHeight)
+    }
+
     function top(slide) {
-        return slide * step
+        return slide * step + (slide >= Math.round(motion.cut) ? motion.size : 0)
     }
 
     function show(slide) {
@@ -88,116 +130,562 @@ Item {
         flick.contentY = Math.max(0, place)
     }
 
-    NotedHeader {
-        id: header
-
-        objectName: "header"
-        title: body.title
-        //% "%n slides"
-        description: qsTrId("office-document-slides", body.document.pageCount)
-        note: body.document.note
-        sideBySide: body.turned
+    function spot(px, py) {
+        return { x: px / zoom, y: py / zoom }
     }
-    WideFlick {
-        id: flick
 
-        objectName: "flick"
-        anchors {
-            fill: parent
-            topMargin: header.height
+    function spotOn(slide, px, py) {
+        return spot(px, motion.toPaper(py) - slide * step)
+    }
+
+    function coveredAt(y) {
+        return motion.covers(y) || motion.size > 0 && y >= toolsAt && y < toolsAt + motion.size
+    }
+
+    function wordBottom() {
+        return held * step + (inText ? (document.end.y + document.end.height) * zoom : 0)
+    }
+
+    function tap(px, py) {
+        if (coveredAt(py))
+            return
+        var slide = at(py)
+        if (held < 0) {
+            hint.learned()
+            show(slide)
+            return
         }
-        clip: true
+        if (!writing || slide !== held) {
+            leave()
+            return
+        }
+        write(spotOn(slide, px, py))
+    }
+
+    function write(at) {
+        Qt.inputMethod.commit()
+        document.tap(at.x, at.y)
+        caretHandle.wanted = true
+        type()
+    }
+
+    function type() {
+        startsAfter = -1
+        warned = false
+        motion.close()
+        typesSoon = !front
+        if (typesSoon)
+            return
+        keys.forceActiveFocus()
+        Qt.inputMethod.show()
+    }
+
+    function typeHere() {
+        document.changeSlide("type", "")
+        caretHandle.wanted = true
+        type()
+    }
+
+    function toggleTools() {
+        if (writing)
+            rest()
+        else
+            type()
+        refold()
+    }
+
+    function rest() {
+        if (!writing)
+            return
+        resting = true
+        Qt.inputMethod.commit()
+        keys.focus = false
+        resting = false
+        Qt.inputMethod.hide()
+    }
+
+    function refuse(problem) {
+        if (problem !== "other format")
+            return
+        keys.focus = false
+        Qt.inputMethod.hide()
+        if (warned)
+            return
+        warned = true
+        //% "Only pptx files can be edited"
+        Notices.show(qsTrId("office-slides-other-format"), Notice.Long)
+    }
+
+    function leave() {
+        rest()
+        document.changeSlide("leave", "")
+    }
+
+    function hold(px, py) {
+        if (coveredAt(py))
+            return false
+        var slide = at(py)
+        var word = spotOn(slide, px, py)
+        hint.learned()
+        warned = false
+        rest()
+        shownLast = -1
+        motion.close(py > motion.at)
+        document.touchedPage = slide
+        document.holdWord(word.x, word.y)
+        return true
+    }
+
+    function stretch(px, py) {
+        var to = spotOn(document.touchedPage, px, py)
+        document.stretch(to.x, to.y)
+    }
+
+    function grab(end) {
+        rest()
+        fixedEnd = end ? document.start : document.end
+        document.grab(end)
+    }
+
+    function drag(px, py) {
+        var to = spot(px, py)
+        document.drag(to.x, to.y)
+    }
+
+    function isSame(one, other) {
+        return one.x === other.x && one.y === other.y
+    }
+
+    function refold() {
+        if (dragging)
+            return
+        if (held < 0 || writing || typesSoon)
+            motion.close()
+        else if (motion.open)
+            motion.moveTo((held + 1) * step)
+        else
+            motion.openAt((held + 1) * step)
+    }
+
+    function follow() {
+        keys.refresh()
+        if (document.moving)
+            return
+        if (held >= 0)
+            document.touchedPage = held
+        if (startsAfter >= 0 && count > startsAfter && inText)
+            type()
+        startsAfter = -1
+        if (writing && !inText)
+            leave()
+        refold()
+        if (seeking && !writing && on.page !== undefined)
+            reveal(on.page)
+        seeking = false
+        revealCaret()
+    }
+
+    function revealCaret() {
+        if (!writing || !inText || dragging || motion.moving || document.moving)
+            return
+        var box = selecting ? document.end : document.caret
+        var y = top(held) + box.y * zoom
+        flick.contentY = seen(flick.contentY, flick.height, y - Theme.paddingMedium, y + box.height * zoom + Theme.itemSizeSmall,
+                              flick.contentHeight)
+        var x = box.x * zoom
+        flick.contentX = seen(flick.contentX, flick.width, x - Theme.horizontalPageMargin, x + Theme.horizontalPageMargin,
+                              flick.contentWidth)
+    }
+
+    function nameOf(kind) {
+        switch (kind) {
+        case "title":
+            //% "Title"
+            return qsTrId("office-slide-blank-title")
+        case "subtitle":
+            //% "Subtitle"
+            return qsTrId("office-slide-blank-subtitle")
+        default:
+            //% "Text"
+            return qsTrId("office-slide-blank-text")
+        }
+    }
+
+    function seen(from, room, first, last, most) {
+        return Math.max(0, Math.min(first, Math.max(from, last - room), most - room))
+    }
+
+    onPullingChanged: {
+        if (pulling) {
+            motion.close()
+            return
+        }
+        fixedEnd = undefined
+        document.letGo()
+    }
+    onWritingChanged: if (!resting) refold()
+    onFrontChanged: if (front && typesSoon) focusSettled.restart()
+
+    Connections {
+        target: body.document
+        onStepped: body.follow()
+        onAnswered: body.refuse(problem)
+        onLostWord: Qt.inputMethod.reset()
+    }
+
+    SilicaFlickable {
+        objectName: "pulley"
+        anchors.fill: parent
         interactive: !pinch.active
-        contentWidth: body.enlarged > 1 ? body.slideWidth : width
-        contentHeight: body.top(body.count)
-        onContentXChanged: body.remember()
-        onContentYChanged: body.remember()
-        onContentHeightChanged: body.putBack()
-        onMovementStarted: body.shownLast = -1
-        onHeightChanged: if (body.shownLast >= 0) body.reveal(body.shownLast)
+        contentWidth: width
+        contentHeight: height
 
         SaveMenu { document: body.document }
-        Touch {
-            objectName: "touch"
-            width: flick.contentWidth
-            height: flick.contentHeight
-            onPressed: flick.press(mouse.x)
-            onPositionChanged: flick.steer(mouse.x)
-            onTapped: body.show(body.at(py))
+        NotedHeader {
+            id: header
+
+            objectName: "header"
+            leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
+            title: body.title
+            //% "%n slides"
+            description: qsTrId("office-document-slides", body.document.pageCount)
+            note: body.document.note
+            sideBySide: body.turned && !strip.shown
         }
-        Repeater {
-            model: body.atOnce
+        EditStrip {
+            id: strip
 
-            Item {
-                id: slide
+            objectName: "strip"
+            x: Theme.itemSizeSmall
+            y: header.topMargin + (header.titleHeight - height) / 2
+            document: body.document
+            writing: body.writing
+            onUsed: body.seeking = true
+        }
+        WideFlick {
+            id: flick
 
-                readonly property int number: body.first + (index - body.first % body.atOnce + body.atOnce) % body.atOnce
-                readonly property real above: Math.floor(flick.contentY - y)
+            objectName: "flick"
+            anchors {
+                top: header.bottom
+                bottom: parent.bottom
+            }
+            width: parent.width
+            clip: true
+            interactive: !pinch.active
+            contentWidth: body.enlarged > 1 ? body.slideWidth : width
+            contentHeight: body.count * body.step + motion.reserved
+            onContentXChanged: body.remember()
+            onContentYChanged: body.remember()
+            onContentHeightChanged: body.putBack()
+            onMovementStarted: {
+                body.shownLast = -1
+                hint.putAway()
+            }
+            onHeightChanged: {
+                if (body.shownLast >= 0)
+                    body.reveal(body.shownLast)
+                body.revealCaret()
+            }
 
-                x: flick.contentX
-                y: body.top(number)
-                width: flick.width
-                height: body.step
+            Touch {
+                id: touch
 
-                Paper {
-                    id: paper
+                objectName: "touch"
+                width: flick.contentWidth
+                height: flick.contentHeight
+                onPressed: flick.press(mouse.x)
+                onPositionChanged: flick.steer(mouse.x)
+                onTapped: body.tap(px, py)
+                onHeld: holding = body.hold(px, py)
+                onDragged: body.stretch(px, py)
+            }
+            Repeater {
+                model: body.atOnce
 
-                    objectName: "slide"
-                    y: Math.max(0, Math.min(fullHeight, slide.above))
-                    width: parent.width
-                    height: Math.max(0, Math.min(fullHeight, slide.above + Math.ceil(flick.height)) - y)
-                    document: slide.above < body.slideHeight + body.near && slide.above + flick.height > -body.near ? body.document : null
-                    page: slide.number
-                    zoom: body.zoom
-                    zooming: pinch.active
-                    viewX: flick.contentX
-                    viewY: y
-                }
-                Label {
-                    x: Theme.horizontalPageMargin
-                    y: body.slideHeight
-                    height: body.labelHeight
-                    verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: Theme.fontSizeExtraSmall
-                    color: Theme.secondaryColor
-                    text: slide.number + 1
-                }
-                Label {
-                    objectName: "hasNotes"
-                    anchors {
-                        right: parent.right
-                        rightMargin: Theme.horizontalPageMargin
+                Item {
+                    id: slide
+
+                    readonly property int number: body.first + (index - body.first % body.atOnce + body.atOnce) % body.atOnce
+                    readonly property real above: Math.floor(flick.contentY - y)
+                    readonly property bool inReach: number < body.count && above < body.slideHeight + body.near && above + flick.height > -body.near
+
+                    visible: number < body.count
+                    x: flick.contentX
+                    y: body.top(number)
+                    width: flick.width
+                    height: body.step
+
+                    Paper {
+                        id: paper
+
+                        objectName: "slide"
+                        y: Math.max(0, Math.min(fullHeight, slide.above))
+                        width: parent.width
+                        height: Math.max(0, Math.min(fullHeight, slide.above + Math.ceil(flick.height)) - y)
+                        document: slide.inReach ? body.document : null
+                        page: slide.number
+                        zoom: body.zoom
+                        zooming: pinch.active
+                        viewX: flick.contentX
+                        viewY: y
+                        opacity: body.held < 0 || body.held === slide.number ? 1 : 0.45
+
+                        Behavior on opacity {
+                            enabled: !flick.moving
+                            FadeAnimation { }
+                        }
                     }
-                    y: body.slideHeight
-                    height: body.labelHeight
-                    verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: Theme.fontSizeExtraSmall
-                    color: Theme.secondaryColor
-                    //% "Notes"
-                    text: body.document.revision > 0 && body.document.hasNotes(slide.number) ? qsTrId("office-slide-notes") : ""
+                    Label {
+                        id: numberLabel
+
+                        x: Theme.horizontalPageMargin
+                        y: body.slideHeight
+                        height: body.labelHeight
+                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: Theme.secondaryColor
+                        text: slide.number + 1
+                    }
+                    Label {
+                        objectName: "isHidden"
+                        anchors {
+                            left: numberLabel.right
+                            leftMargin: Theme.paddingLarge
+                        }
+                        y: body.slideHeight
+                        height: body.labelHeight
+                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: Theme.secondaryHighlightColor
+                        //% "Hidden"
+                        text: body.document.revision > 0 && body.document.isHidden(slide.number) ? qsTrId("office-slide-hidden") : ""
+                    }
+                    Label {
+                        objectName: "hasNotes"
+                        anchors {
+                            right: parent.right
+                            rightMargin: Theme.horizontalPageMargin
+                        }
+                        y: body.slideHeight
+                        height: body.labelHeight
+                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: Theme.secondaryColor
+                        //% "Notes"
+                        text: body.document.revision > 0 && body.document.hasNotes(slide.number) ? qsTrId("office-slide-notes") : ""
+                    }
                 }
             }
-        }
 
-        VerticalScrollDecorator { }
-        HorizontalScrollDecorator { }
+            Item {
+                id: sheet
+
+                function toView(y) {
+                    return y
+                }
+
+                objectName: "heldSlide"
+                visible: body.held >= 0
+                y: visible ? body.top(body.held) : 0
+                width: body.slideWidth
+                height: body.slideHeight
+
+                Rectangle {
+                    readonly property var area: body.on.frame
+
+                    objectName: "frame"
+                    visible: !!area
+                    x: area ? area.x * body.zoom : 0
+                    y: area ? area.y * body.zoom : 0
+                    width: area ? area.width * body.zoom : 0
+                    height: area ? area.height * body.zoom : 0
+                    color: "transparent"
+                    border {
+                        width: Math.max(2, Theme.paddingSmall / 4)
+                        color: Theme.highlightBackgroundColor
+                    }
+                }
+                Repeater {
+                    model: body.on.blanks || []
+
+                    Label {
+                        objectName: "blank"
+                        x: modelData.area.x * body.zoom + Theme.paddingMedium
+                        y: modelData.area.y * body.zoom
+                        width: modelData.area.width * body.zoom - 2 * Theme.paddingMedium
+                        height: modelData.area.height * body.zoom
+                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: Math.min(Theme.fontSizeMedium, height * 0.7)
+                        truncationMode: TruncationMode.Fade
+                        color: "#808080"
+                        text: body.nameOf(modelData.kind)
+                    }
+                }
+                Areas {
+                    objectName: "marks"
+                    list: body.selecting && body.document.start && body.document.end
+                          ? body.document.marks(0, body.document.pageHeight(body.held)) : []
+                    zoom: body.zoom
+                    motion: sheet
+                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+                }
+                Areas {
+                    objectName: "composed"
+                    list: body.inText && body.document.composed || []
+                    zoom: body.zoom
+                    motion: sheet
+                    lineWidth: Math.max(2, Theme.paddingSmall / 3)
+                    color: Theme.highlightBackgroundColor
+                }
+                KeyTarget {
+                    id: keys
+
+                    readonly property var area: body.inText ? body.document.caret : null
+
+                    objectName: "keys"
+                    x: area ? area.x * body.zoom : 0
+                    y: area ? area.y * body.zoom : 0
+                    width: Math.max(2, Theme.paddingSmall / 3, area ? area.width * body.zoom : 0)
+                    height: area ? Math.max(2, area.height * body.zoom) : 0
+                    document: body.document.number
+                    active: body.inText
+                    onTyped: caretHandle.wanted = false
+                    onActiveFocusChanged: {
+                        if (activeFocus && body.visible)
+                            Qt.inputMethod.show()
+                    }
+
+                    Rectangle {
+                        objectName: "caret"
+                        anchors.fill: parent
+                        visible: body.inText && !body.selecting
+                        color: Theme.highlightBackgroundColor
+                    }
+                }
+                Handle {
+                    id: caretHandle
+
+                    property bool wanted
+
+                    objectName: "caretHandle"
+                    ringed: true
+                    visible: held || body.inText && !body.selecting && (wanted || !body.writing)
+                    space: sheet
+                    motion: sheet
+                    zoom: body.zoom
+                    area: keys.area
+                    onTaken: {
+                        Qt.inputMethod.commit()
+                        body.document.grab(true)
+                    }
+                    onTapped: body.toggleTools()
+                    onMissed: body.tap(px, body.held * body.step + py)
+                    onMovedTo: body.drag(px, py)
+                }
+                Handle {
+                    id: startHandle
+
+                    objectName: "startHandle"
+                    above: true
+                    visible: held || body.selecting
+                    ringed: true
+                    space: sheet
+                    motion: sheet
+                    zoom: body.zoom
+                    area: !body.selecting ? null : held ? body.movingEnd : endHandle.held ? body.fixedEnd : body.document.start
+                    onTaken: body.grab(false)
+                    onMovedTo: body.drag(px, py)
+                }
+                Handle {
+                    id: endHandle
+
+                    objectName: "endHandle"
+                    visible: held || body.selecting
+                    ringed: true
+                    space: sheet
+                    motion: sheet
+                    zoom: body.zoom
+                    area: !body.selecting ? null : held ? body.movingEnd : startHandle.held ? body.fixedEnd : body.document.end
+                    onTaken: body.grab(true)
+                    onMovedTo: body.drag(px, py)
+                }
+            }
+            Gap {
+                objectName: "gap"
+                cutsPaper: false
+                x: flick.contentX
+                y: body.toolsAt
+                width: flick.width
+                height: motion.size
+                visible: height > 0
+                onFullHeightChanged: motion.fullSize = fullHeight
+                Component.onCompleted: motion.fullSize = fullHeight
+
+                SlideTools {
+                    objectName: "tools"
+                    width: parent.width
+                    document: body.document
+                    onPencil: body.typeHere()
+                    onWrite: body.type()
+                    onChanged: {
+                        body.warned = false
+                        body.seeking = true
+                        body.startsAfter = name === "new" ? body.count : -1
+                    }
+                }
+            }
+
+            VerticalScrollDecorator { }
+            HorizontalScrollDecorator { }
+        }
+        SlideHint {
+            id: hint
+
+            objectName: "hint"
+            anchors.bottom: parent.bottom
+        }
+        PinchZoom {
+            id: pinch
+
+            objectName: "pinch"
+            anchors.fill: flick
+            flick: flick
+            zoom: body.zoom
+            least: body.fit
+            most: body.fit * 5
+            toPaper: function(x, y) {
+                var slide = body.at(y)
+                var inside = Math.min(y - body.top(slide), body.slideHeight)
+                return { x: x / body.zoom, y: inside / body.zoom, slide: slide }
+            }
+            toContent: function(spot) { return { x: spot.x * body.zoom, y: body.top(spot.slide) + spot.y * body.zoom } }
+            onActiveChanged: if (active) motion.arrive()
+            onStretched: body.enlarged = to > body.fit * 1.01 ? to / body.fit : 1
+        }
     }
 
-    PinchZoom {
-        id: pinch
+    Timer {
+        id: focusSettled
 
-        objectName: "pinch"
-        anchors.fill: flick
+        interval: 1
+        onTriggered: if (body.typesSoon) body.type()
+    }
+    Timer {
+        id: afterTurn
+
+        interval: 1
+        onTriggered: body.revealHeld()
+    }
+    GapMotion {
+        id: motion
+
+        objectName: "motion"
         flick: flick
-        zoom: body.zoom
-        least: body.fit
-        most: body.fit * 5
-        toPaper: function(x, y) {
-            var slide = body.at(y)
-            var inside = Math.min(y - body.top(slide), body.slideHeight)
-            return { x: x / body.zoom, y: inside / body.zoom, slide: slide }
-        }
-        toContent: function(spot) { return { x: spot.x * body.zoom, y: body.top(spot.slide) + spot.y * body.zoom } }
-        onStretched: body.enlarged = to > body.fit * 1.01 ? to / body.fit : 1
+        zoom: body.step
+        inset: Math.min(body.step, flick.height / 2)
+        room: body.toolsFit ? body.room : body.room + Math.max(0, motion.at - body.wordBottom())
+        paperHeight: body.count * body.step
+        onMovingChanged: body.revealCaret()
     }
 }

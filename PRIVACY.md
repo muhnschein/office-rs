@@ -17,6 +17,7 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
   changes, so that the changes survive closing the app. Both are deleted when you
   save or discard the changes, not when you delete the file itself. Files with
   unsaved changes stay in the list, also when you pick "Clear list".
+- **Hints:** the app keeps how often it has shown you the hint about slides.
 - **Sharing:** a file or a passage leaves the app only when you select it and tap
   Share. You then choose where it goes.
 - **Clipboard:** words and cells you copy go to the phone's clipboard, where

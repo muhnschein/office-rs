@@ -30,5 +30,6 @@ pub use raster::Raster;
 pub use region::Locale;
 pub use saving::Accepted;
 pub use session::{resave, view_of, Change, Failure, Refusal};
-pub use text::{Align, Format, Look, Mark, Row, Spot, TextStep, Writing};
+pub use slides::{Blank, OnSlide, SlideSpot, SlideStep};
+pub use text::{Align, Format, Look, Mark, Row, Spot, TextSpot, TextStep, Writing};
 pub use view::{Line, Place, View, PICTURE};

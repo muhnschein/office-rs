@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::text::step::{Align, Look, Spot, Writing};
+use crate::text::step::{Align, Look, TextSpot, Writing};
 use crate::text::writer::back_by;
 use crate::text::TextView;
 use office_core::tiles::Area;
@@ -55,19 +55,19 @@ impl Passage {
         &self.writing
     }
 
-    pub fn spot(&self, text: &TextView, page: usize, at: (f64, f64)) -> Option<Spot> {
+    pub fn spot(&self, text: &TextView, page: usize, at: (f64, f64)) -> Option<TextSpot> {
         Some(self.spot_at(text, text.hit(page, at)?))
     }
 
-    pub fn reach(&self, text: &TextView, page: usize, at: (f64, f64)) -> Option<Spot> {
+    pub fn reach(&self, text: &TextView, page: usize, at: (f64, f64)) -> Option<TextSpot> {
         if !self.writing.selecting {
             return self.spot(text, page, at);
         }
         Some(self.spot_at(text, text.hit_in(page, self.caret.story, at)?))
     }
 
-    fn spot_at(&self, text: &TextView, at: Pos) -> Spot {
-        Spot {
+    fn spot_at(&self, text: &TextView, at: Pos) -> TextSpot {
+        TextSpot {
             at,
             caret: self.caret.clone(),
             seen: Arc::clone(&text.document),

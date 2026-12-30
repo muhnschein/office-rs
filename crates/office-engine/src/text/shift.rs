@@ -7,6 +7,9 @@ use wordcraft_engine::doc::{Block, Document, Path, Pos};
 type Place<'a> = (&'a [u32], usize);
 
 pub fn place_now(spot: &Spot, now: &Document) -> Option<Pos> {
+    let Spot::Text(spot) = spot else {
+        return None;
+    };
     let at = &spot.at;
     let (then, new) = (spot.seen.story(at.story)?, now.story(at.story)?);
     let caret = (spot.caret.story == at.story).then_some((&spot.caret.path.0[..], spot.caret.off));
@@ -103,7 +106,7 @@ fn shared<'a>(a: impl Iterator<Item = &'a u8>, b: impl Iterator<Item = &'a u8>) 
     a.zip(b).take_while(|(x, y)| x == y).count()
 }
 
-fn moved_in_text(then: &str, now: &str, caret: Option<usize>, at: usize) -> usize {
+pub fn moved_in_text(then: &str, now: &str, caret: Option<usize>, at: usize) -> usize {
     let (then, now) = (then.as_bytes(), now.as_bytes());
     let after_caret = then.len() - caret.unwrap_or(0).min(then.len());
     let tail = shared(then.iter().rev(), now.iter().rev()).min(after_caret);

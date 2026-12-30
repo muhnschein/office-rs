@@ -4,7 +4,7 @@ use office_core::drafts::{Draft, Drafts, Kept, Losses};
 use office_core::Limits;
 use office_engine::{
     finish_owed_work, Accepted, Change, Drafting, Engine, Failure, Job, Locale, Loss, News, Request,
-    SaveProblem, TextStep, View,
+    SaveProblem, SlideStep, TextStep, View,
 };
 use std::fs;
 use std::io::{Cursor, Read};
@@ -17,6 +17,8 @@ use zip::ZipArchive;
 
 const HANG: Duration = Duration::from_secs(120);
 const MIB: u64 = 1024 * 1024;
+const TITLE: (f64, f64) = (85.0, 100.0);
+const NOWHERE: (f64, f64) = (930.0, 20.0);
 
 static HELD: Mutex<()> = Mutex::new(());
 
@@ -41,6 +43,7 @@ impl Place {
             "pictures.docx",
             "notes.odt",
             "changes.odt",
+            "talk.pptx",
         ] {
             fs::copy(samples.join(name), folder.path().join(name)).unwrap();
         }
@@ -238,6 +241,86 @@ fn a_file_saved_from_a_draft_is_the_same_as_one_saved_at_once() {
             "{name}"
         );
     }
+}
+
+fn hold(desk: &mut Desk, page: usize, at: (f64, f64)) {
+    let spot = desk.shown.spot(page, at.0, at.1).unwrap();
+    desk.step(Change::Text(TextStep::Word(spot)));
+}
+
+fn slides_saved_after(keep: bool) -> Vec<u8> {
+    let place = Place::new();
+    let mut desk = place.open("talk.pptx");
+    let changes: [fn(&mut Desk); 3] = [
+        |desk| {
+            hold(desk, 1, TITLE);
+            desk.step(paste("Leeks"));
+        },
+        |desk| {
+            hold(desk, 1, NOWHERE);
+            desk.step(Change::Slide(SlideStep::New));
+            desk.step(paste("Winter"));
+        },
+        |desk| {
+            hold(desk, 0, NOWHERE);
+            desk.step(Change::Slide(SlideStep::Duplicate));
+        },
+    ];
+    for change in changes {
+        change(&mut desk);
+        if keep {
+            assert!(desk.keep_draft());
+            desk = place.open("talk.pptx");
+            assert!(desk.shown.unsaved);
+        }
+    }
+    assert_eq!(desk.shown.page_count(), 5);
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
+    place.bytes("talk.pptx")
+}
+
+#[test]
+fn slides_saved_from_a_draft_have_the_same_content_as_ones_saved_at_once() {
+    let at_once = without_numbers(slides_saved_after(false));
+    let from_draft = without_numbers(slides_saved_after(true));
+    assert!(at_once.iter().any(|part| part.contains("Winter")));
+    assert!(from_draft == at_once);
+}
+
+fn without_numbers(pptx: Vec<u8>) -> Vec<String> {
+    const NUMBER: &str = "<p:cNvPr id=\"";
+    let mut file = ZipArchive::new(Cursor::new(pptx)).unwrap();
+    let count = file.len();
+    let read = |at| {
+        let mut part = file.by_index(at).unwrap();
+        let mut bytes = Vec::new();
+        part.read_to_end(&mut bytes).unwrap();
+        let words = String::from_utf8_lossy(&bytes).replace("<a:p></a:p>", "<a:p/>");
+        let mut pieces = words.split(NUMBER);
+        let first = pieces.next().unwrap().to_owned();
+        pieces.fold(first, |text, piece| {
+            text + NUMBER + piece.trim_start_matches(|letter: char| letter.is_ascii_digit())
+        })
+    };
+    (0..count).map(read).collect()
+}
+
+#[test]
+fn a_word_held_on_a_slide_is_no_change_to_keep() {
+    let place = Place::new();
+    let mut desk = place.open("talk.pptx");
+    hold(&mut desk, 1, TITLE);
+    desk.step(paste("Leeks"));
+    assert!(desk.keep_draft());
+    let written = place.draft.read().unwrap();
+    let marked = b"kept as it is".to_vec();
+    place
+        .draft
+        .write(&written.source, b"", &marked, &written.losses)
+        .unwrap();
+    hold(&mut desk, 2, TITLE);
+    assert!(desk.keep_draft());
+    assert!(place.draft.read().unwrap().edited == marked);
 }
 
 fn content_of(odt: Vec<u8>) -> String {

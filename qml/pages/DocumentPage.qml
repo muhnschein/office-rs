@@ -275,6 +275,7 @@ Page {
 
         SlidesBody {
             document: file
+            front: documentPage.status === PageStatus.Active
             title: documentPage.fileName
             turned: documentPage.isLandscape
         }
