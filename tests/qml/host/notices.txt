@@ -1,0 +1,19 @@
+== atom 1.2.0
+Licence: MIT OR Apache-2.0
+Source: https://example.org/atom
+Authors: A. Person
+Texts: 2, 1
+
+== zebra 0.3.0
+Licence: MIT
+Source: None
+Authors: B. Person
+Texts: 1
+
+== Text 1
+
+First text.
+
+== Text 2
+
+Second text.
