@@ -14,6 +14,7 @@ Item {
     property var toPaper
     property var toContent
     property bool active
+    property bool stepping
     property real startZoom
     property var held
     property var beside
@@ -52,9 +53,11 @@ Item {
             zoomer.hold(at.x, at.y)
         }
         onMoved: {
+            zoomer.stepping = true
             zoomer.stretched(Math.max(zoomer.least, Math.min(zoomer.most, zoomer.startZoom * by)))
             var at = mapToItem(zoomer.flick, px, py)
             zoomer.keepUnder(at.x, at.y)
+            zoomer.stepping = false
         }
         onEnded: {
             zoomer.flick.contentX = Math.round(zoomer.flick.contentX)

@@ -69,10 +69,6 @@ impl Tile {
             SIDE,
         )
     }
-
-    pub fn area_on(self, paper: &Area) -> Area {
-        self.area().overlap(paper)
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -506,8 +502,14 @@ mod tests {
     #[test]
     fn the_last_tiles_end_with_the_paper() {
         let paper = Area::new(0.0, 0.0, 1080.0, 1000.0);
-        assert_eq!(tile(2, 1).area_on(&paper), Area::new(1024.0, 512.0, 56.0, 488.0));
-        assert_eq!(tile(0, 0).area_on(&paper), Area::new(0.0, 0.0, 512.0, 512.0));
+        assert_eq!(
+            tile(2, 1).area().overlap(&paper),
+            Area::new(1024.0, 512.0, 56.0, 488.0)
+        );
+        assert_eq!(
+            tile(0, 0).area().overlap(&paper),
+            Area::new(0.0, 0.0, 512.0, 512.0)
+        );
     }
 
     #[test]

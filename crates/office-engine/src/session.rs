@@ -6,6 +6,7 @@ use crate::slides::SlidesView;
 use crate::text::TextView;
 use crate::view::{Content, View};
 use gridcraft_engine::core::CellRef;
+use office_core::recent::{Presence, Stamp};
 use office_core::{DocumentKind, Limits};
 use serde_json::json;
 use std::fmt::Display;
@@ -17,6 +18,8 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unknown,
+    Missing,
+    CardOut,
     Unreadable,
     TooLarge,
     Locked,
@@ -28,6 +31,8 @@ impl Failure {
     pub fn name(self) -> &'static str {
         match self {
             Failure::Unknown => "unknown",
+            Failure::Missing => "missing",
+            Failure::CardOut => "card-out",
             Failure::Unreadable => "unreadable",
             Failure::TooLarge => "too-large",
             Failure::Locked => "locked",
@@ -122,10 +127,15 @@ pub(crate) struct Session {
     limits: Limits,
     pictures: Option<Arc<Pictures>>,
     revision: u64,
+    stamp: Option<Stamp>,
 }
 
-pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
-    let about = std::fs::metadata(path).map_err(|_| Failure::Unreadable)?;
+pub(crate) fn read(path: &Path, most: u64) -> Result<(Vec<u8>, Stamp), Failure> {
+    let about = std::fs::metadata(path).map_err(|_| match Presence::of(path) {
+        Presence::Here | Presence::Changed => Failure::Unreadable,
+        Presence::Gone => Failure::Missing,
+        Presence::CardOut => Failure::CardOut,
+    })?;
     if !about.is_file() {
         return Err(Failure::Unreadable);
     }
@@ -140,7 +150,7 @@ pub(crate) fn read(path: &Path, most: u64) -> Result<Vec<u8>, Failure> {
     if bytes.len() as u64 > most {
         return Err(Failure::TooLarge);
     }
-    Ok(bytes)
+    Ok((bytes, Stamp::of(&about)))
 }
 
 impl Session {
@@ -150,7 +160,11 @@ impl Session {
             .map(std::ffi::OsStr::to_string_lossy)
             .unwrap_or_default();
         DocumentKind::of_file_name(&name).ok_or(Failure::Unknown)?;
-        Session::from_bytes(&name, read(path, limits.file_bytes)?, limits, locale)
+        let (bytes, stamp) = read(path, limits.file_bytes)?;
+        Ok(Session {
+            stamp: Some(stamp),
+            ..Session::from_bytes(&name, bytes, limits, locale)?
+        })
     }
 
     pub fn from_bytes(
@@ -170,6 +184,7 @@ impl Session {
             limits,
             pictures: pictures.map(Arc::new),
             revision: 0,
+            stamp: None,
         })
     }
 
@@ -205,7 +220,11 @@ impl Session {
                 Content::Slides(Box::new(SlidesView::new(slides.as_ref().clone(), pictures)))
             }
         };
-        Ok(View::new(self.revision, content))
+        let laid_out_for = match &self.open {
+            Open::Text(session) => Some(f64::from(session.view.web_width)),
+            Open::Book(_) | Open::Slides(_) => None,
+        };
+        Ok(View::new(self.revision, self.stamp, laid_out_for, content))
     }
 
     pub fn change(&mut self, change: &Change) -> Result<(), Failure> {

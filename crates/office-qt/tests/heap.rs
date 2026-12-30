@@ -29,6 +29,8 @@ fn only_a_document_thread_stops_at_the_budget_and_the_app_lives_on() {
 
     heap::set_budget(100 * MIB as u64);
     assert!(!heap::is_exhausted());
+    assert!(heap::has_room(90 * MIB as i64));
+    assert!(!heap::has_room(101 * MIB as i64));
     assert!(fits(140 * MIB));
     assert!(!fits(160 * MIB));
     assert!(fits(140 * MIB));

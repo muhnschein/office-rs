@@ -326,7 +326,8 @@ fn a_file_is_read_up_to_the_limit() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("five");
     std::fs::write(&path, b"12345").unwrap();
-    assert_eq!(read(&path, 5).as_deref(), Ok(&b"12345"[..]));
+    let stamp = Stamp::of(&std::fs::metadata(&path).unwrap());
+    assert_eq!(read(&path, 5), Ok((b"12345".to_vec(), stamp)));
     assert_eq!(read(&path, 4), Err(Failure::TooLarge));
 }
 
@@ -335,7 +336,7 @@ fn a_file_longer_than_it_says_is_refused_too() {
     let path = Path::new("/proc/self/status");
     assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
     assert_eq!(read(path, 10), Err(Failure::TooLarge));
-    assert!(read(path, 1 << 20).unwrap().len() > 10);
+    assert!(read(path, 1 << 20).unwrap().0.len() > 10);
 }
 
 #[test]
@@ -343,6 +344,8 @@ fn every_failure_has_the_name_the_page_asks_for() {
     let page = include_str!("../../../../qml/pages/DocumentPage.qml");
     for failure in [
         Failure::Unknown,
+        Failure::Missing,
+        Failure::CardOut,
         Failure::Unreadable,
         Failure::TooLarge,
         Failure::Locked,
