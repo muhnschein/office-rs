@@ -366,7 +366,7 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     let height = wide.page_size(0).1;
     let spots: Vec<_> = (0..height as u32).step_by(23).map(f64::from).collect();
     for y in &spots {
-        let (page, x, found) = wide.find(&wide.spot(0, 0.0, *y)).unwrap();
+        let (page, x, found) = wide.find(&wide.reading(0, 0.0, *y)).unwrap();
         assert_eq!((page, x), (0, 0.0));
         assert!((found - y).abs() < 0.01, "{y} came back as {found}");
     }
@@ -374,7 +374,7 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     let narrow = desk.view();
     let mut moved = 0;
     for y in &spots {
-        let mut spot = wide.spot(0, 0.0, *y);
+        let mut spot = wide.reading(0, 0.0, *y);
         spot.y = 1.0;
         let there = narrow.find(&spot).unwrap().2;
         let here = wide.find(&spot).unwrap().2;
@@ -392,7 +392,7 @@ fn a_place_is_named_after_the_heading_above_it() {
     let view = Desk::open(sample("letter.docx")).view();
     let height = view.page_size(0).1;
     let mut names: Vec<String> = (0..height as u32)
-        .map(|y| view.spot(0, 0.0, y.into()).name)
+        .map(|y| view.reading(0, 0.0, y.into()).name)
         .collect();
     names.dedup();
     assert_eq!(names, ["", "What to sow"]);
@@ -402,7 +402,7 @@ fn a_place_is_named_after_the_heading_above_it() {
 fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
     let view = Desk::open(sample("letter.docx")).view();
     let height = view.page_size(0).1;
-    let last = view.spot(0, 0.0, height);
+    let last = view.reading(0, 0.0, height);
     let line = |spot: Spot| view.find(&Spot { y: 0.0, ..spot }).unwrap().2;
     let last_line = line(Spot {
         letter: 0,
@@ -415,7 +415,7 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
         ..Spot::default()
     };
     assert_eq!(view.find(&lost), Some((0, 0.0, last_line)));
-    let middle = view.spot(0, 0.0, 100.0);
+    let middle = view.reading(0, 0.0, 100.0);
     let inside = Spot {
         paragraph: [middle.paragraph.clone(), vec![7, 7, 7]].concat(),
         ..Spot::default()
@@ -437,7 +437,7 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
 #[test]
 fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
     let sheet = Desk::open(sample("budget.xlsx")).view();
-    let spot = sheet.spot(1, 20.0, 40.0);
+    let spot = sheet.reading(1, 20.0, 40.0);
     assert_eq!((spot.name.as_str(), spot.pages), ("Rows", 2));
     assert_eq!(sheet.find(&spot), Some((1, 20.0, 40.0)));
     for page in [0, 9] {
@@ -450,10 +450,10 @@ fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
         ..spot.clone()
     };
     assert_eq!(sheet.find(&renamed), Some((0, 20.0, 40.0)));
-    let nowhere = sheet.spot(0, f64::NAN, f64::INFINITY);
+    let nowhere = sheet.reading(0, f64::NAN, f64::INFINITY);
     assert_eq!((nowhere.x, nowhere.y), (0.0, 0.0));
     let talk = Desk::open(sample("talk.pptx")).view();
-    let spot = talk.spot(2, 0.0, -30.0);
+    let spot = talk.reading(2, 0.0, -30.0);
     assert_eq!((spot.name.as_str(), spot.pages), ("", 3));
     assert_eq!(talk.find(&spot), Some((2, 0.0, -30.0)));
     assert_eq!(talk.find(&Spot { page: 3, ..spot }), Some((2, 0.0, 0.0)));

@@ -3,77 +3,160 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
 
-SilicaListView {
+Item {
     id: body
 
     property Document document: Document { }
     property string title
-    property real zoom: width / Math.max(1, document.pageWidth(0))
-    readonly property bool dragging: false
+    property real enlarged: 1
+    readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
+    readonly property real zoom: fit * enlarged
+    readonly property bool dragging: pinch.active
+    readonly property int count: document.pageCount
+    readonly property real slideWidth: size(zoom).x
+    readonly property real slideHeight: size(zoom).y
+    readonly property real labelHeight: Theme.itemSizeExtraSmall
+    readonly property real step: slideHeight + labelHeight
+    readonly property real near: Theme.itemSizeHuge
+    readonly property int atOnce: Math.min(count, Math.ceil((height + 2 * near) / (size(fit).y + labelHeight)) + 1)
+    readonly property int first: Math.max(0, Math.min(count - atOnce, at(flick.contentY - near)))
+
+    property real placedAt
+    property var place: ({ x: 0, y: 0, slide: 0 })
 
     function position() {
-        var slide = itemAt(0, contentY)
-        if (!slide)
+        if (flick.contentY < header.height)
             return { page: 0, x: 0, y: 0 }
-        var at = indexAt(0, contentY)
-        var above = contentY - slide.y
-        var shown = slide.height - above
-        var shownBelow = Math.min(slide.height, height - shown)
-        var next = above > slide.height / 2 && at + 1 < count && shownBelow >= shown
-        return { page: next ? at + 1 : at, x: 0, y: (next ? above - slide.height : above) / zoom }
+        var slide = at(flick.contentY)
+        var above = flick.contentY - top(slide)
+        var shown = step - above
+        var next = slide + 1 < count && above > step / 2 && Math.min(step, height - shown) >= shown
+        return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
     }
 
     function moveTo(slide, x, y) {
-        if (slide === 0 && y <= 0) {
-            positionViewAtBeginning()
-            return
+        var wanted = slide === 0 && y <= 0 ? 0 : top(slide) + y * zoom
+        flick.contentY = Math.max(0, Math.min(wanted, flick.contentHeight - flick.height))
+    }
+
+    function size(zoom) {
+        var open = document.revision > 0
+        return {
+            x: open ? Math.ceil(document.pageWidth(0) * zoom) : 0,
+            y: open ? Math.ceil(document.pageHeight(0) * zoom) : 0
         }
-        positionViewAtIndex(slide, ListView.Beginning)
-        var top = itemAt(0, contentY)
-        if (!top)
+    }
+
+    function at(y) {
+        return Math.max(0, Math.min(count - 1, Math.floor((y - header.height) / step)))
+    }
+
+    function remember() {
+        if (placedAt === fit)
+            place = pinch.toPaper(flick.contentX, flick.contentY)
+    }
+
+    function putBack() {
+        if (placedAt === fit)
             return
-        var wanted = top.y + (slide - indexAt(0, contentY)) * top.height + y * zoom
-        contentY = Math.max(originY, Math.min(originY + contentHeight - height, wanted))
+        var spot = pinch.toContent(place)
+        flick.contentX = Math.max(0, Math.min(spot.x, size(zoom).x - flick.width))
+        flick.contentY = Math.max(0, Math.min(spot.y, flick.contentHeight - flick.height))
+        placedAt = fit
+        remember()
     }
 
-    objectName: "slides"
-    model: document.pageCount
-    header: PageHeader {
-        title: body.title
-        //% "%n slides"
-        description: qsTrId("office-document-slides", body.document.pageCount)
+    function top(slide) {
+        return header.height + slide * step
     }
-    delegate: Column {
-        id: slide
 
-        width: body.width
+    WideFlick {
+        id: flick
 
-        Item {
-            width: parent.width
-            height: paper.fullHeight
+        objectName: "flick"
+        anchors.fill: parent
+        interactive: !pinch.active
+        contentWidth: body.enlarged > 1 ? body.slideWidth : width
+        contentHeight: body.top(body.count)
+        onContentXChanged: body.remember()
+        onContentYChanged: body.remember()
+        onContentHeightChanged: body.putBack()
 
-            Paper {
-                id: paper
+        MouseArea {
+            width: flick.contentWidth
+            height: flick.contentHeight
+            onPressed: flick.press(mouse.x)
+            onPositionChanged: flick.steer(mouse.x)
+        }
+        PageHeader {
+            id: header
 
-                objectName: "slide"
-                y: Math.max(0, Math.min(fullHeight, Math.floor(body.contentY - slide.y)))
-                width: parent.width
-                height: Math.max(0, Math.min(fullHeight, Math.ceil(body.contentY + body.height - slide.y)) - y)
-                document: body.document
-                page: index
-                zoom: body.zoom
-                viewY: y
+            objectName: "header"
+            x: flick.contentX
+            width: flick.width
+            title: body.title
+            //% "%n slides"
+            description: qsTrId("office-document-slides", body.document.pageCount)
+        }
+        Repeater {
+            model: body.atOnce
+
+            Item {
+                id: slide
+
+                readonly property int number: body.first + (index - body.first % body.atOnce + body.atOnce) % body.atOnce
+                readonly property real above: Math.floor(flick.contentY - y)
+
+                x: flick.contentX
+                y: body.top(number)
+                width: flick.width
+                height: body.step
+
+                Paper {
+                    id: paper
+
+                    objectName: "slide"
+                    y: Math.max(0, Math.min(fullHeight, slide.above))
+                    width: parent.width
+                    height: Math.max(0, Math.min(fullHeight, slide.above + Math.ceil(flick.height)) - y)
+                    document: slide.above < body.slideHeight + body.near && slide.above + flick.height > -body.near ? body.document : null
+                    page: slide.number
+                    zoom: body.zoom
+                    zooming: pinch.active
+                    viewX: flick.contentX
+                    viewY: y
+                }
+                Label {
+                    x: Theme.horizontalPageMargin
+                    y: body.slideHeight
+                    height: body.labelHeight
+                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Theme.secondaryColor
+                    text: slide.number + 1
+                }
             }
         }
-        Label {
-            x: Theme.horizontalPageMargin
-            height: Theme.itemSizeExtraSmall
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: Theme.fontSizeExtraSmall
-            color: Theme.secondaryColor
-            text: index + 1
-        }
+
+        VerticalScrollDecorator { }
+        HorizontalScrollDecorator { }
     }
 
-    VerticalScrollDecorator { }
+    PinchZoom {
+        id: pinch
+
+        objectName: "pinch"
+        anchors.fill: flick
+        flick: flick
+        zoom: body.zoom
+        least: body.fit
+        most: body.fit * 5
+        toPaper: function(x, y) {
+            var slide = body.at(y)
+            var inside = Math.min(y - body.top(slide), body.slideHeight)
+            return { x: x / body.zoom, y: inside / body.zoom, slide: slide }
+        }
+        toContent: function(spot) { return { x: spot.x * body.zoom, y: body.top(spot.slide) + spot.y * body.zoom } }
+        onStretched: body.enlarged = to > body.fit * 1.01 ? to / body.fit : 1
+    }
 }

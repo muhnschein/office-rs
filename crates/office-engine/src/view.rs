@@ -2,8 +2,8 @@
 use crate::raster::Raster;
 use crate::sheet::BookView;
 use crate::slides::SlidesView;
-use crate::text::TextView;
-use office_core::recent::{Spot, Stamp};
+use crate::text::{Spot, TextView};
+use office_core::recent::{self, Stamp};
 use office_core::tiles::{Area, Tile};
 
 pub const PICTURE: u32 = 1080;
@@ -107,25 +107,25 @@ impl View {
         }
     }
 
-    pub fn spot(&self, page: usize, x: f64, y: f64) -> Spot {
+    pub fn reading(&self, page: usize, x: f64, y: f64) -> recent::Spot {
         let (x, y) = (finite(x), finite(y));
         let spot = match &self.content {
-            Content::Text(text) => text.spot(page, y),
-            Content::Book(_) | Content::Slides(_) => Spot {
+            Content::Text(text) => text.reading(page, y),
+            Content::Book(_) | Content::Slides(_) => recent::Spot {
                 page,
                 x,
                 y,
                 name: self.page_name(page).to_owned(),
-                ..Spot::default()
+                ..recent::Spot::default()
             },
         };
-        Spot {
+        recent::Spot {
             pages: self.page_count(),
             ..spot
         }
     }
 
-    pub fn find(&self, spot: &Spot) -> Option<(usize, f64, f64)> {
+    pub fn find(&self, spot: &recent::Spot) -> Option<(usize, f64, f64)> {
         let last = self.page_count().checked_sub(1)?;
         if let Content::Book(_) = &self.content {
             let named = |page: &usize| !spot.name.is_empty() && self.page_name(*page) == spot.name;
@@ -141,6 +141,20 @@ impl View {
             Content::Book(_) | Content::Slides(_) => spot.y,
         };
         Some((spot.page, spot.x, y))
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        match &self.content {
+            Content::Text(text) => text.spot(page, x, y),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
+        match &self.content {
+            Content::Text(text) => text.point(spot),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
     }
 
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::{desk, heap, recent};
-use office_core::recent::Spot;
+use office_core::recent::Spot as Reading;
 use office_core::DocumentKind;
-use office_engine::{Engine, Job, Line, News, Place, Request, View};
+use office_engine::{Engine, Job, Line, News, Place, Request, Spot, View};
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
 use qttypes::{QVariantList, QVariantMap};
@@ -45,8 +45,11 @@ pub struct Document {
     recall: qt_method!(fn(&self) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&mut self) -> QVariantMap),
+    mark: qt_method!(fn(&mut self, name: i32, page: i32, x: f64, y: f64)),
+    marked: qt_method!(fn(&self, name: i32) -> QVariantMap),
+    marks: BTreeMap<i32, Spot>,
     engine: Option<Engine>,
-    spot: Option<Spot>,
+    held: Option<Reading>,
 }
 
 impl Document {
@@ -162,7 +165,7 @@ impl Document {
 
     fn remember(&self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
-            recent::remember(self.path.to_string(), view.spot(page, x, y), view.stamp);
+            recent::remember(self.path.to_string(), view.reading(page, x, y), view.stamp);
         }
     }
 
@@ -177,20 +180,20 @@ impl Document {
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {
-        if self.spot.is_none() && self.awaits_layout() {
-            self.spot = desk::view(self.number)
+        if self.held.is_none() && self.awaits_layout() {
+            self.held = desk::view(self.number)
                 .zip(usize::try_from(page).ok())
-                .map(|(view, page)| view.spot(page, x, y));
+                .map(|(view, page)| view.reading(page, x, y));
         }
     }
 
     fn kept(&mut self) -> QVariantMap {
-        let Some(spot) = self.spot.take() else {
+        let Some(spot) = self.held.take() else {
             return QVariantMap::default();
         };
         let place = self.find(&spot);
         if self.awaits_layout() {
-            self.spot = Some(spot);
+            self.held = Some(spot);
         }
         place
     }
@@ -201,7 +204,7 @@ impl Document {
             .is_some_and(|width| (width - self.layoutWidth).abs() > SAME_WIDTH)
     }
 
-    fn find(&self, spot: &Spot) -> QVariantMap {
+    fn find(&self, spot: &Reading) -> QVariantMap {
         desk::view(self.number)
             .and_then(|view| view.find(spot))
             .map_or_else(QVariantMap::default, |(page, x, y)| {
@@ -211,6 +214,21 @@ impl Document {
                     ("y", y.into()),
                 ])
             })
+    }
+
+    fn mark(&mut self, name: i32, page: i32, x: f64, y: f64) {
+        match self.on_page(page, |view, page| view.spot(page, x, y)) {
+            Some(spot) => self.marks.insert(name, spot),
+            None => self.marks.remove(&name),
+        };
+    }
+
+    fn marked(&self, name: i32) -> QVariantMap {
+        let find = |spot: &Spot| desk::view(self.number)?.point(spot);
+        match self.marks.get(&name).and_then(find) {
+            Some((x, y)) => QVariantMap::from([("x", QVariant::from(x)), ("y", y.into())]),
+            None => QVariantMap::default(),
+        }
     }
 
     fn on_page<T: Default>(&self, page: i32, ask: impl FnOnce(&View, usize) -> T) -> T {
@@ -229,7 +247,7 @@ impl Drop for Document {
     }
 }
 
-fn whole<T>(number: T) -> i32
+pub fn whole<T>(number: T) -> i32
 where
     i32: TryFrom<T>,
 {

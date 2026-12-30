@@ -2,7 +2,7 @@
 use crate::pictures::Pictures;
 use crate::raster::Raster;
 use crate::view::Place;
-use office_core::recent::Spot;
+use office_core::recent;
 use office_core::tiles::Area;
 use std::sync::Arc;
 use wordcraft_engine::doc::props::TextDirection;
@@ -14,6 +14,12 @@ use wordcraft_render::{render_area_to, RenderOptions};
 const REACH: f32 = 60.0;
 const BODY_LEVEL: u8 = 9;
 const HEADING_CHARACTERS: usize = 80;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    at: Pos,
+    below: f64,
+}
 
 pub struct TextView {
     document: Document,
@@ -84,11 +90,11 @@ impl TextView {
         })
     }
 
-    pub fn spot(&self, page: usize, y: f64) -> Spot {
-        let start = Spot {
+    pub fn reading(&self, page: usize, y: f64) -> recent::Spot {
+        let start = recent::Spot {
             page,
             y,
-            ..Spot::default()
+            ..recent::Spot::default()
         };
         let middle = self.page_size(page).0 / 2.0;
         let Some(hit) = self.layout.hit(page, middle as f32, y as f32, StoryRef::Body) else {
@@ -97,7 +103,7 @@ impl TextView {
         let Some(caret) = self.layout.caret(&hit) else {
             return start;
         };
-        Spot {
+        recent::Spot {
             y: y - f64::from(caret.top),
             letter: hit.off,
             name: self.heading_before(&hit.path).unwrap_or_default(),
@@ -106,7 +112,7 @@ impl TextView {
         }
     }
 
-    pub fn find(&self, spot: &Spot) -> f64 {
+    pub fn find(&self, spot: &recent::Spot) -> f64 {
         if spot.paragraph.is_empty() {
             return spot.y;
         }
@@ -149,6 +155,18 @@ impl TextView {
             .take(HEADING_CHARACTERS)
             .collect();
         (level < BODY_LEVEL && !text.is_empty()).then_some(text)
+    }
+
+    pub fn spot(&self, page: usize, x: f64, y: f64) -> Option<Spot> {
+        let story = self.layout.story_at(page, x as f32, y as f32).unwrap_or_default();
+        let at = self.layout.hit(page, x as f32, y as f32, story)?;
+        let below = y - f64::from(self.layout.caret_on(&at, page)?.top);
+        Some(Spot { at, below })
+    }
+
+    pub fn point(&self, spot: &Spot) -> Option<(f64, f64)> {
+        let caret = self.layout.caret(&spot.at)?;
+        Some((caret.x.into(), f64::from(caret.top) + spot.below))
     }
 
     fn word(&self, page: usize, at: (f64, f64)) -> Option<(Pos, Pos)> {
@@ -278,6 +296,38 @@ mod tests {
             skipped += page.items.len() - items_near(page, top - REACH, top + 100.0 + REACH).items.len();
         }
         assert!(skipped > page.items.len());
+    }
+
+    #[test]
+    fn a_word_is_found_again_after_the_text_was_wrapped_anew() {
+        let mut session = letter();
+        let layout = session.layout();
+        let wide = TextView::new(session.doc.clone(), layout, None);
+        session.view.web_width = 200.0;
+        let layout = session.layout();
+        let narrow = TextView::new(session.doc.clone(), layout, None);
+        let mut moved = 0;
+        for y in (40..wide.page_size(0).1 as u32).step_by(90).map(f64::from) {
+            let Some(word) = wide.words(0, (120.0, y), (120.0, y)) else {
+                continue;
+            };
+            if word.text.contains(wordcraft_engine::doc::para::OBJ) {
+                continue;
+            }
+            let line = word.areas[0];
+            let (x, y) = (line.x + line.width / 2.0, line.y + line.height / 2.0);
+            let spot = wide.spot(0, x, y).unwrap();
+            let same = wide.point(&spot).unwrap();
+            assert!(
+                (same.1 - y).abs() < 0.01 && (same.0 - x).abs() < line.width,
+                "{same:?} {x} {y}"
+            );
+            let there = narrow.point(&spot).unwrap();
+            assert_eq!(narrow.words(0, there, there).unwrap().text, word.text);
+            moved += usize::from((there.1 - y).abs() > 50.0);
+        }
+        assert!(moved > 5, "{moved}");
+        assert_eq!(wide.spot(1, 40.0, 40.0), None);
     }
 
     #[test]
