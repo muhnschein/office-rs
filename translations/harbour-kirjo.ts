@@ -135,5 +135,13 @@
         <source>Source code</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-slide-notes">
+        <source>Notes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-position">
+        <source>Slide %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>
