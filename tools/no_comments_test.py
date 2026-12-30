@@ -43,6 +43,20 @@ class Rust(unittest.TestCase):
         self.assertEqual(found("a.rs", exported), [])
         self.assertEqual(found("a.rs", "/// Says what.\n/// # Safety\n/// x\npub unsafe fn f() {}\n"), ["/// Says what."])
 
+    def test_safety_note_kept_only_above_unsafe(self):
+        self.assertEqual(found("a.rs", "    // SAFETY: `p` is live.\n    let n = unsafe { *p };\n"), [])
+        self.assertEqual(found("a.rs", "// SAFETY: no state.\n#[cfg(unix)]\nunsafe impl Send for A {}\n"), [])
+        self.assertEqual(found("a.rs", "// SAFETY: `p` is live.\nlet n = 1;\nunsafe { f() };\n"), ["// SAFETY: `p` is live."])
+        self.assertEqual(found("a.rs", "// SAFETY: first.\n// not unsafe\nf();\n"), ["// SAFETY: first.", "// not unsafe"])
+
+    def test_safety_note_is_one_line_with_a_reason(self):
+        self.assertEqual(found("a.rs", "// SAFETY: a\n// b\nunsafe { f() };\n"), ["// SAFETY: a", "// b"])
+        self.assertEqual(found("a.rs", "// SAFETY:\nunsafe { f() };\n"), ["// SAFETY:"])
+        self.assertEqual(found("a.rs", "unsafe { f() }; // SAFETY: a\n"), ["// SAFETY: a"])
+
+    def test_safety_note_is_rust_only(self):
+        self.assertEqual(found("a.js", "// SAFETY: a\nunsafe()\n"), ["// SAFETY: a"])
+
 
 class Qml(unittest.TestCase):
     def test_lupdate_source_text_kept(self):
