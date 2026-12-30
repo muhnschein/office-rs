@@ -5,6 +5,7 @@ members = [
     "crates/office-engine",
     "crates/keep",
     "crates/office-qt",
+    "crates/stop",
     "crates/harbour-kirjo",
     "crates/realfiles",
     "fuzz",

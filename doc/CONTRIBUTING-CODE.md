@@ -14,7 +14,8 @@ What Kirjo is: `PROJECT.md`.
 - `engines/pins`: commit of craft-libs, wordcraft, gridcraft, deckcraft. `tools/engines.sh` (part of every `make` target that builds) checks them out into `engines/src`, applies `engines/patches/<engine>/*.patch` in name order. Not in git.
 - One craft-libs for all three: `Cargo.toml` patches every craft-libs crate to our checkout. New craft crate in tree → add its line, else a second copy gets linked.
 - Own patch: edit in `engines/src/<engine>`, `git add -N . && git diff > ../../patches/<engine>/NNNN-what.patch`, then `ENGINES_DISCARD=1 ./tools/engines.sh`. Without that variable script refuses to throw edits away.
-- Patches today: deckcraft fits craft-libs' newer interface; video decoders, symphonia's sound decoders (AAC, MP3 and others; engines' own Opus and FLAC stay) and font downloads become optional and stay off; deckcraft's picture cache gets a limit we set; wordcraft lets go of a closed document's pictures; gridcraft's `TODAY()` and `NOW()` use local time instead of UTC.
+- Patches today: deckcraft fits craft-libs' newer interface; video decoders, symphonia's sound decoders (AAC, MP3 and others; engines' own Opus and FLAC stay) and font downloads become optional and stay off; deckcraft's picture cache gets a limit we set; wordcraft lets go of a closed document's pictures; gridcraft's `TODAY()` and `NOW()` use local time instead of UTC. `0050-stop-points` in each engine ends work nobody wants.
+- Stop point: `stop::point()` unwinds the thread once nobody holds the job's `Wanted`. Belongs into loops over lines, cells, formulas, shapes, XML events. Never while a process-wide lock is held or inside a `LazyLock`: unwinding poisons them. `Job` that must survive closing → `Job::must_finish`.
 - Program limit 70 MB (`check-rpm.sh`). Release profile: small code, but speed for crates that draw, lay out, unpack.
 
 ## Rules
@@ -40,6 +41,7 @@ crates/office-engine         engines behind one interface: open, view, paint, ch
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/office-qt/tests/keyboard  test only: QML type that sends key and input method events
 crates/harbour-kirjo         binary (exported C main)
+crates/stop                  ends work nobody wants any more; engines call it
 crates/realfiles             opens the real-files set; not shipped
 qml/                         pages/, document/ (bodies of a document page, gap), cover/
 engines/                     pins, patches; src/ is fetched
