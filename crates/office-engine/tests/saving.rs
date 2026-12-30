@@ -472,30 +472,71 @@ fn text_written_since_the_opening_counts_as_memory_needed() {
     assert!(desk.save_with(accepted).is_ok());
 }
 
-fn make_strict(from: &Path, to: &Path) {
+fn rewrite(from: &Path, to: &Path, change: impl Fn(&str, String) -> String) {
     let mut usual = ZipArchive::new(File::open(from).unwrap()).unwrap();
-    let mut strict = ZipWriter::new(File::create(to).unwrap());
+    let mut changed = ZipWriter::new(File::create(to).unwrap());
     for index in 0..usual.len() {
         let mut part = usual.by_index(index).unwrap();
         let mut bytes = Vec::new();
         part.read_to_end(&mut bytes).unwrap();
-        if let Ok(text) = std::str::from_utf8(&bytes) {
-            let text = text
-                .replace(
-                    "http://schemas.openxmlformats.org/officeDocument/2006/",
-                    "http://purl.oclc.org/ooxml/officeDocument/",
-                )
-                .replace(
-                    "http://schemas.openxmlformats.org/spreadsheetml/2006/",
-                    "http://purl.oclc.org/ooxml/spreadsheetml/",
-                );
-            bytes = text.into_bytes();
-        }
         let name = part.name().unwrap().to_string();
-        strict.start_file(name, SimpleFileOptions::default()).unwrap();
-        strict.write_all(&bytes).unwrap();
+        if let Ok(text) = String::from_utf8(bytes.clone()) {
+            bytes = change(&name, text).into_bytes();
+        }
+        changed.start_file(name, SimpleFileOptions::default()).unwrap();
+        changed.write_all(&bytes).unwrap();
     }
-    strict.finish().unwrap();
+    changed.finish().unwrap();
+}
+
+fn make_strict(from: &Path, to: &Path) {
+    rewrite(from, to, |_, text| {
+        text.replace(
+            "http://schemas.openxmlformats.org/officeDocument/2006/",
+            "http://purl.oclc.org/ooxml/officeDocument/",
+        )
+        .replace(
+            "http://schemas.openxmlformats.org/spreadsheetml/2006/",
+            "http://purl.oclc.org/ooxml/spreadsheetml/",
+        )
+    });
+}
+
+fn texts_in(path: &Path) -> String {
+    let mut parts = ZipArchive::new(File::open(path).unwrap()).unwrap();
+    let mut all = String::new();
+    for index in 0..parts.len() {
+        parts
+            .by_index(index)
+            .unwrap()
+            .read_to_string(&mut all)
+            .unwrap_or_default();
+    }
+    all
+}
+
+#[test]
+fn a_new_sheet_holds_nothing_of_a_deleted_one_with_the_same_name() {
+    const LEFT: &str = "<cellWatches><cellWatch r=\"B7\"/></cellWatches>";
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("watched.xlsx");
+    rewrite(&folder.path().join("budget.xlsx"), &path, |name, text| {
+        if name == "xl/worksheets/sheet3.xml" {
+            text.replace("</worksheet>", &format!("{LEFT}</worksheet>"))
+        } else {
+            text
+        }
+    });
+    let mut desk = Desk::open(path.clone());
+    desk.set_rent("1000");
+    assert_eq!(desk.save(), Ok(vec![]));
+    assert!(texts_in(&path).contains("cellWatch "));
+    desk.step(sheets(1, "delete", ""));
+    desk.step(sheets(0, "add", ""));
+    desk.step(sheets(1, "rename", "Rows"));
+    assert_eq!(desk.save(), Ok(vec![]));
+    assert!(!texts_in(&path).contains("cellWatch "));
+    assert_eq!(sheet_names(&Desk::open(path).shown), ["Budget", "Rows"]);
 }
 
 #[test]

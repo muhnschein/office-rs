@@ -12,6 +12,7 @@ Item {
     property real zoom: plainZoom
     property int page: document.firstPage
     property var pageIds: []
+    property int revision
     property string mode
     property string cell
     property string original
@@ -34,7 +35,6 @@ Item {
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
     readonly property bool blocked: blockedBy > 0
-    readonly property int revision: document.revision
     readonly property var block: revision > 0 && selecting ? document.block(page, from, to) : ({})
     readonly property var cellArea: areaOf(typing ? cell : "", revision)
     readonly property string current: typing ? cell : selecting && block.first ? block.first : ""
@@ -223,9 +223,8 @@ Item {
     }
 
     function show(sheet) {
-        if (!commit())
-            return
-        open(sheet)
+        if (commit() && sheet !== page)
+            open(sheet)
     }
 
     function open(sheet) {
@@ -235,6 +234,11 @@ Item {
         page = sheet
         grid.contentX = 0
         grid.contentY = 0
+    }
+
+    function showNew() {
+        follow()
+        revision = document.revision
     }
 
     function follow() {
@@ -351,12 +355,8 @@ Item {
     Behavior on headHeight { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
 
     onBlockChanged: if (block.name) shown = block
-    Component.onCompleted: follow()
-    onRevisionChanged: {
-        follow()
-        if (selecting && !handled)
-            add()
-    }
+    Component.onCompleted: showNew()
+    onRevisionChanged: if (selecting && !handled) add()
     onHandledChanged: {
         pull = 0
         pullAside = 0
@@ -402,6 +402,7 @@ Item {
 
     Connections {
         target: body.document
+        onRevisionChanged: body.showNew()
         onTold: {
             if (question === body.question)
                 field.result = answer
@@ -448,6 +449,7 @@ Item {
             //% "Sheet"
             label: qsTrId("office-document-sheet")
             value: body.revision > 0 ? body.document.pageName(body.page) : ""
+            enabled: !body.blocked
             onPressed: currentIndex = body.page
             menu: ContextMenu {
                 Repeater {
@@ -455,7 +457,7 @@ Item {
 
                     MenuItem {
                         text: body.revision > 0 ? body.document.pageName(index) : ""
-                        onClicked: if (index !== body.page) body.show(index)
+                        onClicked: body.show(index)
                     }
                 }
             }
@@ -567,6 +569,7 @@ Item {
             topMargin: panes.rowsSolid
         }
         document: body.document
+        revision: body.revision
         page: body.page
         zoom: body.zoom
         zooming: pinch.active

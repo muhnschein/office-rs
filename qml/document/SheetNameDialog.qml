@@ -20,7 +20,7 @@ Dialog {
             //% "Another sheet has this name"
             return qsTrId("office-sheets-taken")
         case "refused":
-            //% "This name can't be used. Leave out : \\ / ? * [ ] and don't start or end with '"
+            //% "This name can't be used. Names can't contain : \\ / ? * [ ] or start or end with '"
             return qsTrId("office-sheets-refused")
         default:
             return ""

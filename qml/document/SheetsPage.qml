@@ -80,6 +80,7 @@ Page {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 truncationMode: TruncationMode.Fade
                 color: row.highlighted || row.sheet === page.current ? Theme.highlightColor : Theme.primaryColor
                 text: page.document.pageName(row.sheet)

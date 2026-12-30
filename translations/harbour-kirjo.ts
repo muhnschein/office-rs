@@ -711,7 +711,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheets-refused">
-        <source>This name can&apos;t be used. Leave out : \ / ? * [ ] and don&apos;t start or end with &apos;</source>
+        <source>This name can&apos;t be used. Names can&apos;t contain : \ / ? * [ ] or start or end with &apos;</source>
+        <oldsource>This name can&apos;t be used. Leave out : \ / ? * [ ] and don&apos;t start or end with &apos;</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheets-rename">

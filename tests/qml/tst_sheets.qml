@@ -82,14 +82,14 @@ Item {
         Find.named(upper, "add").clicked(null)
         Find.same(opened.length, 0, "pages open after adding a sheet")
         Find.same(body.blocked, true, "sheet waits for the new one")
-        Find.same(Find.named(body, "other").enabled, false, "way to the list while a sheet is added")
+        Find.same(Find.named(body, "other").enabled + " " + sheets.enabled, "false false", "ways to other sheets while one is added")
     }
 
     function added() {
         if (!shown("Budget,Sheet1,Rows", 1, "after adding one"))
             return false
         Find.same(grid.contentY, 0, "place on the new sheet")
-        Find.same(Find.named(body, "other").enabled, true, "way to the list again")
+        Find.same(Find.named(body, "other").enabled + " " + sheets.enabled, "true true", "ways to other sheets again")
         body.select("C4")
         menu = openList()[1].openMenu()
     }
@@ -156,11 +156,17 @@ Item {
         Find.same(opened.length, 0, "pages open after choosing a sheet")
         Find.same(body.page, 2, "sheet chosen in the list")
         grid.contentY = 200
+        openList()[2].clicked(null)
+        Find.same(grid.contentY, 200, "place after choosing the sheet shown")
     }
 
     function wentThere() {
         body.type("B2")
         Find.named(body, "field").press("5")
+        body.commit()
+        body.drop()
+        motion.arrive()
+        grid.contentY = 210
         choose(1, "delete")
         Find.same(body.mode, "", "cell behind the list")
     }
@@ -169,6 +175,7 @@ Item {
         if (!shown("Budget,Rows", 1, "after deleting the one before"))
             return false
         Find.same(file.pageName(body.page), "Rows", "sheet still shown")
+        Find.same(grid.contentY, 210, "place on the sheet still shown")
         Find.same(file.beside(1, "B1", 1, 0), "B2", "cells of the sheet")
         Find.same(body.inputOf("B2"), "5", "value typed before deleting another sheet")
         body.wait(file.undo())

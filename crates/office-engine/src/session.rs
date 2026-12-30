@@ -141,6 +141,13 @@ impl Open {
         }
     }
 
+    fn highest_sheet_id(&self) -> u32 {
+        match self {
+            Open::Book(session) => edit::book(session).map_or(0, |book| edit::highest_sheet_id(book)),
+            Open::Text(_) | Open::Slides(_) => 0,
+        }
+    }
+
     fn version(&self) -> Result<Version, Failure> {
         Ok(match self {
             Open::Text(session) => Version::Text(session.rev(), Box::new(session.doc.clone())),
@@ -254,6 +261,7 @@ pub(crate) struct Session {
     pictures: Option<Arc<Pictures>>,
     revision: u64,
     last_step: u64,
+    highest_sheet_id: u32,
 }
 
 enum Mark {
@@ -311,6 +319,7 @@ impl Session {
         Ok(Session {
             first_weight: open.weight(),
             saved: open.version()?,
+            highest_sheet_id: open.highest_sheet_id(),
             open,
             writer: Writer::default(),
             limits,
@@ -376,7 +385,8 @@ impl Session {
                 value,
             } => edit::use_tool(self.open.book()?, *page, area, tool, value).map_err(Refusal),
             Change::Sheets { page, tool, value } => {
-                edit::change_sheets(self.open.book()?, *page, tool, value).map_err(Refusal)
+                edit::change_sheets(self.open.book()?, *page, tool, value, &mut self.highest_sheet_id)
+                    .map_err(Refusal)
             }
             Change::Undo => self.run("edit.undo"),
             Change::Redo => self.run("edit.redo"),
