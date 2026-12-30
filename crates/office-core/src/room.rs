@@ -147,6 +147,13 @@ mod tests {
     }
 
     #[test]
+    fn the_larger_of_two_files_counts_part_by_part() {
+        let parts = |xml, media, held| Parts { xml, media, held };
+        assert_eq!(parts(1, 5, 3).or_larger(parts(4, 2, 6)), parts(4, 5, 6));
+        assert_eq!(parts(4, 2, 6).or_larger(parts(1, 5, 3)), parts(4, 5, 6));
+    }
+
+    #[test]
     fn writing_copies_pictures_and_walks_the_model() {
         for (kind, xml, media, model, grown, wanted) in [
             (DocumentKind::Text, 0, 100, 0, 0, 300),

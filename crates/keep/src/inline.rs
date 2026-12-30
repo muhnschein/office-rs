@@ -567,14 +567,14 @@ impl Weave<'_> {
                 .push(Piece::Raw(self.o.src()[self.o.whole(id)].to_string()));
         }
         let mut kept: Vec<&Token> = Vec::new();
-        for i in from..to {
+        for (i, token) in ours.tokens.iter().enumerate().take(to).skip(from) {
             while let Some((region, new)) = todo.left.next_if(|(region, _)| region.start <= i) {
                 todo.out.extend(self.piece(id, &std::mem::take(&mut kept), false));
                 todo.out.extend(new);
                 todo.gone = region;
             }
             let stays = !todo.gone.contains(&i) || (!todo.known.contains(&i) && self.o.local(id) != "r");
-            kept.extend(stays.then(|| &ours.tokens[i]));
+            kept.extend(stays.then_some(token));
         }
         let whole = kept.len() == to - from;
         todo.out.extend(self.piece(id, &kept, whole));
