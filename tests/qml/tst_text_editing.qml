@@ -240,7 +240,7 @@ ApplicationWindow {
     function gapFollowsNarrowPage() {
         Find.same(motion.open, true, "gap after the page became narrower")
         Find.same(file.selectedText(), "The", "word held after the page became narrower")
-        Find.same(Math.abs(motion.at - body.lowest() * body.zoom - Theme.paddingSmall) < 1, true, "gap below the word on the narrower page")
+        Find.same(Math.abs(motion.at - body.lowest() * body.zoom - Theme.paddingSmall * Math.min(1, body.zoom / body.plainZoom)) < 1, true, "gap below the word on the narrower page")
         Find.named(tools, "color").clicked(null)
     }
 
