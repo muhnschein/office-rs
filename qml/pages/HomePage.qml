@@ -240,17 +240,6 @@ Page {
             Notices.show(qsTrId("office-home-not-discarded"), Notice.Long)
     }
 
-    function tellLosses(losses) {
-        var next = waiting
-        onceActive(function() {
-            pageStack.push(losses.map(function(loss) {
-                return { page: Qt.resolvedUrl("LossPage.qml"), properties: loss }
-            }))
-            if (next)
-                homePage.onceActive(next)
-        })
-    }
-
     function remove(paths) {
         Recent.unselect()
         onceActive(function() {
@@ -300,8 +289,6 @@ Page {
         onDone: {
             homePage.look()
             workLater.restart()
-            if (losses.length > 0)
-                homePage.tellLosses(losses)
             if (failed > 0)
                 //% "%n files are not saved. Open them and save there to see why."
                 Notices.show(qsTrId("office-home-save-failed", failed), Notice.Long)

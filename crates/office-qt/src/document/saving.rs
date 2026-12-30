@@ -14,7 +14,7 @@ impl Document {
     }
 
     pub(super) fn saveOver(&mut self) {
-        self.start_saving(self.accepted);
+        self.start_saving(self.accepted.clone());
     }
 
     fn start_saving(&mut self, accepted: Accepted) {
@@ -29,9 +29,18 @@ impl Document {
     }
 
     pub(super) fn saveCopy(&mut self, path: QString) {
+        self.start_copying(path, Accepted::default());
+    }
+
+    pub(super) fn saveCopyOver(&mut self, path: QString) {
+        self.start_copying(path, self.accepted.clone());
+    }
+
+    fn start_copying(&mut self, path: QString, accepted: Accepted) {
         if self.saving || self.engine.is_none() {
             return;
         }
+        self.accepted = accepted;
         self.saving = true;
         self.held_copy = Some(PathBuf::from(path.to_string()));
         self.send_held();
@@ -62,10 +71,10 @@ impl Document {
             return;
         };
         if std::mem::take(&mut self.held_save) {
-            engine.send(Job::Save(self.accepted));
+            engine.send(Job::Save(self.accepted.clone()));
         }
         if let Some(path) = self.held_copy.take() {
-            engine.send(Job::SaveCopy(path));
+            engine.send(Job::SaveCopy(path, self.accepted.clone()));
         }
         if std::mem::take(&mut self.held_draft) {
             engine.send(Job::KeepDraft);
@@ -97,31 +106,41 @@ impl Document {
         }
     }
 
-    pub(super) fn end_saving(&mut self, outcome: Result<Vec<Loss>, SaveProblem>) {
+    pub(super) fn end_saving(&mut self, outcome: Result<(), SaveProblem>) {
         self.saving = false;
         self.savingChanged();
         match outcome {
-            Ok(lost) => {
+            Ok(()) => {
                 self.note_draft();
                 let stamp = desk::view(self.number).and_then(|view| view.stamp);
                 recent::renew(&self.path.to_string(), stamp);
-                self.saved(QString::default(), losses(&lost));
+                self.saved(QString::default(), QVariantList::default());
             }
             Err(problem) => {
-                self.accepted = self.accepted.and(problem);
-                self.saved(problem.name().into(), QVariantList::default());
+                let (name, lost) = self.note_problem(problem);
+                self.saved(name, lost);
             }
         }
     }
 
-    pub(super) fn end_copying(&mut self, path: &Path, outcome: Result<Vec<Loss>, SaveProblem>) {
+    pub(super) fn end_copying(&mut self, path: &Path, outcome: Result<(), SaveProblem>) {
         self.saving = false;
         self.savingChanged();
         let path = QString::from(path.to_string_lossy().as_ref());
-        match outcome {
-            Ok(lost) => self.copied(path, QString::default(), losses(&lost)),
-            Err(problem) => self.copied(path, problem.name().into(), QVariantList::default()),
-        }
+        let (problem, lost) = outcome
+            .err()
+            .map_or_else(Default::default, |problem| self.note_problem(problem));
+        self.copied(path, problem, lost);
+    }
+
+    fn note_problem(&mut self, problem: SaveProblem) -> (QString, QVariantList) {
+        let lost = match &problem {
+            SaveProblem::Lossy(lost) => losses(lost),
+            _ => QVariantList::default(),
+        };
+        let name = problem.name().into();
+        self.accepted = std::mem::take(&mut self.accepted).and(problem);
+        (name, lost)
     }
 
     pub(super) fn give_up_saving(&mut self) {

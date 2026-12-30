@@ -7,9 +7,8 @@ import "find.js" as Find
 SignedSheet {
     stages: [
         openSigned, changeAndLeave, backHome, checkListed,
-        openSigned, checkDraftAndLeave, saveOnLeaving, readLosses, backHome,
-        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion,
-        meetLosses, saveAnyway, checkSavedAnyway
+        openSigned, checkDraftAndLeave, saveOnLeaving, keepSignature, leaveUnsaved, saveOnLeaving, loseSignature, backHome,
+        openSigned, checkSavedAndChange, saveByMenu, failAndMeetAnotherVersion, keepAnotherVersion, checkKept
     ]
 
     function changeAndLeave() {
@@ -60,10 +59,36 @@ SignedSheet {
     function readLosses() {
         if (current.lost === undefined)
             return false
-        Find.same(current.words(current.lost[0].kind, current.lost[0].count), "1 digital signature", "loss told")
-        Find.same(current.lost.length, 1, "losses told")
+        Find.same(Find.named(current, "explanation").text, "Kirjo can't keep everything in signed.xlsx. The saved file would no longer have:", "words about losses")
+        Find.same(Find.named(current, "header").title, "Lose parts of the document?", "question about losses")
+        Find.same(Find.named(current, "header").acceptText + ", " + Find.named(current, "header").cancelText, "Save anyway, Cancel", "answers to the question about losses")
+        Find.same(current.words(current.lost[0].kind, current.lost[0].count), "1 digital signature", "loss asked about")
+        Find.same(current.lost.length, 1, "losses asked about")
         Find.same(Find.named(current, "losses").count, 1, "losses listed")
-        pageStack.navigateBack()
+        return true
+    }
+
+    function keepSignature() {
+        if (!readLosses())
+            return false
+        current.reject()
+        return true
+    }
+
+    function loseSignature() {
+        if (!readLosses())
+            return false
+        current.accept()
+        return true
+    }
+
+    function leaveUnsaved() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(current.shown, true, "sheet back in sight after keeping the signature")
+        Find.same(rent(body) + " " + body.document.unsaved, "1001 true", "rent and unsaved after keeping the signature")
+        leaveWithoutDraft(body)
         return true
     }
 
@@ -74,8 +99,6 @@ SignedSheet {
         Find.same(rent(body), "1001", "rent after saving on leaving")
         Find.same(Recent.latest.unsaved, false, "a saved file is listed as unsaved")
         countFinished()
-        settle("something lost before", [])
-        Find.same(finished, 1, "times a clean save was told after one with losses")
         change("2000")
         return true
     }
@@ -97,7 +120,7 @@ SignedSheet {
         if (body.document.unsaved || saving.outcome)
             return false
         Find.same(current.backNavigation, true, "way back after a save")
-        Find.same(finished, 2, "times a save was told")
+        Find.same(finished, 1, "times a save was told")
         Find.same(Notices._currentNotice.text, "Saved", "words after a save")
         change("3000")
         saving.leaving = true
@@ -118,31 +141,11 @@ SignedSheet {
         return true
     }
 
-    function meetLosses() {
-        if (!sheet())
-            return false
-        var saving = Find.named(current, "saving")
-        Find.same(saving.words("memory"), "Not saved: this document is too large to be saved on this phone", "words about a document too large to be saved")
-        saving.outcome = { problem: "lossy", lost: [] }
-        saving.settle()
-        return true
-    }
-
-    function saveAnyway() {
-        if (current.accept === undefined)
-            return false
-        Find.same(current.title, "Lose parts of the document?", "question about losses")
-        Find.same(current.text.indexOf("signed.xlsx") > 0, true, "file named in the question about losses")
-        Find.same(current.acceptText + ", " + current.cancelText, "Save anyway, Cancel", "answers to the question about losses")
-        current.accept()
-        return true
-    }
-
-    function checkSavedAnyway() {
+    function checkKept() {
         var body = sheet()
-        if (!body || body.document.saving)
+        if (!body)
             return false
-        Find.same(body.document.unsaved, false, "unsaved after saving anyway")
+        Find.same(rent(body), "3000", "rent after keeping another version")
         reachedEnd = true
         return true
     }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::saving::Loss;
 use crate::session::Failure;
 use office_core::drafts::Source;
 use office_core::recent::{self, Presence};
@@ -16,10 +17,10 @@ const AS_USUAL: u32 = 0o666;
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveProblem {
     Changed,
-    Lossy,
+    Lossy(Vec<Loss>),
     Memory,
     ReadOnly,
     Full,
@@ -30,10 +31,10 @@ pub enum SaveProblem {
 }
 
 impl SaveProblem {
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &'static str {
         match self {
             SaveProblem::Changed => "changed",
-            SaveProblem::Lossy => "lossy",
+            SaveProblem::Lossy(_) => "lossy",
             SaveProblem::Memory => "memory",
             SaveProblem::ReadOnly => "read-only",
             SaveProblem::Full => "full",
@@ -124,9 +125,13 @@ impl OnDisk {
         self.stamp.listed
     }
 
+    pub fn is_writable(&self) -> Result<(), SaveProblem> {
+        writable(&self.path, folder_of(&self.path)?).map(|_| ())
+    }
+
     pub fn write(&mut self, bytes: &[u8], over_changes: bool) -> Result<(), SaveProblem> {
         let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        let folder = self.path.parent().ok_or(SaveProblem::Unwritable)?;
+        let folder = folder_of(&self.path)?;
         let permissions = writable(&self.path, folder)?;
         let draft = Draft::write(folder.join(DRAFT), permissions, |file| file.write_all(bytes))?;
         if !over_changes && self.is_changed() {
@@ -215,6 +220,10 @@ fn read(path: &Path, most: u64) -> Result<(Metadata, Vec<u8>), Failure> {
         return Err(Failure::TooLarge);
     }
     Ok((about, bytes))
+}
+
+fn folder_of(path: &Path) -> Result<&Path, SaveProblem> {
+    path.parent().ok_or(SaveProblem::Unwritable)
 }
 
 fn writable(path: &Path, folder: &Path) -> Result<Option<Permissions>, SaveProblem> {
@@ -321,7 +330,7 @@ mod tests {
         }
         for (problem, name) in [
             (SaveProblem::Changed, "changed"),
-            (SaveProblem::Lossy, "lossy"),
+            (SaveProblem::Lossy(Vec::new()), "lossy"),
             (SaveProblem::Memory, "memory"),
             (SaveProblem::Refused, "refused"),
             (SaveProblem::Taken, "taken"),

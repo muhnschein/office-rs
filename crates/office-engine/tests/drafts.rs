@@ -105,12 +105,12 @@ impl Desk {
         kept
     }
 
-    fn save(&mut self, accepted: Accepted) -> Result<usize, SaveProblem> {
+    fn save(&mut self, accepted: Accepted) -> Result<(), SaveProblem> {
         assert!(self.engine.send(Job::Save(accepted)));
         let News::Saved(outcome) = self.next() else {
             panic!("expected the save to end");
         };
-        outcome.map(|lost| lost.len())
+        outcome
     }
 }
 
@@ -156,7 +156,7 @@ fn a_change_is_kept_on_its_own_and_is_there_after_opening_again() {
     let mut desk = place.open("budget.xlsx");
     assert_eq!(rent_in(&desk.shown), "1000");
     assert!(desk.shown.unsaved && !desk.shown.can_undo);
-    assert_eq!(desk.save(Accepted::default()), Ok(0));
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
     assert!(!desk.shown.unsaved && !place.draft.exists());
     assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
 }
@@ -208,7 +208,7 @@ fn saved_after(name: &str, changes: [&Change; 3], keep: bool) -> Vec<u8> {
             desk = place.open(name);
         }
     }
-    assert_eq!(desk.save(Accepted::default()), Ok(0), "{name}");
+    assert_eq!(desk.save(Accepted::default()), Ok(()), "{name}");
     place.bytes(name)
 }
 
@@ -268,7 +268,7 @@ fn a_file_changed_since_the_draft_is_told_apart_and_not_replaced_unasked() {
     assert!(place.draft.exists());
     assert!(place.bytes("budget.xlsx") == place.bytes("letter.docx"));
     let accepted = Accepted::default().and(SaveProblem::Changed);
-    assert_eq!(desk.save(accepted), Ok(0));
+    assert_eq!(desk.save(accepted), Ok(()));
     assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
 }
 
@@ -280,7 +280,7 @@ fn a_file_only_touched_since_the_draft_counts_as_the_same() {
     fs::write(place.path("budget.xlsx"), bytes).unwrap();
     let mut desk = place.open("budget.xlsx");
     assert!(desk.keep_draft());
-    assert_eq!(desk.save(Accepted::default()), Ok(0));
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn a_draft_already_saved_when_the_app_died_is_not_offered_again() {
     desk.step(rent("1001"));
     fs::rename(place.path("drafts"), place.path("aside")).unwrap();
     fs::create_dir(place.path("drafts")).unwrap();
-    assert_eq!(desk.save(Accepted::default()), Ok(0));
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
     drop(desk);
     let saved = place.bytes("budget.xlsx");
     fs::remove_dir(place.path("drafts")).unwrap();
@@ -334,7 +334,7 @@ fn a_draft_outlives_its_file() {
     let mut desk = place.open("letter.docx");
     assert!(first_line(&desk.shown).starts_with("Leeks "));
     assert!(desk.keep_draft());
-    assert_eq!(desk.save(Accepted::default()), Ok(0));
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
     assert!(place.bytes("letter.docx") != first);
     let desk = place.open("letter.docx");
     assert!(first_line(&desk.shown).starts_with("Leeks ") && !desk.shown.unsaved);
@@ -399,6 +399,6 @@ fn without_a_place_for_drafts_changes_are_not_kept() {
     assert!(desk.keep_draft());
     desk.step(rent("1000"));
     assert!(!desk.keep_draft());
-    assert_eq!(desk.save(Accepted::default()), Ok(0));
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
     assert!(desk.keep_draft());
 }

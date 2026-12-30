@@ -127,8 +127,16 @@ impl Desk {
         assert!(matches!(self.next(), News::Answered(1, Ok(()))));
     }
 
-    fn copy_to(&mut self, path: &Path) -> Result<Vec<Loss>, SaveProblem> {
-        assert!(self.engine.send(Job::SaveCopy(path.to_owned())));
+    fn copy_to(&mut self, path: &Path) -> Result<(), SaveProblem> {
+        self.copy_accepting(path, &[])
+    }
+
+    fn copy_accepting(&mut self, path: &Path, losses: &[Loss]) -> Result<(), SaveProblem> {
+        let accepted = Accepted {
+            losses: losses.to_vec(),
+            ..Accepted::default()
+        };
+        assert!(self.engine.send(Job::SaveCopy(path.to_owned(), accepted)));
         let News::Copied(told, outcome) = self.next() else {
             panic!("expected the copy to end");
         };
@@ -136,7 +144,7 @@ impl Desk {
         outcome
     }
 
-    fn save(&mut self) -> Result<Vec<Loss>, SaveProblem> {
+    fn save(&mut self) -> Result<(), SaveProblem> {
         assert!(self.engine.send(Job::Save(Accepted::default())));
         let News::Saved(outcome) = self.next() else {
             panic!("expected the save to end");
@@ -174,7 +182,7 @@ fn a_copy_of_an_unchanged_document_has_the_same_bytes() {
             heap_used: || NO_ROOM,
             ..place.request(name)
         });
-        assert_eq!(desk.copy_to(&copy), Ok(vec![]), "{name}");
+        assert_eq!(desk.copy_to(&copy), Ok(()), "{name}");
         assert!(place.bytes("copy") == place.bytes(name), "{name}");
         fs::remove_file(copy).unwrap();
     }
@@ -191,7 +199,7 @@ fn changes_move_into_the_copy_and_leave_the_file_without_a_draft() {
     assert!(matches!(desk.next(), News::Drafted { kept: true, .. }));
     assert_eq!(desk.copy_to(&place.path("budget.xlsx")), Err(SaveProblem::Taken));
     assert!(place.draft.exists());
-    assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(vec![]));
+    assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(()));
     assert_eq!(place.rent_in("copy.xlsx"), "1000");
     assert!(place.bytes("budget.xlsx") == before);
     assert!(desk.engine.send(Job::KeepDraft));
@@ -205,9 +213,9 @@ fn changes_move_into_the_copy_and_leave_the_file_without_a_draft() {
     drop(desk);
     let mut desk = place.open_drafting("budget.xlsx");
     assert!(desk.shown.unsaved);
-    assert_eq!(desk.copy_to(&place.path("second.xlsx")), Ok(vec![]));
+    assert_eq!(desk.copy_to(&place.path("second.xlsx")), Ok(()));
     assert_eq!(place.rent_in("second.xlsx"), "2000");
-    assert_eq!(desk.save(), Ok(vec![]));
+    assert_eq!(desk.save(), Ok(()));
     assert!(place.bytes("budget.xlsx") == place.bytes("second.xlsx"));
 }
 
@@ -252,31 +260,48 @@ fn a_file_changed_or_deleted_since_is_copied_as_it_was_opened() {
         } else {
             fs::copy(place.path("letter.docx"), place.path("budget.xlsx")).unwrap();
         }
-        assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(vec![]));
+        assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(()));
         assert_eq!(place.rent_in("copy.xlsx"), "820");
     }
 }
 
 #[test]
-fn what_a_changed_copy_loses_is_told() {
+fn a_copy_that_loses_something_is_written_only_once_that_is_accepted() {
     let place = Place::with(&["signed.xlsx"]);
-    let mut desk = place.open("signed.xlsx");
+    let copy = place.path("copy.xlsx");
+    let signature = [Loss {
+        kind: "signatures",
+        count: 1,
+    }];
+    let asked = Err(SaveProblem::Lossy(signature.to_vec()));
+    let mut desk = place.open_drafting("signed.xlsx");
     desk.step(rent("1000"));
-    let lost = desk.copy_to(&place.path("copy.xlsx")).unwrap();
-    assert_eq!(lost.len(), 1);
-    assert_eq!((lost[0].kind, lost[0].count), ("signatures", 1));
+    assert!(desk.engine.send(Job::KeepDraft));
+    assert!(matches!(desk.next(), News::Drafted { kept: true, .. }));
+    assert_eq!(desk.copy_to(&copy), asked);
+    assert_eq!(place.names(), ["signed.xlsx"]);
+    assert!(place.draft.exists());
+    assert_eq!(desk.copy_accepting(&copy, &signature), Ok(()));
+    assert_eq!(place.rent_in("copy.xlsx"), "1000");
+    assert!(!place.draft.exists());
+    assert_eq!(desk.save(), asked);
 }
 
 #[test]
-fn a_copy_that_could_not_be_compared_tells_so() {
+fn a_copy_that_could_not_be_compared_is_asked_about() {
     let place = Place::with(&["budget.xlsx"]);
     let mut desk = Desk::open(Request {
         heap_used: || NO_ROOM_TO_COMPARE,
         ..place.request("budget.xlsx")
     });
     desk.step(rent("1000"));
-    let lost = ["unknown", "formatting"].map(|kind| Loss { kind, count: 1 });
-    assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(lost.to_vec()));
+    let unknown = [Loss {
+        kind: "unknown",
+        count: 1,
+    }];
+    let copy = place.path("copy.xlsx");
+    assert_eq!(desk.copy_to(&copy), Err(SaveProblem::Lossy(unknown.to_vec())));
+    assert_eq!(desk.copy_accepting(&copy, &unknown), Ok(()));
     assert_eq!(place.rent_in("copy.xlsx"), "1000");
 }
 
@@ -315,7 +340,7 @@ fn a_copy_asked_for_is_written_even_when_the_document_closes_at_once() {
     request.on_start = || drop(HELD.lock().unwrap());
     let (engine, news) = Desk::start(request);
     assert!(engine.send(Job::Step(1, rent("1000"))));
-    assert!(engine.send(Job::SaveCopy(place.path("copy.xlsx"))));
+    assert!(engine.send(Job::SaveCopy(place.path("copy.xlsx"), Accepted::default())));
     drop(engine);
     drop(held);
     assert!(finish_owed_work(HANG));
@@ -426,7 +451,7 @@ fn a_new_file_opens_empty_and_takes_changes() {
             desk.step(change);
             assert!(desk.shown.unsaved, "{name}");
         }
-        assert_eq!(desk.save(), Ok(vec![]), "{name}");
+        assert_eq!(desk.save(), Ok(()), "{name}");
         assert!(!desk.shown.unsaved, "{name}");
     }
     let sheet = place.open("a.xlsx").shown;

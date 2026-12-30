@@ -87,6 +87,7 @@ pub struct Document {
     save: qt_method!(fn(&mut self)),
     saveOver: qt_method!(fn(&mut self)),
     saveCopy: qt_method!(fn(&mut self, path: QString)),
+    saveCopyOver: qt_method!(fn(&mut self, path: QString)),
     copied: qt_signal!(path: QString, problem: QString, lost: QVariantList),
     isOnDisk: qt_method!(fn(&self) -> bool),
     rememberIn: qt_method!(fn(&self, path: QString, page: i32, x: f64, y: f64)),

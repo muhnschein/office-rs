@@ -72,7 +72,7 @@ impl Files {
         let shown = QPointer::from(self);
         let tell = queued_callback(move |(path, made): (String, Result<(), SaveProblem>)| {
             if let Some(files) = shown.as_pinned() {
-                let problem = made.err().map_or("", SaveProblem::name);
+                let problem = made.err().map_or("", |problem| problem.name());
                 files.borrow().created(path.into(), problem.into());
             }
         });

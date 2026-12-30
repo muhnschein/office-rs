@@ -12,10 +12,8 @@ Item {
     property bool leaving
     property bool sharing
     property bool copying
-    property string copy
     readonly property bool away: leaving || sharing || copying
     property var outcome
-    property string told: "[]"
 
     signal saved()
     signal copyWanted()
@@ -77,11 +75,9 @@ Item {
         var ended = outcome
         outcome = undefined
         if (ended && ended.problem)
-            tellProblem(ended.problem)
-        else if (ended && ended.lost.length > 0 && (copy || JSON.stringify(ended.lost) !== told))
-            tellLosses(ended.lost)
-        else if (copy)
-            endCopy()
+            tellProblem(ended)
+        else if (ended && ended.copy)
+            copied(ended.copy)
         else if (leaving && !document.unsaved)
             pageStack.pop()
         else if (sharing && !document.saving) {
@@ -91,29 +87,16 @@ Item {
             finished()
     }
 
-    function endCopy() {
-        var path = copy
-        copy = ""
-        copied(path)
-    }
-
-    function tellProblem(problem) {
-        if (problem === "changed" || problem === "lossy") {
-            ask(problem === "changed" ? replacing() : losing())
-            return
+    function tellProblem(ended) {
+        if (ended.problem === "changed") {
+            replace()
+        } else if (ended.problem === "lossy") {
+            lose(ended)
+        } else {
+            stop()
+            if (document.status === "ready")
+                Notices.show(words(ended.problem), Notice.Long)
         }
-        stop()
-        if (document.status === "ready")
-            Notices.show(words(problem), Notice.Long)
-    }
-
-    function tellLosses(lost) {
-        if (!copy)
-            told = JSON.stringify(lost)
-        pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), {
-            fileName: copy ? copy.split("/").pop() : fileName,
-            lost: lost
-        })
     }
 
     function replacing() {
@@ -123,33 +106,40 @@ Item {
             //% "%1 was changed by something else since you opened it. Saving now replaces that with your version."
             text: qsTrId("office-replace-text").arg(fileName),
             //% "Replace"
-            acceptText: qsTrId("office-replace-accept")
+            acceptText: qsTrId("office-replace-accept"),
+            //% "Cancel"
+            cancelText: qsTrId("office-replace-cancel"),
+            otherText: qsTrId("office-copy-accept")
         }
     }
 
-    function losing() {
-        return {
-            //% "Lose parts of the document?"
-            title: qsTrId("office-lossy-title"),
-            //% "Kirjo can't keep everything in %1 this time. Parts it doesn't know, such as some formatting, pictures or notes, would be gone from the file."
-            text: qsTrId("office-lossy-text").arg(fileName),
-            //% "Save anyway"
-            acceptText: qsTrId("office-lossy-accept")
-        }
-    }
-
-    function ask(words) {
-        //% "Cancel"
-        words.cancelText = qsTrId("office-replace-cancel")
-        words.otherText = qsTrId("office-copy-accept")
-        var question = pageStack.push(Qt.resolvedUrl("../pages/QuestionDialog.qml"), words)
+    function replace() {
+        var question = ask("../pages/QuestionDialog.qml", replacing())
         question.accepted.connect(document.saveOver)
-        question.rejected.connect(stop)
         question.otherChosen.connect(function() {
             stop()
             pageStack.pop(page, PageStackAction.Immediate)
             copyWanted()
         })
+    }
+
+    function lose(ended) {
+        var question = ask("../pages/LossDialog.qml", {
+            fileName: ended.copy ? ended.copy.split("/").pop() : fileName,
+            lost: ended.lost
+        })
+        question.accepted.connect(function() {
+            if (ended.copy)
+                document.saveCopyOver(ended.copy)
+            else
+                document.saveOver()
+        })
+    }
+
+    function ask(dialog, properties) {
+        var question = pageStack.push(Qt.resolvedUrl(dialog), properties)
+        question.rejected.connect(stop)
+        return question
     }
 
     //% "Saved"
@@ -162,8 +152,7 @@ Item {
             later.restart()
         }
         onCopied: {
-            saving.copy = problem ? "" : path
-            saving.outcome = { problem: problem, lost: lost }
+            saving.outcome = { problem: problem, lost: lost, copy: path }
             later.restart()
         }
         onUndrawn: {

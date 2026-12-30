@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::Limits;
-use office_engine::{Accepted, Change, Engine, Job, Loss, News, Request, SaveProblem, TextStep, View};
+use office_engine::{Accepted, Change, Engine, Job, News, Request, SaveProblem, TextStep, View};
 use office_qt::heap::{self, Exhausted};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ const HANG: Duration = Duration::from_secs(120);
 #[global_allocator]
 static HEAP: heap::CountingHeap = heap::CountingHeap;
 
-type Outcome = Result<Vec<Loss>, SaveProblem>;
+type Outcome = Result<(), SaveProblem>;
 type Made<'a> = &'a dyn Fn() -> Vec<u8>;
 
 fn noise(bytes: usize) -> Vec<u8> {
@@ -162,8 +162,8 @@ fn saved_within(path: &Path, heap_bytes: usize, edits: Edits) -> Vec<Outcome> {
     });
     edits(&desk, &view);
     let mut outcomes = vec![desk.save(Accepted::default())];
-    if outcomes[0] == Err(SaveProblem::Lossy) {
-        outcomes.push(desk.save(Accepted::default().and(SaveProblem::Lossy)));
+    if let Err(lossy @ SaveProblem::Lossy(_)) = outcomes[0].clone() {
+        outcomes.push(desk.save(Accepted::default().and(lossy)));
     }
     desk.write("more ");
     outcomes
@@ -172,7 +172,7 @@ fn saved_within(path: &Path, heap_bytes: usize, edits: Edits) -> Vec<Outcome> {
 fn strictness(outcomes: &[Outcome]) -> usize {
     match outcomes {
         [Ok(_)] => 0,
-        [Err(SaveProblem::Lossy), Ok(_)] => 1,
+        [Err(SaveProblem::Lossy(_)), Ok(_)] => 1,
         [Err(SaveProblem::Memory)] => 2,
         other => panic!("{other:?}"),
     }

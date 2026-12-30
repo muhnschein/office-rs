@@ -18,7 +18,7 @@ ApplicationWindow {
     readonly property var stages: [
         askForNew, chooseFolder, seeFolders, chooseKind, writeAtOnce, backHome,
         askForSlides, seeSlides, backHome,
-        openSigned, change, askForCopy, nameCopy, readLosses, seeCopy,
+        openSigned, change, askForCopy, nameCopy, refuseLosses, askForCopy, nameCopy, acceptLosses, seeCopy,
         shareUnsaved, cancelSharing, shareUnsaved, shareWithoutChanges, shareUnsaved, saveAndShare, seeShared, failBeforeSharing,
         meetTakenName, meetChangedFile, copyInstead, copyUnchanged, seeSecondCopy,
         seePicture, openForSharing, replaceBehind, shareReplaced, backHome,
@@ -159,7 +159,7 @@ ApplicationWindow {
     }
 
     function askForCopy() {
-        if (!body() || !body().document.unsaved)
+        if (!body() || !current.shown || !body().document.unsaved)
             return false
         Find.named(body(), "saveCopy").clicked()
         return true
@@ -181,11 +181,25 @@ ApplicationWindow {
         return true
     }
 
-    function readLosses() {
+    function refuseLosses() {
+        if (!askedAboutLosses())
+            return false
+        current.reject()
+        return true
+    }
+
+    function acceptLosses() {
+        if (!askedAboutLosses())
+            return false
+        current.accept()
+        return true
+    }
+
+    function askedAboutLosses() {
         if (current.lost === undefined)
             return false
-        Find.same(current.fileName + " " + current.lost.length, "signed (copy).xlsx 1", "losses told of the copy")
-        pageStack.navigateBack()
+        Find.same(current.fileName + " " + current.lost.length, "signed (copy).xlsx 1", "losses asked about before a copy")
+        Find.same(Files.problem(folder, "signed (copy)", "xlsx"), "", "copy written before its losses were accepted")
         return true
     }
 
