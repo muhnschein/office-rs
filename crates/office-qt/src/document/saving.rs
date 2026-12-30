@@ -91,6 +91,7 @@ impl Document {
         self.savingChanged();
         match outcome {
             Ok(()) => {
+                self.told_undrafted = false;
                 self.note_draft();
                 let stamp = desk::view(self.number).and_then(|view| view.stamp);
                 recent::renew(&self.path.to_string(), stamp);

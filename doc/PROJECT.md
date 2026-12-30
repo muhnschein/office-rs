@@ -232,7 +232,7 @@ Known gaps, text and slides:
 - Opening a file with a draft opens the draft: unsaved from the start, no undo from before. Saving then goes through `keep` with the draft's `original`; result has the same content as if saved at once (.odt: names a few more fonts; .pptx: other numbers for shapes of new slides). Needs `reopen` twice: engines settle some files only in second round.
 - Before a save, fingerprint of the new file is noted in the draft (`saving`): app killed between writing file and removing draft → next opening sees file is the newer one, drops draft.
 - odt from a draft: kept markup and new losses are measured against text of the draft, losses noted there are added. Else markup would be looked for at places of the original.
-- Draft can't be written → notice, once per document, once page is in sight again. No page picture then.
+- Draft can't be written → notice, once until the next save, once page is in sight again. No page picture then.
 - File changed by something else since the draft → notice on opening, `changed` on saving. File gone → written anew. Draft that can't be opened → page says so; file itself opens after discarding.
 - Folders are the truth: list takes files with a draft from there, also ones `recent.json` lost.
 - Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so.

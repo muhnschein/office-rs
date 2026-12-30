@@ -257,7 +257,7 @@ Page {
             homePage.look()
             workLater.restart()
             if (failed > 0)
-                //% "%n files not saved. Open them to see why."
+                //% "%n files not saved. Open and save to see why."
                 Notices.show(qsTrId("office-home-save-failed", failed), Notice.Long)
         }
     }

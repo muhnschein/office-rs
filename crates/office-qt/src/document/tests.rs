@@ -2,7 +2,7 @@
 use super::*;
 use office_core::drafts::Source;
 use office_core::Limits;
-use office_engine::{view_of, Failure};
+use office_engine::{view_of, Failure, SaveProblem};
 use qmetaobject::{QObjectBox, QObjectPinned};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,6 +17,8 @@ static DATA: LazyLock<TempDir> = LazyLock::new(|| {
     std::env::set_var("XDG_DATA_HOME", data.path());
     data
 });
+
+const LETTER: &[u8] = include_bytes!("../../../../tests/documents/letter.docx");
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -156,6 +158,28 @@ fn letters_held_back_by_a_tap_get_a_draft_of_their_own() {
     letter.borrow_mut().keepDraft();
     letter.borrow_mut().hear(KEPT);
     assert!(letter.borrow().drafting && !letter.borrow().drafted);
+    let mut answer = view_of("letter.docx", LETTER, Limits::for_meminfo("")).unwrap();
+    answer.last_step = letter.borrow().sent.get();
+    letter.borrow_mut().hear(News::Shown(Arc::new(answer)));
+    assert_eq!(letter.borrow().drafts_asked, 1);
+    letter.borrow_mut().hear(KEPT);
+    assert!(!letter.borrow().drafting && letter.borrow().drafted);
+}
+
+#[test]
+fn a_draft_that_fails_is_told_again_after_a_save() {
+    const NOT_KEPT: News = News::Drafted {
+        kept: false,
+        asked: false,
+    };
+    let letter = open_letter();
+    let letter = letter.pinned();
+    letter.borrow_mut().hear(NOT_KEPT);
+    assert!(letter.borrow().told_undrafted);
+    letter.borrow_mut().hear(News::Saved(Err(SaveProblem::Full)));
+    assert!(letter.borrow().told_undrafted);
+    letter.borrow_mut().hear(News::Saved(Ok(())));
+    assert!(!letter.borrow().told_undrafted);
 }
 
 #[test]

@@ -721,10 +721,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-save-failed" numerus="yes">
-        <source>%n files not saved. Open them to see why.</source>
+        <source>%n files not saved. Open and save to see why.</source>
         <translation type="unfinished">
-            <numerusform>%n file not saved. Open it to see why.</numerusform>
-            <numerusform>%n files not saved. Open them to see why.</numerusform>
+            <numerusform>%n file not saved. Open and save to see why.</numerusform>
+            <numerusform>%n files not saved. Open and save to see why.</numerusform>
         </translation>
     </message>
     <message id="office-document-undrafted">

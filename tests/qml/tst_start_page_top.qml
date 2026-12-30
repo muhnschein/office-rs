@@ -21,10 +21,23 @@ ApplicationWindow {
         },
         function() {
             Find.same(grid.contentY - grid.originY, 0, "way from the top after more files are not saved yet")
-            grid.row = 1
+            grid.positionViewAtIndex(1, GridView.Beginning)
             var before = grid.contentY
             grid.headerItem.height += 500
             Find.same(grid.contentY, before, "place in a list that was scrolled")
+            grid.row = 1
+            grid.contentY = grid.originY
+            Recent.clear()
+            return true
+        },
+        function() {
+            if (grid.count > 0)
+                return false
+            grid.headerItem.height += 3000
+            return true
+        },
+        function() {
+            Find.same(grid.contentY - grid.originY, 0, "way from the top without a file below")
             reachedEnd = true
             return true
         }

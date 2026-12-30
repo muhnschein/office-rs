@@ -251,7 +251,7 @@ fn hold(desk: &mut Desk, page: usize, at: (f64, f64)) {
 fn slides_saved_after(keep: bool) -> Vec<u8> {
     let place = Place::new();
     let mut desk = place.open("talk.pptx");
-    let changes: [fn(&mut Desk); 3] = [
+    let changes: [fn(&mut Desk); 5] = [
         |desk| {
             hold(desk, 1, TITLE);
             desk.step(paste("Leeks"));
@@ -265,6 +265,17 @@ fn slides_saved_after(keep: bool) -> Vec<u8> {
             hold(desk, 0, NOWHERE);
             desk.step(Change::Slide(SlideStep::Duplicate));
         },
+        |desk| {
+            hold(desk, 2, NOWHERE);
+            desk.step(Change::Slide(SlideStep::Hide));
+            desk.step(Change::Slide(SlideStep::Background("#ffcc00".to_owned())));
+        },
+        |desk| {
+            hold(desk, 2, NOWHERE);
+            desk.step(Change::Slide(SlideStep::Move(0)));
+            hold(desk, 4, NOWHERE);
+            desk.step(Change::Slide(SlideStep::Delete));
+        },
     ];
     for change in changes {
         change(&mut desk);
@@ -274,7 +285,7 @@ fn slides_saved_after(keep: bool) -> Vec<u8> {
             assert!(desk.shown.unsaved);
         }
     }
-    assert_eq!(desk.shown.page_count(), 5);
+    assert_eq!(desk.shown.page_count(), 4);
     assert_eq!(desk.save(Accepted::default()), Ok(()));
     place.bytes("talk.pptx")
 }
