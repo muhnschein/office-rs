@@ -3,9 +3,11 @@ use crate::raster::Raster;
 use crate::view::View;
 use office_core::drawing::{Stamp, Task, Wishes};
 use office_core::tiles::Tile;
+use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use stop::{Wanted, Watch};
 
 const STACK_BYTES: usize = 32 * 1024 * 1024;
 
@@ -17,23 +19,31 @@ pub struct Drawn {
 }
 
 #[derive(Default)]
+struct Pinned {
+    wishes: Wishes<Arc<View>>,
+    viewers: BTreeMap<u64, Wanted>,
+}
+
+#[derive(Default)]
 struct Board {
-    wishes: Mutex<Wishes<Arc<View>>>,
+    pinned: Mutex<Pinned>,
     changed: Condvar,
 }
 
 impl Board {
-    fn wishes(&self) -> MutexGuard<'_, Wishes<Arc<View>>> {
-        self.wishes.lock().unwrap_or_else(PoisonError::into_inner)
+    fn pinned(&self) -> MutexGuard<'_, Pinned> {
+        self.pinned.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn next(&self) -> Task<Arc<View>> {
-        let mut wishes = self.wishes();
+    fn next(&self) -> (Task<Arc<View>>, Watch) {
+        let mut pinned = self.pinned();
         loop {
-            if let Some(task) = wishes.start_next() {
-                return task;
+            if let Some(task) = pinned.wishes.start_next() {
+                let viewer = pinned.viewers.get(&task.viewer);
+                let watch = viewer.map(Wanted::watch).unwrap_or_default();
+                return (task, watch);
             }
-            wishes = self.changed.wait(wishes).unwrap_or_else(PoisonError::into_inner);
+            pinned = self.changed.wait(pinned).unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -54,7 +64,10 @@ impl Painter {
             let work = move || {
                 on_start();
                 loop {
-                    tell(draw(board.next()));
+                    let (task, watch) = board.next();
+                    if let Some(drawn) = watch.run(|| draw(task)) {
+                        tell(drawn);
+                    }
                 }
             };
             thread::Builder::new()
@@ -66,16 +79,21 @@ impl Painter {
     }
 
     pub fn wish(&self, viewer: u64, stamp: Stamp, view: Arc<View>, tiles: Vec<Tile>) {
-        self.board.wishes().set(viewer, stamp, view, tiles);
+        let mut pinned = self.board.pinned();
+        pinned.viewers.entry(viewer).or_default();
+        pinned.wishes.set(viewer, stamp, view, tiles);
+        drop(pinned);
         self.board.changed.notify_all();
     }
 
     pub fn delivered(&self, viewer: u64, stamp: Stamp, tile: Tile) {
-        self.board.wishes().finished(viewer, stamp, tile);
+        self.board.pinned().wishes.finished(viewer, stamp, tile);
     }
 
     pub fn forget(&self, viewer: u64) {
-        self.board.wishes().forget(viewer);
+        let mut pinned = self.board.pinned();
+        pinned.wishes.forget(viewer);
+        pinned.viewers.remove(&viewer);
     }
 }
 
@@ -92,5 +110,24 @@ fn draw(task: Task<Arc<View>>) -> Drawn {
         stamp,
         tile,
         raster: catch_unwind(paint).unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use office_core::Limits;
+
+    #[test]
+    fn a_viewer_is_known_from_its_first_wish_until_it_leaves() {
+        let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
+        let view = crate::session::view_of("budget.xlsx", bytes, Limits::for_memory(0)).unwrap();
+        let painter = Painter::start(0, || {}, |_| {}).unwrap();
+        let known = || painter.board.pinned().viewers.contains_key(&7);
+        let tile = Tile { column: 0, row: 0 };
+        painter.wish(7, Stamp::default(), Arc::new(view), vec![tile]);
+        assert!(known());
+        painter.forget(7);
+        assert!(!known());
     }
 }
