@@ -48,6 +48,7 @@ SilicaGridView {
     model: Recent
     cellWidth: Math.floor(width / columns)
     cellHeight: cellWidth + 2 * nameFont.lineSpacing + lineFont.lineSpacing + Theme.paddingLarge
+    onOriginYChanged: if (row < 0 && !moving) positionViewAtBeginning()
     onMovementEnded: noteRow()
     onQuickScrollAnimatingChanged: if (!quickScrollAnimating) noteRow()
     footer: Item {

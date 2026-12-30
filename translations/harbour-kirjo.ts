@@ -691,7 +691,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-outdated">
-        <source>This file was changed by something else. You see your version, which is not saved yet.</source>
+        <source>The file has changed. This is your version.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-share-title">
@@ -721,18 +721,18 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-save-failed" numerus="yes">
-        <source>%n files are not saved. Open them and save there to see why.</source>
+        <source>%n files not saved. Open them to see why.</source>
         <translation type="unfinished">
-            <numerusform>%n file is not saved. Open it and save there to see why.</numerusform>
-            <numerusform>%n files are not saved. Open them and save there to see why.</numerusform>
+            <numerusform>%n file not saved. Open it to see why.</numerusform>
+            <numerusform>%n files not saved. Open them to see why.</numerusform>
         </translation>
     </message>
     <message id="office-document-undrafted">
-        <source>Kirjo can&apos;t keep your changes for now. Save them before you close it.</source>
+        <source>Can&apos;t keep your changes. Save them now.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-not-discarded">
-        <source>Couldn&apos;t discard the changes. Is the phone&apos;s storage full?</source>
+        <source>Couldn&apos;t discard. Is the storage full?</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saved">

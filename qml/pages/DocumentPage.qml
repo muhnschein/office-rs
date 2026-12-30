@@ -156,7 +156,7 @@ Page {
         if (!warningDue || !Qt.application.active || status !== PageStatus.Active)
             return
         undrafted = false
-        //% "Kirjo can't keep your changes for now. Save them before you close it."
+        //% "Can't keep your changes. Save them now."
         Notices.show(qsTrId("office-document-undrafted"), Notice.Long)
     }
 
@@ -206,7 +206,7 @@ Page {
             documentPage.remember()
         }
         onOutdated: {
-            //% "This file was changed by something else. You see your version, which is not saved yet."
+            //% "The file has changed. This is your version."
             Notices.show(qsTrId("office-document-outdated"), Notice.Long)
         }
         onUndrafted: {

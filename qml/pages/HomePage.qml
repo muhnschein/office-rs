@@ -204,7 +204,7 @@ Page {
 
     function discardDrafts(paths) {
         if (!Recent.discard(paths))
-            //% "Couldn't discard the changes. Is the phone's storage full?"
+            //% "Couldn't discard. Is the storage full?"
             Notices.show(qsTrId("office-home-not-discarded"), Notice.Long)
     }
 
@@ -257,7 +257,7 @@ Page {
             homePage.look()
             workLater.restart()
             if (failed > 0)
-                //% "%n files are not saved. Open them and save there to see why."
+                //% "%n files not saved. Open them to see why."
                 Notices.show(qsTrId("office-home-save-failed", failed), Notice.Long)
         }
     }
