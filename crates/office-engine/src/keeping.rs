@@ -80,7 +80,7 @@ impl Place {
 
     fn room_for(&self, bytes: u64) -> Result<()> {
         let fits = self.heap.has_room_for(bytes);
-        fits.then_some(()).ok_or(ErrorKind::OutOfMemory.into())
+        fits.then_some(()).ok_or_else(|| ErrorKind::OutOfMemory.into())
     }
 }
 
@@ -189,8 +189,8 @@ impl Keeper {
     }
 
     pub fn settle(&self, step: u64) {
-        let mut place = self.place();
-        let Some(place) = place.as_mut().filter(|place| place.base.is_some()) else {
+        let mut held = self.place();
+        let Some(place) = held.as_mut().filter(|place| place.base.is_some()) else {
             return;
         };
         self.forget_until(step);
@@ -198,11 +198,12 @@ impl Keeper {
         if !place.noted.is_empty() {
             place.note(&self.repeatable_after(step)).unwrap_or_default();
         }
+        drop(held);
     }
 
     pub fn write(&self, step: u64, source: Source, original: &[u8], edited: &[u8], losses: &Losses) -> bool {
-        let mut place = self.place();
-        let Some(place) = &mut *place else {
+        let mut held = self.place();
+        let Some(place) = &mut *held else {
             return false;
         };
         let later = self.repeatable_after(step);
@@ -218,6 +219,7 @@ impl Keeper {
             place.made_of_file = false;
             place.noted = numbers(&later);
         }
+        drop(held);
         written.is_ok()
     }
 
@@ -228,8 +230,8 @@ impl Keeper {
     }
 
     pub fn drop_draft(&self, step: u64, source: Source, accepted: &[Loss], state: Dropped) -> bool {
-        let mut place = self.place();
-        let Some(place) = &mut *place else {
+        let mut held = self.place();
+        let Some(place) = &mut *held else {
             return true;
         };
         place.source = source;
@@ -247,6 +249,7 @@ impl Keeper {
                 place.note(&self.repeatable_after(step)).unwrap_or_default();
             }
         }
+        drop(held);
         true
     }
 }

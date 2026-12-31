@@ -156,14 +156,14 @@ impl Change {
 
     pub(crate) fn keeps_places(&self) -> bool {
         match self {
-            Change::Cell { .. } | Change::Lend { .. } => true,
-            Change::Area { tool, .. } => edit::keeps_places(tool),
+            Self::Cell { .. } | Self::Lend { .. } => true,
+            Self::Area { tool, .. } => edit::keeps_places(tool),
             _ => false,
         }
     }
 
     pub(crate) fn is_only_a_copy(&self) -> bool {
-        matches!(self, Change::Area { tool, .. } if edit::only_copies(tool))
+        matches!(self, Self::Area { tool, .. } if edit::only_copies(tool))
     }
 
     fn is_typed(&self) -> bool {

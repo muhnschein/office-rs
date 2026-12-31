@@ -46,10 +46,10 @@ fn losses() -> Losses {
 }
 
 impl Desk {
-    fn new(steps: &[Change]) -> Desk {
+    fn new(steps: &[Change]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let draft = Drafts::load(Some(folder.path())).0.place("").unwrap();
-        let desk = Desk {
+        let desk = Self {
             folder,
             draft,
             keeper: Keeper::default(),
@@ -233,14 +233,7 @@ fn only_steps_that_need_nothing_from_before_are_repeated() {
     assert_eq!(noted(&[one.clone(), area("paste"), one.clone()]), [1]);
     assert_eq!(noted(&[one.clone(), Change::Undo, one.clone()]), [0; 0]);
     assert_eq!(noted(&[one.clone(), area("paste"), Change::Redo]), [0; 0]);
-    let taken_back = [
-        lent("A1"),
-        lent("A2"),
-        lent("A2"),
-        back.clone(),
-        one.clone(),
-        back,
-    ];
+    let taken_back = [lent("A1"), lent("A2"), lent("A2"), back.clone(), one, back];
     assert_eq!(noted(&taken_back), [1, 5]);
 }
 

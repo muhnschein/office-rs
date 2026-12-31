@@ -663,7 +663,7 @@ fn steps_not_calculated_when_the_app_closes_are_done_again_on_opening() {
         (rent_in(&desk.shown), total(&desk)),
         ("1000".to_owned(), calculated.clone())
     );
-    assert!(desk.save(Accepted::default()).is_ok());
+    desk.save(Accepted::default()).unwrap();
     assert!(!place.draft.exists());
     assert_eq!(total(&place.open("budget.xlsx")), calculated);
 }

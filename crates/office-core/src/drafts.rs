@@ -139,6 +139,7 @@ impl Draft {
         self.replace(FAILED, &[])
     }
 
+    #[must_use]
     pub fn has_given_up_steps(&self) -> bool {
         self.folder.join(FAILED).exists()
     }
