@@ -45,6 +45,7 @@ Item {
         objectName: "fingers"
         anchors.fill: parent
         slack: Theme.startDragDistance
+        onLed: if (zoomer.flick.steer) zoomer.flick.steer(dx, dy)
         onBegan: {
             zoomer.active = true
             zoomer.flick.cancelFlick()

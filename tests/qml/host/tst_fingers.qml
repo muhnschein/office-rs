@@ -9,6 +9,7 @@ Window {
 
     property bool reachedEnd
     property var heard: []
+    property var ways: []
     property int taps
     property int frames
     property bool begun
@@ -26,6 +27,14 @@ Window {
         touch.press(1, area, 100, 100).commit()
         touch.release(1, area, 100, 100).commit()
         same(heard.join() + taps, "1", "one finger")
+        same(ways.join(), "0 0 false", "way of a finger that taps")
+
+        ways = []
+        touch.press(1, area, 100, 100).commit()
+        touch.move(1, area, 103, 140).commit()
+        same(ways.join(), "0 0 false,3 40 false", "way of one finger, told before the area below hears of it")
+        touch.release(1, area, 103, 140).commit()
+        taps = 1
 
         touch.press(1, area, 100, 100).commit()
         touch.stationary(1).press(2, area, 200, 100).commit()
@@ -81,7 +90,11 @@ Window {
     MouseArea {
         id: area
 
+        property bool moved
+
         anchors.fill: parent
+        onPressed: moved = false
+        onPositionChanged: moved = true
         onClicked: ++window.taps
     }
     Fingers {
@@ -93,6 +106,7 @@ Window {
         onBegan: window.heard.push(["began", px, py].join(" "))
         onMoved: window.heard.push(["moved", by, px, py].join(" "))
         onEnded: window.heard.push("ended")
+        onLed: window.ways.push([dx, dy, area.moved].join(" "))
     }
     TestEvent {
         id: test

@@ -814,8 +814,6 @@ Item {
 
                     objectName: "touch"
                     anchors.fill: parent
-                    onPressed: grid.press(mouse.x)
-                    onPositionChanged: grid.steer(mouse.x)
                     onTapped: body.tap(px, py)
                     onHeld: body.hold(px, py)
                 }

@@ -507,8 +507,6 @@ Item {
                 objectName: "touch"
                 width: flick.contentWidth
                 height: flick.contentHeight
-                onPressed: flick.press(mouse.x)
-                onPositionChanged: flick.steer(mouse.x)
                 onTapped: body.tap(px, py)
                 onHeld: holding = body.hold(px, py)
                 onDragged: body.stretch(px, py)

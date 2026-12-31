@@ -12,7 +12,7 @@ Item {
     property var opened: []
     property Item menu
     property var steps: [
-        menuInSight, slidOverThePad, listed, added, severalSheets, renaming, checkedNames, renamed, undone, undoneTwice, addedAgain, wentThere, typedOnOther, deletedOther,
+        menuInSight, slidOverThePad, pulledOffToTheSide, listed, added, severalSheets, renaming, checkedNames, renamed, undone, undoneTwice, addedAgain, wentThere, typedOnOther, deletedOther,
         backAfterUndo, deletedShown, deletedUnseen, deletedFirst, deletedLast, menuItemsLeft, onlySheet
     ]
     readonly property Item upper: opened.length > 0 ? opened[opened.length - 1] : null
@@ -97,6 +97,26 @@ Item {
         Find.same(pulley.interactive, true, "menu once the finger is gone")
         body.drop()
         motion.arrive()
+    }
+
+    function pulledOffToTheSide() {
+        var fingers = Find.named(body, "fingers")
+        function follows(x, y, dx, dy) {
+            grid.contentX = x
+            grid.contentY = y
+            fingers.led(0, 0)
+            fingers.led(dx, dy)
+            return grid.flickableDirection
+        }
+        Find.same(follows(100, 0, 3, 40), Flickable.VerticalFlick, "straight pull at the top left to the menu")
+        Find.same(follows(100, 0, 40, 40), Flickable.HorizontalAndVerticalFlick, "slanted drag at the top")
+        Find.same(follows(100, 0, -40, 0), Flickable.HorizontalAndVerticalFlick, "drag sideways at the top")
+        Find.same(follows(100, 0, 0, -40), Flickable.HorizontalAndVerticalFlick, "drag up at the top")
+        Find.same(follows(100, 80, 0, 40), Flickable.HorizontalAndVerticalFlick, "pull further down")
+        Find.same(follows(0, 80, 40, 0), Flickable.VerticalFlick, "drag to the right at the first column")
+        Find.same(follows(0, 80, -40, 0), Flickable.HorizontalAndVerticalFlick, "drag to the left at the first column")
+        grid.contentX = 0
+        grid.contentY = 0
     }
 
     function listed() {
