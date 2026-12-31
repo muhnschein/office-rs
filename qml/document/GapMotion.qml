@@ -64,6 +64,10 @@ Item {
         return open && at + size > flick.contentY && at < flick.contentY + room
     }
 
+    function isWhole() {
+        return open && at >= flick.contentY && lowestView() < flick.contentY + 1
+    }
+
     function moveTo(place) {
         if (next >= 0)
             next = place

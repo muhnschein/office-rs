@@ -15,7 +15,13 @@ GuideWindow {
         { until: noteFits, check: placeIsKept },
         { until: noteFits, check: noteShrinks },
         { until: noteFits, check: turnHere },
-        { until: noteFits, check: placeIsStillKept }
+        { until: noteFits, check: placeIsStillKept },
+        { until: gapShut, check: openSmallNote },
+        { until: noteFits, check: turnWidthFirst },
+        { until: laidOutAgain, check: noteIsHalfInSight },
+        { until: laidOutAgain, check: turnHeightLater },
+        { until: noteIsWhole, check: turnHere },
+        { until: noteFits, check: smallNotePlaceIsKept }
     ]
 
     function noteFits() {
@@ -53,5 +59,34 @@ GuideWindow {
 
     function placeIsStillKept() {
         Find.same(flick.contentY, placeBefore, "place above a low note that shrank on its side")
+        body.forget()
+    }
+
+    function openSmallNote() {
+        flick.contentY = Math.round(spots.notei.y * body.zoom) - 400
+        tap("notei")
+        motion.fullSize = 200
+    }
+
+    function turnWidthFirst() {
+        placeBefore = flick.contentY
+        page.width = 960
+    }
+
+    function noteIsHalfInSight() {
+        Find.same(motion.at < flick.contentY + 310 && motion.at + motion.size > flick.contentY + 310, true, "note half in sight before the page gets lower")
+    }
+
+    function turnHeightLater() {
+        page.height = 420
+    }
+
+    function noteIsWhole() {
+        return noteFits() && flick.height < 420
+               && motion.at > flick.contentY && motion.at + motion.size < flick.contentY + flick.height
+    }
+
+    function smallNotePlaceIsKept() {
+        Find.same(flick.contentY, placeBefore, "place above a whole note upright again")
     }
 }

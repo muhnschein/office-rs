@@ -52,6 +52,7 @@ Item {
     property bool placing
     property real insideGap
     property bool gapWasShown
+    property bool gapWasWhole
     readonly property real tapReach: Theme.itemSizeExtraSmall / 2
     readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
     readonly property real layoutWidth: document.layoutWidth
@@ -399,6 +400,8 @@ Item {
             scrollTo(insideGap > 0 ? motion.at + Math.min(insideGap, motion.size) : motion.toView(place.y * zoom))
         if (gapWasShown && motion.open && !(tale && motion.inSight()))
             scrollTo(motion.shownFrom(flick.contentY))
+        else if (gapWasWhole && motion.open)
+            scrollTo(Math.max(flick.contentY, motion.lowestView()))
         kept = true
     }
 
@@ -408,6 +411,7 @@ Item {
         document.keep(0, 0, position().y)
         insideGap = motion.covers(flick.contentY) ? flick.contentY - motion.at : 0
         gapWasShown = motion.inSight()
+        gapWasWhole = motion.isWhole()
         kept = true
     }
 
@@ -546,6 +550,7 @@ Item {
             contentHeight: paper.fullHeight + motion.reserved
             onHeightChanged: {
                 body.keep()
+                turned.restart()
                 body.reveal()
             }
             onContentYChanged: {
@@ -796,8 +801,10 @@ Item {
 
         interval: 1
         onTriggered: {
-            if (body.kept && !body.stretching && body.arrived())
-                body.putBack(body.document.kept())
+            if (!body.kept || body.stretching || !body.arrived())
+                return
+            motion.arrive()
+            body.putBack(body.document.kept())
         }
     }
     Timer {
