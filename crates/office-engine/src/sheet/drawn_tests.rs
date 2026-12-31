@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 use super::*;
 use crate::resave;
 use craft_opc::zip_entries;
@@ -169,7 +170,8 @@ fn seen<const N: usize>(raster: &Raster, points: [(u32, u32); N]) -> [[u8; 4]; N
 
 fn painted(raster: &Raster, within: Box) -> usize {
     let (columns, rows) = (within.0..within.0 + within.2, within.1..within.1 + within.3);
-    let points = rows.flat_map(|y| columns.clone().map(move |x| (x as u32, y as u32)));
+    let coordinate = |place: i64| u32::try_from(place).unwrap();
+    let points = rows.flat_map(|y| columns.clone().map(move |x| (coordinate(x), coordinate(y))));
     points
         .filter(|(x, y)| raster.pixel(*x, *y) != Some(WHITE))
         .count()
@@ -433,9 +435,9 @@ fn what_is_only_drawn_never_reaches_a_saved_file() {
     let mut book = read(&group);
     assert_eq!(book.sheet(0).unwrap().drawn.objects.len(), 1);
     let kept = save_bytes(&book, "a.xlsx").unwrap();
-    book.sheet_mut(0).unwrap().drawn = Default::default();
+    book.sheet_mut(0).unwrap().drawn = gridcraft_engine::model::DrawnObjects::default();
     assert!(save_bytes(&book, "a.xlsx").unwrap() == kept);
-    assert!(open_bytes("a.xlsx", &kept).is_ok());
+    open_bytes("a.xlsx", &kept).unwrap();
 }
 
 #[test]

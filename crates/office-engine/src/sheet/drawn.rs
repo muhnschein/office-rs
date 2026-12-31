@@ -8,6 +8,7 @@ use deckcraft_engine::model::{Effects, Fill, Line, Presentation, Shape, ShapeId,
 use deckcraft_engine::render::{render_slide_part, shape_geometry, RenderOpts, ShapeState, SlidePart};
 use gridcraft_engine::model::{Anchor, DrawnObject, Sheet};
 use kurbo::{Affine, Rect, Shape as _};
+use office_core::numbers::pixels;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -57,13 +58,14 @@ impl Drawing {
                 drawing.replaced.insert(object.id);
             }
             shape.xfrm = Some(fitted(shape.xfrm.unwrap_or_default(), rect));
-            let from = slide.len();
-            part_text(shape, &mut next, &mut drawing.texts, &mut slide);
+            let mut parts = Vec::new();
+            part_text(shape, &mut next, &mut drawing.texts, &mut parts);
             drawing.objects.push(Object {
                 id: object.id,
-                reach: drawing.reach(&slide[from..]),
-                shapes: slide[from..].iter().map(|shape| shape.id).collect(),
+                reach: drawing.reach(&parts),
+                shapes: parts.iter().map(|shape| shape.id).collect(),
             });
+            slide.append(&mut parts);
         }
         Arc::make_mut(drawing.deck.slides.first_mut()?).shapes = slide;
         Some(drawing).filter(|drawing| !drawing.objects.is_empty())
@@ -101,7 +103,7 @@ impl Drawing {
             let options = RenderOpts {
                 scale: zoom / POINTS_PER_PIXEL,
                 offset: (x - place.x0, y - place.y0),
-                size: Some((place.width() as u32, place.height() as u32)),
+                size: Some((pixels(place.width()), pixels(place.height()))),
                 skip: &skip,
                 state: Some(&state),
                 ..RenderOpts::default()
@@ -200,6 +202,7 @@ fn part_text(mut shape: Shape, next: &mut u32, texts: &mut HashSet<ShapeId>, out
     out.extend(words);
 }
 
+#[allow(clippy::arithmetic_side_effects)]
 fn reach_of(looks: &Ctx, shape: &Shape, outer: Affine) -> Option<Rect> {
     let own = shape.xfrm?;
     let rect = if let ShapeKind::Group { children, child } = &shape.kind {

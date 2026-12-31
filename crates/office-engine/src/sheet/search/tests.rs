@@ -3,7 +3,7 @@
 use crate::search::Search;
 use crate::sheet::BookView;
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
-use gridcraft_engine::model::{LineInfo, Sheet, Visibility, Workbook};
+use gridcraft_engine::model::{LineInfo, Sheet, StyleId, Visibility, Workbook};
 use office_core::search::{Query, MOST_HITS};
 use std::sync::Arc;
 
@@ -73,7 +73,7 @@ fn cells_are_found_once_each_row_by_row_and_sheet_by_sheet() {
 #[test]
 fn numbers_are_found_as_they_are_shown() {
     let view = view(|book| {
-        let mut percent = book.styles.get(Default::default()).clone();
+        let mut percent = book.styles.get(StyleId::default()).clone();
         percent.num_fmt = gridcraft_engine::model::NumFmt::new("0%");
         let style = book.styles.intern(percent);
         let sheet = book.sheet_mut(0).unwrap();
@@ -138,7 +138,7 @@ fn cells_of_merges_that_overlap_are_marked_as_they_are_drawn() {
 fn a_sheet_full_of_hits_is_cut_off_and_says_so() {
     let view = view(|book| {
         let sheet = book.sheet_mut(0).unwrap();
-        for row in 0..=MOST_HITS as u32 {
+        for row in 0..=u32::try_from(MOST_HITS).unwrap() {
             sheet.set_value(CellRef::new(row, 0), Value::Number(1.0));
         }
     });

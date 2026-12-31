@@ -123,7 +123,9 @@ pub(crate) struct OnDisk {
 
 impl OnDisk {
     pub fn read(path: &Path, most: u64) -> Result<(Self, Vec<u8>), Failure> {
-        let path = path.canonicalize().map_err(|_| absence(path))?;
+        let Ok(path) = path.canonicalize() else {
+            return Err(absence(path));
+        };
         let (about, bytes) = read(&path, most)?;
         let stamp = Stamp::new(&about, &bytes);
         Ok((Self { path, stamp }, bytes))
@@ -253,7 +255,9 @@ fn read(path: &Path, most: u64) -> Result<(Metadata, Vec<u8>), Failure> {
         return Err(Failure::TooLarge);
     }
     let mut bytes = Vec::with_capacity(usize::try_from(about.len()).unwrap_or(0));
-    file.take(most + 1).read_to_end(&mut bytes).map_err(unreadable)?;
+    file.take(most.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(unreadable)?;
     if bytes.len() as u64 > most {
         return Err(Failure::TooLarge);
     }
@@ -308,14 +312,13 @@ impl Draft {
         } else {
             AS_USUAL
         };
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&path)?;
         let mut draft = Self {
+            file: OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .open(&path)?,
             path,
-            file,
             renamed: false,
         };
         fill(&mut draft.file)?;

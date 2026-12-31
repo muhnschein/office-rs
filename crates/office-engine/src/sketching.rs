@@ -48,16 +48,14 @@ pub(crate) fn draw(limits: Limits, heap_used: fn() -> u64, heard: &Receiver<Hint
     }
 }
 
-fn newest_result_only(mut hints: Vec<Hint>) -> Vec<Hint> {
+fn newest_result_only(hints: Vec<Hint>) -> Vec<Hint> {
     let asks = |hint: &Hint| matches!(hint, Hint::Ask(..));
     let newest = hints.iter().rposition(asks);
-    let mut at = 0;
-    hints.retain(|hint| {
-        let keep = !asks(hint) || Some(at) == newest;
-        at += 1;
-        keep
-    });
+    let hints = hints.into_iter().enumerate();
     hints
+        .filter(|(at, hint)| !asks(hint) || Some(*at) == newest)
+        .map(|(_, hint)| hint)
+        .collect()
 }
 
 impl<T: Fn(News)> Desk<'_, T> {
@@ -123,7 +121,7 @@ impl<T: Fn(News)> Desk<'_, T> {
             .as_ref()
             .is_some_and(|shown| Arc::ptr_eq(shown, &content))
         {
-            self.revision += 1;
+            self.revision = self.revision.saturating_add(1);
         }
         self.shown = Some(Arc::clone(&content));
         (self.tell)(News::Shown(Arc::new(View {

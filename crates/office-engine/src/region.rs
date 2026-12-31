@@ -94,7 +94,7 @@ impl Locale {
             months_genitive: (with_day != months).then_some(with_day),
             weekdays: names(&self.days_from_sunday)?,
             weekdays_abbr: names(&self.short_days_from_sunday)?,
-            am_pm: names(&self.am_pm).unwrap_or(default_region().am_pm),
+            am_pm: names(&self.am_pm).unwrap_or_else(|| default_region().am_pm),
             currency_format: kept(currency.around("#,##0.00", "#,##0")),
             currency_format_int: kept(currency.around("#,##0", "#,##0")),
             currency: kept(currency.symbol),
@@ -252,9 +252,9 @@ impl DateCode {
                 '\'' if letters.next_if_eq(&'\'').is_some() => date.literal('\''),
                 '\'' => quoted = !quoted,
                 'd' | 'M' | 'y' if !quoted => {
-                    let mut count = 1;
+                    let mut count = 1_usize;
                     while letters.next_if_eq(&letter).is_some() {
-                        count += 1;
+                        count = count.saturating_add(1);
                     }
                     date.field(letter, count);
                 }

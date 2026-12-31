@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 const REST_PER_WORK: u32 = 20;
-const LONGEST_WITHOUT_PAUSE: Duration = Duration::from_secs(60);
+const LONGEST_WITHOUT_PAUSE: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Debug)]
 pub struct Drafting {
@@ -36,7 +36,7 @@ impl Drafter {
     pub fn wait<T>(&mut self, orders: &Receiver<T>, session: &Session) -> Result<T, RecvTimeoutError> {
         let Some(pause) = self.pause.filter(|_| self.is_due(session)) else {
             self.due_since = None;
-            return orders.recv().map_err(|_| RecvTimeoutError::Disconnected);
+            return orders.recv().map_err(RecvTimeoutError::from);
         };
         let due_for = self.due_since.get_or_insert_with(Instant::now).elapsed();
         orders.recv_timeout(time_left(pause, self.work, due_for))

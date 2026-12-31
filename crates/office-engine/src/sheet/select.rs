@@ -42,7 +42,7 @@ impl BookView {
         for (at, number) in numbers(sheet, RangeRef::parse(name)?) {
             first = first.or(Some(at));
             sum += number;
-            count += 1;
+            count = count.saturating_add(1);
         }
         if count < 2 {
             return None;
@@ -119,7 +119,7 @@ fn numbers(sheet: &Sheet, range: RangeRef) -> impl Iterator<Item = (CellRef, f64
 fn next_line(lines: &LineIndex, first: u32, last: u32, step: i64) -> Option<u32> {
     match step.signum() {
         0 => Some(first),
-        1 => lines.next_visible(last + 1),
+        1 => lines.next_visible(last.saturating_add(1)),
         _ => {
             let edge = lines.start(first);
             (edge > 0.0).then(|| lines.at(edge - f64::from(LEAST_SIZE) / 2.0))
@@ -131,8 +131,8 @@ pub fn whole_merges(sheet: &Sheet, mut range: RangeRef) -> RangeRef {
     if range.is_full_cols() || range.is_full_rows() {
         return range;
     }
-    let passes = MOST_MERGE_CHECKS / sheet.merges.len().max(1);
-    for _ in 0..passes.max(1) {
+    let passes = MOST_MERGE_CHECKS.checked_div(sheet.merges.len());
+    for _ in 0..passes.unwrap_or(1).max(1) {
         let grow = |range: RangeRef, merge: &RangeRef| {
             if merge.intersects(&range) {
                 range.union(merge)
@@ -150,6 +150,5 @@ pub fn whole_merges(sheet: &Sheet, mut range: RangeRef) -> RangeRef {
 }
 
 fn on_paper(page: &Page, range: RangeRef) -> Option<RangeRef> {
-    let last = CellRef::new(page.axes.row_count - 1, page.axes.column_count - 1);
-    range.intersection(&RangeRef::new(CellRef::new(0, 0), last))
+    range.intersection(&RangeRef::new(CellRef::new(0, 0), page.axes.last()))
 }

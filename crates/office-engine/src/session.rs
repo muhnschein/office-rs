@@ -16,6 +16,7 @@ use deckcraft_engine::model::Presentation;
 use gridcraft_engine::model::Workbook;
 use office_core::drafts::Loss;
 use office_core::kind::is_not_yet_readable;
+use office_core::numbers::single;
 use office_core::recent::Stamp;
 use office_core::{DocumentKind, Format, Limits};
 use serde_json::json;
@@ -367,13 +368,15 @@ fn look_at(format: Format, bytes: &[u8]) -> Result<(), Failure> {
 }
 
 fn workbook(session: &gridcraft_engine::Session) -> Result<Arc<Workbook>, Failure> {
-    let document = session.doc().map_err(|_| Failure::Damaged)?;
+    let document = session.doc().ok().ok_or(Failure::Damaged)?;
     Ok(Arc::clone(&document.wb))
 }
 
 fn weight_of(block: &Block) -> u64 {
     match block {
-        Block::Para(paragraph) => BYTES_PER_PARAGRAPH + BYTES_PER_LETTER * paragraph.len() as u64,
+        Block::Para(paragraph) => BYTES_PER_LETTER
+            .saturating_mul(paragraph.len() as u64)
+            .saturating_add(BYTES_PER_PARAGRAPH),
         Block::Table(table) => {
             let cells = table.rows.iter().flat_map(|row| &row.cells);
             let blocks = cells.flat_map(|cell| cell.blocks.iter());
@@ -426,7 +429,9 @@ pub(crate) enum Mark {
 impl Mark {
     fn same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Text { edits, width }, Self::Text { edits: e, width: w }) => edits == e && width == w,
+            (Self::Text { edits, width }, Self::Text { edits: e, width: w }) => {
+                edits == e && width.to_bits() == w.to_bits()
+            }
             (Self::Book(book), Self::Book(other)) => Arc::ptr_eq(book, other),
             (Self::Slides { slides, edited }, Self::Slides { slides: s, edited: e }) => {
                 Arc::ptr_eq(slides, s) && edited == e
@@ -534,8 +539,8 @@ impl Session {
         let Open::Text(session) = &mut self.open else {
             return false;
         };
-        let width = points as f32;
-        let new = width.is_finite() && width > 0.0 && session.view.web_width != width;
+        let width = single(points);
+        let new = width.is_finite() && width > 0.0 && session.view.web_width.to_bits() != width.to_bits();
         if new {
             session.view.web_width = width;
         }
@@ -547,7 +552,7 @@ impl Session {
         let content = match self.shown.take() {
             Some((shown, content)) if shown.same(&mark) => content,
             before => {
-                self.revision += 1;
+                self.revision = self.revision.saturating_add(1);
                 let before = before.as_ref().map(|(_, content)| content.as_ref());
                 let pictures = self.pictures.clone();
                 Arc::new(self.open.content(self.limits, pictures, self.revision, before)?)

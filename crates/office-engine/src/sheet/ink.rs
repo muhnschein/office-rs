@@ -2,6 +2,7 @@
 use super::script::stretches;
 use crate::raster::Raster;
 use kurbo::{Affine, BezPath, Rect, Shape};
+use office_core::numbers;
 use std::sync::Arc;
 use vello_cpu::color::PremulRgba8;
 use vello_cpu::{
@@ -43,10 +44,13 @@ impl Line {
         let text = text
             .char_indices()
             .nth(most)
-            .map_or(text, |(end, _)| &text[..end]);
+            .and_then(|(end, _)| text.get(..end))
+            .unwrap_or(text);
         let mut line = Self::empty(font);
         for (range, backwards) in stretches(text, None) {
-            line.push(&text[range], font, backwards);
+            if let Some(text) = text.get(range) {
+                line.push(text, font, backwards);
+            }
         }
         line
     }
@@ -77,11 +81,11 @@ impl Line {
         for (at, c) in text.char_indices() {
             let wanted = self.face_for(c, font);
             if wanted != face {
-                runs.push((face, &text[start..at]));
+                runs.extend(text.get(start..at).map(|run| (face, run)));
                 (start, face) = (at, wanted);
             }
         }
-        runs.push((face, &text[start..]));
+        runs.extend(text.get(start..).map(|run| (face, run)));
         if backwards {
             runs.reverse();
         }
@@ -95,7 +99,9 @@ impl Line {
     }
 
     fn face_for(&mut self, c: char, font: &Font) -> usize {
-        let main = self.faces[0].face.get();
+        let Some(main) = self.faces.first().map(|main| main.face.get()) else {
+            return 0;
+        };
         if c.is_whitespace() || main.covers(c) {
             return 0;
         }
@@ -108,6 +114,7 @@ impl Line {
             .iter()
             .position(|r| r.face.get().id() == face.get().id());
         known.unwrap_or_else(|| {
+            let added = self.faces.len();
             self.faces.push(Resolved {
                 face,
                 synth_bold: false,
@@ -115,15 +122,15 @@ impl Line {
                 substituted: true,
                 substituted_core: None,
             });
-            self.faces.len() - 1
+            added
         })
     }
 
     fn push_run(&mut self, run: &str, face: usize, backwards: bool) {
-        if run.is_empty() {
+        let Some(resolved) = self.faces.get(face).filter(|_| !run.is_empty()) else {
             return;
-        }
-        let shaped = self.faces[face].face.get();
+        };
+        let shaped = resolved.face.get();
         let k = self.size / shaped.upem.max(1.0);
         let mut glyphs = shape_run(shaped, run, &separate_letters(run), |c| c, backwards);
         if backwards {
@@ -207,7 +214,8 @@ impl Ink {
 
     fn render(&mut self) -> Vec<u8> {
         self.ctx.flush();
-        let mut rgba = vec![0u8; usize::from(self.width) * usize::from(self.height) * 4];
+        let pixels = usize::from(self.width).saturating_mul(self.height.into());
+        let mut rgba = vec![0_u8; pixels.saturating_mul(4)];
         if let Some(pixels) = PixmapMut::new(self.width, self.height, &mut rgba) {
             self.ctx.render(pixels, &mut Resources::new());
         }
@@ -221,6 +229,7 @@ impl Ink {
         self.lay(self.bounds(), &pixels);
     }
 
+    #[allow(clippy::arithmetic_side_effects)]
     pub fn within(&mut self, inner: Affine, draw: impl FnOnce(&mut Self)) {
         let outer = self.view;
         self.view = outer * inner;
@@ -272,9 +281,9 @@ impl Ink {
             image: ImageSource::Pixmap(Arc::clone(picture)),
             sampler: peniko::ImageSampler::default().with_quality(peniko::ImageQuality::Medium),
         });
-        let fit = Affine::scale_non_uniform(rect.width() / width, rect.height() / height);
-        self.ctx
-            .set_paint_transform(Affine::translate((rect.x0, rect.y0)) * fit);
+        let fit = Affine::translate((rect.x0, rect.y0))
+            .pre_scale_non_uniform(rect.width() / width, rect.height() / height);
+        self.ctx.set_paint_transform(fit);
         self.ctx.fill_rect(rect);
         self.ctx.reset_paint_transform();
     }
@@ -287,32 +296,33 @@ impl Ink {
         if self.layers == MOST_LAYERS {
             self.flatten();
         }
-        self.layers += 1;
+        self.layers = self.layers.saturating_add(1);
         self.lay(place, &draw(place));
     }
 
     fn lay(&mut self, place: Rect, pixels: &[u8]) {
         let pixels: Vec<PremulRgba8> = pixels
-            .chunks_exact(4)
-            .map(|c| PremulRgba8 {
-                r: c[0],
-                g: c[1],
-                b: c[2],
-                a: c[3],
-            })
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[r, g, b, a]| PremulRgba8 { r, g, b, a })
             .collect();
-        let (width, height) = (place.width() as u16, place.height() as u16);
-        if pixels.len() != usize::from(width) * usize::from(height) {
+        let side = |length: f64| u16::try_from(numbers::pixels(length)).unwrap_or(u16::MAX);
+        let (width, height) = (side(place.width()), side(place.height()));
+        if pixels.len() != usize::from(width).saturating_mul(height.into()) {
             return;
         }
         let layer = Arc::new(Pixmap::from_parts(pixels, width, height));
         self.in_pixels(|ink| ink.picture(&place, &layer));
     }
 
+    #[allow(clippy::arithmetic_side_effects)]
     pub fn line(&mut self, line: &Line, at: Affine, colour: peniko::Color) {
         self.ctx.set_paint(colour);
         for glyph in &line.glyphs {
-            let resolved = &line.faces[glyph.face];
+            let Some(resolved) = line.faces.get(glyph.face) else {
+                continue;
+            };
             let face = resolved.face.get();
             let slant = if resolved.synth_italic { SLANT } else { 0.0 };
             let letter =
@@ -326,7 +336,7 @@ impl Ink {
                 if place.transform_rect_bbox(reach).overlaps(self.seen) {
                     self.ctx.set_transform(place);
                     self.ctx.fill_path(&outline);
-                    self.letters += 1;
+                    self.letters = self.letters.saturating_add(1);
                 }
             }
         }
@@ -418,7 +428,7 @@ mod tests {
         for step in 0..30_u8 {
             let left = f64::from(step);
             ink.layer(Rect::new(left, 1.0, left + 2.0, 2.0), |place| {
-                [step, 0, 0, 255].repeat((place.width() * place.height()) as usize)
+                [step, 0, 0, 255].repeat(numbers::whole(place.width() * place.height()))
             });
             assert!(ink.layers <= MOST_LAYERS);
         }
