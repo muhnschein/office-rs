@@ -58,9 +58,7 @@ fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> 
 
 fuzz_target!(|data: &[u8]| {
     black_box(keep::transitional(data));
-    black_box(keep::save(data, data.to_vec(), usize::MAX, &|bytes| {
-        Some(bytes.to_vec())
-    }));
+    black_box(keep::save(data, data, usize::MAX, &|bytes| Some(bytes.to_vec())));
     let Some((kind, rest)) = data.split_first() else {
         return;
     };
@@ -77,7 +75,7 @@ fuzz_target!(|data: &[u8]| {
             bytes.to_vec()
         })
     };
-    let saved = keep::save(&original, edited, usize::MAX, &reopen);
+    let saved = keep::save(&original, &edited, usize::MAX, &reopen);
     if saved.how == How::Untouched {
         assert_eq!(saved.bytes, original);
         assert!(saved.lost.is_empty());

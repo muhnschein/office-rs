@@ -228,7 +228,7 @@ impl Engine {
         let mut edited = self.resave(original);
         edit(&mut edited);
         let reopen = |bytes: &[u8]| Some(zip(&self.resave(&unzip(bytes))));
-        keep::save(&zip(original), zip(&edited), usize::MAX, &reopen)
+        keep::save(&zip(original), &zip(&edited), usize::MAX, &reopen)
     }
 }
 

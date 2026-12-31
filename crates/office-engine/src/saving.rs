@@ -182,7 +182,9 @@ impl Saver {
         if let Some(lost) = edited.lost {
             return Ok((edited.bytes, added(&self.lost_in_draft, &lost)));
         }
-        let kept = quietly(|| self.keep(edited.bytes, grown));
+        let bytes = edited.bytes;
+        let kept = quietly(|| self.keep(&bytes, grown));
+        drop(bytes);
         let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
         let lost = losses(&kept, compared);
         Ok((kept.bytes, lost))
@@ -197,7 +199,7 @@ impl Saver {
         }
     }
 
-    fn keep(&mut self, edited: Vec<u8>, grown: u64) -> (keep::Saved, bool) {
+    fn keep(&mut self, edited: &[u8], grown: u64) -> (keep::Saved, bool) {
         let again = |bytes: &[u8]| {
             let fits = self
                 .room
@@ -213,7 +215,7 @@ impl Saver {
             }
         };
         let copy = edited.len() as u64;
-        let room = self.room_beside(&edited, grown);
+        let room = self.room_beside(edited, grown);
         let spare = room.filter(|room| room / 2 >= copy);
         let unedited = RefCell::new(self.unedited.take());
         let compared = Cell::new(false);
@@ -456,7 +458,7 @@ mod tests {
             }),
         };
         let (_, mut saver) = Saver::open(&request).unwrap();
-        assert_eq!(saver.keep(settled, 0).0.how, How::Untouched);
+        assert_eq!(saver.keep(&settled, 0).0.how, How::Untouched);
     }
 
     fn add_mixed_runs(path: &Path) {

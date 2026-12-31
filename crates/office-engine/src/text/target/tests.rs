@@ -315,7 +315,7 @@ fn headings_are_listed_with_numbers_and_places() {
     );
     for title in &titles {
         let words = title.text.split_once(' ').unwrap().1;
-        assert_eq!(title.y, words_top(&view, words), "{words}");
+        assert!((title.y - words_top(&view, words)).abs() < 1e-9, "{words}");
     }
 }
 
@@ -336,7 +336,7 @@ fn a_bookmark_leads_to_its_heading_and_knows_the_one_above() {
     let view = guide();
     let costs = view.bookmark("costs").unwrap();
     let titles = view.titles();
-    assert_eq!(view.shown_at(&costs)[0].y, titles[5].y);
+    assert!((view.shown_at(&costs)[0].y - titles[5].y).abs() < 1e-9);
     assert_eq!(view.title_above(&costs), "3 Costs");
     assert_eq!(view.bookmark("Gone"), None);
     let top = view.bookmark("_top").unwrap();
@@ -553,7 +553,7 @@ fn a_bookmark_in_an_empty_paragraph_still_has_a_place() {
     let view = written(&body, "", &[]);
     let places = ["_top", "a", "A"].map(|name| view.shown_at(&view.bookmark(name).unwrap()));
     let ys: Vec<f64> = places.iter().map(|areas| areas[0].y).collect();
-    assert_eq!(ys[0], ys[1]);
+    assert!((ys[0] - ys[1]).abs() < 1e-9);
     assert!(ys[1] < ys[2], "{ys:?}");
     assert!(places.iter().all(|areas| areas[0].height > 5.0));
 }
@@ -639,7 +639,10 @@ fn a_long_word_that_fits_beside_the_other_column_stays_whole_and_as_large() {
         let view = written(&table(props, &[run(word), sentence.clone()]), "", &[]);
         let areas = lines_of(&view, word);
         assert_eq!(areas.len(), 1, "{props}");
-        assert_eq!(areas[0].height, lines_of(&plain, word)[0].height, "{props}");
+        assert!(
+            (areas[0].height - lines_of(&plain, word)[0].height).abs() < 1e-9,
+            "{props}"
+        );
     }
 }
 
@@ -648,7 +651,7 @@ fn a_fixed_table_whose_words_fit_keeps_its_columns() {
     let fixed = r#"<w:tblLayout w:type="fixed"/>"#;
     let cells = |first: &str| [run(first), run("second")];
     let second = |first: &str| lines_of(&written(&table(fixed, &cells(first)), "", &[]), "second")[0].x;
-    assert_eq!(second("a"), second("somewhat longer words"));
+    assert!((second("a") - second("somewhat longer words")).abs() < 1e-9);
 }
 
 #[test]

@@ -154,7 +154,7 @@ impl Engine {
         Ok(Self { orders, sketch, open })
     }
 
-    #[must_use]
+    #[allow(clippy::must_use_candidate)]
     pub fn send(&self, job: Job) -> bool {
         if let (Some(sketch), Job::Step(number, change)) = (&self.sketch, &job) {
             drop(sketch.send(Hint::Step(*number, change.clone())));

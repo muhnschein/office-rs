@@ -272,7 +272,7 @@ impl Weave<'_> {
 
     fn same_formula(&self, b: Option<Id>, n: Id) -> bool {
         match (b.and_then(|b| self.b.kid(b, "f")), self.n.kid(n, "f")) {
-            (Some(old), Some(new)) => self.meaning_b(old) == self.meaning_n(new),
+            (Some(old), Some(new)) => self.unchanged(old, new),
             _ => false,
         }
     }

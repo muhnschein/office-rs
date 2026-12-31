@@ -198,7 +198,7 @@ fn only_a_cell_with_an_icon_gives_up_room() {
         };
         cell.icon_room()
     };
-    assert_eq!(room("B1"), 0.0);
+    assert!(room("B1").abs() < 1e-9);
     assert!((14.0..20.0).contains(&room("A1")));
 }
 

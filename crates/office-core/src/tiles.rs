@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn pieces_fill_the_window_and_nothing_else() {
         let pieces = scene(Area::new(0.0, 300.0, 1080.0, 1000.0), NO_GAP).pieces();
-        assert_eq!(covered(&pieces), 1080.0 * 1000.0);
+        assert!((covered(&pieces) - (1080.0 * 1000.0)).abs() < 1e-9);
         assert_eq!(pieces.len(), 9);
         assert_eq!(
             pieces[0],
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn a_window_above_the_paper_leaves_room_for_the_title() {
         let pieces = scene(Area::new(0.0, -200.0, 1080.0, 700.0), NO_GAP).pieces();
-        assert_eq!(covered(&pieces), 1080.0 * 500.0);
+        assert!((covered(&pieces) - (1080.0 * 500.0)).abs() < 1e-9);
         assert!(pieces.iter().all(|p| p.target.y >= 200.0));
     }
 
@@ -359,7 +359,7 @@ mod tests {
             height: 400.0,
         };
         let window = Area::new(0.0, 4500.0, 1080.0, 1000.0);
-        assert_eq!(covered(&scene(window, far).pieces()), 1080.0 * 500.0);
+        assert!((covered(&scene(window, far).pieces()) - (1080.0 * 500.0)).abs() < 1e-9);
     }
 
     #[test]
@@ -402,10 +402,10 @@ mod tests {
     #[test]
     fn a_tile_is_as_far_as_both_its_ways() {
         let window = Area::new(600.0, 600.0, 100.0, 100.0);
-        assert_eq!(distance(&tile(0, 0).area(), &window), 88.0 + 88.0);
-        assert_eq!(distance(&tile(3, 0).area(), &window), 836.0 + 88.0);
-        assert_eq!(distance(&tile(2, 4).area(), &window), 324.0 + 1348.0);
-        assert_eq!(distance(&tile(1, 1).area(), &window), -1.0);
+        assert!((distance(&tile(0, 0).area(), &window) - (88.0 + 88.0)).abs() < 1e-9);
+        assert!((distance(&tile(3, 0).area(), &window) - (836.0 + 88.0)).abs() < 1e-9);
+        assert!((distance(&tile(2, 4).area(), &window) - (324.0 + 1348.0)).abs() < 1e-9);
+        assert!((distance(&tile(1, 1).area(), &window) - -1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -437,7 +437,7 @@ mod tests {
                 piece.target.y,
                 piece.target.height,
             ] {
-                assert_eq!(value.fract(), 0.0, "{piece:?}");
+                assert!(value.fract().abs() < 1e-9, "{piece:?}");
             }
         }
     }
@@ -473,7 +473,7 @@ mod tests {
                 target: Area::new(0.0, 450.0, 468.0, 336.0)
             }
         );
-        assert_eq!(covered(&pieces), 1080.0 * (1500.0 - 150.0));
+        assert!((covered(&pieces) - (1080.0 * (1500.0 - 150.0))).abs() < 1e-9);
     }
 
     #[test]
@@ -488,9 +488,9 @@ mod tests {
             sight.scene(3.0),
             Scene::new(1080.9, 3000.0, Area::new(0.0, 99.6, 1080.0, 1000.0), NO_GAP)
         );
-        assert_eq!(sight.scene(3.0).window.y, 100.0);
+        assert!((sight.scene(3.0).window.y - 100.0).abs() < 1e-9);
         assert_eq!(sight.scene(1.5).paper, Area::new(0.0, 0.0, 541.0, 1500.0));
-        assert_eq!(sight.scene(1.5).window.y, 49.8);
+        assert!((sight.scene(1.5).window.y - 49.8).abs() < 1e-9);
     }
 
     #[test]
@@ -553,11 +553,11 @@ mod tests {
             at: 100.0,
             height: 40.0,
         };
-        assert_eq!(gap.to_view(99.0), 99.0);
-        assert_eq!(gap.to_view(100.0), 140.0);
-        assert_eq!(gap.to_paper(99.0), 99.0);
-        assert_eq!(gap.to_paper(120.0), 100.0);
-        assert_eq!(gap.to_paper(150.0), 110.0);
+        assert!((gap.to_view(99.0) - 99.0).abs() < 1e-9);
+        assert!((gap.to_view(100.0) - 140.0).abs() < 1e-9);
+        assert!((gap.to_paper(99.0) - 99.0).abs() < 1e-9);
+        assert!((gap.to_paper(120.0) - 100.0).abs() < 1e-9);
+        assert!((gap.to_paper(150.0) - 110.0).abs() < 1e-9);
     }
 
     #[test]

@@ -61,8 +61,8 @@ mod tests {
         };
         for step in 0..900 {
             let place = f64::from(step);
-            assert_eq!(shifted(0.0).x(place), shifted(512.0).x(place) + 512.0);
-            assert_eq!(shifted(0.0).y(place), shifted(1024.0).y(place) + 1024.0);
+            assert!((shifted(0.0).x(place) - (shifted(512.0).x(place) + 512.0)).abs() < 1e-9);
+            assert!((shifted(0.0).y(place) - (shifted(1024.0).y(place) + 1024.0)).abs() < 1e-9);
         }
     }
 }

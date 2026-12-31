@@ -395,14 +395,14 @@ fn the_engines_own_extra_styles_may_be_missing_but_never_one_in_use() {
     };
     let saved = keep::save(
         &first,
-        edited("<w:t xml:space=\"preserve\">b</w:t>"),
+        &edited("<w:t xml:space=\"preserve\">b</w:t>"),
         usize::MAX,
         &reopen,
     );
     assert_eq!(saved.how, How::Woven);
     assert!(!text_of(&unzip(&saved.bytes), "word/styles.xml").contains("Extra"));
     let hidden = edited("<w:t xml:space=\"preserve\">b</w:t><w:odd w:val=\"Extra\"/>");
-    let saved = keep::save(&first, hidden, usize::MAX, &reopen);
+    let saved = keep::save(&first, &hidden, usize::MAX, &reopen);
     assert_eq!(saved.how, How::EngineOnly);
 }
 
@@ -503,7 +503,7 @@ fn an_unused_part_that_gives_way_to_a_new_one_is_named() {
         let used = text_of(&parts, MAIN).contains("numId");
         Some(zip(&if used { parts } else { engine.resave(&parts) }))
     };
-    let saved = keep::save(&zip(&original), zip(&edited), usize::MAX, &reopen);
+    let saved = keep::save(&zip(&original), &zip(&edited), usize::MAX, &reopen);
     assert_eq!(text_of(&unzip(&saved.bytes), LIST), numbering(&[1]));
     assert_eq!(lost(&saved), vec![(Kind::Formatting, 1)]);
 }

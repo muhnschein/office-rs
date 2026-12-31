@@ -61,16 +61,16 @@ pub type Reopen<'a> = &'a dyn Fn(&[u8]) -> Option<Vec<u8>>;
 
 const TREES: usize = 4;
 
-pub fn save(original: &[u8], edited: Vec<u8>, room: usize, reopen: Reopen) -> Saved {
+pub fn save(original: &[u8], edited: &[u8], room: usize, reopen: Reopen) -> Saved {
     let most = room / TREES;
     let baseline = reopen(original);
     let kept = baseline
         .as_deref()
-        .and_then(|baseline| keep(original, baseline, &edited, most, reopen).ok());
+        .and_then(|baseline| keep(original, baseline, edited, most, reopen).ok());
     let (bytes, how, rough) = kept
         .flatten()
-        .unwrap_or_else(|| (up_to_date(&edited, most), How::EngineOnly, true));
-    let lost = losses::lost(original, baseline.as_deref(), &edited, &bytes, how, rough, most);
+        .unwrap_or_else(|| (up_to_date(edited, most), How::EngineOnly, true));
+    let lost = losses::lost(original, baseline.as_deref(), edited, &bytes, how, rough, most);
     Saved { bytes, how, lost }
 }
 

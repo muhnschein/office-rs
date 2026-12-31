@@ -757,7 +757,7 @@ mod tests {
                 }
             }
             assert!(x + line.cl_left(count).unwrap() > edge, "{count}");
-            assert_eq!(line.height, para.lines[3].height);
+            assert!((line.height - para.lines[3].height).abs() < 1e-9);
         }
         assert_eq!(letters, [2, 3, 1]);
     }

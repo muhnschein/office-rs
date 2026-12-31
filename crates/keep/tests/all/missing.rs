@@ -28,7 +28,7 @@ fn what_the_person_adds_hides_no_loss() {
     let reopen = |bytes: &[u8]| (bytes == original.as_slice()).then(|| baseline.clone());
     let all = [(Kind::Text, 21), (Kind::Comments, 1), (Kind::Formatting, 1)];
     for (comments, body) in [(0, "x"), (1, "x"), (3, &"much more ".repeat(9))] {
-        let saved = keep::save(&original, commented(comments, body), usize::MAX, &reopen);
+        let saved = keep::save(&original, &commented(comments, body), usize::MAX, &reopen);
         assert_eq!(saved.how, How::EngineOnly);
         assert_eq!(lost(&saved), all, "{comments} {body}");
     }
@@ -38,7 +38,7 @@ fn what_the_person_adds_hides_no_loss() {
 fn links_no_one_can_read_make_the_losses_unknown() {
     let mut original = word("<w:p/>");
     put(&mut original, "word/_rels/document.xml.rels", "<Relationships");
-    let saved = keep::save(&zip(&original), zip(&word("<w:p/>")), usize::MAX, &|_| None);
+    let saved = keep::save(&zip(&original), &zip(&word("<w:p/>")), usize::MAX, &|_| None);
     assert_eq!(lost(&saved), [(Kind::Unknown, 1), (Kind::Formatting, 1)]);
 }
 
@@ -66,7 +66,7 @@ fn a_chart_that_goes_with_its_drawing_is_reported() {
                 edited.clone()
             })
         };
-        let saved = keep::save(&first, edited.clone(), usize::MAX, &reopen);
+        let saved = keep::save(&first, &edited, usize::MAX, &reopen);
         assert_eq!(saved.how, how);
         assert_eq!(
             lost(&saved),

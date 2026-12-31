@@ -66,5 +66,5 @@ fn a_tile_is_drawn_again_only_once_it_was_delivered_or_its_viewer_forgotten() {
     studio.wish(1, &[FIRST, SECOND]);
     assert_eq!(studio.next().tile, FIRST);
     assert_eq!(studio.next().tile, SECOND);
-    assert!(studio.drawn.try_recv().is_err());
+    assert_eq!(studio.drawn.try_iter().count(), 0);
 }

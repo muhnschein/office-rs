@@ -104,7 +104,7 @@ fn a_whole_column_stays_one_column_under_a_merged_title() {
     let view = view(|sheet| merge(sheet, &["A1:F1"]));
     let block = view.block(0, "B:B", "B:B").unwrap();
     assert_eq!((block.name.as_str(), block.first.as_str()), ("B:B", "B1"));
-    assert_eq!(block.area.height, view.page_size(0).1);
+    assert!((block.area.height - view.page_size(0).1).abs() < 1e-9);
 }
 
 #[test]

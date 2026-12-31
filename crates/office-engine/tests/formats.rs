@@ -142,7 +142,7 @@ fn columns_without_a_width_in_the_file_grow_with_their_content_up_to_a_limit() {
     let view = view_of("a.csv", list.as_bytes(), Limits::for_memory(0)).unwrap();
     let columns = view.columns(0, 0.0, view.page_size(0).0);
     let [short, date, wide, empty] = [0, 1, 2, 3].map(|at| columns[at].size);
-    assert_eq!(short, empty);
+    assert!((short - empty).abs() < 1e-9);
     assert!(short < date && date < wide, "{short} {date} {wide}");
     assert!(wide < 5.0 * empty, "{wide} {empty}");
     let ods = open("budget.ods");

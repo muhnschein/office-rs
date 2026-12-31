@@ -487,7 +487,7 @@ mod tests {
         };
         let frame = stage.and_then(|stage| stage.frame(text_box));
         let bar = frame.map(|frame| frame.bar((0, 3))).unwrap_or_default();
-        assert_eq!(bar.width, 0.0);
+        assert!(bar.width.abs() < 1e-9);
         assert!(bar.height > 5.0);
     }
 

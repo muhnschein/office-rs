@@ -86,7 +86,7 @@ fn links_of_the_file_itself_may_get_other_numbers_without_the_preview() {
     let reopen = |bytes: &[u8]| Some(zip(&numbered_anew(&unzip(bytes))));
     let mut edited = numbered_anew(&original);
     publish(&mut edited);
-    let saved = keep::save(&zip(&original), zip(&edited), usize::MAX, &reopen);
+    let saved = keep::save(&zip(&original), &zip(&edited), usize::MAX, &reopen);
     assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
     assert_clean(&saved.bytes, &app(""));
 }
@@ -123,7 +123,7 @@ fn the_engines_own_save_brings_no_old_preview_either() {
     let original = original(&app(TITLES));
     let mut edited = original.clone();
     publish(&mut edited);
-    let saved = keep::save(&zip(&original), zip(&edited), usize::MAX, &|_| None);
+    let saved = keep::save(&zip(&original), &zip(&edited), usize::MAX, &|_| None);
     assert_eq!(saved.how, How::EngineOnly);
     assert_clean(&saved.bytes, &app(""));
 }

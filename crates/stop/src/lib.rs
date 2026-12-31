@@ -90,7 +90,7 @@ pub mod testing {
     }
 
     pub(crate) fn pass() {
-        let now = PASSED.get() + 1;
+        let now = PASSED.get().saturating_add(1);
         PASSED.set(now);
         let due = ACTION.with_borrow_mut(|action| action.take_if(|(point, _)| *point == now));
         if let Some((_, act)) = due {

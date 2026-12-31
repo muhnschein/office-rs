@@ -359,7 +359,7 @@ mod tests {
         let endless = "ä".repeat(1_000_000);
         let line = Line::set(&endless, &FONT, 1024);
         assert_eq!(line.glyphs.len(), 1024);
-        assert_eq!(line.width, Line::set(&"ä".repeat(1024), &FONT, usize::MAX).width);
+        assert!((line.width - Line::set(&"ä".repeat(1024), &FONT, usize::MAX).width).abs() < 1e-9);
     }
 
     #[test]

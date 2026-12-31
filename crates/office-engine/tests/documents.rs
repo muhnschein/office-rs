@@ -138,7 +138,7 @@ fn a_letter_becomes_one_page_as_wide_as_asked() {
         (wide.page_count(), wide.first_page(), wide.page_name(0)),
         (1, 0, "")
     );
-    assert_eq!(wide.page_size(0).0, 400.0);
+    assert!((wide.page_size(0).0 - 400.0).abs() < 1e-9);
     assert!(wide.columns(0, 0.0, 400.0).is_empty() && wide.rows(0, 0.0, 400.0).is_empty());
     for width in [500.0, 250.0] {
         assert!(desk.engine.send(Job::Width(width)));
@@ -149,7 +149,7 @@ fn a_letter_becomes_one_page_as_wide_as_asked() {
     }
     assert!(narrow.revision > wide.revision);
     assert!(narrow.page_size(0).1 > wide.page_size(0).1);
-    assert_eq!(wide.page_size(0).0, 400.0);
+    assert!((wide.page_size(0).0 - 400.0).abs() < 1e-9);
 }
 
 #[test]
@@ -205,9 +205,9 @@ fn a_workbook_lists_its_visible_sheets() {
     let columns = view.columns(0, 0.0, title.areas[0].width - 1.0);
     let names: Vec<&str> = columns.iter().map(|line| line.name.as_str()).collect();
     assert_eq!(names, ["A", "B", "C", "D"]);
-    assert_eq!(columns[1].start, columns[0].size);
+    assert!((columns[1].start - columns[0].size).abs() < 1e-9);
     let last = view.rows(1, 0.0, f64::MAX).pop().unwrap();
-    assert_eq!(last.start + last.size, view.page_size(1).1);
+    assert!((last.start + last.size - view.page_size(1).1).abs() < 1e-9);
     assert!(last.name.parse::<u32>().unwrap() > 501, "{}", last.name);
     assert_eq!(view.place(0, (0.0, 0.0), (-1.0, 5.0)), None);
     assert_eq!(view.place(0, (0.0, 0.0), (5.0, f64::MAX)), None);
@@ -593,7 +593,7 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
         ..Spot::default()
     };
     let paragraph = Spot { letter: 0, ..middle };
-    assert_eq!(line(inside), line(paragraph.clone()));
+    assert!((line(inside) - line(paragraph.clone())).abs() < 1e-9);
     let next = Spot {
         paragraph: vec![paragraph.paragraph[0] + 1],
         ..paragraph.clone()

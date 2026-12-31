@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(unsafe_code)]
+#![allow(unsafe_code, clippy::mem_forget)]
 use crate::document::{self, Document};
 use cpp::cpp;
 use office_core::typing::{Input, Written};
