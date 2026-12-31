@@ -96,6 +96,7 @@ impl TextStep {
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
     pub bold: bool,

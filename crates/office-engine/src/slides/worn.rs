@@ -31,7 +31,7 @@ impl Worn {
     }
 
     pub fn show_in(&self, look: &mut Look) {
-        let on = self.params["on"] == true;
+        let on = self.params.get("on") == Some(&Value::Bool(true));
         match &self.format {
             Format::Bold => look.bold = on,
             Format::Italic => look.italic = on,

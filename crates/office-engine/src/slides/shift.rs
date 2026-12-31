@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::slides::frame::{Place, Stage, TextBox};
 use crate::text::moved_in_text;
+use deckcraft_engine::model::text::TextBody;
 use deckcraft_engine::model::{find_shape, Presentation, ShapeKind};
 use std::fmt;
 use std::sync::Arc;
@@ -69,24 +70,21 @@ fn words(deck: &Presentation, page: usize, text_box: TextBox) -> Option<String> 
         (ShapeKind::Table(table), Some((row, column))) => Some(&table.cell(row, column)?.text),
         _ => shape.text.as_ref(),
     };
-    Some(text.map_or_else(String::new, |text| text.text()))
+    Some(text.map_or_else(String::new, TextBody::text))
 }
 
 fn offset(text: &str, (para, ch): Place) -> usize {
-    let before: usize = text.split('\n').take(para).map(|line| line.len() + 1).sum();
+    let before = text.split_inclusive('\n').take(para).map(str::len).sum();
     let line = text
         .get(before..)
         .and_then(|rest| rest.split('\n').next())
         .unwrap_or("");
-    before.min(text.len()) + line.char_indices().nth(ch).map_or(line.len(), |(at, _)| at)
+    let inside = line.char_indices().nth(ch).map_or(line.len(), |(at, _)| at);
+    before.saturating_add(inside)
 }
 
 fn place_at(text: &str, offset: usize) -> Place {
-    let mut end = offset.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    let before = &text[..end];
+    let before = text.get(..text.floor_char_boundary(offset)).unwrap_or(text);
     let line = before.rsplit('\n').next().unwrap_or("");
     (before.matches('\n').count(), line.chars().count())
 }

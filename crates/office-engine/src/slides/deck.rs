@@ -9,7 +9,7 @@ use crate::slides::worn::Worn;
 use crate::text::{Align, Format, Look, Spot, TextStep};
 use deckcraft_engine::cmd::text::body_of;
 use deckcraft_engine::model::edit::word_at;
-use deckcraft_engine::model::text::{RunKind, TextBody};
+use deckcraft_engine::model::text::{Paragraph, RunKind, TextBody};
 use deckcraft_engine::model::{LayoutId, LayoutType, Presentation};
 use deckcraft_engine::{DocState, HistoryEntry, Session, TextSel};
 use office_core::typing::Edit;
@@ -117,15 +117,15 @@ impl Deck {
 
     pub fn run(&mut self, command: &str) -> Result<(), Refusal> {
         self.rest();
-        self.execute(command, json!({}))?;
+        self.execute(command, &json!({}))?;
         if !self.held {
             self.select(None);
         }
         Ok(())
     }
 
-    fn execute(&mut self, command: &str, params: Value) -> Result<(), Refusal> {
-        let outcome = self.session.execute(command, &params);
+    fn execute(&mut self, command: &str, params: &Value) -> Result<(), Refusal> {
+        let outcome = self.session.execute(command, params);
         self.session.journal.clear();
         outcome.map_err(Refusal::from_engine)?;
         self.session.active_mut().map(limit_steps);
@@ -146,29 +146,30 @@ impl Deck {
         let hidden = state.current_slide().is_some_and(|slide| slide.hidden);
         match step {
             SlideStep::New => {
-                let mut wanted = json!({"at": page + 1});
-                if let Some(layout) = layout_for_words(&state.doc, page) {
-                    wanted["layout"] = json!(layout.0);
-                }
-                self.execute("slide.new", wanted)?;
+                let at = page.saturating_add(1);
+                let wanted = match layout_for_words(&state.doc, page) {
+                    Some(layout) => json!({"at": at, "layout": layout.0}),
+                    None => json!({"at": at}),
+                };
+                self.execute("slide.new", &wanted)?;
                 self.type_into_first_box();
                 Ok(())
             }
-            SlideStep::Duplicate => self.execute("slide.duplicate", json!({"index": page})),
-            SlideStep::Hide => self.execute("slide.hide", json!({"index": page, "hidden": !hidden})),
+            SlideStep::Duplicate => self.execute("slide.duplicate", &json!({"index": page})),
+            SlideStep::Hide => self.execute("slide.hide", &json!({"index": page, "hidden": !hidden})),
             SlideStep::Delete if state.doc.slides.len() < 2 => Err(Refusal::default()),
             SlideStep::Delete => {
-                self.execute("slide.delete", json!({"index": page}))?;
+                self.execute("slide.delete", &json!({"index": page}))?;
                 self.held = false;
                 Ok(())
             }
             SlideStep::Move(to) if *to == page => Ok(()),
-            SlideStep::Move(to) => self.execute("slide.move", json!({"from": page, "to": to})),
+            SlideStep::Move(to) => self.execute("slide.move", &json!({"from": page, "to": to})),
             SlideStep::Background(color) if color.is_empty() => {
-                self.execute("design.background", json!({"index": page, "reset": true}))
+                self.execute("design.background", &json!({"index": page, "reset": true}))
             }
             SlideStep::Background(color) => {
-                self.execute("design.background", json!({"index": page, "color": color}))
+                self.execute("design.background", &json!({"index": page, "color": color}))
             }
             SlideStep::Type => Ok(()),
             SlideStep::Leave => {
@@ -357,17 +358,17 @@ impl Deck {
         self.writing()?;
         self.typed = None;
         if self.copied.as_deref() == Some(text) {
-            return self.execute("edit.paste", json!({}));
+            return self.execute("edit.paste", &json!({}));
         }
         if text.is_empty() {
             return Ok(());
         }
-        self.execute("text.insert", json!({"text": text}))
+        self.execute("text.insert", &json!({"text": text}))
     }
 
     fn take(&mut self, command: &str, text: &str) -> Result<(), Refusal> {
         self.typed = None;
-        self.execute(command, json!({}))?;
+        self.execute(command, &json!({}))?;
         self.copied = Some(text.to_owned());
         Ok(())
     }
@@ -380,13 +381,13 @@ impl Deck {
                 text,
                 composed,
             } => {
-                self.replace((*back, *ahead), text, before + composed > 0)?;
+                self.replace((*back, *ahead), text, before > 0 || *composed > 0)?;
                 self.composed = *composed;
                 Ok(())
             }
             Edit::Backspace if self.is_at_the_top() => Ok(()),
-            Edit::Backspace => self.end_typing("text.delete", json!({"dir": "backward"})),
-            Edit::Enter => self.end_typing("text.insert", json!({"text": "\n"})),
+            Edit::Backspace => self.end_typing("text.delete", &json!({"dir": "backward"})),
+            Edit::Enter => self.end_typing("text.insert", &json!({"text": "\n"})),
             Edit::Place(chars) => {
                 self.worn.clear();
                 let (selected, _) = self.writing()?;
@@ -398,7 +399,7 @@ impl Deck {
         }
     }
 
-    fn end_typing(&mut self, command: &str, params: Value) -> Result<(), Refusal> {
+    fn end_typing(&mut self, command: &str, params: &Value) -> Result<(), Refusal> {
         self.typed = None;
         self.writing()?;
         self.execute(command, params)
@@ -407,9 +408,9 @@ impl Deck {
     fn replace(&mut self, (back, ahead): (usize, usize), text: &str, composing: bool) -> Result<(), Refusal> {
         let (selected, body) = self.writing()?;
         let (mut start, mut end) = selected.ordered();
-        let length = body.paragraphs.get(end.0).map_or(0, |words| words.char_len());
+        let length = body.paragraphs.get(end.0).map_or(0, Paragraph::char_len);
         start.1 = start.1.saturating_sub(back);
-        end.1 = (end.1 + ahead).min(length);
+        end.1 = end.1.saturating_add(ahead).min(length);
         if start == end && text.is_empty() {
             return Ok(());
         }
@@ -421,13 +422,13 @@ impl Deck {
         let range = TextSel {
             anchor: start,
             caret: end,
-            ..selected.clone()
+            ..selected
         };
         self.put_selection(range);
         let outcome = if text.is_empty() {
-            self.execute("text.delete", json!({"dir": "backward"}))
+            self.execute("text.delete", &json!({"dir": "backward"}))
         } else {
-            self.execute("text.insert", json!({"text": text}))
+            self.execute("text.insert", &json!({"text": text}))
         };
         if outcome.is_err() {
             self.put_selection(selected);
@@ -457,12 +458,10 @@ impl Deck {
         }
         self.put_selection(TextSel {
             anchor: from,
-            ..typed.clone()
+            ..typed
         });
         let worn = self.worn.clone();
-        let mut dressed = worn
-            .iter()
-            .map(|worn| self.execute(worn.command, worn.params.clone()));
+        let mut dressed = worn.iter().map(|worn| self.execute(worn.command, &worn.params));
         let outcome = dressed.find(Result::is_err).unwrap_or(Ok(()));
         self.put_selection(typed);
         if let Some(state) = self.session.active_mut() {
@@ -503,20 +502,20 @@ impl Deck {
         let look = self.look().ok_or_else(Refusal::default)?;
         if let Some(worn) = Worn::by_letters(format, &look) {
             if !self.is_between_letters() {
-                return self.execute(worn.command, worn.params);
+                return self.execute(worn.command, &worn.params);
             }
             self.worn.retain(|other| other.command != worn.command);
             self.worn.push(worn);
             return Ok(());
         }
         match format {
-            Format::Bullets => self.execute("format.bullets", json!({"on": !look.bullets})),
-            Format::Align(align) => self.execute("format.align", json!({"align": align_name(*align)})),
+            Format::Bullets => self.execute("format.bullets", &json!({"on": !look.bullets})),
+            Format::Align(align) => self.execute("format.align", &json!({"align": align_name(*align)})),
             Format::Clear if self.is_between_letters() => {
                 self.worn.clear();
                 Ok(())
             }
-            Format::Clear => self.execute("format.clear", json!({})),
+            Format::Clear => self.execute("format.clear", &json!({})),
             _ => Err(Refusal::default()),
         }
     }
@@ -531,10 +530,10 @@ impl Deck {
     fn look(&self) -> Option<Look> {
         let state = self.session.active()?;
         let selected = state.selection.text.as_ref()?;
-        let stage = Stage::of(&state.doc, state.selection.slide)?;
-        let frame = stage.frame(text_box_of(selected))?;
+        let drawn = Stage::of(&state.doc, state.selection.slide)?;
+        let frame = drawn.frame(text_box_of(selected))?;
         let (start, end) = selected.ordered();
-        let mut look = look(&stage.ctx, &frame, start, end);
+        let mut look = look(&drawn.ctx, &frame, start, end);
         self.worn.iter().for_each(|worn| worn.show_in(&mut look));
         Some(look)
     }
@@ -582,7 +581,7 @@ fn limit_steps(state: &mut DocState) {
         left = left.saturating_sub(cost_of(step));
         fits
     });
-    let gone = history.undo.len() - fitting.count().max(1);
+    let gone = history.undo.len().saturating_sub(fitting.count().max(1));
     history.undo.drain(..gone);
 }
 
@@ -600,10 +599,10 @@ fn with_whole_fields(body: &TextBody, anchor: Place, caret: Place) -> (Place, Pl
 }
 
 fn around_field(body: &TextBody, at: Place) -> (Place, Place) {
-    let mut start = 0;
+    let mut start = 0_usize;
     let runs = body.paragraphs.get(at.0).map_or(&[][..], |words| &words.runs);
     for run in runs {
-        let end = start + run.char_len();
+        let end = start.saturating_add(run.char_len());
         let whole = matches!(run.kind, RunKind::Field { .. } | RunKind::Math { .. });
         if whole && start < at.1 && at.1 < end {
             return ((at.0, start), (at.0, end));

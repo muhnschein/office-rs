@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
 use crate::search::{Found, Search};
 use crate::text::target::tests::{deleted, opened, paragraph, run, styled_run, written};
 use crate::text::{Target, TextView};
 use office_core::search::{Query, MOST_HITS};
 use office_core::tiles::Area;
-use wordcraft_engine::doc::Document;
+use wordcraft_engine::doc::{Document, StoryRef};
 
 fn found(view: &TextView, word: &str) -> Found {
     let mut search = Search::of(&Query {
@@ -27,7 +27,7 @@ fn every_place_of_a_word_is_found_and_marked() {
     let view = opened("guide.docx", 400.0);
     let wanted = view
         .document
-        .plain_text(Default::default())
+        .plain_text(StoryRef::default())
         .matches("crossbeams")
         .count();
     let found = found(&view, "crossbeams");

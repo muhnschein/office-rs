@@ -18,6 +18,7 @@ use crate::pictures::Pictures;
 use crate::raster::Raster;
 use crate::text::headings::Heading;
 use crate::view::Place;
+use office_core::numbers::{pixels, single};
 use office_core::recent;
 use office_core::tiles::Area;
 use std::sync::{Arc, OnceLock};
@@ -76,16 +77,16 @@ impl TextView {
             return Raster::default();
         };
         let part = Rect {
-            x: (area.x / zoom) as f32,
-            y: (area.y / zoom) as f32,
-            w: (area.width / zoom) as f32,
-            h: (area.height / zoom) as f32,
+            x: single(area.x / zoom),
+            y: single(area.y / zoom),
+            w: single(area.width / zoom),
+            h: single(area.height / zoom),
         };
         let options = RenderOptions {
             baseline_snap: true,
             ..RenderOptions::default()
         };
-        let (width, height) = (area.width as u32, area.height as u32);
+        let (width, height) = (pixels(area.width), pixels(area.height));
         let near = items_near(&self.document, page, part.y - REACH, part.y + part.h + REACH);
         let drawn = render_area_to(&self.document, &near, part, width, height, &options);
         Raster {
@@ -117,7 +118,7 @@ impl TextView {
             ..recent::Spot::default()
         };
         let middle = self.page_size(page).0 / 2.0;
-        let Some(hit) = self.layout.hit(page, middle as f32, y as f32, StoryRef::Body) else {
+        let Some(hit) = self.layout.hit(page, single(middle), single(y), StoryRef::Body) else {
             return start;
         };
         let Some(caret) = self.layout.caret(&hit) else {
@@ -172,7 +173,7 @@ impl TextView {
 
     fn story_at(&self, page: usize, at: (f64, f64)) -> StoryRef {
         self.layout
-            .story_at(page, at.0 as f32, at.1 as f32)
+            .story_at(page, single(at.0), single(at.1))
             .unwrap_or_default()
     }
 
@@ -181,7 +182,7 @@ impl TextView {
     }
 
     fn hit_in(&self, page: usize, story: StoryRef, at: (f64, f64)) -> Option<Pos> {
-        self.layout.hit(page, at.0 as f32, at.1 as f32, story)
+        self.layout.hit(page, single(at.0), single(at.1), story)
     }
 
     fn areas(&self, page: usize, start: &Pos, end: &Pos) -> Vec<Area> {
@@ -233,11 +234,15 @@ fn word_around(document: &Document, at: &Pos) -> Option<(Pos, Pos)> {
     let is_unseen = |object: &InlineObject| object.is_marker() || object.is_floating();
     let mut from = at.off;
     while paragraph.object_at(from).is_some_and(is_unseen) {
-        from += OBJ.len_utf8();
+        from = from.saturating_add(OBJ.len_utf8());
     }
     let (start, end) = paragraph.word_at(from);
     let word = paragraph.text.get(start..end)?.trim_end();
-    let end = if word.is_empty() { end } else { start + word.len() };
+    let end = if word.is_empty() {
+        end
+    } else {
+        start.saturating_add(word.len())
+    };
     let edge = |off: usize| Pos::new(at.story, at.path.clone(), off);
     Some((edge(start), edge(end)))
 }
@@ -303,8 +308,10 @@ fn items_near(document: &Document, page: &Page, top: f32, bottom: f32) -> Page {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+    use office_core::numbers::{real, whole};
     use wordcraft_engine::doc::props::Rgb;
     use wordcraft_engine::doc::Block;
     use wordcraft_engine::Session;
@@ -337,8 +344,8 @@ mod tests {
             ..RenderOptions::default()
         };
         let mut skipped = 0;
-        for row in 0..(page.h / 100.0) as usize {
-            let top = row as f32 * 100.0;
+        for row in 0..whole(f64::from(page.h / 100.0)) {
+            let top = single(real(row) * 100.0);
             let part = Rect {
                 x: 0.0,
                 y: top,
@@ -455,7 +462,7 @@ mod tests {
         let layout = session.layout();
         let narrow = TextView::new(session.doc.clone(), layout, None);
         let mut moved = 0;
-        for y in (40..wide.page_size(0).1 as u32).step_by(90).map(f64::from) {
+        for y in (40..pixels(wide.page_size(0).1)).step_by(90).map(f64::from) {
             let Some(word) = wide.words(0, (120.0, y), (120.0, y)) else {
                 continue;
             };
@@ -530,7 +537,7 @@ mod tests {
             .iter()
             .filter_map(|block| match &**block {
                 Block::Para(paragraph) => Some(paragraph.text.as_str()),
-                _ => None,
+                Block::Table(_) => None,
             })
             .collect();
         let at = texts.iter().position(|text| *text == "Short.").unwrap();
@@ -550,7 +557,7 @@ mod tests {
         let view = TextView::new(session.doc.clone(), Arc::clone(&layout), None);
         let height = (2.0 * view.page_size(0).1).floor();
         let whole = view.paint(0, 2.0, &Area::new(0.0, 0.0, 800.0, height));
-        for (column, row) in (0..16).flat_map(|c| (0..height as u32 / 50).map(move |r| (c * 50, r * 50))) {
+        for (column, row) in (0..16).flat_map(|c| (0..pixels(height) / 50).map(move |r| (c * 50, r * 50))) {
             let tile = view.paint(0, 2.0, &Area::new(column.into(), row.into(), 50.0, 50.0));
             for (x, y) in (0..50).flat_map(|x| (0..50).map(move |y| (x, y))) {
                 let (here, there) = (
@@ -685,7 +692,7 @@ mod tests {
                 continue;
             };
             let mut path = table.0.clone();
-            path.extend([*row as u32, *cell as u32]);
+            path.extend([*row, *cell].map(|part| u32::try_from(part).unwrap()));
             for line in &layout.pages[0].items {
                 if matches!(line, Placed::Lines { path: at, .. } if at.0.starts_with(&path)) && *row != 1 {
                     let (top, bottom) = line.vertical_span();
