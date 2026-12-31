@@ -12,6 +12,7 @@ const USAGE: &str = "usage: realfiles all MANIFEST FILES [PICTURES]\n       real
 #[global_allocator]
 static HEAP: heap::CountingHeap = heap::CountingHeap;
 
+#[allow(clippy::print_stderr)]
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
@@ -25,6 +26,7 @@ fn main() -> ExitCode {
     }
 }
 
+#[allow(clippy::print_stdout)]
 fn run(arguments: &[&str]) -> Result<bool, Box<dyn Error>> {
     match arguments {
         ["one", file, picture @ ..] if picture.len() <= 1 => {

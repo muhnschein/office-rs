@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::numbers::pixels;
 
 pub const TILE: u32 = 512;
 const SIDE: f64 = TILE as f64;
@@ -137,7 +138,7 @@ impl Sight {
     #[must_use]
     pub fn scene(&self, drawn_at: f64) -> Scene {
         let (width, height) = (self.page.0 * drawn_at, self.page.1 * drawn_at);
-        if drawn_at == self.zoom {
+        if drawn_at.total_cmp(&self.zoom).is_eq() {
             return Scene::new(width, height, self.window, self.gap);
         }
         let scale = self.zoom / drawn_at;
@@ -250,7 +251,7 @@ fn tiles_over(area: &Area) -> impl Iterator<Item = Tile> {
 }
 
 fn span(from: f64, to: f64) -> std::ops::Range<u32> {
-    ((from / SIDE).floor() as u32)..((to / SIDE).ceil() as u32)
+    pixels((from / SIDE).floor())..pixels((to / SIDE).ceil())
 }
 
 #[cfg(test)]

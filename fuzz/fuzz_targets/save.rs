@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![no_main]
+use std::hint::black_box;
 use std::io::{Cursor, Write};
 
 use keep::How;
@@ -17,7 +18,7 @@ const KINDS: [(&str, &str, &str); 3] = [
 ];
 
 fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> {
-    let (folder, main_name, second) = KINDS[usize::from(kind) % KINDS.len()];
+    let (folder, main_name, second) = KINDS.iter().cycle().nth(usize::from(kind))?;
     let link = |id: u8, kind: &str, target: &str| {
         format!("<Relationship Id=\"rId{id}\" Type=\"o/{kind}\" Target=\"{target}\"/>")
     };
@@ -56,8 +57,10 @@ fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> 
 }
 
 fuzz_target!(|data: &[u8]| {
-    let _ = keep::transitional(data);
-    let _ = keep::save(data, data.to_vec(), usize::MAX, &|bytes| Some(bytes.to_vec()));
+    black_box(keep::transitional(data));
+    black_box(keep::save(data, data.to_vec(), usize::MAX, &|bytes| {
+        Some(bytes.to_vec())
+    }));
     let Some((kind, rest)) = data.split_first() else {
         return;
     };

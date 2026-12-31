@@ -10,8 +10,12 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    fn same_place(&self, other: &Self) -> bool {
-        self.page == other.page && self.zoom == other.zoom
+    pub(crate) fn same_place(&self, other: &Self) -> bool {
+        let same_revision = Self {
+            revision: other.revision,
+            ..*self
+        };
+        same_revision == *other
     }
 }
 
@@ -129,7 +133,7 @@ impl<S: Clone> Wishes<S> {
         let started = |tile: &Tile| self.under_way.contains(&(viewer, stamp, *tile));
         let tiles: VecDeque<Tile> = tiles.into_iter().filter(|tile| !started(tile)).collect();
         let to_start: usize = self.waiting.iter().map(|wish| wish.tiles.len()).sum();
-        self.under_way.reserve(to_start + tiles.len());
+        self.under_way.reserve(to_start.saturating_add(tiles.len()));
         if !tiles.is_empty() {
             self.waiting.push_back(Wish {
                 viewer,

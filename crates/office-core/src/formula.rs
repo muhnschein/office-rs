@@ -28,19 +28,21 @@ pub fn is_formula(text: &str) -> bool {
 #[must_use]
 pub fn references(text: &str) -> Vec<Reference> {
     let mut found: Vec<Reference> = Vec::new();
-    if !is_formula(text) {
+    let Some(mut rest) = text.strip_prefix('=') else {
         return found;
-    }
-    let mut at = 1;
+    };
+    let mut end = units("=");
     let mut sheet = None;
     let mut numbers = HashMap::new();
-    let (mut counted, mut place) = (0, 0);
-    while at < text.len() {
-        let (end, token) = token(text, at);
+    while !rest.is_empty() {
+        let (length, token) = token(rest);
+        let (piece, after) = rest.split_at_checked(length).unwrap_or((rest, ""));
+        rest = after;
+        let start = end;
+        end = start.saturating_add(units(piece));
         let named = match token {
             Token::Sheet(name) => {
                 sheet = Some(name);
-                at = end;
                 continue;
             }
             Token::Lines(name) => Some(name),
@@ -50,18 +52,14 @@ pub fn references(text: &str) -> Vec<Reference> {
         if let Some(name) = named {
             let next = numbers.len();
             let number = *numbers.entry((on.clone(), name.clone())).or_insert(next);
-            let start = place + units(&text[counted..at]);
-            place = start + units(&text[at..end]);
-            counted = end;
             found.push(Reference {
                 start,
-                end: place,
+                end,
                 sheet: on,
                 name,
                 number,
             });
         }
-        at = end;
     }
     found
 }
@@ -76,30 +74,33 @@ pub fn point(text: &str, caret: usize, last: Option<usize>, name: &str) -> Optio
         .find(|part| part.sheet.is_none() && part.start < caret && caret < part.end)
         .map(|part| (byte(text, part.start), byte(text, part.end)));
     let caret = byte(text, caret);
-    let end = caret + length_of(&text[caret..], |c| is_word(c) || c == ':');
+    let length = length_of(text.get(caret..)?, |c| is_word(c) || c == ':');
+    let end = caret.saturating_add(length);
     let again = last
         .map(|last| byte(text, last))
-        .filter(|start| *start < caret && is_area(&text[*start..end]));
+        .filter(|start| *start < caret && text.get(*start..end).is_some_and(is_area));
     let (start, end) = match (inside, again) {
         (Some(whole), _) => whole,
         (None, Some(start)) => (start, end),
         (None, None) => (caret, free_until(text, caret)?),
     };
-    let start_units = units(&text[..start]);
+    let (before, after) = (text.get(..start)?, text.get(end..)?);
+    let start = units(before);
     Some(Pointed {
-        text: format!("{}{name}{}", &text[..start], &text[end..]),
-        start: start_units,
-        caret: start_units + units(name),
+        text: format!("{before}{name}{after}"),
+        start,
+        caret: start.saturating_add(units(name)),
     })
 }
 
 fn free_until(text: &str, caret: usize) -> Option<usize> {
-    let before = text[..caret].trim_end();
+    let (before, after) = text.split_at_checked(caret)?;
+    let before = before.trim_end();
     let expects = before.ends_with(['=', '(', '+', '-', '*', '/', '^', '&', '<', '>', ',', ';', ':']);
     let quoted = before.matches('"').count() % 2 == 1;
-    let word = length_of(&text[caret..], is_word);
-    let replaceable = word == 0 || is_area(&text[caret..caret + word]);
-    (expects && !quoted && replaceable).then_some(caret + word)
+    let word = after.get(..length_of(after, is_word))?;
+    let replaceable = word.is_empty() || is_area(word);
+    (expects && !quoted && replaceable).then_some(caret.saturating_add(word.len()))
 }
 
 enum Token {
@@ -108,55 +109,57 @@ enum Token {
     Other,
 }
 
-fn token(text: &str, at: usize) -> (usize, Token) {
-    let rest = &text[at..];
-    let first = rest.chars().next().unwrap_or(' ');
+fn token(text: &str) -> (usize, Token) {
+    let first = text.chars().next().unwrap_or(' ');
     match first {
-        '"' => (at + quoted(rest, '"'), Token::Other),
+        '"' => (quoted(text, '"'), Token::Other),
         '[' => (
-            at + rest.split_inclusive(']').next().map_or(rest.len(), str::len),
+            text.split_inclusive(']').next().map_or(text.len(), str::len),
             Token::Other,
         ),
         '\'' => {
-            let length = quoted(rest, '\'');
-            if rest[length..].starts_with('!') {
-                let name = rest[1..length - 1].replace("''", "'");
-                (at + length + 1, Token::Sheet(name))
-            } else {
-                (at + length, Token::Other)
-            }
+            let length = quoted(text, '\'');
+            let sheet = text
+                .split_at_checked(length)
+                .filter(|(_, after)| after.starts_with('!'))
+                .and_then(|(name, _)| name.strip_prefix('\'')?.strip_suffix('\''));
+            sheet.map_or((length, Token::Other), |name| {
+                (length.saturating_add(1), Token::Sheet(name.replace("''", "'")))
+            })
         }
-        first if is_word(first) => word(text, at),
-        first => (at + first.len_utf8(), Token::Other),
+        first if is_word(first) => word(text),
+        first => (first.len_utf8(), Token::Other),
     }
 }
 
-fn word(text: &str, at: usize) -> (usize, Token) {
-    let length = length_of(&text[at..], is_word);
-    let end = at + length;
-    let rest = &text[end..];
+fn word(text: &str) -> (usize, Token) {
+    let end = length_of(text, is_word);
+    let (name, rest) = text.split_at_checked(end).unwrap_or((text, ""));
+    let next = end.saturating_add(1);
     if rest.starts_with('!') {
-        return (end + 1, Token::Sheet(text[at..end].to_owned()));
+        return (next, Token::Sheet(name.to_owned()));
     }
     let second = rest.strip_prefix(':').map_or(0, |rest| length_of(rest, is_word));
-    let far = end + 1 + second;
-    if second > 0 && is_area(&text[at..far]) && !text[far..].starts_with('(') {
-        return (far, Token::Lines(plain(&text[at..far])));
+    let far = next.saturating_add(second);
+    let area = text
+        .split_at_checked(far)
+        .filter(|(area, after)| is_area(area) && !after.starts_with('('));
+    if let Some((area, _)) = area {
+        return (far, Token::Lines(plain(area)));
     }
-    if is_cell(&text[at..end]) && !rest.starts_with('(') {
-        return (end, Token::Lines(plain(&text[at..end])));
+    if is_cell(name) && !rest.starts_with('(') {
+        return (end, Token::Lines(plain(name)));
     }
     (end, Token::Other)
 }
 
 fn quoted(text: &str, mark: char) -> usize {
-    let mut from = 1;
-    while let Some(next) = text[from..].find(mark) {
-        from += next + 1;
-        if !text[from..].starts_with(mark) {
-            return from;
+    let mut marks = text.match_indices(mark).map(|(at, _)| at).skip(1).peekable();
+    while let Some(at) = marks.next() {
+        let end = at.saturating_add(1);
+        if marks.next_if_eq(&end).is_none() {
+            return end;
         }
-        from += 1;
     }
     text.len()
 }
@@ -172,7 +175,7 @@ fn is_word(c: char) -> bool {
 fn split(name: &str) -> Option<(usize, usize)> {
     let name = name.strip_prefix('$').unwrap_or(name);
     let letters = length_of(name, |c| c.is_ascii_alphabetic());
-    let rest = &name[letters..];
+    let rest = name.get(letters..)?;
     let digits = match rest.strip_prefix('$') {
         Some(digits) if letters > 0 && !digits.is_empty() => digits,
         _ => rest,
@@ -206,12 +209,12 @@ fn units(text: &str) -> usize {
 }
 
 fn byte(text: &str, units: usize) -> usize {
-    let mut passed = 0;
+    let mut passed = 0_usize;
     for (at, c) in text.char_indices() {
         if passed >= units {
             return at;
         }
-        passed += c.len_utf16();
+        passed = passed.saturating_add(c.len_utf16());
     }
     text.len()
 }
@@ -233,11 +236,12 @@ mod tests {
     }
 
     fn pointed(text: &str, last: Option<usize>, name: &str) -> Option<String> {
-        let caret = text.find('|').unwrap();
-        let clean = text.replace('|', "");
-        point(&clean, units(&text[..caret]), last, name).map(|p| {
-            let at = byte(&p.text, p.caret);
-            format!("{}|{}", &p.text[..at], &p.text[at..])
+        let Some((before, after)) = text.split_once('|') else {
+            panic!("no caret in {text}");
+        };
+        point(&format!("{before}{after}"), units(before), last, name).map(|p| {
+            let (before, after) = p.text.split_at(byte(&p.text, p.caret));
+            format!("{before}|{after}")
         })
     }
 

@@ -69,8 +69,8 @@ impl Draft {
         let mut edited = fs::read(self.folder.join(EDITED))?;
         let ends = |byte: &u8| *byte == END_OF_LOSSES;
         let end = edited.iter().position(ends).ok_or(ErrorKind::InvalidData)?;
-        let losses = serde_json::from_slice(&edited[..end])?;
-        edited.drain(..=end);
+        let noted: Vec<u8> = edited.drain(..=end).collect();
+        let losses = serde_json::from_slice(&noted)?;
         Ok(Kept {
             source: self.source()?,
             original: fs::read(self.folder.join(ORIGINAL))?,
@@ -210,6 +210,7 @@ pub struct Drafts {
 
 impl Drafts {
     #[must_use]
+    #[allow(clippy::print_stderr)]
     pub fn load(data: Option<&Path>) -> (Self, Vec<Unsaved>) {
         let folder = data.map(|data| data.join(FOLDER));
         let inside = folder.as_ref().and_then(|folder| fs::read_dir(folder).ok());
@@ -251,7 +252,9 @@ impl Drafts {
             return Some(draft.clone());
         }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        self.last_number = now.map_or(0, |now| now.as_nanos()).max(self.last_number + 1);
+        self.last_number = now
+            .map_or(0, |now| now.as_nanos())
+            .max(self.last_number.saturating_add(1));
         let folder = self.folder.as_ref()?.join(self.last_number.to_string());
         Some(Draft { folder })
     }
@@ -274,6 +277,7 @@ impl Drafts {
     }
 }
 
+#[allow(clippy::print_stderr)]
 fn find(draft: Draft) -> Option<(Unsaved, Draft)> {
     let (Ok(source), Ok(written)) = (draft.source(), draft.written()) else {
         eprintln!("a draft could not be read");
