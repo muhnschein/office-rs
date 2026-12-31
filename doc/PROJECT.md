@@ -161,7 +161,7 @@ Slides:
 
 ## Cover
 
-- `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else whole kingfisher on its branch and app name (`qml/icons/alcedo.svg`: only its opacity counts, colour comes from ambience).
+- `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else whole kingfisher on its branch and app name (`qml/icons/alcedo.svg`, in light ambience `alcedo-light.svg`, same bird with its eye filled: only opacity counts, colour comes from ambience).
 - Page is drawn only while cover is in sight (`status`), and given up after: no work and no tiles in the foreground.
 - Loader deletes the cover's page later than Silica deletes a closed document: `clear()` takes the document away first, else its bindings read a dead object.
 - Unsaved changes → last line says so; page number moves up, section gives way to it.

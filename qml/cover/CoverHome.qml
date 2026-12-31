@@ -14,7 +14,7 @@ Item {
         height: Math.round(width * 1090 / 1000)
         sourceSize.width: width
         sourceSize.height: height
-        source: "../icons/alcedo.svg"
+        source: Theme.colorScheme === Theme.DarkOnLight ? "../icons/alcedo-light.svg" : "../icons/alcedo.svg"
         color: Theme.highlightColor
     }
     Label {

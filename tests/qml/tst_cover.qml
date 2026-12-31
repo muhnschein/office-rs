@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
+import Sailfish.Silica 1.0
 import "find.js" as Find
 
 CoverBench {
@@ -11,6 +12,11 @@ CoverBench {
             Find.same(bird.status, Image.Ready, "kingfisher is drawn")
             Find.same(bird.x >= 0 && bird.x + bird.width <= cover.width && bird.y + bird.height <= cover.height, true, "whole kingfisher inside the cover")
             Find.same(name.y + name.height <= bird.y, true, "name above the kingfisher")
+            Find.same(/alcedo\.svg$/.test(bird.source), true, "kingfisher for a dark ambience")
+            Theme.setColorScheme(Theme.DarkOnLight)
+            Find.same(/alcedo-light\.svg$/.test(bird.source), true, "kingfisher for a light ambience")
+            Find.same(bird.status, Image.Ready, "kingfisher for a light ambience is drawn")
+            Theme.setColorScheme(Theme.LightOnDark)
             open("letter.docx")
             return true
         },
