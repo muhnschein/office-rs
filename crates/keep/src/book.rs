@@ -100,8 +100,9 @@ impl Sheetful {
 
     fn hash_at(&self, section: &[Id], index: Option<usize>) -> u64 {
         index
-            .and_then(|i| section.get(i))
-            .map_or(0, |id| self.hashes[*id])
+            .and_then(|i| self.hashes.get(*section.get(i)?))
+            .copied()
+            .unwrap_or(0)
     }
 
     fn number(&self, id: Id, name: &str) -> Option<usize> {
@@ -132,11 +133,11 @@ impl Sheetful {
                 .map(|(attr, all)| self.hash_at(all, self.number(*id, attr)))
                 .collect();
             let number = self.number(*id, "numFmtId").unwrap_or(0);
-            let rest: Vec<u64> = self
+            let rest: Vec<_> = self
                 .styles
                 .iter()
                 .flat_map(|t| t.kids(*id))
-                .map(|k| self.hashes[k])
+                .map(|k| self.hashes.get(k))
                 .collect();
             hash_of((
                 own,
@@ -147,11 +148,16 @@ impl Sheetful {
             ))
         };
         let strings = self.strings.as_ref().map(|t| (t, t.hashes(&Plain)));
+        let known = |hash: Option<&u64>| hash.copied().unwrap_or(0);
         Looks {
             cells: self.section("cellXfs").iter().map(look).collect(),
-            rules: self.section("dxfs").iter().map(|id| self.hashes[*id]).collect(),
+            rules: self
+                .section("dxfs")
+                .iter()
+                .map(|id| known(self.hashes.get(*id)))
+                .collect(),
             strings: strings
-                .map(|(t, h)| t.kids(ROOT).map(|k| h[k]).collect())
+                .map(|(t, h)| t.kids(ROOT).map(|k| known(h.get(k))).collect())
                 .unwrap_or_default(),
         }
     }
@@ -294,9 +300,9 @@ fn graft(n: &Tree, id: Id, o: Option<&Tree>, mut edits: Edits) -> Result<String,
     edits.push((at..at, missing.collect()));
     let edits = edits
         .into_iter()
-        .map(|(r, new)| (r.start - base..r.end - base, new))
+        .map(|(r, new)| (r.start.saturating_sub(base)..r.end.saturating_sub(base), new))
         .collect();
-    splice(&n.src()[n.whole(id)], edits)
+    splice(n.piece(n.whole(id)), edits)
 }
 
 impl Book {
@@ -356,8 +362,9 @@ impl Book {
         let own = |tree: &Tree, cell: Id| tree.kid(cell, "v").filter(|v| is_string(tree, *v));
         if let (Some(from), Some(to)) = (own(b, b_cell), own(o, o_cell)) {
             let text = looks.text(b, from).zip(o.leaf_text(to).trim().parse().ok());
-            text.into_iter()
-                .for_each(|(text, home)| note(&mut self.by_text, text, home));
+            if let Some((text, home)) = text {
+                note(&mut self.by_text, text, home);
+            }
         }
         if let Some((key, home)) = looks.cell(b, b_cell).zip(style(o, o_cell)) {
             note(&mut self.by_cell, key, home);
@@ -411,8 +418,8 @@ impl Book {
         let theirs = self.n.strings.as_ref().ok_or(Error::Conflict)?;
         let id = *self.n.entries.get(at).ok_or(Error::Conflict)?;
         let xml = graft(theirs, id, self.o.strings.as_ref(), Vec::new())?;
+        let new = self.o.entries.len().saturating_add(self.added_strings.len());
         self.added_strings.push(xml);
-        let new = self.o.entries.len() + self.added_strings.len() - 1;
         self.strings.insert(at, new);
         Ok(Some(new.to_string()))
     }
@@ -423,7 +430,7 @@ impl Book {
             self.o
                 .styles
                 .as_ref()
-                .is_some_and(|t| t.src()[t.whole(*id)] == xml)
+                .is_some_and(|t| t.piece(t.whole(*id)) == xml)
         };
         if let Some(known) = ours.iter().position(own) {
             return known;
@@ -431,10 +438,11 @@ impl Book {
         let base = ours.len();
         let added = self.added.entry(section).or_default();
         let known = added.iter().position(|x| *x == xml);
-        base + known.unwrap_or_else(|| {
+        let at = known.unwrap_or(added.len());
+        if known.is_none() {
             added.push(xml);
-            added.len() - 1
-        })
+        }
+        base.saturating_add(at)
     }
 
     fn component(&mut self, section: &'static str, at: usize) -> Result<usize, Error> {
@@ -442,11 +450,12 @@ impl Book {
             return Err(Error::Conflict);
         };
         let id = *self.n.section(section).get(at).ok_or(Error::Conflict)?;
+        let wanted = self.n.hashes.get(id).ok_or(Error::Conflict)?;
         let same = self
             .o
             .section(section)
             .iter()
-            .position(|k| self.o.hashes[*k] == self.n.hashes[id]);
+            .position(|k| self.o.hashes.get(*k) == Some(wanted));
         if let Some(known) = same {
             return Ok(known);
         }
@@ -478,7 +487,9 @@ impl Book {
             .max()
             .unwrap_or(0)
             .max(163);
-        let next = top + 1 + self.added.get("numFmts").map_or(0, Vec::len);
+        let next = top
+            .saturating_add(1)
+            .saturating_add(self.added.get("numFmts").map_or(0, Vec::len));
         let prefix = self
             .o
             .styles
@@ -555,14 +566,14 @@ impl Book {
             return Ok(*known);
         }
         let wanted = self.looks.1.cells.get(at).copied();
-        let twins = self
+        let mut twins = self
             .looks
             .0
             .cells
             .iter()
             .enumerate()
             .filter(|(_, h)| Some(**h) == wanted);
-        let known = twins.filter_map(|(i, _)| self.b_to_o.get(&i).copied()).next();
+        let known = twins.find_map(|(i, _)| self.b_to_o.get(&i).copied());
         if let Some(known) = known {
             if wanted.is_some_and(|look| self.mixed.contains(&look)) {
                 self.rough = true;
@@ -599,7 +610,7 @@ impl Book {
         let prefix = tree.qname(ROOT).strip_suffix("styleSheet").unwrap_or("");
         let mut edits = Vec::new();
         for (section, new) in &self.added {
-            let count = self.o.section(section).len() + new.len();
+            let count = self.o.section(section).len().saturating_add(new.len());
             let xml = new.concat();
             match tree.kid(ROOT, section) {
                 Some(id) if tree.self_closing(id) => {
@@ -617,9 +628,9 @@ impl Book {
                     let rank = SECTIONS.iter().position(|s| s == section).unwrap_or(0);
                     let before = tree
                         .kids(ROOT)
-                        .filter(|k| SECTIONS[..rank].contains(&tree.local(*k)))
+                        .filter(|k| SECTIONS.iter().take(rank).any(|s| *s == tree.local(*k)))
                         .last();
-                    let at = before.map_or(tree.inside(ROOT).start, |k| tree.whole(k).end);
+                    let at = before.map_or_else(|| tree.inside(ROOT).start, |k| tree.whole(k).end);
                     edits.push((
                         at..at,
                         format!("<{prefix}{section} count=\"{count}\">{xml}</{prefix}{section}>"),
@@ -668,13 +679,16 @@ impl Book {
         }
         if tree.self_closing(ROOT) {
             let end = tree.open(ROOT).end;
-            edits.push((end - 2..end, format!(">{xml}</{}>", tree.qname(ROOT))));
+            edits.push((
+                end.saturating_sub(2)..end,
+                format!(">{xml}</{}>", tree.qname(ROOT)),
+            ));
         } else {
             let end = tree
                 .kids(ROOT)
                 .filter(|k| tree.local(*k) == "si")
                 .last()
-                .map_or(tree.inside(ROOT).start, |k| tree.whole(k).end);
+                .map_or_else(|| tree.inside(ROOT).start, |k| tree.whole(k).end);
             edits.push((end..end, xml));
         }
     }

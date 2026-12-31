@@ -74,7 +74,7 @@ fn numbered_anew(parts: &Parts) -> Parts {
     let mut new = links.next().unwrap().to_owned();
     for (at, link) in links.enumerate() {
         let (_, rest) = link.split_once('"').unwrap();
-        new += &format!(" Id=\"r{at}\"{rest}");
+        new.extend([" Id=\"r", &at.to_string(), "\"", rest]);
     }
     put(&mut out, ROOT, &new);
     out
@@ -141,10 +141,11 @@ const STRINGS: &str = "xl/sharedStrings.xml";
 const RICH: &str = "<r><t>Pri</t></r><rPh sb=\"0\" eb=\"1\"><t>sound</t></rPh><r><t>vate</t></r>";
 
 fn listed(entries: &[&str], prefix: &str) -> String {
-    let all: String = entries
+    let all = entries
         .iter()
         .map(|entry| format!("<{prefix}si>{entry}</{prefix}si>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let own = prefix.trim_end_matches(':');
     let colon = if own.is_empty() { "" } else { ":" };
     format!("<{prefix}sst xmlns{colon}{own}=\"{S}\">{all}</{prefix}sst>")

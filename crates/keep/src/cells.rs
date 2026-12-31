@@ -22,7 +22,7 @@ impl Cells {
 
     fn find(&self, place: (usize, usize)) -> Option<Id> {
         let i = self.0.binary_search_by_key(&place, |(at, _)| *at).ok()?;
-        Some(self.0[i].1)
+        self.0.get(i).map(|(_, id)| *id)
     }
 
     pub fn shared<'c>(&'c self, other: &'c Self) -> impl Iterator<Item = (Id, Id)> + 'c {
@@ -70,7 +70,7 @@ impl Changed {
 
 fn sources<'t>(tree: &'t Tree, name: &str) -> Vec<&'t str> {
     let groups = tree.kids(ROOT).filter(|k| tree.local(*k) == name);
-    groups.map(|k| &tree.src()[tree.whole(k)]).collect()
+    groups.map(|k| tree.piece(tree.whole(k))).collect()
 }
 
 pub fn settled(tree: &Tree, changed: &Changed) -> Result<Option<Tree>, Error> {
@@ -90,8 +90,8 @@ pub fn settled(tree: &Tree, changed: &Changed) -> Result<Option<Tree>, Error> {
         };
         let at = tree
             .kid(*next, "pPr")
-            .map_or(tree.inside(*next).start, |k| tree.whole(k).end);
-        edits.push((at..at, tree.src()[tree.whole(id)].to_string()));
+            .map_or_else(|| tree.inside(*next).start, |k| tree.whole(k).end);
+        edits.push((at..at, tree.piece(tree.whole(id)).to_owned()));
         edits.push((tree.whole(id), String::new()));
     }
     edits.reverse();
@@ -135,7 +135,7 @@ fn split_rules(tree: &Tree, edits: &mut Edits) -> Result<(), Error> {
         .kids(ROOT)
         .filter(|k| tree.local(*k) == "conditionalFormatting")
     {
-        let open = &tree.src()[tree.open(group)];
+        let open = tree.piece(tree.open(group));
         let close = format!("</{}>", tree.qname(group));
         for rule in tree.kids(group).filter(|k| tree.local(*k) == "cfRule").skip(1) {
             left = left.checked_sub(open.len()).ok_or(Error::TooLarge)?;
@@ -170,9 +170,9 @@ fn number(tree: &Tree, id: Id, before: usize, edits: &mut Edits, name: impl Fn(u
 fn letters(column: usize) -> String {
     let mut out = Vec::new();
     let mut left = column;
-    while left > 0 {
-        out.push(char::from(b'A' + ((left - 1) % 26) as u8));
-        left = (left - 1) / 26;
+    while let Some(rest) = left.checked_sub(1) {
+        out.extend(('A'..='Z').nth(rest % 26));
+        left = rest / 26;
     }
     out.iter().rev().collect()
 }
@@ -204,7 +204,7 @@ pub fn unshared(o: &Tree, b: &Tree, n: &Tree) -> Result<Option<Tree>, Error> {
     let (old, new) = (Cells::of(b), Cells::of(n));
     let formula = |tree: &Tree, cells: &Cells, at| {
         let own = tree.kid(cells.find(at)?, "f")?;
-        Some(tree.src()[tree.inside(own)].to_string())
+        Some(tree.piece(tree.inside(own)).to_owned())
     };
     let firsts = ours.iter().filter(|s| s.first);
     let broken: HashSet<&str> = firsts
@@ -287,19 +287,15 @@ impl Weave<'_> {
         let mut inside = String::new();
         let formula = self.o.kid(o, "f").filter(|_| self.same_formula(b, n));
         match formula {
-            Some(f) => inside.push_str(&self.o.src()[self.o.whole(f)]),
+            Some(f) => inside.push_str(self.o.piece(self.o.whole(f))),
             None => self.spill(o, n)?,
         }
-        for k in self
-            .n
-            .kids(n)
-            .filter(|k| formula.is_none() || self.n.local(*k) != "f")
-            .collect::<Vec<_>>()
-        {
+        let new = self.n;
+        for k in new.kids(n).filter(|k| formula.is_none() || new.local(*k) != "f") {
             inside.push_str(&self.emit(k, o)?);
         }
         if let Some(rest) = self.o.kid(o, "extLst") {
-            inside.push_str(&self.o.src()[self.o.whole(rest)]);
+            inside.push_str(self.o.piece(self.o.whole(rest)));
         }
         self.set_inside(o, inside);
         Ok(())
@@ -326,11 +322,11 @@ mod tests {
     };
 
     fn tree(source: &str) -> Tree {
-        Tree::parse(source.into()).unwrap_or_else(|_| unreachable!("{source}"))
+        Tree::parse(source.into()).unwrap_or_else(|_| panic!("{source}"))
     }
 
     fn turned(source: &str, turn: impl Fn(&Tree) -> Result<Option<Tree>, Error>) -> Option<String> {
-        let new = turn(&tree(source)).unwrap_or_else(|_| unreachable!("{source}"));
+        let new = turn(&tree(source)).unwrap_or_else(|_| panic!("{source}"));
         new.map(|new| new.src().to_owned())
     }
 

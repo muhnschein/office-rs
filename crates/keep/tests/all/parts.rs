@@ -386,10 +386,11 @@ fn the_engines_own_extra_styles_may_be_missing_but_never_one_in_use() {
         zip(&new)
     };
     let reopen = |bytes: &[u8]| {
-        let mut parts = unzip(bytes);
-        if bytes == first {
-            parts = shown.clone();
-        }
+        let parts = if bytes == first {
+            shown.clone()
+        } else {
+            unzip(bytes)
+        };
         Some(zip(&parts))
     };
     let saved = keep::save(

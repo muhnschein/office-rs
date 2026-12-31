@@ -5,7 +5,7 @@ use crate::sheets::*;
 use keep::{How, Kind};
 
 fn chart(kind: &str, title: &str, series: &[(&str, &str)]) -> String {
-    let all: String = series
+    let all = series
         .iter()
         .map(|(name, values)| {
             format!(
@@ -13,7 +13,8 @@ fn chart(kind: &str, title: &str, series: &[(&str, &str)]) -> String {
                  <c:val><c:numRef><c:f>{values}</c:f></c:numRef></c:val></c:ser>"
             )
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!(
         "<c:chartSpace xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:chart>{title}<c:plotArea><c:barChart>{kind}{all}\
          </c:barChart></c:plotArea></c:chart></c:chartSpace>"

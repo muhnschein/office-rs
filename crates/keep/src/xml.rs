@@ -36,7 +36,7 @@ pub struct Attr {
 impl Attr {
     fn name(&self) -> Range<usize> {
         let start = self.name as usize;
-        start..start + usize::from(self.name_len)
+        start..start.saturating_add(usize::from(self.name_len))
     }
 
     fn value(&self) -> Range<usize> {
@@ -88,7 +88,31 @@ struct Parser {
 }
 
 fn short(len: usize) -> Result<u16, Error> {
-    u16::try_from(len).map_err(|_| Error::Malformed)
+    u16::try_from(len).or(Err(Error::Malformed))
+}
+
+fn place(at: usize) -> Result<u32, Error> {
+    u32::try_from(at).or(Err(Error::Malformed))
+}
+
+fn piece(src: &str, at: Range<usize>) -> Result<&str, Error> {
+    src.get(at).ok_or(Error::Malformed)
+}
+
+fn space_of(uris: &mut Vec<u64>, uri: u64) -> Result<u16, Error> {
+    let known = uris.iter().position(|u| *u == uri);
+    let space = known.unwrap_or(uris.len());
+    if known.is_none() {
+        if space == MAX_BOUND {
+            return malformed();
+        }
+        uris.push(uri);
+    }
+    short(space)
+}
+
+fn uri_of(bound: &[(String, u16)], prefix: &str) -> Option<u16> {
+    bound.iter().rev().find(|(p, _)| p == prefix).map(|(_, uri)| *uri)
 }
 
 fn malformed<T>() -> Result<T, Error> {
@@ -102,21 +126,22 @@ impl Parser {
 
     fn find(&self, from: usize, hit: impl Fn(u8) -> bool) -> Option<usize> {
         let rest = self.tree.src.as_bytes().get(from..)?;
-        rest.iter().position(|b| hit(*b)).map(|i| from + i)
+        rest.iter().position(|b| hit(*b)).map(|i| from.saturating_add(i))
     }
 
     fn skip_past(&mut self, end: &str) -> Result<(), Error> {
-        let Some(i) = self.tree.src.get(self.at..).and_then(|rest| rest.find(end)) else {
+        let rest = self.tree.src.get(self.at..).unwrap_or("");
+        let Some((_, after)) = rest.split_once(end) else {
             return malformed();
         };
-        self.at += i + end.len();
+        self.at = self.tree.src.len().saturating_sub(after.len());
         Ok(())
     }
 
     fn run(&mut self) -> Result<(), Error> {
         while let Some(at) = self.find(self.at, |b| b == b'<') {
             self.at = at;
-            match self.byte(at + 1) {
+            match self.byte(at.saturating_add(1)) {
                 b'/' => self.close_tag()?,
                 b'?' => self.skip_past("?>")?,
                 b'!' => self.aside()?,
@@ -131,7 +156,7 @@ impl Parser {
     }
 
     fn aside(&mut self) -> Result<(), Error> {
-        let rest = &self.tree.src[self.at..];
+        let rest = self.tree.src.get(self.at..).unwrap_or("");
         if rest.starts_with("<!--") {
             self.skip_past("-->")
         } else if rest.starts_with("<![CDATA[") {
@@ -146,15 +171,17 @@ impl Parser {
         let Some((id, bound)) = self.open.pop() else {
             return malformed();
         };
-        let name_end = self.name_end(start + 2);
-        let end = self.skip_space(name_end);
-        if self.tree.src[start + 2..name_end] != *self.tree.qname(id) || self.byte(end) != b'>' {
+        let name = start.saturating_add(2);
+        let name = name..self.name_end(name);
+        let end = self.skip_space(name.end);
+        if piece(&self.tree.src, name)? != self.tree.qname(id) || self.byte(end) != b'>' {
             return malformed();
         }
-        self.at = end + 1;
+        self.at = end.saturating_add(1);
         self.bound.truncate(bound);
-        self.tree.nodes[id].close = start as u32;
-        self.tree.nodes[id].end = self.at as u32;
+        let node = self.tree.nodes.get_mut(id).ok_or(Error::Malformed)?;
+        node.close = place(start)?;
+        node.end = place(self.at)?;
         Ok(())
     }
 
@@ -171,90 +198,68 @@ impl Parser {
     fn attribute(&mut self, from: usize) -> Result<usize, Error> {
         let name_end = self.name_end(from);
         let equals = self.skip_space(name_end);
-        let quote = self.skip_space(equals + 1);
+        let quote = self.skip_space(equals.saturating_add(1));
         let mark = self.byte(quote);
         if name_end == from || self.byte(equals) != b'=' || !matches!(mark, b'"' | b'\'') {
             return malformed();
         }
-        let Some(end) = self.find(quote + 1, |b| b == mark) else {
+        let value = quote.saturating_add(1);
+        let Some(end) = self.find(value, |b| b == mark) else {
             return malformed();
         };
         self.tree.attrs.push(Attr {
-            name: from as u32,
-            value: quote as u32 + 1,
-            value_end: end as u32,
-            name_len: short(name_end - from)?,
+            name: place(from)?,
+            value: place(value)?,
+            value_end: place(end)?,
+            name_len: short(name_end.saturating_sub(from))?,
             ns: NO_SPACE,
         });
-        Ok(end + 1)
-    }
-
-    fn space_of(&mut self, uri: u64) -> Result<u16, Error> {
-        if let Some(known) = self.tree.uris.iter().position(|u| *u == uri) {
-            return short(known);
-        }
-        if self.tree.uris.len() == MAX_BOUND {
-            return malformed();
-        }
-        self.tree.uris.push(uri);
-        short(self.tree.uris.len() - 1)
-    }
-
-    fn uri_of(&self, prefix: &str) -> Option<u16> {
-        self.bound
-            .iter()
-            .rev()
-            .find(|(p, _)| p == prefix)
-            .map(|(_, uri)| *uri)
+        Ok(end.saturating_add(1))
     }
 
     fn bind(&mut self, first_attr: usize) -> Result<(), Error> {
-        for i in first_attr..self.tree.attrs.len() {
-            let name = &self.tree.src[self.tree.attrs[i].name()];
+        let Tree { src, uris, attrs, .. } = &mut self.tree;
+        for a in attrs.iter_mut().skip(first_attr) {
+            let name = piece(src, a.name())?;
             let prefix = if name == "xmlns" {
                 Some("")
             } else {
                 name.strip_prefix("xmlns:")
             };
-            if let Some(prefix) = prefix.map(str::to_owned) {
-                let uri = hash_of(&*unescape(&self.tree.src[self.tree.attrs[i].value()]));
-                let space = self.space_of(uri)?;
-                self.bound.push((prefix, space));
-                self.tree.attrs[i].ns = BINDING;
+            if let Some(prefix) = prefix {
+                let uri = hash_of(&*unescape(piece(src, a.value())?));
+                self.bound.push((prefix.to_owned(), space_of(uris, uri)?));
+                a.ns = BINDING;
             }
         }
         if self.bound.len() > MAX_BOUND {
             return malformed();
         }
-        for i in first_attr..self.tree.attrs.len() {
-            let name = &self.tree.src[self.tree.attrs[i].name()];
-            let prefix = name.split_once(':').map(|(prefix, _)| prefix);
-            if let Some(prefix) = prefix.filter(|_| self.tree.attrs[i].ns != BINDING) {
-                let Some(space) = self.uri_of(prefix) else {
-                    return malformed();
-                };
-                self.tree.attrs[i].ns = space;
+        for a in attrs.iter_mut().skip(first_attr).filter(|a| a.ns != BINDING) {
+            if let Some((prefix, _)) = piece(src, a.name())?.split_once(':') {
+                a.ns = uri_of(&self.bound, prefix).ok_or(Error::Malformed)?;
             }
         }
         Ok(())
     }
 
     fn no_twins(&self, first_attr: usize) -> Result<(), Error> {
-        let own = &self.tree.attrs[first_attr..];
+        let own = self.tree.attrs.iter().skip(first_attr);
         if own.len() < 2 {
             return Ok(());
         }
-        let mut names: Vec<&str> = own.iter().map(|a| self.tree.attr_name(a)).collect();
+        let mut names: Vec<&str> = own.map(|a| self.tree.attr_name(a)).collect();
         names.sort_unstable();
-        if names.windows(2).any(|pair| pair[0] == pair[1]) {
-            return malformed();
+        if names.is_sorted_by(|a, b| a < b) {
+            Ok(())
+        } else {
+            malformed()
         }
-        Ok(())
     }
 
     fn open_tag(&mut self) -> Result<(), Error> {
         let start = self.at;
-        let from = start + 1;
+        let from = start.saturating_add(1);
         let name = from..self.name_end(from);
         let first_attr = self.tree.attrs.len();
         let mut at = self.skip_space(name.end);
@@ -263,11 +268,11 @@ impl Parser {
             at = self.skip_space(at);
         }
         self.no_twins(first_attr)?;
-        let empty = self.byte(at) == b'/' && self.byte(at + 1) == b'>';
+        let empty = self.byte(at) == b'/' && self.byte(at.saturating_add(1)) == b'>';
         if name.is_empty() || !(empty || self.byte(at) == b'>') {
             return malformed();
         }
-        self.at = at + if empty { 2 } else { 1 };
+        self.at = at.saturating_add(if empty { 2 } else { 1 });
         let bound = self.bound.len();
         self.bind(first_attr)?;
         let id = self.add(name, first_attr)?;
@@ -284,35 +289,46 @@ impl Parser {
 
     fn add(&mut self, name: Range<usize>, first_attr: usize) -> Result<Id, Error> {
         let id = self.tree.nodes.len();
-        if id + self.tree.attrs.len() / 4 + self.at / NODE_WEIGHT > self.most {
+        let weight = id
+            .saturating_add(self.tree.attrs.len() / 4)
+            .saturating_add(self.at / NODE_WEIGHT);
+        if weight > self.most {
             return Err(Error::TooLarge);
         }
-        let parent = self.open.last().map_or(NONE, |(p, _)| *p as u32);
-        if (parent == NONE) != (id == ROOT) {
+        let own = place(id)?;
+        let parent = self.open.last().map(|(parent, _)| *parent);
+        if parent.is_none() != (id == ROOT) {
             return malformed();
         }
-        if parent != NONE {
-            match self.last[parent as usize] {
-                NONE => self.tree.nodes[parent as usize].first = id as u32,
-                previous => self.tree.nodes[previous as usize].next = id as u32,
-            }
-            self.last[parent as usize] = id as u32;
+        if let Some(parent) = parent {
+            let last = self.last.get_mut(parent).ok_or(Error::Malformed)?;
+            let link = match std::mem::replace(last, own) {
+                NONE => self.tree.nodes.get_mut(parent).map(|node| &mut node.first),
+                previous => self
+                    .tree
+                    .nodes
+                    .get_mut(previous as usize)
+                    .map(|node| &mut node.next),
+            };
+            *link.ok_or(Error::Malformed)? = own;
         }
-        let prefix = self.tree.src[name.clone()].split_once(':').map_or("", |(p, _)| p);
-        let ns = match self.uri_of(prefix) {
+        let prefix = piece(&self.tree.src, name.clone())?
+            .split_once(':')
+            .map_or("", |(p, _)| p);
+        let ns = match uri_of(&self.bound, prefix) {
             Some(uri) => uri,
             None if prefix.is_empty() => NO_SPACE,
             None => return malformed(),
         };
-        let end = self.at as u32;
+        let end = place(self.at)?;
         self.last.push(NONE);
         self.tree.nodes.push(Node {
-            start: name.start as u32 - 1,
+            start: place(name.start.saturating_sub(1))?,
             open_end: end,
             close: end,
             end,
-            first_attr: first_attr as u32,
-            parent,
+            first_attr: place(first_attr)?,
+            parent: parent.map_or(Ok(NONE), place)?,
             first: NONE,
             next: NONE,
             name_len: short(name.len())?,
@@ -328,17 +344,15 @@ impl Tree {
     }
 
     pub fn within(bytes: Vec<u8>, most: usize) -> Result<Self, Error> {
-        let src = String::from_utf8(bytes).map_err(|_| Error::Malformed)?;
+        let src = String::from_utf8(bytes).or(Err(Error::Malformed))?;
         if src.len() >= NONE as usize {
             return malformed();
         }
-        let spaces = [
-            "",
-            "http://www.w3.org/2000/xmlns/",
-            "http://www.w3.org/XML/1998/namespace",
+        let uris = vec![
+            0,
+            hash_of("http://www.w3.org/2000/xmlns/"),
+            hash_of("http://www.w3.org/XML/1998/namespace"),
         ];
-        let mut uris: Vec<u64> = spaces.iter().map(hash_of).collect();
-        uris[usize::from(NO_SPACE)] = 0;
         let tree = Self {
             src,
             uris,
@@ -361,6 +375,21 @@ impl Tree {
         &self.src
     }
 
+    #[allow(clippy::string_slice)]
+    pub fn piece(&self, at: Range<usize>) -> &str {
+        &self.src[at]
+    }
+
+    #[allow(clippy::indexing_slicing)]
+    fn node(&self, id: Id) -> &Node {
+        &self.nodes[id]
+    }
+
+    #[allow(clippy::indexing_slicing)]
+    fn space(&self, ns: u16) -> u64 {
+        self.uris[usize::from(ns)]
+    }
+
     pub fn into_bytes(self) -> Vec<u8> {
         self.src.into_bytes()
     }
@@ -370,7 +399,7 @@ impl Tree {
     }
 
     pub fn qname(&self, id: Id) -> &str {
-        &self.src[self.nodes[id].start as usize + 1..self.name_end(id)]
+        self.piece((self.node(id).start as usize).saturating_add(1)..self.name_end(id))
     }
 
     pub fn local(&self, id: Id) -> &str {
@@ -387,18 +416,16 @@ impl Tree {
     }
 
     pub fn ns(&self, id: Id) -> u64 {
-        self.uris[usize::from(self.nodes[id].ns)]
+        self.space(self.node(id).ns)
     }
 
     pub fn parent(&self, id: Id) -> Option<Id> {
-        Some(self.nodes[id].parent)
-            .filter(|p| *p != NONE)
-            .map(|p| p as Id)
+        Some(self.node(id).parent).filter(|p| *p != NONE).map(|p| p as Id)
     }
 
     pub fn kids(&self, id: Id) -> impl Iterator<Item = Id> + '_ {
         let link = |i: u32| Some(i).filter(|i| *i != NONE).map(|i| i as Id);
-        std::iter::successors(link(self.nodes[id].first), move |k| link(self.nodes[*k].next))
+        std::iter::successors(link(self.node(id).first), move |k| link(self.node(*k).next))
     }
 
     pub fn kid(&self, id: Id, local: &str) -> Option<Id> {
@@ -406,45 +433,48 @@ impl Tree {
     }
 
     pub fn is_leaf(&self, id: Id) -> bool {
-        self.nodes[id].first == NONE
+        self.node(id).first == NONE
     }
 
     pub fn below(&self, id: Id) -> Range<Id> {
-        let end = self.nodes[id].end;
-        let len = self.nodes[id + 1..].partition_point(|n| n.start < end);
-        id..id + 1 + len
+        let end = self.node(id).end;
+        id..self.nodes.partition_point(|n| n.start < end)
     }
 
     pub fn whole(&self, id: Id) -> Range<usize> {
-        self.nodes[id].start as usize..self.nodes[id].end as usize
+        self.node(id).start as usize..self.node(id).end as usize
     }
 
     pub fn open(&self, id: Id) -> Range<usize> {
-        self.nodes[id].start as usize..self.nodes[id].open_end as usize
+        self.node(id).start as usize..self.node(id).open_end as usize
     }
 
     pub fn inside(&self, id: Id) -> Range<usize> {
-        self.nodes[id].open_end as usize..self.nodes[id].close as usize
+        self.node(id).open_end as usize..self.node(id).close as usize
     }
 
     pub fn name_end(&self, id: Id) -> usize {
-        self.nodes[id].start as usize + 1 + usize::from(self.nodes[id].name_len)
+        let node = self.node(id);
+        (node.start as usize)
+            .saturating_add(1)
+            .saturating_add(usize::from(node.name_len))
     }
 
     pub fn self_closing(&self, id: Id) -> bool {
-        self.src[self.open(id)].ends_with("/>")
+        self.piece(self.open(id)).ends_with("/>")
     }
 
+    #[allow(clippy::indexing_slicing)]
     pub fn attrs(&self, id: Id) -> &[Attr] {
         let end = self
             .nodes
-            .get(id + 1)
+            .get(id.saturating_add(1))
             .map_or(self.attrs.len(), |n| n.first_attr as usize);
-        &self.attrs[self.nodes[id].first_attr as usize..end]
+        &self.attrs[self.node(id).first_attr as usize..end]
     }
 
     pub fn attr_name(&self, a: &Attr) -> &str {
-        &self.src[a.name()]
+        self.piece(a.name())
     }
 
     pub fn attr_local(&self, a: &Attr) -> &str {
@@ -453,25 +483,28 @@ impl Tree {
     }
 
     pub fn attr_raw(&self, a: &Attr) -> &str {
-        &self.src[a.value()]
+        self.piece(a.value())
     }
 
     pub fn attr_value(&self, a: &Attr) -> Cow<'_, str> {
         unescape(self.attr_raw(a))
     }
 
+    #[allow(clippy::unused_self)]
     pub fn attr_whole(&self, a: &Attr) -> Range<usize> {
-        a.name as usize..a.value_end as usize + 1
+        a.name as usize..(a.value_end as usize).saturating_add(1)
     }
 
+    #[allow(clippy::unused_self)]
     pub fn attr_inside(&self, a: &Attr) -> Range<usize> {
         a.value()
     }
 
     pub fn attr_key(&self, a: &Attr) -> (u64, &str) {
-        (self.uris[usize::from(a.ns)], self.attr_local(a))
+        (self.space(a.ns), self.attr_local(a))
     }
 
+    #[allow(clippy::unused_self)]
     pub fn is_binding(&self, a: &Attr) -> bool {
         a.ns == BINDING
     }
@@ -499,7 +532,7 @@ impl Tree {
     }
 
     pub fn leaf_text(&self, id: Id) -> String {
-        chars_of(&self.src[self.inside(id)])
+        chars_of(self.piece(self.inside(id)))
     }
 
     pub fn hashes(&self, meaning: &dyn Meaning) -> Vec<u64> {
@@ -519,32 +552,33 @@ impl Tree {
                 meaning.text(self, id).hash(&mut h);
             }
             if meaning.unordered(self, id) {
-                let mut all: Vec<u64> = self.kids(id).map(|k| out[k]).collect();
+                let mut all: Vec<_> = self.kids(id).map(|k| out.get(k)).collect();
                 all.sort_unstable();
                 all.hash(&mut h);
-                out[id] = h.finish();
-                continue;
-            }
-            for k in self.kids(id).filter(|k| !meaning.skip(self, *k)) {
-                if meaning.splits_runs() || self.local(k) != "r" {
-                    out[k].hash(&mut h);
-                } else {
-                    self.run_hash(k, &out, &mut h);
+            } else {
+                for k in self.kids(id).filter(|k| !meaning.skip(self, *k)) {
+                    if meaning.splits_runs() || self.local(k) != "r" {
+                        out.get(k).hash(&mut h);
+                    } else {
+                        self.run_hash(k, &out, &mut h);
+                    }
                 }
             }
-            out[id] = h.finish();
+            if let Some(own) = out.get_mut(id) {
+                *own = h.finish();
+            }
         }
         out
     }
 
     fn run_hash(&self, run: Id, hashes: &[u64], h: &mut DefaultHasher) {
         let look = self.kid(run, "rPr");
-        let look_hash = look.map_or(0, |l| hashes[l]);
+        let look_hash = look.and_then(|l| hashes.get(l));
         for item in self.kids(run).filter(|k| Some(*k) != look) {
             if self.local(item) == "t" && self.is_leaf(item) {
                 self.leaf_text(item).chars().for_each(|c| (c, look_hash).hash(h));
             } else {
-                (hashes[item], look_hash).hash(h);
+                (hashes.get(item), look_hash).hash(h);
             }
         }
     }
@@ -553,22 +587,21 @@ impl Tree {
 fn chars_of(content: &str) -> String {
     let mut out = String::new();
     let mut rest = content;
-    while let Some(i) = rest.find('<') {
-        out.push_str(&unescape(&rest[..i]));
-        let marked = &rest[i..];
-        let (open, close) = if marked.starts_with("<![CDATA[") {
-            ("<![CDATA[", "]]>")
-        } else if marked.starts_with("<!--") {
-            ("<!--", "-->")
+    while let Some((before, marked)) = rest.split_once('<') {
+        out.push_str(&unescape(before));
+        let section = marked.strip_prefix("![CDATA[");
+        let (body, close) = if let Some(body) = section {
+            (body, "]]>")
+        } else if let Some(body) = marked.strip_prefix("!--") {
+            (body, "-->")
         } else {
-            ("<", ">")
+            (marked, ">")
         };
-        let body = &marked[open.len()..];
-        let end = body.find(close).unwrap_or(body.len());
-        if open.len() > 4 {
-            out.push_str(&body[..end]);
+        let (kept, after) = body.split_once(close).unwrap_or((body, ""));
+        if section.is_some() {
+            out.push_str(kept);
         }
-        rest = body.get(end + close.len()..).unwrap_or("");
+        rest = after;
     }
     out.push_str(&unescape(rest));
     out
@@ -598,17 +631,14 @@ pub fn unescape(raw: &str) -> Cow<'_, str> {
     }
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i + 1..];
-        let end = rest.bytes().take(MAX_ENTITY).position(|b| b == b';');
-        match end.and_then(|end| Some((entity(&rest[..end])?, &rest[end + 1..]))) {
-            Some((c, after)) => {
-                out.push(c);
-                rest = after;
-            }
-            None => out.push('&'),
-        }
+    while let Some((before, after)) = rest.split_once('&') {
+        out.push_str(before);
+        let end = after.bytes().take(MAX_ENTITY).position(|b| b == b';');
+        let named = end.and_then(|end| after.split_at_checked(end));
+        let known = named.and_then(|(name, left)| Some((entity(name)?, left.strip_prefix(';')?)));
+        let (c, left) = known.unwrap_or(('&', after));
+        out.push(c);
+        rest = left;
     }
     out.push_str(rest);
     Cow::Owned(out)
@@ -631,17 +661,14 @@ pub fn escape(text: &str) -> String {
 
 pub fn splice(src: &str, mut edits: Edits) -> Result<String, Error> {
     edits.sort_by_key(|(r, _)| (r.start, r.end));
-    let mut out = String::with_capacity(src.len() + 256);
+    let mut out = String::with_capacity(src.len().saturating_add(256));
     let mut at = 0;
     for (r, new) in edits {
-        if r.start < at {
-            return Err(Error::Conflict);
-        }
-        out.push_str(&src[at..r.start]);
+        out.push_str(src.get(at..r.start).ok_or(Error::Conflict)?);
         out.push_str(&new);
         at = r.end;
     }
-    out.push_str(&src[at..]);
+    out.push_str(src.get(at..).ok_or(Error::Conflict)?);
     Ok(out)
 }
 
@@ -650,7 +677,7 @@ mod tests {
     use super::*;
 
     fn tree(src: &str) -> Tree {
-        Tree::parse(src.into()).unwrap_or_else(|_| unreachable!("{src}"))
+        Tree::parse(src.into()).unwrap_or_else(|_| panic!("{src}"))
     }
 
     fn refused(src: &str) -> bool {
@@ -700,13 +727,13 @@ mod tests {
         let kids: Vec<Id> = t.kids(ROOT).collect();
         assert_eq!(kids, [1, 2]);
         assert_eq!((t.parent(ROOT), t.parent(3)), (None, Some(2)));
-        assert_eq!(&src[t.whole(1)], "<b k = 'v'  j=\"w\"/>");
-        assert_eq!(&src[t.open(2)], "<c>");
-        assert_eq!(&src[t.inside(2)], "t<d></d >u");
-        assert_eq!(&src[t.whole(2)], "<c>t<d></d >u</c >");
-        assert_eq!(&src[t.attr_whole(&t.attrs(1)[0])], "k = 'v'");
-        assert_eq!(&src[t.attr_inside(&t.attrs(1)[1])], "w");
-        assert_eq!(&src[..t.name_end(1)], &src[..src.find(" k").unwrap_or(0)]);
+        assert_eq!(t.piece(t.whole(1)), "<b k = 'v'  j=\"w\"/>");
+        assert_eq!(t.piece(t.open(2)), "<c>");
+        assert_eq!(t.piece(t.inside(2)), "t<d></d >u");
+        assert_eq!(t.piece(t.whole(2)), "<c>t<d></d >u</c >");
+        assert_eq!(t.piece(t.attr_whole(&t.attrs(1)[0])), "k = 'v'");
+        assert_eq!(t.piece(t.attr_inside(&t.attrs(1)[1])), "w");
+        assert_eq!(Some(t.name_end(1)), src.find(" k"));
         assert!(t.self_closing(1) && !t.self_closing(3));
         assert!(t.is_leaf(1) && t.is_leaf(3) && !t.is_leaf(2));
         assert_eq!((t.below(ROOT), t.below(2), t.below(1)), (0..4, 2..4, 1..2));
@@ -851,6 +878,7 @@ mod tests {
             splice("abc", vec![edit(0..2, "x"), edit(2..3, "y")]).as_deref(),
             Ok("xy")
         );
+        assert_eq!(splice("abc", vec![edit(2..9, "")]), Err(Error::Conflict));
     }
 
     #[test]
@@ -871,17 +899,19 @@ mod tests {
 
     #[test]
     fn a_tree_takes_no_more_room_than_it_may() {
-        let attrs: String = (0..9).map(|i| format!(" k{i}=\"{}\"", "v".repeat(20))).collect();
+        let attrs: Vec<_> = (0..9).map(|i| format!(" k{i}=\"{}\"", "v".repeat(20))).collect();
+        let attrs = attrs.concat();
         let src = format!("<a><b{attrs}/><c/></a>");
         let cost = (2 + 2 + (src.len() - "</a>".len()) / NODE_WEIGHT) * NODE_WEIGHT;
-        assert!(Tree::within(src.clone().into(), cost).is_ok());
+        assert_eq!(Tree::within(src.clone().into(), cost).map(|t| t.len()), Ok(3));
         assert_eq!(Tree::within(src.into(), cost - 1).err(), Some(Error::TooLarge));
     }
 
     #[test]
     fn a_tag_binds_only_so_many_prefixes() {
         let bound = |count: usize| {
-            let all: String = (0..count).map(|i| format!(" xmlns:p{i}=\"u\"")).collect();
+            let all: Vec<_> = (0..count).map(|i| format!(" xmlns:p{i}=\"u\"")).collect();
+            let all = all.concat();
             format!("<a{all}/>")
         };
         assert_eq!(tree(&bound(MAX_BOUND - 1)).len(), 1);

@@ -97,7 +97,7 @@ fn a_copied_drawing_gets_its_own_number_beside_a_changed_frame() {
         let ids: Vec<&str> = text_of(&got, MAIN)
             .split("docPr id=")
             .skip(1)
-            .map(|s| &s[..3])
+            .map(|s| s.split('"').nth(1).unwrap())
             .collect();
         assert_eq!((saved.how, ids.len()), (How::Woven, 2));
         assert_ne!(ids[0], ids[1]);
@@ -119,7 +119,11 @@ fn drawings_the_engine_sees_no_difference_between_keep_their_own_originals() {
         let saved = engine.save(&original, |parts| swap(parts, MAIN, &before, &after));
         let got = unzip(&saved.bytes);
         let main = text_of(&got, MAIN);
-        let odds: Vec<&str> = main.split(" odd=").skip(1).map(|s| &s[1..2]).collect();
+        let odds: Vec<&str> = main
+            .split(" odd=")
+            .skip(1)
+            .map(|s| s.split('"').nth(1).unwrap())
+            .collect();
         assert_eq!(odds, ["1", "2"], "{main}");
         assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
     }

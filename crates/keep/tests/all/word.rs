@@ -367,7 +367,7 @@ fn a_new_prefix_is_declared_at_the_root_and_ignorable() {
     let saved = Engine::default().save(&word(&original), edit);
     let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert_eq!(saved.how, How::Woven, "{text}");
-    let root = &text[..text.find('>').unwrap()];
+    let root = text.split_once('>').unwrap().0;
     for wanted in ["xmlns:w14=\"urn:w14\"", "mc:Ignorable=\"w14\"", "xmlns:mc=\"http"] {
         assert_eq!(root.matches(wanted).count(), 1, "{wanted} in {root}");
     }
