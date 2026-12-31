@@ -33,8 +33,7 @@ async fn what_belongs_to_earlier_work_is_not_taken_for_an_answer() {
     assert_eq!(work.len(), 1);
     assert_eq!(work[0].name, b"plan");
 
-    let mut file = tempfile::tempfile().unwrap();
-    file.write_all(b"new").unwrap();
+    let file = holding(b"new");
     let fd = Fd::from(file.as_fd());
     let options = OptsBuilder::new().int("size", 3).build();
     let stale = proxy.upload(HOME, b"other", fd, &options).await.unwrap();
@@ -92,48 +91,57 @@ async fn a_bridge_that_no_longer_answers_holds_nobody_up_for_ever() {
     assert_eq!(started.elapsed().as_secs(), twice);
 }
 
-#[tokio::test]
-async fn a_new_file_whose_last_answer_got_lost_is_looked_for() {
-    let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
-    let mut talk = talk_with(&fake, &dir).await;
-    let (part, place) = (Place::new(HOME, b"part"), Place::new(HOME, b"doc"));
-    let gone = talk.put_in_place(&part, &place, Version::default()).await;
-    assert_eq!(gone, Err(NotSaved::Unclear(Trouble::Missing)));
-
-    fake.put_file(HOME, b"doc", b"ours");
-    let version = talk.version(&place, &Stop::default()).await.unwrap();
-    let found = talk.put_in_place(&part, &place, version.clone()).await;
-    assert_eq!(found, Ok(version.clone()));
-
-    let other = Version {
-        size: 9,
-        ..version.clone()
-    };
-    let theirs = talk.put_in_place(&part, &place, other).await;
-    assert_eq!(theirs, Err(NotSaved::Unclear(Trouble::Missing)));
-
-    fake.fail(Failure::new("Stat", "ConnectionLost", "cut"));
-    let unknown = talk.put_in_place(&part, &place, version).await;
-    assert_eq!(unknown, Err(NotSaved::Unclear(Trouble::Missing)));
+fn holding(data: &[u8]) -> File {
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(data).unwrap();
+    file
 }
 
 #[tokio::test]
-async fn a_new_file_that_changes_at_once_keeps_the_version_that_was_sent() {
+async fn a_new_file_whose_last_answer_got_lost_is_known_by_its_content() {
     let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
     let mut talk = talk_with(&fake, &dir).await;
-    fake.put_file(HOME, b"part", b"ours");
-    let sent = Version {
-        etag: b"etag".to_vec(),
-        modified_ms: 5000,
-        size: 4,
-    };
     let (part, place) = (Place::new(HOME, b"part"), Place::new(HOME, b"doc"));
-    let placed = talk.put_in_place(&part, &place, sent.clone()).await;
-    let without_etag = Version {
-        etag: Vec::new(),
-        ..sent
+    let print = print_of(&holding(b"ours")).unwrap();
+    let sent = (Version::default(), print);
+    let unclear = Err(NotSaved::Unclear(Trouble::Missing));
+    let gone = talk.put_in_place(&part, &place, sent.clone()).await;
+    assert_eq!(gone, unclear);
+
+    fake.put_file(HOME, b"doc", b"ours");
+    let version = talk.version(&place, &Stop::default()).await.unwrap();
+    let found = talk.put_in_place(&part, &place, sent.clone()).await;
+    assert_eq!(found, Ok(version.clone()));
+
+    fake.put_file(HOME, b"doc", b"peer");
+    fake.set_mtime(HOME, b"doc", version.modified_ms);
+    let theirs = talk.put_in_place(&part, &place, (version, print)).await;
+    assert_eq!(theirs, unclear);
+
+    fake.fail(Failure::new("Stat", "ConnectionLost", "cut"));
+    let unknown = talk.put_in_place(&part, &place, sent).await;
+    assert_eq!(unknown, unclear);
+}
+
+#[tokio::test]
+async fn a_new_file_replaced_at_once_with_the_same_size_and_date_is_not_ours() {
+    let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
+    let mut talk = talk_with(&fake, &dir).await;
+    fake.put_file(HOME, b"part", b"peer");
+    let (part, place) = (Place::new(HOME, b"part"), Place::new(HOME, b"doc"));
+    let sent = Version {
+        etag: b"ours".to_vec(),
+        ..talk.version(&part, &Stop::default()).await.unwrap()
     };
-    assert_eq!(placed, Ok(without_etag));
+    let print = print_of(&holding(b"ours")).unwrap();
+    let placed = talk.put_in_place(&part, &place, (sent, print)).await;
+    let mut known = Known::from(placed.unwrap());
+    let from = holding(b"new");
+    let saved = talk
+        .save(&place, &from, &mut known, &Stop::default(), &mut |_, _| ())
+        .await;
+    assert_eq!(saved, Err(NotSaved::Changed));
+    assert_eq!(fake.file(HOME, b"doc").unwrap(), b"peer");
 }
 
 #[tokio::test]
@@ -141,9 +149,7 @@ async fn a_part_that_arrived_short_never_becomes_the_file() {
     let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
     let mut talk = talk_with(&fake, &dir).await;
     fake.put_file(HOME, b"part", b"our");
-    let mut file = tempfile::tempfile().unwrap();
-    file.write_all(b"ours").unwrap();
-    let print = print_of(&file).unwrap();
+    let print = print_of(&holding(b"ours")).unwrap();
     let part = Place::new(HOME, b"part");
     let checked = talk.checked(&part, &print, &Stop::default()).await;
     assert_eq!(checked, Err(Trouble::Failed));

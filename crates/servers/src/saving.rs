@@ -39,17 +39,6 @@ impl Default for Version {
 }
 
 impl Version {
-    fn is_like(&self, other: &Version) -> bool {
-        (self.modified_ms, self.size) == (other.modified_ms, other.size)
-    }
-
-    pub fn without_etag(self) -> Version {
-        Version {
-            etag: Vec::new(),
-            ..self
-        }
-    }
-
     fn is_enough(&self) -> bool {
         !self.etag.is_empty() || (self.modified_ms != -1 && self.size != -1)
     }
@@ -157,7 +146,7 @@ impl Talk {
                     if !known.sent.contains(&print) {
                         known.sent.push(print);
                     }
-                    if unclear.replace(trouble).is_some() || self.is_over || stop.is_wanted() {
+                    if unclear.replace(trouble).is_some() || self.is_over {
                         return Err(NotSaved::Unclear(trouble));
                     }
                 }
@@ -221,7 +210,7 @@ impl Talk {
             Err(unfinished) => Err(unfinished.into()),
         };
         let placed = match sent {
-            Ok(version) => self.put_in_place(&part, place, version).await,
+            Ok(version) => self.put_in_place(&part, place, (version, print)).await,
             Err(trouble) => Err(NotSaved::Trouble(trouble)),
         };
         if placed.is_err() {
@@ -245,21 +234,20 @@ impl Talk {
         &mut self,
         part: &Place,
         place: &Place,
-        version: Version,
+        (version, print): (Version, Print),
     ) -> Result<Version, NotSaved> {
-        let renamed = self.rename(part, place).await;
-        if let Err(trouble) = renamed {
-            match self.version(part, &Stop::default()).await {
-                Ok(_) => return Err(NotSaved::Trouble(trouble)),
-                Err(Trouble::Missing) => {}
-                Err(_) => return Err(NotSaved::Unclear(trouble)),
-            }
+        let Err(trouble) = self.rename(part, place).await else {
+            return Ok(version);
+        };
+        let stop = Stop::default();
+        match self.version(part, &stop).await {
+            Ok(_) => return Err(NotSaved::Trouble(trouble)),
+            Err(Trouble::Missing) => {}
+            Err(_) => return Err(NotSaved::Unclear(trouble)),
         }
-        let there = self.version(place, &Stop::default()).await;
-        match (there, renamed) {
-            (Ok(there), _) if there.is_like(&version) => Ok(there),
-            (_, Ok(())) => Ok(version.without_etag()),
-            (_, Err(trouble)) => Err(NotSaved::Unclear(trouble)),
+        match self.print_there(place, print.size, &stop).await {
+            Ok((there, found)) if found == print => Ok(there),
+            _ => Err(NotSaved::Unclear(trouble)),
         }
     }
 }

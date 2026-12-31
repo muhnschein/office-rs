@@ -619,6 +619,23 @@ fn a_file_that_is_gone_after_an_unclear_save_is_not_called_deleted() {
 }
 
 #[test]
+fn what_is_stopped_before_it_starts_is_never_sent() {
+    let world = World::new();
+    world.put("doc", b"old");
+    let mut bridge = world.bridge();
+    let mut known = world.opened(&mut bridge, "doc");
+    let (stop, from) = (Stop::default(), holding(b"new"));
+    stop.now();
+    let saved = bridge.save(&at("doc"), &from, &mut known, &stop, &mut |_, _| ());
+    assert_eq!(saved, Err(NotSaved::Trouble(Trouble::Stopped)));
+    let created = bridge.create(&at("copy"), &from, &stop, &mut |_, _| ());
+    assert_eq!(created, Err(NotSaved::Trouble(Trouble::Stopped)));
+    assert_eq!(world.times("Upload"), 0);
+    assert_eq!(world.there("doc"), Some(b"old".to_vec()));
+    assert_eq!(world.names(&mut bridge), ["doc"]);
+}
+
+#[test]
 fn an_unclear_save_is_not_repeated_after_a_stop() {
     let world = World::new();
     world.put("doc", b"old");

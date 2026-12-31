@@ -233,7 +233,7 @@ Known gaps, text and slides:
 - `save` goes only over the version in `Known`; bridge compares (feature `replace-if-unchanged`). Someone else's change or deletion → `Changed`, `Deleted`, nothing written. Nextcloud compares and replaces in one step; elsewhere a change in last few requests before the end is lost. Change that leaves etag, date and size as they were is not seen.
 - `OnlyAsCopy`: server can't replace in one step or tells no version, file is a link, or bridge too old. Plain write into the file never happens: cut halfway, it damages the file.
 - `Unclear`: answer got lost or work didn't stop in time; new content may be there or come later. `Known` keeps digests of such tries and of last save; one of them found on server counts as ours, not as someone else's. So `save` may simply be called again, also over next `Bridge`. Successful save forgets older ones: old version someone brings back is theirs.
-- `create` writes hidden `.saving-<random>.partial` beside target, checks its size, renames without replacing: nobody sees half a file. FTPS has no such rename: bridge looks first, file that appears right then is replaced. Lost answer to rename → looked for, else `Unclear`.
+- `create` writes hidden `.saving-<random>.partial` beside target, checks its size, renames without replacing: nobody sees half a file. FTPS has no such rename: bridge looks first, file that appears right then is replaced. Lost answer to rename → file there with our content counts as ours, else `Unclear`.
 - Bridge1 promises no compatibility: `netvfs-bridge-proto` pinned by commit in `Cargo.toml`; release with matching netvfs. Its fake bridge stands in for netvfs in tests.
 
 ## Sandbox

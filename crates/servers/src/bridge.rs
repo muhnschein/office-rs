@@ -346,6 +346,12 @@ impl Talk {
         stop: &Stop,
         progress: Progress<'_>,
     ) -> Result<Extra, Unfinished> {
+        if stop.is_wanted() {
+            return Err(Unfinished {
+                error: BridgeError::remote(ErrorName::Canceled, ""),
+                may_have_landed: false,
+            });
+        }
         self.early.clear();
         let proxy = self.proxy();
         let call = proxy.upload(&place.server, &place.path, Fd::from(from.as_fd()), options);
