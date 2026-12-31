@@ -33,7 +33,7 @@ Item {
         dragging, pulling, colouring, making, widening, narrowed, refused, inserting, busy, undoing, leaving,
         copying, cutting, pasting, sorting, deletingRows, summing, summed, stretching, scrolling,
         letGo, stretchingUp, widenPointed, sortedColumn, listed, narrower, lettersAsked, aboveTheLetters, aboveThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept,
-        tallRow, tallRowShown, pinching, toolsBack, working, workDone, otherSheet, rowsSheet, locked
+        tallRow, tallRowShown, higherThanTheScreen, toolsAboveIt, pinching, toolsBack, working, workDone, otherSheet, rowsSheet, locked
     ]
     readonly property var page: loader.item
     readonly property var body: page && page.ready ? Find.named(page, "body").item : null
@@ -882,6 +882,29 @@ Item {
         Find.same(area.y > rowBelow, true, "row moved down by a taller one")
         near(label(numbers, "6").middle, area.y + area.height / 2, "number of the row below a taller one")
         Find.same(numbers.width > numbersWidth, true, "room for longer row numbers")
+    }
+
+    function higherThanTheScreen() {
+        file.changeCell(0, "A5", new Array(60).join("line\n"))
+    }
+
+    function toolsAboveIt() {
+        if (file.working)
+            return false
+        var grid = Find.named(body, "grid")
+        var gap = Find.named(body, "gap")
+        grid.contentX = 0
+        grid.contentY = 0
+        body.select("A5")
+        motion.arrive()
+        near(motion.at, file.block(0, "A5", "A5").area.y * body.zoom, "tools right above a cell higher than the screen")
+        finger.mousePress(gap, 30, gap.height - 10, Qt.LeftButton, Qt.NoModifier, -1)
+        Find.same(Find.named(body, "startHandle").pressed, false, "sign above the first cell free of its dot")
+        finger.mouseRelease(gap, 30, gap.height - 10, Qt.LeftButton, Qt.NoModifier, -1)
+        Find.same(Find.named(body, "tools").open, "number", "number formats asked for right above the cell")
+        body.drop()
+        motion.arrive()
+        motion.reset()
     }
 
     function pinching() {

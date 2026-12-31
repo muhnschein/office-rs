@@ -860,6 +860,7 @@ Item {
                     id: gap
 
                     objectName: "gap"
+                    z: 1
                     x: grid.contentX
                     y: motion.at
                     width: grid.width
@@ -916,7 +917,6 @@ Item {
                     inset: body.insetIn(body.block.area)
                     area: body.sideOf(body.block, true)
                     other: startHandle.area
-                    room: motion.open ? gap.paperAbove : Theme.itemSizeSmall
                     onTaken: body.grab(true)
                     onMissed: body.tap(px, py)
                     onMovedTo: grid.stretch(Qt.point(px, py), finger)
