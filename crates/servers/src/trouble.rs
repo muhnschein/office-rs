@@ -22,59 +22,60 @@ pub enum Trouble {
 }
 
 impl Trouble {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Trouble::NoNetvfs => "no-netvfs",
-            Trouble::SignIn => "sign-in",
-            Trouble::Identity => "identity",
-            Trouble::Unreachable => "unreachable",
-            Trouble::Busy => "busy",
-            Trouble::NotAllowed => "not-allowed",
-            Trouble::Missing => "missing",
-            Trouble::NameTaken => "name-taken",
-            Trouble::BadName => "bad-name",
-            Trouble::Full => "full",
-            Trouble::TooLarge => "too-large",
-            Trouble::KeepsChanging => "keeps-changing",
-            Trouble::PhoneDisk => "phone-disk",
-            Trouble::Unsupported => "unsupported",
-            Trouble::Stopped => "stopped",
-            Trouble::Failed => "failed",
+            Self::NoNetvfs => "no-netvfs",
+            Self::SignIn => "sign-in",
+            Self::Identity => "identity",
+            Self::Unreachable => "unreachable",
+            Self::Busy => "busy",
+            Self::NotAllowed => "not-allowed",
+            Self::Missing => "missing",
+            Self::NameTaken => "name-taken",
+            Self::BadName => "bad-name",
+            Self::Full => "full",
+            Self::TooLarge => "too-large",
+            Self::KeepsChanging => "keeps-changing",
+            Self::PhoneDisk => "phone-disk",
+            Self::Unsupported => "unsupported",
+            Self::Stopped => "stopped",
+            Self::Failed => "failed",
         }
     }
 }
 
 impl From<ErrorName> for Trouble {
-    fn from(name: ErrorName) -> Trouble {
+    fn from(name: ErrorName) -> Self {
         match name {
-            ErrorName::AuthFailed => Trouble::SignIn,
+            ErrorName::AuthFailed => Self::SignIn,
             ErrorName::ServerIdentityUnknown
             | ErrorName::ServerIdentityChanged
-            | ErrorName::SecurityPolicy => Trouble::Identity,
+            | ErrorName::SecurityPolicy => Self::Identity,
             ErrorName::NetworkUnreachable | ErrorName::Timeout | ErrorName::ConnectionLost => {
-                Trouble::Unreachable
+                Self::Unreachable
             }
-            ErrorName::Locked | ErrorName::TooManyConnections | ErrorName::RateLimited => Trouble::Busy,
-            ErrorName::PermissionDenied | ErrorName::ReadOnlyFilesystem => Trouble::NotAllowed,
-            ErrorName::NotFound | ErrorName::NotADirectory => Trouble::Missing,
-            ErrorName::AlreadyExists => Trouble::NameTaken,
-            ErrorName::InvalidName => Trouble::BadName,
-            ErrorName::NoSpace => Trouble::Full,
-            ErrorName::Unsupported | ErrorName::IsADirectory => Trouble::Unsupported,
-            ErrorName::Canceled => Trouble::Stopped,
+            ErrorName::Locked | ErrorName::TooManyConnections | ErrorName::RateLimited => Self::Busy,
+            ErrorName::PermissionDenied | ErrorName::ReadOnlyFilesystem => Self::NotAllowed,
+            ErrorName::NotFound | ErrorName::NotADirectory => Self::Missing,
+            ErrorName::AlreadyExists => Self::NameTaken,
+            ErrorName::InvalidName => Self::BadName,
+            ErrorName::NoSpace => Self::Full,
+            ErrorName::Unsupported | ErrorName::IsADirectory => Self::Unsupported,
+            ErrorName::Canceled => Self::Stopped,
             ErrorName::ProtocolError
             | ErrorName::Internal
             | ErrorName::DirectoryNotEmpty
-            | ErrorName::TargetChanged => Trouble::Failed,
+            | ErrorName::TargetChanged => Self::Failed,
         }
     }
 }
 
 impl From<BridgeError> for Trouble {
-    fn from(error: BridgeError) -> Trouble {
+    fn from(error: BridgeError) -> Self {
         match error {
-            BridgeError::Disconnected(_) => Trouble::Unreachable,
-            other => other.error_name().map_or(Trouble::Failed, Trouble::from),
+            BridgeError::Disconnected(_) => Self::Unreachable,
+            other => other.error_name().map_or(Self::Failed, Self::from),
         }
     }
 }

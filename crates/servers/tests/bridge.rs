@@ -4,7 +4,7 @@ use netvfs_bridge_proto::access::Level;
 use netvfs_bridge_proto::fake::{Consent, FakeBridge, JobFailure, Listener};
 use servers::{Bridge, Known, NotSaved, Place, Stop, Trouble, WaysToSave};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -22,7 +22,7 @@ struct World {
 }
 
 impl World {
-    fn new() -> World {
+    fn new() -> Self {
         let runtime = Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -34,7 +34,7 @@ impl World {
             fake.add_account(1, "nextcloud", "Home", "cloud.example").await;
             fake.listen(&dir.path().join("bridge.sock")).unwrap()
         });
-        World {
+        Self {
             fake,
             dir,
             _listener: listener,
@@ -69,18 +69,18 @@ impl World {
     fn times(&self, method: &str) -> usize {
         self.fake.calls_of(method).len()
     }
+}
 
-    fn opened(&self, bridge: &mut Bridge, name: &str) -> Known {
-        fetch(bridge, name).unwrap().1
-    }
+fn opened(bridge: &mut Bridge, name: &str) -> Known {
+    fetch(bridge, name).unwrap().1
+}
 
-    fn names(&self, bridge: &mut Bridge) -> Vec<String> {
-        let items = bridge.folder(&at(""), &Stop::default()).unwrap();
-        items
-            .into_iter()
-            .map(|item| String::from_utf8(item.name).unwrap())
-            .collect()
-    }
+fn names(bridge: &mut Bridge) -> Vec<String> {
+    let items = bridge.folder(&at(""), &Stop::default()).unwrap();
+    items
+        .into_iter()
+        .map(|item| String::from_utf8(item.name).unwrap())
+        .collect()
 }
 
 fn at(name: &str) -> Place {
@@ -90,7 +90,7 @@ fn at(name: &str) -> Place {
 fn content(mut file: &File) -> Vec<u8> {
     let mut data = Vec::new();
     file.seek(SeekFrom::Start(0)).unwrap();
-    file.read_to_end(&mut data).unwrap();
+    io::copy(&mut file, &mut data).unwrap();
     data
 }
 
@@ -195,7 +195,7 @@ fn a_file_is_replaced_only_where_that_takes_one_step() {
         world.fake.set_capabilities(HOME, &[flag], &[], 255);
         let mut bridge = world.bridge();
         let server = bridge.servers().unwrap().remove(0);
-        let mut known = world.opened(&mut bridge, "doc");
+        let mut known = opened(&mut bridge, "doc");
         let before = world.there("doc").unwrap();
         let saved = save(&mut bridge, "doc", flag.as_bytes(), &mut known);
         let (ways, outcome, left) = if replaces {
@@ -221,7 +221,7 @@ fn a_bridge_that_cannot_watch_the_version_is_never_sent_the_file() {
             bridge.ways_to_save(&server, &Stop::default()),
             Ok(WaysToSave::OnlyAsCopy)
         );
-        let mut known = world.opened(&mut bridge, "doc");
+        let mut known = opened(&mut bridge, "doc");
         assert_eq!(
             save(&mut bridge, "doc", b"new", &mut known),
             Err(NotSaved::OnlyAsCopy)
@@ -242,7 +242,7 @@ fn a_folder_lists_all_it_holds() {
     world.fake.put_special(HOME, b"socket");
     expected.push("Work".to_owned());
     let mut bridge = world.bridge();
-    let mut names = world.names(&mut bridge);
+    let mut names = names(&mut bridge);
     names.sort();
     assert_eq!(names, expected);
     let items = bridge.folder(&at(""), &Stop::default()).unwrap();
@@ -302,7 +302,7 @@ fn a_full_phone_is_not_a_full_server() {
     let full = |method| JobFailure::new(method, 0, "NoSpace", "full");
     world.fake.fail_job(full("Download"));
     assert_eq!(fetch(&mut bridge, "doc").err(), Some(Trouble::PhoneDisk));
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     world.fake.fail_job(full("Upload"));
     assert_eq!(
         save(&mut bridge, "doc", b"new", &mut known),
@@ -361,12 +361,12 @@ fn one_save_follows_another() {
         world.fake.set_deep_etags(HOME, etags);
         world.put("doc", b"old");
         let mut bridge = world.bridge();
-        let mut known = world.opened(&mut bridge, "doc");
+        let mut known = opened(&mut bridge, "doc");
         for text in ["a first change", "a second", ""] {
             assert_eq!(save(&mut bridge, "doc", text.as_bytes(), &mut known), Ok(()));
             assert_eq!(world.there("doc"), Some(text.as_bytes().to_vec()));
         }
-        assert_eq!(world.names(&mut bridge), ["doc"]);
+        assert_eq!(names(&mut bridge), ["doc"]);
     }
 }
 
@@ -375,14 +375,14 @@ fn what_someone_else_saved_or_deleted_is_left_alone() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     world.put("doc", b"theirs");
     for _ in 0..2 {
         let saved = save(&mut bridge, "doc", b"mine", &mut known);
         assert_eq!(saved, Err(NotSaved::Changed));
         assert_eq!(world.there("doc"), Some(b"theirs".to_vec()));
     }
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     world.runtime.block_on(async {
         let connection = world.fake.connect().await.unwrap();
         connection.proxy().hello("other").await.unwrap();
@@ -399,7 +399,7 @@ fn after_a_lost_answer_the_save_is_repeated_or_found_done() {
     for (failure, uploads) in [(cut("Upload", 4), 2), (cut("Upload", 4).landed(), 2)] {
         world.put("doc", b"old");
         let mut bridge = world.bridge();
-        let mut known = world.opened(&mut bridge, "doc");
+        let mut known = opened(&mut bridge, "doc");
         world.fake.clear_calls();
         world.fake.fail_job(failure);
         assert_eq!(save(&mut bridge, "doc", b"mine", &mut known), Ok(()));
@@ -415,7 +415,7 @@ fn a_save_that_was_cut_before_the_end_is_told_and_leaves_the_old_file() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     world.fake.fail_job(cut("Upload", 1));
     world.fake.set_chunk_size(1);
     let saved = save(&mut bridge, "doc", b"mine", &mut known);
@@ -429,7 +429,7 @@ fn a_save_stays_unclear_when_its_repetition_fails() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     world.fake.fail_job(cut("Upload", 4));
     world
         .fake
@@ -444,7 +444,7 @@ fn an_unclear_save_is_told_from_the_work_of_others_whenever_it_lands() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     let unclear = |bridge: &mut Bridge, data: &[u8], known: &mut Known| {
         world.fake.fail_job(cut("Upload", data.len() as u64));
         world.fake.fail_job(cut("Upload", data.len() as u64));
@@ -466,7 +466,7 @@ fn an_unclear_save_is_told_from_the_work_of_others_whenever_it_lands() {
     let saved = save(&mut bridge, "doc", b"last", &mut known);
     assert_eq!(saved, Err(NotSaved::Changed));
     assert_eq!(world.there("doc"), Some(b"mine, longer".to_vec()));
-    known = world.opened(&mut bridge, "doc");
+    known = opened(&mut bridge, "doc");
 
     for theirs in [&b"theirs"[..], b"longer than all that was sent"] {
         unclear(&mut bridge, b"once more", &mut known);
@@ -474,7 +474,7 @@ fn an_unclear_save_is_told_from_the_work_of_others_whenever_it_lands() {
         let saved = save(&mut bridge, "doc", b"once more", &mut known);
         assert_eq!(saved, Err(NotSaved::Changed));
         assert_eq!(world.there("doc"), Some(theirs.to_vec()));
-        known = world.opened(&mut bridge, "doc");
+        known = opened(&mut bridge, "doc");
     }
 }
 
@@ -483,7 +483,7 @@ fn work_that_is_stopped_ends_and_changes_nothing() {
     let world = World::new();
     world.put("doc", &vec![b'o'; MANY_STEPS]);
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     world.fake.set_chunk_size(1);
 
     let stop = Stop::default();
@@ -501,7 +501,7 @@ fn work_that_is_stopped_ends_and_changes_nothing() {
     assert_eq!(created, Err(NotSaved::Trouble(Trouble::Stopped)));
 
     assert_eq!(world.fake.jobs_canceled(), 3);
-    assert_eq!(world.names(&mut bridge), ["doc"]);
+    assert_eq!(names(&mut bridge), ["doc"]);
     assert_eq!(world.there("doc"), Some(vec![b'o'; MANY_STEPS]));
     stop.now();
     assert_eq!(bridge.folder(&at(""), &stop), Err(Trouble::Stopped));
@@ -542,7 +542,7 @@ fn a_new_file_never_takes_the_place_of_another_and_cleans_up() {
         create(&mut bridge, "copy", b"copy"),
         Err(NotSaved::Trouble(Trouble::Unreachable))
     );
-    assert_eq!(world.names(&mut bridge), ["doc"]);
+    assert_eq!(names(&mut bridge), ["doc"]);
 }
 
 #[test]
@@ -578,7 +578,7 @@ fn a_file_that_is_gone_after_an_unclear_save_is_not_called_deleted() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     for (error, detail) in [("TargetChanged", "deleted"), ("Unsupported", "")] {
         world.fake.fail_job(cut("Upload", 4));
         let repeated = JobFailure::new("Upload", 0, error, "").detail(detail, None);
@@ -593,7 +593,7 @@ fn what_is_stopped_before_it_starts_is_never_sent() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     let (stop, from) = (Stop::default(), holding(b"new"));
     stop.now();
     let saved = bridge.save(&at("doc"), &from, &mut known, &stop, &mut |_, _| ());
@@ -602,7 +602,7 @@ fn what_is_stopped_before_it_starts_is_never_sent() {
     assert_eq!(created, Err(NotSaved::Trouble(Trouble::Stopped)));
     assert_eq!(world.times("Upload"), 0);
     assert_eq!(world.there("doc"), Some(b"old".to_vec()));
-    assert_eq!(world.names(&mut bridge), ["doc"]);
+    assert_eq!(names(&mut bridge), ["doc"]);
 }
 
 #[test]
@@ -610,7 +610,7 @@ fn an_unclear_save_is_not_repeated_after_a_stop() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     for _ in 0..10 {
         world.fake.clear_failures();
         world.fake.clear_calls();
@@ -629,7 +629,7 @@ fn nothing_is_left_in_the_folder_for_passing_files() {
     let world = World::new();
     world.put("doc", b"old");
     let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
+    let mut known = opened(&mut bridge, "doc");
     world.fake.fail_job(cut("Upload", 4).landed());
     assert_eq!(save(&mut bridge, "doc", b"mine", &mut known), Ok(()));
     let left: Vec<_> = fs::read_dir(world.dir.path())

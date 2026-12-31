@@ -29,8 +29,8 @@ pub(crate) struct Version {
 }
 
 impl Default for Version {
-    fn default() -> Version {
-        Version {
+    fn default() -> Self {
+        Self {
             etag: Vec::new(),
             modified_ms: -1,
             size: -1,
@@ -60,8 +60,8 @@ pub(crate) fn print_of(file: &File) -> io::Result<Print> {
             let digest = hasher.finalize().into();
             return Ok(Print { size, digest });
         }
-        hasher.update(&piece[..read]);
-        size += read as u64;
+        hasher.update(piece.get(..read).ok_or(io::ErrorKind::InvalidData)?);
+        size = size.saturating_add(read as u64);
     }
 }
 
@@ -72,8 +72,8 @@ pub struct Known {
 }
 
 impl Known {
-    fn saved(version: Version, print: Print) -> Known {
-        Known {
+    fn saved(version: Version, print: Print) -> Self {
+        Self {
             version,
             sent: vec![print],
         }
@@ -81,8 +81,8 @@ impl Known {
 }
 
 impl From<Version> for Known {
-    fn from(version: Version) -> Known {
-        Known {
+    fn from(version: Version) -> Self {
+        Self {
             version,
             sent: Vec::new(),
         }
@@ -97,16 +97,16 @@ enum Refusal {
 }
 
 impl From<Unfinished> for Refusal {
-    fn from(unfinished: Unfinished) -> Refusal {
+    fn from(unfinished: Unfinished) -> Self {
         let changed = unfinished.error.error_name() == Some(ErrorName::TargetChanged);
         if changed && unfinished.detail() == Some(GONE) {
-            Refusal::Deleted
+            Self::Deleted
         } else if changed {
-            Refusal::Changed
+            Self::Changed
         } else if unfinished.may_have_landed {
-            Refusal::Unclear(unfinished.into())
+            Self::Unclear(unfinished.into())
         } else {
-            Refusal::Trouble(unfinished.into())
+            Self::Trouble(unfinished.into())
         }
     }
 }
@@ -123,7 +123,7 @@ impl Talk {
         if !self.replaces_only_unchanged || !known.version.is_enough() {
             return Err(NotSaved::OnlyAsCopy);
         }
-        let print = print_of(from).map_err(|_| NotSaved::Trouble(Trouble::PhoneDisk))?;
+        let print = print_of(from).ok().ok_or(NotSaved::Trouble(Trouble::PhoneDisk))?;
         let mut unclear = None;
         for _ in 0..TRIES {
             match self.replace(place, from, &print, known, stop, progress).await {
@@ -198,7 +198,7 @@ impl Talk {
         stop: &Stop,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<Known, NotSaved> {
-        let print = print_of(from).map_err(|_| NotSaved::Trouble(Trouble::PhoneDisk))?;
+        let print = print_of(from).ok().ok_or(NotSaved::Trouble(Trouble::PhoneDisk))?;
         let part = place.beside(format!(".saving-{}.partial", chance()).as_bytes());
         let options = OptsBuilder::new()
             .str("disposition", "create")
@@ -272,6 +272,7 @@ pub(crate) fn whole(size: u64) -> i64 {
 mod tests {
     use super::*;
     use netvfs_bridge_proto::{value_bytes, value_i64, value_str};
+    use std::collections::HashMap;
     use std::io::Write;
 
     #[test]
@@ -306,6 +307,6 @@ mod tests {
 
     #[test]
     fn a_server_that_tells_nothing_after_a_save_leaves_no_version() {
-        assert_eq!(Version::told(&Default::default()), Version::default());
+        assert_eq!(Version::told(&HashMap::default()), Version::default());
     }
 }

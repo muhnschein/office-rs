@@ -169,12 +169,12 @@ async fn after_a_stop_no_request_is_waited_for_much_longer() {
 
     let stop = Stop::default();
     let work = talk.put_in_place(&part, &place, sent.clone(), &stop);
-    let renamed = stopped_in(&fake, (None, "Rename"), &stop, work).await;
+    let renamed = stopped_in(&fake, (None, "Rename"), &stop, Box::pin(work)).await;
     assert_eq!(renamed, (Err(NotSaved::Unclear(Trouble::Stopped)), shortly));
 
     let stop = Stop::default();
     let work = talk.put_in_place(&part, &place, sent, &stop);
-    let looked_for = stopped_in(&fake, (Some("Rename"), "Stat"), &stop, work).await;
+    let looked_for = stopped_in(&fake, (Some("Rename"), "Stat"), &stop, Box::pin(work)).await;
     assert_eq!(
         looked_for,
         (Err(NotSaved::Unclear(Trouble::Unreachable)), shortly)
@@ -268,5 +268,5 @@ async fn a_part_that_arrived_short_never_becomes_the_file() {
     let checked = talk.checked(&part, &print, &Stop::default()).await;
     assert_eq!(checked, Err(Trouble::Failed));
     fake.put_file(HOME, b"part", b"ours");
-    assert!(talk.checked(&part, &print, &Stop::default()).await.is_ok());
+    talk.checked(&part, &print, &Stop::default()).await.unwrap();
 }

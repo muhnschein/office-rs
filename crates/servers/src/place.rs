@@ -23,9 +23,9 @@ pub struct Server {
 }
 
 impl Server {
-    pub(crate) fn of(location: &WireLocation) -> Server {
+    pub(crate) fn of(location: &WireLocation) -> Self {
         let text = |key: &str| location.info.get(key).and_then(|value| value_str(value));
-        Server {
+        Self {
             id: location.id.clone(),
             name: location.name.clone(),
             start: location
@@ -44,6 +44,7 @@ impl Server {
         }
     }
 
+    #[must_use]
     pub fn shows_files(&self) -> bool {
         self.level.reads()
     }
@@ -66,29 +67,28 @@ pub struct Place {
 }
 
 impl Place {
-    pub fn new(server: &str, path: &[u8]) -> Place {
-        Place {
+    #[must_use]
+    pub fn new(server: &str, path: &[u8]) -> Self {
+        Self {
             server: server.to_owned(),
             path: path.to_vec(),
         }
     }
 
-    pub fn inside(&self, name: &[u8]) -> Place {
+    #[must_use]
+    pub fn inside(&self, name: &[u8]) -> Self {
         let between: &[u8] = if self.path.is_empty() || self.path.ends_with(b"/") {
             b""
         } else {
             b"/"
         };
-        Place::new(&self.server, &[&self.path, between, name].concat())
+        Self::new(&self.server, &[&self.path, between, name].concat())
     }
 
-    pub(crate) fn beside(&self, name: &[u8]) -> Place {
-        let folder = self
-            .path
-            .iter()
-            .rposition(|byte| *byte == b'/')
-            .map_or(0, |at| at + 1);
-        Place::new(&self.server, &[&self.path[..folder], name].concat())
+    pub(crate) fn beside(&self, name: &[u8]) -> Self {
+        let file = self.path.rsplit(|byte| *byte == b'/').next().unwrap_or_default();
+        let folder = self.path.strip_suffix(file).unwrap_or_default();
+        Self::new(&self.server, &[folder, name].concat())
     }
 }
 
@@ -101,14 +101,14 @@ pub struct Item {
 }
 
 impl Item {
-    pub(crate) fn of(entry: WireEntry) -> Option<Item> {
+    pub(crate) fn of(entry: WireEntry) -> Option<Self> {
         let kind = match entry.kind {
             entry_kind::SYMLINK => entry.target_kind,
             kind => kind,
         };
         let is_folder = kind == entry_kind::DIRECTORY;
         let is_shown = is_folder || kind == entry_kind::FILE;
-        is_shown.then(|| Item {
+        is_shown.then(|| Self {
             is_folder,
             size: u64::try_from(entry.size).ok(),
             modified_ms: Some(entry.mtime_ms).filter(|time| *time != -1),

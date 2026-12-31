@@ -30,7 +30,7 @@ const REPLACES_ONLY_UNCHANGED: &str = "replace-if-unchanged";
 const IN_ONE_STEP: [&str; 2] = ["ConditionalReplace", "AtomicReplace"];
 const DECIDED: &str = "decided";
 const GREETING_TAKES_AT_MOST: Duration = Duration::from_secs(10);
-const ANSWER_TAKES_AT_MOST: Duration = Duration::from_secs(120);
+const ANSWER_TAKES_AT_MOST: Duration = Duration::from_mins(2);
 const STOPPING_TAKES_AT_MOST: Duration = Duration::from_secs(10);
 const LOOKS_AT_A_CHANGING_FILE: usize = 3;
 const OWNER_ONLY: u32 = 0o600;
@@ -67,6 +67,7 @@ impl Stop {
     }
 }
 
+#[derive(Debug)]
 pub struct Bridge {
     talk: Talk,
     is_decided: bool,
@@ -74,15 +75,16 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    pub fn connect(socket: &Path, app: &str, scratch: &Path) -> Result<Bridge, Trouble> {
+    pub fn connect(socket: &Path, app: &str, scratch: &Path) -> Result<Self, Trouble> {
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|_| Trouble::Failed)?;
+            .ok()
+            .ok_or(Trouble::Failed)?;
         let greeted = runtime
             .block_on(async { timeout(GREETING_TAKES_AT_MOST, Talk::start(socket, app, scratch)).await });
-        let (talk, is_decided) = greeted.map_err(|_| Trouble::Failed)??;
-        Ok(Bridge {
+        let (talk, is_decided) = greeted.ok().ok_or(Trouble::Failed)??;
+        Ok(Self {
             talk,
             is_decided,
             runtime,
@@ -159,8 +161,8 @@ pub(crate) struct Unfinished {
 }
 
 impl Unfinished {
-    fn stopped(may_have_landed: bool) -> Unfinished {
-        Unfinished {
+    fn stopped(may_have_landed: bool) -> Self {
+        Self {
             error: BridgeError::remote(ErrorName::Canceled, ""),
             may_have_landed,
         }
@@ -175,11 +177,12 @@ impl Unfinished {
 }
 
 impl From<Unfinished> for Trouble {
-    fn from(unfinished: Unfinished) -> Trouble {
+    fn from(unfinished: Unfinished) -> Self {
         unfinished.error.into()
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct Talk {
     connection: Connection,
     signals: SignalStream,
@@ -195,7 +198,7 @@ enum Heard<T> {
 }
 
 impl Talk {
-    async fn start(socket: &Path, app: &str, scratch: &Path) -> Result<(Talk, bool), Trouble> {
+    async fn start(socket: &Path, app: &str, scratch: &Path) -> Result<(Self, bool), Trouble> {
         let stream = UnixStream::connect(socket)
             .await
             .map_err(|error| match error.kind() {
@@ -204,9 +207,10 @@ impl Talk {
             })?;
         let connection = Connection::from_stream(stream)
             .await
-            .map_err(|_| Trouble::Failed)?;
+            .ok()
+            .ok_or(Trouble::Failed)?;
         let signals = connection.signals();
-        let mut talk = Talk {
+        let mut talk = Self {
             connection,
             signals,
             early: VecDeque::new(),
@@ -215,7 +219,7 @@ impl Talk {
             replaces_only_unchanged: false,
         };
         let proxy = talk.proxy();
-        talk.call(proxy.hello(app)).await.map_err(|_| Trouble::Failed)?;
+        talk.call(proxy.hello(app)).await.ok().ok_or(Trouble::Failed)?;
         let features = match talk.call(proxy.get_features()).await {
             Err(BridgeError::UnknownMethod(_)) => Vec::new(),
             features => features?,
@@ -230,7 +234,7 @@ impl Talk {
     }
 
     pub async fn call<T>(&mut self, call: impl Future<Output = ProxyResult<T>>) -> Result<T, BridgeError> {
-        let answer = timeout(ANSWER_TAKES_AT_MOST, self.answer(call)).await;
+        let answer = timeout(ANSWER_TAKES_AT_MOST, self.answer(Box::pin(call))).await;
         answer.unwrap_or_else(|_| Err(BridgeError::Disconnected(String::new())))
     }
 
@@ -318,7 +322,7 @@ impl Talk {
             } else if let Some(heard) = self.signal_or_stop(stop).await {
                 heard
             } else {
-                stopped_by = Some(Instant::now() + STOPPING_TAKES_AT_MOST);
+                stopped_by = Instant::now().checked_add(STOPPING_TAKES_AT_MOST);
                 let proxy = self.proxy();
                 self.briefly(proxy.cancel(job)).await;
                 continue;
@@ -436,7 +440,7 @@ impl Talk {
         stop: &Stop,
         progress: Progress<'_>,
     ) -> Result<u64, Trouble> {
-        into.set_len(0).map_err(|_| Trouble::PhoneDisk)?;
+        into.set_len(0).ok().ok_or(Trouble::PhoneDisk)?;
         self.early.clear();
         let options = OptsBuilder::new().int("size", size_to_ask(size, most)).build();
         let proxy = self.proxy();
@@ -448,7 +452,7 @@ impl Talk {
             Trouble::Full => Trouble::PhoneDisk,
             trouble => trouble,
         })?;
-        let about = into.metadata().map_err(|_| Trouble::PhoneDisk)?;
+        let about = into.metadata().ok().ok_or(Trouble::PhoneDisk)?;
         Ok(about.len())
     }
 
@@ -458,9 +462,9 @@ impl Talk {
         most: u64,
         stop: &Stop,
     ) -> Result<(Version, Print), Trouble> {
-        let file = scratch_file(&self.scratch).map_err(|_| Trouble::PhoneDisk)?;
+        let file = scratch_file(&self.scratch).ok().ok_or(Trouble::PhoneDisk)?;
         let version = self.fetch(place, &file, most, stop, &mut |_, _| ()).await?;
-        let print = print_of(&file).map_err(|_| Trouble::PhoneDisk)?;
+        let print = print_of(&file).ok().ok_or(Trouble::PhoneDisk)?;
         Ok((version, print))
     }
 
@@ -505,17 +509,17 @@ pub(crate) fn chance() -> String {
 }
 
 impl Version {
-    fn of(entry: &WireEntry) -> Version {
-        Version {
+    fn of(entry: &WireEntry) -> Self {
+        Self {
             etag: entry.etag.clone(),
             modified_ms: entry.mtime_ms,
             size: entry.size,
         }
     }
 
-    pub(crate) fn told(extra: &Extra) -> Version {
+    pub(crate) fn told(extra: &Extra) -> Self {
         let number = |key: &str| extra.get(key).and_then(|value| value_i64(value)).unwrap_or(-1);
-        Version {
+        Self {
             etag: extra
                 .get("etag")
                 .and_then(|value| value_bytes(value))
