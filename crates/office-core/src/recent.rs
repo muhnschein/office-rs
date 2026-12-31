@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::drafts::{Draft, Drafts, Unsaved};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, DirBuilder, Metadata, OpenOptions};
@@ -40,6 +41,10 @@ impl Stamp {
             bytes: about.len(),
             changed: u64::try_from(changed.as_nanos()).unwrap_or(u64::MAX),
         }
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.bytes
     }
 }
 
@@ -133,18 +138,22 @@ pub struct RecentFiles {
     folder: Option<PathBuf>,
     files: Vec<RecentFile>,
     unreadable: bool,
+    drafts: Drafts,
 }
 
 impl RecentFiles {
     pub fn load(folder: Option<PathBuf>) -> RecentFiles {
         let bytes = folder.as_ref().map(|folder| fs::read(folder.join(FILE)));
         let unreadable = matches!(&bytes, Some(Err(error)) if error.kind() != ErrorKind::NotFound);
+        let (drafts, unsaved) = Drafts::load(folder.as_deref());
+        let bytes = bytes.and_then(Result::ok).unwrap_or_default();
+        let mut files = parse(&bytes, |path| drafts.has(path));
+        add_missing(&mut files, unsaved);
         let recent = RecentFiles {
             folder,
-            files: bytes
-                .and_then(Result::ok)
-                .map_or_else(Vec::new, |bytes| parse(&bytes)),
+            files,
             unreadable,
+            drafts,
         };
         recent.sweep();
         recent
@@ -163,8 +172,42 @@ impl RecentFiles {
         file.picture = old.map_or(0, |old| old.picture);
         self.files.retain(|other| other.path != file.path);
         self.files.insert(0, file);
-        self.files.truncate(MOST_FILES);
+        let mut place = 0..;
+        let drafts = &self.drafts;
+        self.files
+            .retain(|file| place.next() < Some(MOST_FILES) || drafts.has(&file.path));
         self.save();
+    }
+
+    pub fn is_unsaved(&self, path: &str) -> bool {
+        self.drafts.has(path)
+    }
+
+    pub fn draft_place(&mut self, path: &str) -> Option<Draft> {
+        self.drafts.place(path)
+    }
+
+    pub fn note_draft(&mut self, path: &str, draft: &Draft) -> bool {
+        self.drafts.note(path, draft)
+    }
+
+    pub fn renew(&mut self, path: &str, stamp: Option<Stamp>) {
+        if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
+            file.stamp = stamp;
+            self.save();
+        }
+    }
+
+    pub fn discard_draft(&mut self, path: &str) -> bool {
+        if self.drafts.discard(path).is_err() {
+            eprintln!("a draft could not be removed");
+            return false;
+        }
+        if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
+            file.picture = 0;
+            self.save();
+        }
+        true
     }
 
     pub fn put_picture(&mut self, path: &str, number: u64, jpeg: &[u8]) -> bool {
@@ -202,9 +245,10 @@ impl RecentFiles {
         done
     }
 
-    fn keep_only(&mut self, keep: impl FnMut(&RecentFile) -> bool) -> bool {
+    fn keep_only(&mut self, keep: impl Fn(&RecentFile) -> bool) -> bool {
         let all = self.files.clone();
-        self.files.retain(keep);
+        let drafts = &self.drafts;
+        self.files.retain(|file| keep(file) || drafts.has(&file.path));
         let saved = self.save();
         if !saved {
             self.files = all;
@@ -283,13 +327,27 @@ fn write(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     written
 }
 
-pub fn parse(bytes: &[u8]) -> Vec<RecentFile> {
+fn add_missing(files: &mut Vec<RecentFile>, unsaved: Vec<Unsaved>) {
+    for draft in unsaved {
+        if !files.iter().any(|file| file.path == draft.path) {
+            files.push(RecentFile {
+                path: draft.path,
+                seen: draft.written.as_secs(),
+                stamp: Some(draft.stamp),
+                ..RecentFile::default()
+            });
+        }
+    }
+}
+
+pub fn parse(bytes: &[u8], is_unsaved: impl Fn(&str) -> bool) -> Vec<RecentFile> {
     let mut files: Vec<RecentFile> = Vec::new();
     for file in entries(bytes)
         .into_iter()
         .filter_map(|file| serde_json::from_value::<RecentFile>(file).ok())
     {
-        if files.len() < MOST_FILES && !files.iter().any(|other| other.path == file.path) {
+        let fits = files.len() < MOST_FILES || is_unsaved(&file.path);
+        if fits && !files.iter().any(|other| other.path == file.path) {
             files.push(file);
         }
     }
@@ -312,6 +370,7 @@ pub fn to_json(files: &[RecentFile]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drafts::Source;
     use std::os::unix::fs::PermissionsExt;
 
     fn file(path: &str, seen: u64) -> RecentFile {
@@ -519,17 +578,34 @@ mod tests {
     }
 
     #[test]
+    fn a_file_saved_from_the_app_keeps_its_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        recent.remember(file("/a", 1));
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        let stamp = Some(Stamp { bytes: 3, changed: 4 });
+        recent.renew("/a", stamp);
+        recent.renew("/b", None);
+        assert_eq!(stamp.map(|stamp| stamp.bytes()), Some(3));
+        let again = RecentFiles::load(Some(folder.path().to_owned()));
+        assert_eq!(paths(again.files()), ["/a"]);
+        assert_eq!((again.files()[0].stamp, again.files()[0].picture), (stamp, 5));
+    }
+
+    #[test]
     fn a_damaged_entry_costs_only_itself() {
         let text = br#"[{"path":"/a"},{"seen":3},{"path":"/b","spot":{"y":null}},7,
             {"path":"/c","seen":3,"later":true,"spot":{"y":2.5,"later":1}},{"path":"/a","seen":9}]"#;
-        let files = parse(text);
+        let files = parse(text, |_| false);
         assert_eq!(paths(&files), ["/a", "/c"]);
         assert_eq!((files[0].seen, files[1].seen, files[1].spot.y), (0, 3, 2.5));
         for text in [&b""[..], b"[", b"{}", b"\xff"] {
-            assert_eq!(parse(text), []);
+            assert_eq!(parse(text, |_| false), []);
         }
         let many: Vec<RecentFile> = (0..=MOST_FILES).map(|n| file(&n.to_string(), 1)).collect();
-        assert_eq!(parse(to_json(&many).as_bytes()), many[..MOST_FILES]);
+        assert_eq!(parse(to_json(&many).as_bytes(), |_| false), many[..MOST_FILES]);
+        let unsaved = many[MOST_FILES].path.clone();
+        assert_eq!(parse(to_json(&many).as_bytes(), |path| path == unsaved), many);
     }
 
     #[test]
@@ -667,6 +743,82 @@ mod tests {
         std::fs::remove_file(folder.path().join(FILE)).unwrap();
         RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!(on_disk(folder.path()), [""; 0]);
+    }
+
+    fn put_draft(recent: &mut RecentFiles, path: &str) {
+        let draft = recent.draft_place(path).unwrap();
+        let source = Source {
+            path: path.to_owned(),
+            ..Source::default()
+        };
+        draft
+            .write(&source, b"original", b"edited", &Default::default())
+            .unwrap();
+        recent.note_draft(path, &draft);
+    }
+
+    #[test]
+    fn unsaved_files_stay_in_the_list_until_their_draft_is_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let load = || RecentFiles::load(Some(folder.path().to_owned()));
+        let mut recent = load();
+        recent.remember(file("/draft", 1));
+        put_draft(&mut recent, "/draft");
+        assert!(recent.put_picture("/draft", 5, b"picture"));
+        for number in 0..=MOST_FILES {
+            recent.remember(file(&format!("/{number}"), 1));
+        }
+        assert_eq!(recent.files().len(), MOST_FILES + 1);
+        assert_eq!(recent.files()[MOST_FILES].path, "/draft");
+        assert_eq!(load().files(), recent.files());
+        assert!(recent.forget(&["/draft".to_owned(), "/1".to_owned()]));
+        assert_eq!(recent.files().len(), MOST_FILES);
+        assert!(recent.clear());
+        assert_eq!(paths(recent.files()), ["/draft"]);
+        assert_eq!(recent.files()[0].picture, 5);
+        assert!(recent.is_unsaved("/draft"));
+
+        assert!(recent.discard_draft("/draft"));
+        assert!(!recent.is_unsaved("/draft"));
+        assert_eq!(recent.files()[0].picture, 0);
+        assert_eq!(on_disk(folder.path()), [""; 0]);
+        recent.clear();
+        assert_eq!(load().files(), []);
+    }
+
+    #[test]
+    fn a_draft_missing_from_the_list_comes_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        put_draft(&mut recent, "/lost");
+        put_draft(&mut recent, "/listed");
+        recent.remember(file("/listed", 9));
+        let again = RecentFiles::load(Some(folder.path().to_owned()));
+        assert_eq!(paths(again.files()), ["/listed", "/lost"]);
+        assert_eq!(again.files()[0].seen, 9);
+        assert!(again.files()[1].seen > 1_700_000_000);
+        assert_eq!(again.files()[1].stamp, Some(Stamp::default()));
+    }
+
+    #[test]
+    fn a_draft_that_can_not_be_removed_stays_unsaved() {
+        let folder = tempfile::tempdir().unwrap();
+        let load = || RecentFiles::load(Some(folder.path().to_owned()));
+        put_draft(&mut load(), "/a");
+        let drafts = folder.path().join("drafts");
+        let draft = std::fs::read_dir(&drafts)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let too_long_to_rename = drafts.join("9".repeat(252));
+        std::fs::rename(&draft, &too_long_to_rename).unwrap();
+        let mut recent = load();
+        assert!(!recent.discard_draft("/a"));
+        assert!(recent.is_unsaved("/a"));
+        std::fs::rename(&too_long_to_rename, &draft).unwrap();
+        assert!(load().discard_draft("/a"));
     }
 
     #[test]

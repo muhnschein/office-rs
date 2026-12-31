@@ -36,7 +36,7 @@ What Kirjo is: `PROJECT.md`.
 ## Layout
 
 ```
-crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue, recent files
+crates/office-core           no Qt, no engine: kinds, limits, tiles, drawing queue, recent files, drafts
 crates/keep                  saves an edit into the original file, engine-free
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
@@ -54,4 +54,4 @@ tests/qml/host               QML tests without Silica (make check)
 tests/qml                    QML tests on SDK target (make check-rpm)
 ```
 
-`harbour-kirjo --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`).
+`harbour-kirjo --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`; a page test that comes near it is split).

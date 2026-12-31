@@ -50,7 +50,7 @@ fn view_of(news: News) -> Arc<View> {
     match news {
         News::Shown(view) => view,
         News::Failed(failure) => panic!("{failure:?}"),
-        News::Answered(..) | News::Saved(_) | News::Counted(_) => panic!("expected a view"),
+        _ => panic!("expected a view"),
     }
 }
 
@@ -71,6 +71,7 @@ impl Desk {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used,
+            drafting: None,
             heap_taken_here,
             locale: Locale::default(),
         };
@@ -98,7 +99,7 @@ impl Desk {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.shown = view,
                 News::Saved(outcome) => return outcome,
-                News::Failed(_) | News::Answered(..) | News::Counted(_) => panic!("expected the save to end"),
+                _ => panic!("expected the save to end"),
             }
         }
     }
@@ -231,7 +232,7 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
                 told.push("saved".to_owned());
             }
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Counted(_) => panic!("nothing was counted"),
+            _ => panic!("unexpected news"),
         }
     }
     let wanted = [
@@ -361,7 +362,7 @@ fn what_an_interrupted_save_left_behind_goes_with_the_next_one() {
 const MIB: u64 = 1024 * 1024;
 
 fn losing(kinds: &[&'static str]) -> SaveProblem {
-    SaveProblem::Lossy(kinds.iter().map(|&kind| Loss { kind, count: 1 }).collect())
+    SaveProblem::Lossy(kinds.iter().map(|&kind| Loss::new(kind, 1)).collect())
 }
 
 fn no_room_to_compare() -> u64 {

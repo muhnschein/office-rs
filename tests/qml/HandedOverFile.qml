@@ -11,6 +11,7 @@ Item {
     property var window
     property var stages: []
     property int stage
+    property bool drafts
     readonly property string folder: Qt.resolvedUrl("../documents/").toString()
     readonly property Item current: window ? window.pageStack.currentPage : null
 
@@ -33,6 +34,8 @@ Item {
             return false
         if (!current.unsaved) {
             Find.same(rent() !== "" && rent() !== "4000", true, "a rent of its own before the change")
+            if (!drafts)
+                Find.missDrafts(body(fileName).document)
             body(fileName).document.changeCell(0, "B3", "4000")
             return false
         }
@@ -59,7 +62,7 @@ Item {
         if (!body(fileName) || !current.shown)
             return false
         Find.same(rent() + " " + current.unsaved, "4000 true", "rent and unsaved after the other file was called off")
-        Find.same(window.pageStack.previousPage().waiting, undefined, "file still waiting after it was called off")
+        Find.same(window.pageStack.previousPage().opening, undefined, "file still waiting after it was called off")
         return true
     }
 

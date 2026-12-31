@@ -1,20 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::disk::{name, OnDisk, SaveProblem};
+use crate::disk::{name, print, OnDisk, SaveProblem};
 use crate::engine::Request;
 use crate::session::{format_of, resave, Edited, Failure, Session};
 use keep::{How, Kind};
+use office_core::drafts::{Draft, Loss, Losses};
 use office_core::recent;
 use office_core::{Format, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use zip::ZipArchive;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Loss {
-    pub kind: &'static str,
-    pub count: usize,
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Accepted {
@@ -35,47 +30,98 @@ impl Accepted {
 
 pub(crate) struct Saver {
     name: String,
+    path: String,
     disk: OnDisk,
     original: Vec<u8>,
     unedited: Option<Vec<u8>>,
     already_lost: Vec<Loss>,
     room: Room,
     heap_used: fn() -> u64,
+    draft: Option<Draft>,
+    from_draft: bool,
+    base: Option<Vec<u8>>,
+    lost_in_draft: Vec<Loss>,
 }
 
 impl Saver {
     pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
         let name = name(&request.path);
-        let kind = format_of(&name)?.kind();
-        let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
-        let original = keep::transitional(&bytes).unwrap_or(bytes);
+        let format = format_of(&name)?;
+        let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
+        if let Some(draft) = draft.as_ref().filter(|draft| is_saved(draft, request)) {
+            draft.discard().map_err(|_| Failure::Draft)?;
+        }
+        let kept = draft.as_ref().filter(|draft| draft.exists()).map(Draft::read);
+        let mut kept = kept.transpose().map_err(|_| Failure::Draft)?;
+        let losses = kept
+            .as_mut()
+            .map(|kept| std::mem::take(&mut kept.losses))
+            .unwrap_or_default();
+        let (disk, original, edited) = match kept {
+            Some(kept) => (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited)),
+            None => {
+                let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
+                (disk, keep::transitional(&bytes).unwrap_or(bytes), None)
+            }
+        };
         let before = (request.heap_taken_here)();
-        let session =
-            Session::from_bytes(&name, &original, request.limits, &request.locale)?.with_stamp(disk.stamp());
+        let session = match &edited {
+            Some(edited) => Session::from_bytes(&name, edited, request.limits, &request.locale)
+                .map_err(|_| Failure::Draft)?
+                .with_changes(),
+            None => Session::from_bytes(&name, &original, request.limits, &request.locale)?,
+        };
+        let first = parts_of(&original);
         let room = Room {
-            kind,
+            kind: format.kind(),
             heap_bytes: request.limits.heap_bytes,
-            first: parts_of(&original),
+            first: edited
+                .as_ref()
+                .map_or(first, |edited| parts_of(edited).or_larger(first)),
             kept: u64::try_from((request.heap_taken_here)() - before).unwrap_or(0),
         };
+        let session = session.with_stamp(disk.stamp());
         let saver = Saver {
             name,
+            path: request.path.to_string_lossy().into_owned(),
             disk,
             original,
             unedited: None,
-            already_lost: Vec::new(),
+            already_lost: losses.accepted,
             room,
             heap_used: request.heap_used,
+            draft,
+            from_draft: edited.is_some(),
+            base: edited.filter(|_| format == Format::Odt),
+            lost_in_draft: losses.lost,
         };
         Ok((session, saver))
+    }
+
+    pub fn is_outdated(&self) -> bool {
+        self.from_draft && self.disk.is_changed()
+    }
+
+    pub fn write_draft(&self, edited: &Edited) -> bool {
+        let source = self.disk.source(self.path.clone());
+        let losses = Losses {
+            lost: added(&self.lost_in_draft, edited.lost.as_deref().unwrap_or_default()),
+            accepted: self.already_lost.clone(),
+        };
+        let write = |draft: &Draft| draft.write(&source, &self.original, &edited.bytes, &losses);
+        self.draft.as_ref().is_some_and(|draft| write(draft).is_ok())
+    }
+
+    pub fn drop_draft(&self) -> bool {
+        self.draft.as_ref().is_none_or(|draft| draft.discard().is_ok())
     }
 
     pub fn stamp(&self) -> recent::Stamp {
         self.disk.stamp()
     }
 
-    pub fn original(&self) -> &[u8] {
-        &self.original
+    pub fn base(&self) -> &[u8] {
+        self.base.as_ref().unwrap_or(&self.original)
     }
 
     pub fn can_write(&mut self, format: Format, grown: u64) -> bool {
@@ -93,7 +139,7 @@ impl Saver {
     pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
         self.disk.is_writable()?;
         let (bytes, lost) = match edited.lost {
-            Some(lost) => (edited.bytes, lost),
+            Some(lost) => (edited.bytes, added(&self.lost_in_draft, &lost)),
             None => {
                 let kept = quietly(|| self.keep(edited.bytes, grown));
                 let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
@@ -104,6 +150,9 @@ impl Saver {
         let asked = beyond(&self.already_lost, &lost);
         if !beyond(&accepted.losses, &asked).is_empty() {
             return Err(SaveProblem::Lossy(asked));
+        }
+        if let Some(draft) = &self.draft {
+            draft.announce(print(&bytes)).unwrap_or_default();
         }
         let written = self.disk.write(&bytes, accepted.changes);
         match written {
@@ -120,6 +169,14 @@ impl Saver {
                 .room
                 .can_open_again(parts_of(bytes), grown, (self.heap_used)());
             fits.then(|| quietly(|| resave(&self.name, bytes).ok()).flatten())?
+        };
+        let again = |bytes: &[u8]| {
+            let once = again(bytes)?;
+            if self.from_draft {
+                again(&once)
+            } else {
+                Some(once)
+            }
         };
         let copy = edited.len() as u64;
         let room = self.room_beside(&edited, grown);
@@ -157,6 +214,13 @@ impl Saver {
     }
 }
 
+fn is_saved(draft: &Draft, request: &Request) -> bool {
+    draft.announced().is_some_and(|announced| {
+        OnDisk::read(&request.path, request.limits.file_bytes)
+            .is_ok_and(|(_, bytes)| print(&bytes) == announced)
+    })
+}
+
 fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {
     let unsure = kept.how == How::EngineOnly || kept.lost.iter().any(|loss| loss.kind == Kind::Unknown);
     let certain = |loss: &&keep::Loss| match loss.kind {
@@ -165,18 +229,29 @@ fn losses(kept: &keep::Saved, compared: bool) -> Vec<Loss> {
         _ => compared,
     };
     let named = kept.lost.iter().filter(certain).map(|loss| Loss {
-        kind: kind_name(loss.kind),
+        kind: kind_name(loss.kind).into(),
         count: loss.count,
     });
     let rest = unsure.then_some(Loss {
-        kind: kind_name(Kind::Unknown),
+        kind: kind_name(Kind::Unknown).into(),
         count: 1,
     });
     named.chain(rest).collect()
 }
 
+fn added(before: &[Loss], since: &[Loss]) -> Vec<Loss> {
+    let mut all = before.to_vec();
+    for loss in since {
+        match all.iter_mut().find(|known| known.kind == loss.kind) {
+            Some(known) => known.count += loss.count,
+            None => all.push(loss.clone()),
+        }
+    }
+    all
+}
+
 fn beyond(known: &[Loss], lost: &[Loss]) -> Vec<Loss> {
-    let count_known = |kind| {
+    let count_known = |kind: &str| {
         let counts = known
             .iter()
             .filter(|loss| loss.kind == kind)
@@ -185,8 +260,8 @@ fn beyond(known: &[Loss], lost: &[Loss]) -> Vec<Loss> {
     };
     lost.iter()
         .map(|loss| Loss {
-            kind: loss.kind,
-            count: loss.count.saturating_sub(count_known(loss.kind)),
+            kind: loss.kind.clone(),
+            count: loss.count.saturating_sub(count_known(&loss.kind)),
         })
         .filter(|loss| loss.count > 0)
         .collect()
@@ -253,9 +328,19 @@ fn kind_name(kind: Kind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drafting::Drafting;
+    use crate::Locale;
+    use office_core::drafts::{Drafts, Source};
+    use office_core::Limits;
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::path::Path;
+    use std::time::Duration;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
 
     fn some(list: &[(&'static str, usize)]) -> Vec<Loss> {
-        list.iter().map(|&(kind, count)| Loss { kind, count }).collect()
+        list.iter().map(|&(kind, count)| Loss::new(kind, count)).collect()
     }
 
     #[test]
@@ -291,6 +376,14 @@ mod tests {
     }
 
     #[test]
+    fn what_was_lost_twice_is_added_up() {
+        let before = some(&[("parts", 2), ("notes", 1)]);
+        let since = some(&[("signatures", 1), ("parts", 3)]);
+        let all = some(&[("parts", 5), ("notes", 1), ("signatures", 1)]);
+        assert_eq!(added(&before, &since), all);
+    }
+
+    #[test]
     fn a_yes_covers_what_was_asked_about_and_no_more() {
         let known = some(&[("notes", 2), ("links", 1), ("notes", 3)]);
         assert_eq!(beyond(&known, &some(&[("links", 1), ("notes", 3)])), []);
@@ -298,5 +391,65 @@ mod tests {
             beyond(&known, &some(&[("notes", 5), ("links", 1), ("charts", 1)])),
             some(&[("notes", 2), ("charts", 1)])
         );
+    }
+
+    #[test]
+    fn an_engine_that_settles_a_file_only_in_the_second_round_is_no_change_to_a_draft() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("arabic.docx");
+        let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/pictures.docx");
+        std::fs::copy(sample, &path).unwrap();
+        add_mixed_runs(&path);
+        let original = std::fs::read(&path).unwrap();
+        let once = resave("arabic.docx", &original).unwrap();
+        let settled = resave("arabic.docx", &once).unwrap();
+        assert!(once != settled);
+
+        let draft = Drafts::load(Some(folder.path())).0.place("").unwrap();
+        draft
+            .write(&Source::default(), &original, &settled, &Losses::default())
+            .unwrap();
+        let request = Request {
+            path,
+            width: 400.0,
+            limits: Limits::for_memory(0),
+            on_start: || {},
+            heap_used: || 0,
+            heap_taken_here: || 0,
+            locale: Locale::default(),
+            drafting: Some(Drafting {
+                draft,
+                pause: Duration::ZERO,
+            }),
+        };
+        let (_, mut saver) = Saver::open(&request).unwrap();
+        assert_eq!(saver.keep(settled, 0).0.how, How::Untouched);
+    }
+
+    fn add_mixed_runs(path: &Path) {
+        let run = |look: &str, text: &str| {
+            format!("<w:r><w:rPr>{look}<w:lang w:val=\"en-ZW\" w:bidi=\"ar-EG\"/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>")
+        };
+        let hint = "<w:rFonts w:hint=\"cs\"/><w:rtl/>";
+        let runs = [run(hint, "واحد"), run("", " "), run(hint, "اثنان")].concat();
+        let bytes = std::fs::read(path).unwrap();
+        let mut from = ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut to = ZipWriter::new(File::create(path).unwrap());
+        for index in 0..from.len() {
+            let mut part = from.by_index(index).unwrap();
+            let name = part.name().unwrap().to_string();
+            let mut bytes = Vec::new();
+            part.read_to_end(&mut bytes).unwrap();
+            if name == "word/document.xml" {
+                let text = String::from_utf8(bytes).unwrap();
+                let end = text.rfind("<w:sectPr").unwrap();
+                bytes = [&text[..end], "<w:p>", &runs, "</w:p>", &text[end..]]
+                    .concat()
+                    .into_bytes();
+            }
+            to.start_file(name, SimpleFileOptions::default()).unwrap();
+            to.write_all(&bytes).unwrap();
+        }
+        to.finish().unwrap();
     }
 }

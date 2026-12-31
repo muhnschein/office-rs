@@ -7,15 +7,19 @@ DockedPanel {
     id: panel
 
     property bool sharing
-    readonly property int buttons: sharing ? 3 : 2
+    property bool acting: true
+    readonly property int buttons: 1 + (sharing ? 1 : 0) + (acting ? 1 : 0)
+    readonly property bool wantsActing: Recent.selectedUnsaved === 0 || Recent.selectedUnsaved === Recent.selectedCount
     readonly property bool wantsSharing: Recent.shareable
 
     signal share()
     signal more()
 
     function refresh() {
-        if (Recent.selectedCount > 0)
-            sharing = wantsSharing
+        if (Recent.selectedCount === 0)
+            return
+        sharing = wantsSharing
+        acting = wantsActing
     }
 
     dock: Dock.Bottom
@@ -27,6 +31,7 @@ DockedPanel {
             Recent.unselect()
     }
     onWantsSharingChanged: refresh()
+    onWantsActingChanged: refresh()
     background: BarBackground { }
 
     Binding {
@@ -49,6 +54,7 @@ DockedPanel {
         }
         DockButton {
             objectName: "more"
+            visible: panel.acting
             width: panel.width / panel.buttons
             sign: "more"
             //% "More actions"

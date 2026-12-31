@@ -46,6 +46,11 @@ ApplicationWindow {
         return true
     }
 
+    function leaveWithoutDraft(body) {
+        Find.missDrafts(body.document)
+        pageStack.navigateBack()
+    }
+
     function change(input) {
         var body = sheet()
         body.document.changeCell(0, "B3", input)
