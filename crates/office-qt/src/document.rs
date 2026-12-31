@@ -2,14 +2,16 @@
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::{desk, locale, recent, slide, text};
+use crate::recent::{self, Paint};
+use crate::{desk, locale, slide, text};
+use office_core::drafts::Draft;
 use office_core::recent::{Spot as Reading, Stamp};
 use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Change, Engine, Job, Line, Mark, News, Note, Place, PrintedPages, Refusal, Request, Spot,
-    TextStep, View, Writing,
+    Accepted, Change, Drafting, Engine, Job, Line, Mark, News, Note, Place, PrintedPages, Refusal, Request,
+    Spot, TextStep, View, Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -19,6 +21,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 const SAME_WIDTH: f64 = 0.01;
 const OPENING: &str = "opening";
@@ -26,6 +29,8 @@ const READY: &str = "ready";
 const FAILED: &str = "failed";
 const OUT_OF_MEMORY: &str = "memory";
 const CHANGES_LOST: &str = "lost";
+const CHANGES_KEPT: &str = "kept";
+const DRAFT_PAUSE: Duration = Duration::from_secs(1);
 
 thread_local! {
     static OPEN: RefCell<BTreeMap<i32, QPointer<Document>>> = const { RefCell::new(BTreeMap::new()) };
@@ -89,6 +94,11 @@ pub struct Document {
     saved: qt_signal!(problem: QString, lost: QVariantList),
     save: qt_method!(fn(&mut self)),
     saveOver: qt_method!(fn(&mut self)),
+    drafting: qt_property!(bool; NOTIFY savingChanged),
+    drafted: qt_property!(bool; NOTIFY savingChanged),
+    keepDraft: qt_method!(fn(&mut self)),
+    outdated: qt_signal!(),
+    undrafted: qt_signal!(),
     pageWidth: qt_method!(fn(&self, page: i32) -> f64),
     pageHeight: qt_method!(fn(&self, page: i32) -> f64),
     pageName: qt_method!(fn(&self, page: i32) -> QString),
@@ -97,7 +107,7 @@ pub struct Document {
     place: qt_method!(fn(&self, page: i32, fromX: f64, fromY: f64, toX: f64, toY: f64) -> QVariantMap),
     replaced: qt_method!(fn(&self) -> bool),
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
-    picture: qt_method!(fn(&self, page: i32, x: f64, y: f64, width: f64)),
+    picture: qt_method!(fn(&mut self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
     countPages: qt_method!(fn(&self)),
     whereabouts: qt_method!(fn(&self, page: i32, x: f64, y: f64) -> QVariantMap),
@@ -118,6 +128,12 @@ pub struct Document {
     edited: bool,
     accepted: Accepted,
     held_save: bool,
+    held_draft: bool,
+    drafts_asked: usize,
+    held_picture: Option<Paint>,
+    draft_failed: bool,
+    told_undrafted: bool,
+    draft: Option<Draft>,
     told_unsaved: Cell<bool>,
     held: Option<Reading>,
     printed: Option<Arc<PrintedPages>>,
@@ -163,12 +179,17 @@ impl Document {
         }
         let number = self.number;
         OPEN.with(|open| open.borrow_mut().insert(number, QPointer::from(&*self)));
+        self.draft = recent::draft_place(&path);
         let request = Request {
             path: PathBuf::from(path),
             width: self.layoutWidth,
             limits,
             on_start: heap::limit_document_thread,
             heap_used: heap::used_bytes,
+            drafting: self.draft.clone().map(|draft| Drafting {
+                draft,
+                pause: DRAFT_PAUSE,
+            }),
             heap_taken_here: heap::taken_here,
             locale: locale::of_the_phone(),
         };
@@ -191,6 +212,8 @@ impl Document {
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
             News::Saved(outcome) => self.end_saving(outcome),
+            News::Drafted { kept, asked } => self.end_draft(kept, asked),
+            News::Outdated => self.outdated(),
             News::Counted(pages) => self.count(Some(pages)),
         }
     }
@@ -378,6 +401,9 @@ impl Document {
     fn show(&mut self, view: Arc<View>) {
         let revision = whole(view.revision);
         let new = revision != self.revision;
+        if self.status.to_string() != READY {
+            self.note_draft();
+        }
         let recount = self.printed.is_some() && !view.counted;
         self.status = READY.into();
         self.note = view.note.map_or("", Note::name).into();
@@ -395,7 +421,7 @@ impl Document {
         self.slide = view.on_slide().map_or_else(QVariantMap::default, slide::on_slide);
         desk::publish(self.number, view);
         self.post_all(steps);
-        self.send_held_save();
+        self.send_held();
         if new {
             self.changed();
         }
@@ -426,9 +452,14 @@ impl Document {
         if self.status.to_string() == FAILED {
             return;
         }
-        let problem = if self.isUnsaved() { CHANGES_LOST } else { problem };
+        let problem = match (self.isUnsaved(), self.has_draft() && !self.draft_failed) {
+            (false, _) => problem,
+            (true, true) => CHANGES_KEPT,
+            (true, false) => CHANGES_LOST,
+        };
         desk::withdraw(self.number);
         self.engine = None;
+        self.note_draft();
         self.status = FAILED.into();
         self.problem = problem.into();
         self.pageCount = 0;
@@ -498,9 +529,14 @@ impl Document {
         }
     }
 
-    fn picture(&self, page: i32, x: f64, y: f64, width: f64) {
+    fn picture(&mut self, page: i32, x: f64, y: f64, width: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
-            recent::take_picture(self.path.to_string(), move || view.picture(page, x, y, width));
+            let paint: Paint = Box::new(move || view.picture(page, x, y, width));
+            if self.drafting {
+                self.held_picture = Some(paint);
+            } else {
+                recent::take_picture(self.path.to_string(), paint);
+            }
         }
     }
 

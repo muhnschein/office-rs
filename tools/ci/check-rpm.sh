@@ -98,6 +98,7 @@ for page in $(cd "/srv/mer/targets/$TARGET" && find "usr/share/$name/qml" -name 
 done
 qml_check "$@" || fail "shipped QML does not load on the target"
 for test in "$PWD"/tests/qml/tst_*.qml; do
+    rm -rf "$data/drafts"
     cp tests/qml/recent.json "$data/"
     cp .home/documents/* tests/documents/
     qml_check "$test" || fail "$(basename "$test") fails on the target"

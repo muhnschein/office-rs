@@ -10,6 +10,7 @@ Dialog {
     property alias cancelText: header.cancelText
     property alias text: words.text
     property alias otherText: other.text
+    property bool saving
 
     signal otherChosen()
 
