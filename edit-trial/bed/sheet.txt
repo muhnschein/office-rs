@@ -1,0 +1,39 @@
+until pageStack.currentPage.at !== null
+wait 700
+eval JSON.stringify(pageStack.currentPage.at.rect) + pageStack.currentPage.at.w + "x" + pageStack.currentPage.at.h
+# 1 tap an empty cell E2
+tapat pageStack.currentPage.cellPoint(4, 1)
+wait 700
+eval pageStack.currentPage.report()
+# 2 =B2*C2 by pad and by tapping cells
+eval pageStack.currentPage.key("=")
+tapat pageStack.currentPage.cellPoint(1, 1)
+wait 200
+eval pageStack.currentPage.report()
+eval pageStack.currentPage.key("*")
+tapat pageStack.currentPage.cellPoint(2, 1)
+wait 200
+eval pageStack.currentPage.report()
+eval pageStack.currentPage.key("+")
+wait 100
+eval pageStack.currentPage.report()
+eval pageStack.currentPage.key("delete")
+eval pageStack.currentPage.key("enter")
+wait 500
+eval pageStack.currentPage.report()
+# 3 tap the cell again, change it to a number that others use, tap another cell to finish
+tapat pageStack.currentPage.cellPoint(1, 1)
+wait 700
+eval pageStack.currentPage.report()
+eval pageStack.currentPage.key("delete")
+eval pageStack.currentPage.key("5")
+tapat pageStack.currentPage.cellPoint(4, 1)
+wait 900
+eval pageStack.currentPage.report()
+# 4 tap a cell below an open gap, close without saving
+tapat pageStack.currentPage.cellPoint(3, 5)
+wait 900
+eval pageStack.currentPage.report()
+eval pageStack.currentPage.leave()
+wait 400
+eval pageStack.currentPage.report()

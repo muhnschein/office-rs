@@ -1,0 +1,54 @@
+until pageStack.currentPage.at !== null
+wait 700
+# 1 tap in a paragraph, type three words, a suggestion, a comma, back into the word
+tap 500 700
+wait 200
+eval pageStack.currentPage.writing + " caret " + JSON.stringify(pageStack.currentPage.at.caret)
+type hello new
+ime wor
+wait 100
+eval "composed " + JSON.stringify(pageStack.currentPage.at.composed)
+ime |world |0|0
+ime |, |-1|1
+until pageStack.currentPage.at.seq >= 14
+eval pageStack.currentPage.at.seq + " caret " + JSON.stringify(pageStack.currentPage.at.caret) + " note " + pageStack.currentPage.at.note
+# 2 hold a word, gap opens, handles there, keyboard gone
+tap 400 1200 1000
+wait 900
+eval pageStack.currentPage.at.selecting + " writing " + pageStack.currentPage.writing + " marks " + JSON.stringify(pageStack.currentPage.at.marks)
+eval "end " + JSON.stringify(pageStack.currentPage.at.end) + " start " + JSON.stringify(pageStack.currentPage.at.start)
+eval "gap " + pageStack.currentPage.gapNow
+# 3 hold a word and pull down two lines without letting go
+holddrag 300 500 1000 700 640 400
+wait 900
+eval pageStack.currentPage.at.selecting + " marks " + JSON.stringify(pageStack.currentPage.at.marks)
+eval "gap " + pageStack.currentPage.gapNow
+# 4 tap elsewhere ends it
+tap 300 2000
+wait 900
+eval pageStack.currentPage.at.selecting + " writing " + pageStack.currentPage.writing + " gap " + pageStack.currentPage.gapNow
+# 5 drag the end handle down past the lower edge and hold it there
+tap 400 1200 1000
+wait 900
+eval "end " + pageStack.currentPage.handleAt() + " " + pageStack.currentPage.gapNow
+swipefrom pageStack.currentPage.handleAt() 600 2230 500 1500
+wait 900
+eval "end " + pageStack.currentPage.handleAt() + " " + pageStack.currentPage.gapNow
+eval pageStack.currentPage.at.marks.length + " lines marked"
+# 6 type over the selection
+eval pageStack.currentPage.type()
+wait 400
+eval pageStack.currentPage.writing + " " + pageStack.currentPage.at.selecting
+ime S
+wait 200
+eval pageStack.currentPage.at.selecting + " caret " + JSON.stringify(pageStack.currentPage.at.caret) + pageStack.currentPage.gapNow
+ime So
+ime |So |0|0
+wait 200
+eval "undo " + pageStack.currentPage.tool("edit.undo")
+wait 300
+eval pageStack.currentPage.at.selecting + " h " + pageStack.currentPage.at.h + " redo " + pageStack.currentPage.at.redo
+# 7 scroll: page moves, nothing selected or typed
+swipe 500 1800 500 600 300
+wait 1500
+eval pageStack.currentPage.gapNow + " " + pageStack.currentPage.at.selecting

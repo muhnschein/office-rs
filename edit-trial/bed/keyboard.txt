@@ -1,0 +1,47 @@
+until pageStack.currentPage.at !== null
+wait 700
+# moves with the Sailfish keyboard open: the old content is selected every time
+tapat pageStack.currentPage.cellPoint(2, 3)
+wait 900
+tapat pageStack.currentPage.padPoint("abc")
+eval pageStack.panelSize = 800
+wait 500
+tapat pageStack.currentPage.cellPoint(2, 4)
+wait 900
+eval pageStack.currentPage.picked()
+tapat pageStack.currentPage.cellPoint(2, 3)
+wait 900
+eval pageStack.currentPage.picked()
+tapat pageStack.currentPage.cellPoint(2, 2)
+wait 900
+eval pageStack.currentPage.picked()
+tapat pageStack.currentPage.cellPoint(1, 3)
+wait 900
+eval pageStack.currentPage.picked()
+eval pageStack.currentPage.lowEdge()
+# the keyboard closes: the pad stays down until the page has its full height
+eval pageStack.currentPage.swipedAway()
+wait 250
+eval pageStack.currentPage.padRise() + " while the keyboard is up"
+eval pageStack.panelSize = 400
+wait 60
+eval pageStack.currentPage.padRise() + " half way"
+eval pageStack.panelSize = 0
+wait 500
+eval pageStack.currentPage.padRise() + " after"
+eval pageStack.currentPage.lowEdge()
+# lower down
+eval pageStack.currentPage.leave()
+wait 500
+tapat pageStack.currentPage.cellPoint(1, 25)
+wait 900
+eval pageStack.currentPage.lowEdge()
+tapat pageStack.currentPage.padPoint("abc")
+eval pageStack.panelSize = 800
+wait 500
+eval pageStack.currentPage.lowEdge()
+eval pageStack.currentPage.swipedAway()
+wait 200
+eval pageStack.panelSize = 0
+wait 600
+eval pageStack.currentPage.lowEdge()

@@ -1,0 +1,55 @@
+name: Touch editing trial package
+on:
+  push:
+    branches:
+      - claude/project-thread-13pxq0
+    paths:
+      - edit-trial/**
+      - .github/workflows/edit-trial.yml
+permissions:
+  contents: read
+concurrency:
+  group: edit-trial-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  SDK_IMAGE: mirror.gcr.io/coderus/sailfishos-platform-sdk-aarch64:5.2.0.15@sha256:e5f7596d14502746b308c3dde36f65fc25d7f76c45a01acaed56a1f55b76f592
+  TARGET: SailfishOS-5.2.0.15-aarch64
+jobs:
+  package:
+    name: Trial package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Made-up documents
+        run: |
+          pip install --quiet python-docx==1.2.0 openpyxl==3.1.5
+          python3 edit-trial/make-samples.py
+      - name: Tests
+        working-directory: edit-trial
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-linux-gnu
+          cargo test --locked
+      - name: Lift the SDK
+        run: ./tools/ci/lift-sdk.sh "$SDK_IMAGE" "$TARGET" "$RUNNER_TEMP/sdk"
+      - name: Build
+        run: |
+          ./edit-trial/cross.sh "$RUNNER_TEMP/sdk" --features sailfish
+          mkdir -p edit-trial/prebuilt
+          cp edit-trial/target/aarch64-unknown-linux-gnu/release/harbour-edittrial edit-trial/prebuilt/
+          LD_LIBRARY_PATH="$RUNNER_TEMP/sdk/hostlib" "$RUNNER_TEMP/sdk/cross/bin/aarch64-meego-linux-gnu-strip" edit-trial/prebuilt/harbour-edittrial
+      - name: Package
+        run: |
+          rm -rf edit-trial/target
+          chmod -R a+rwX edit-trial
+          docker run --rm -v "$PWD/edit-trial:/home/mersdk/src" -w /home/mersdk/src "$SDK_IMAGE" mb2 -t "$TARGET" build
+          sha256sum edit-trial/RPMS/*.rpm | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: harbour-edittrial
+          path: edit-trial/RPMS/*.rpm
+          retention-days: 14
+          if-no-files-found: error

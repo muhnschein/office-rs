@@ -1,0 +1,42 @@
+until pageStack.currentPage.at !== null
+wait 700
+# real taps on the number pad in an empty cell, low on the screen
+tapat pageStack.currentPage.cellPoint(1, 25)
+wait 900
+eval pageStack.currentPage.report()
+eval pageStack.currentPage.lowEdge()
+tapat pageStack.currentPage.padPoint("SUM")
+wait 200
+# the tick refuses the unfinished formula and keeps it
+tapat pageStack.currentPage.padPoint(22)
+wait 400
+eval pageStack.currentPage.report()
+tapat pageStack.currentPage.cellPoint(1, 24)
+wait 200
+eval pageStack.currentPage.report()
+tapat pageStack.currentPage.padPoint(16)
+tapat pageStack.currentPage.cellPoint(1, 20)
+wait 200
+tapat pageStack.currentPage.padPoint(10)
+wait 200
+eval pageStack.currentPage.report()
+# the white strip under the cell does nothing
+tapat pageStack.currentPage.stripPoint()
+wait 300
+eval pageStack.currentPage.report()
+tapat pageStack.currentPage.padPoint(22)
+wait 500
+eval pageStack.currentPage.report()
+# letters, then the keyboard is swiped away: the pad comes back
+tapat pageStack.currentPage.cellPoint(1, 18)
+wait 900
+tapat pageStack.currentPage.padPoint("abc")
+wait 400
+eval pageStack.currentPage.lettersWanted + " " + pageStack.currentPage.report()
+eval pageStack.currentPage.swipedAway()
+wait 300
+eval pageStack.currentPage.lettersWanted + " " + pageStack.currentPage.report()
+# a number typed over a filled cell replaces it
+tapat pageStack.currentPage.padPoint(6)
+wait 200
+eval pageStack.currentPage.report()

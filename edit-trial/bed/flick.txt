@@ -1,0 +1,10 @@
+until pageStack.currentPage.at !== null
+wait 700
+# the first tap after flicking leaves the page where it is
+swipe 500 1900 500 300 120
+swipe 500 1900 500 300 120
+wait 4000
+eval pageStack.currentPage.gapNow
+tap 500 900
+wait 900
+eval pageStack.currentPage.gapNow
