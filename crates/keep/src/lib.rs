@@ -49,6 +49,11 @@ pub fn transitional(strict: &[u8]) -> Option<Vec<u8>> {
     strict::loosen(strict).ok().flatten()
 }
 
+pub fn highest_sheet_id(book: &[u8]) -> u32 {
+    let package = Package::open(book, usize::MAX);
+    package.map_or(0, |package| tabs::highest_number(&package))
+}
+
 pub type Reopen<'a> = &'a dyn Fn(&[u8]) -> Option<Vec<u8>>;
 
 const TREES: usize = 4;

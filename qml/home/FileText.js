@@ -53,8 +53,12 @@ function isMissing(file) {
     return file.presence === "gone" || file.presence === "card-out"
 }
 
+function presence(file) {
+    return file.presence === "changed" && file.unsaved ? "here" : file.presence
+}
+
 function shortLine(file, now) {
-    switch (file.presence) {
+    switch (presence(file)) {
     case "gone":
         //% "File not found"
         return qsTrId("office-recent-gone")
@@ -75,14 +79,14 @@ function longLine(file, now, place) {
     if (file.presence === "card-out")
         //% "Memory card not inserted"
         return qsTrId("office-recent-card-out")
-    if (file.presence === "changed")
+    if (presence(file) === "changed")
         //% "Changed since you opened it"
         return qsTrId("office-recent-changed")
     var time = longTime(file.seen, now)
     if (file.kind === "slides")
         //% "Continue at slide %1, %2"
         return fill(qsTrId("office-recent-slide"), file.page + 1, time)
-    if (file.kind === "sheet")
+    if (file.kind === "sheet" && file.place)
         //% "Continue at sheet “%1”, %2"
         return fill(qsTrId("office-recent-sheet"), place, time)
     if (file.place)

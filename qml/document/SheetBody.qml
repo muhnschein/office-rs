@@ -217,13 +217,17 @@ Item {
         return true
     }
 
+    function mistake() {
+        return plain ? "" : Formula.problem(field.text)
+    }
+
     function commit() {
         if (!typing || !field.editing)
             return true
         Qt.inputMethod.commit()
         if (field.text === original)
             return true
-        var problem = plain ? "" : Formula.problem(field.text)
+        var problem = mistake()
         if (problem !== "") {
             field.problem = explain(problem)
             return false

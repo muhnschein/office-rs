@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 mod columns;
 mod disk;
+mod drafting;
 mod engine;
 mod fonts;
 mod note;
@@ -20,14 +21,16 @@ mod text;
 mod view;
 
 pub use disk::SaveProblem;
-pub use engine::{Engine, Job, News, Question, Request};
+pub use drafting::Drafting;
+pub use engine::{finish_owed_work, Engine, Job, News, Question, Request};
 pub use fonts::add_fonts;
 pub use note::Note;
+pub use office_core::drafts::Loss;
 pub use painter::{Drawn, Painter, STACK_BYTES};
 pub use printed::PrintedPages;
 pub use raster::Raster;
 pub use region::Locale;
-pub use saving::{Accepted, Loss};
+pub use saving::Accepted;
 pub use search::{Found, Hit, InNote, NoteText};
 pub use session::{resave, view_of, Change, Failure, Refusal};
 pub use sheet::edit::{formula_problem, functions};

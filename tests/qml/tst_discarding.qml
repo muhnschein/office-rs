@@ -4,11 +4,14 @@ import Sailfish.Silica 1.0
 import "find.js" as Find
 
 EditedSheet {
+    id: window
+
     property string rentBefore
+    property Item slowDraft
 
     stages: [
         openSheet, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
-        openAnother, leaveAnother, checkPictures, openSheet, checkDiscarded
+        openAnother, leaveAnother, checkPictures, openSheet, checkDiscarded, meetSlowDraft, waitForSlowDraft, seeItClosed
     ]
 
     function changeOnce() {
@@ -26,7 +29,7 @@ EditedSheet {
         var body = sheet()
         if (!body || !body.document.unsaved)
             return false
-        pageStack.navigateBack()
+        leaveWithoutDraft(body)
         return true
     }
 
@@ -82,7 +85,56 @@ EditedSheet {
         if (!body)
             return false
         Find.same(rent(body), rentBefore, "rent after discarding the change")
+        Find.same(body.document.unsaved, false, "unsaved after discarding")
+        pageStack.navigateBack()
+        return true
+    }
+
+    function meetSlowDraft() {
+        if (!backHome())
+            return false
+        var slow = leftDocument.createObject(home)
+        home.document = slow
+        slow.drafting = true
+        home.work()
+        Find.same(pageStack.busy + " " + (home.document === slow), "false true", "asked or closed before the draft was written")
+        Find.named(home, "panel").share()
+        home.work()
+        Find.same(home.sharing, undefined, "files shared before the draft was written")
+        home.waiting = undefined
+        slowDraft = slow
+        return true
+    }
+
+    function waitForSlowDraft() {
+        if (!Find.named(home, "busy").running)
+            return false
+        Find.same(home.document === slowDraft, true, "document still there while its draft takes long")
+        slowDraft.drafted = true
+        slowDraft.drafting = false
+        return true
+    }
+
+    function seeItClosed() {
+        if (!backHome())
+            return false
         reachedEnd = true
         return true
+    }
+
+    Component {
+        id: leftDocument
+
+        Item {
+            property string path: window.folder + window.fileName
+            property string fileName: window.fileName
+            property bool unsaved: true
+            property bool drafting
+            property bool drafted
+
+            function takeOver() {
+                return false
+            }
+        }
     }
 }

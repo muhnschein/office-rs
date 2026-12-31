@@ -365,7 +365,9 @@ fn keys_after_a_command_wait_for_its_answer() {
     let mut rig = Rig::new("hello \nabcdef", 6);
     rig.give(Input::Command(Go::To(13)));
     assert!(rig.typing.is_moving());
+    assert!(!rig.typing.is_holding_back());
     rig.write("", ", ", -1, 1);
+    assert!(rig.typing.is_holding_back());
     rig.give(Input::Command(Go::To(0)));
     rig.write("x", "", 0, 0);
     assert_eq!(rig.late, [Step::Command(Go::To(13))]);
@@ -373,6 +375,7 @@ fn keys_after_a_command_wait_for_its_answer() {
     assert!(rig.typing.is_moving());
     rig.settle();
     assert!(!rig.typing.is_moving());
+    assert!(!rig.typing.is_holding_back());
     assert_eq!(rig.page_text(), "xhello \nabcdef, ");
     assert_eq!(rig.typing.text(), "hello ");
 }

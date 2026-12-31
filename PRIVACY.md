@@ -12,6 +12,11 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
   picture of that page. This stays in the app's own folder on the phone. An
   entry stays when the file itself is deleted. Hold a file to remove it from the
   list, or pick "Clear list" in the menu; the pictures go with the entries.
+- **Changes you haven't saved:** while you edit, the app keeps two copies of the
+  file in its own folder on the phone, one as you opened it and one with your
+  changes, so that the changes survive closing the app. Both are deleted when you
+  save or discard the changes, not when you delete the file itself. Files with
+  unsaved changes stay in the list, also when you pick "Clear list".
 - **Hints:** the app keeps how often it has shown you the hint about slides.
 - **Sharing:** a file or a passage leaves the app only when you select it and tap
   Share. You then choose where it goes.

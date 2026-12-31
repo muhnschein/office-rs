@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
+use crate::drafting::{Drafter, Drafting};
 use crate::painter::STACK_BYTES;
 use crate::printed::PrintedPages;
 use crate::region::Locale;
@@ -11,10 +12,14 @@ use crate::view::View;
 use office_core::{DocumentKind, Format, Limits};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 use stop::{Wanted, Watch};
+
+static OWED: Mutex<usize> = Mutex::new(0);
+static ALL_DONE: Condvar = Condvar::new();
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -25,6 +30,7 @@ pub struct Request {
     pub on_start: fn(),
     pub heap_used: fn() -> u64,
     pub heap_taken_here: fn() -> i64,
+    pub drafting: Option<Drafting>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +38,7 @@ pub enum Job {
     Width(f64),
     Step(u64, Change),
     Save(Accepted),
+    KeepDraft,
     CountPages,
 }
 
@@ -44,13 +51,40 @@ pub struct Question {
 
 impl Job {
     fn must_finish(&self) -> bool {
-        matches!(self, Job::Save(_))
+        matches!(self, Job::Save(_) | Job::KeepDraft)
     }
 }
 
 struct Order {
     job: Job,
-    owed: Option<Wanted>,
+    owed: Option<Owed>,
+}
+
+struct Owed {
+    _open: Wanted,
+}
+
+impl Owed {
+    fn new(open: &Wanted) -> Owed {
+        *owed() += 1;
+        Owed { _open: open.clone() }
+    }
+}
+
+impl Drop for Owed {
+    fn drop(&mut self) {
+        *owed() -= 1;
+        ALL_DONE.notify_all();
+    }
+}
+
+fn owed() -> MutexGuard<'static, usize> {
+    OWED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn finish_owed_work(within: Duration) -> bool {
+    let waited = ALL_DONE.wait_timeout_while(owed(), within, |owed| *owed > 0);
+    *waited.unwrap_or_else(PoisonError::into_inner).0 == 0
 }
 
 pub enum News {
@@ -60,6 +94,8 @@ pub enum News {
     Told(u64, Option<String>),
     Copied(u64, String),
     Saved(Result<(), SaveProblem>),
+    Drafted { kept: bool, asked: bool },
+    Outdated,
     Counted(Arc<PrintedPages>),
 }
 
@@ -100,7 +136,7 @@ impl Engine {
         if let (Some(sketch), Job::Step(number, change)) = (&self.sketch, &job) {
             drop(sketch.send(Hint::Step(*number, change.clone())));
         }
-        let owed = job.must_finish().then(|| self.open.clone());
+        let owed = job.must_finish().then(|| Owed::new(&self.open));
         self.orders.send(Order { job, owed }).is_ok()
     }
 
@@ -138,7 +174,20 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
     let (mut session, mut saver) = Saver::open(request)?;
     session.set_width(request.width);
     tell(News::Shown(Arc::new(session.view()?)));
-    while let Ok(order) = waiting.recv() {
+    if saver.is_outdated() {
+        tell(News::Outdated);
+    }
+    let mut drafter = Drafter::new(request.drafting.as_ref(), &session);
+    loop {
+        let order = match drafter.wait(waiting, &session) {
+            Ok(order) => order,
+            Err(RecvTimeoutError::Timeout) => {
+                let kept = drafter.keep(&mut session, &mut saver);
+                tell(News::Drafted { kept, asked: false });
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        };
         let orders = newest_width_only(std::iter::once(order).chain(waiting.try_iter()).collect());
         let mut orders = orders.into_iter().peekable();
         let mut untold = Untold::default();
@@ -149,19 +198,33 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.answers.push((number, Ok(())));
                 }
                 Job::Step(number, change) => {
+                    let began = Instant::now();
                     let answer = session.step(number, &change);
                     if let Some(text) = answer.is_ok().then(|| session.copied(&change)).flatten() {
                         tell(News::Copied(number, text));
                     }
                     untold.answers.push((number, answer));
                     untold.stale = true;
+                    if drafter.is_overdue(&session, began) {
+                        untold.tell(&mut session, tell)?;
+                        let kept = drafter.keep(&mut session, &mut saver);
+                        tell(News::Drafted { kept, asked: false });
+                    }
                 }
                 Job::Save(accepted) => {
                     untold.tell(&mut session, tell)?;
                     let outcome = session.save(&mut saver, &accepted);
+                    if outcome.is_ok() {
+                        drafter.saved(&session, saver.drop_draft());
+                    }
                     untold.stale = outcome.is_ok();
                     untold.tell(&mut session, tell)?;
                     tell(News::Saved(outcome));
+                }
+                Job::KeepDraft => {
+                    untold.tell(&mut session, tell)?;
+                    let kept = drafter.keep(&mut session, &mut saver);
+                    tell(News::Drafted { kept, asked: true });
                 }
                 Job::CountPages => {
                     untold.tell(&mut session, tell)?;
@@ -175,7 +238,6 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
         }
         untold.tell(&mut session, tell)?;
     }
-    Ok(())
 }
 
 fn is_passed_over(change: &Change, next: Option<&Order>) -> bool {

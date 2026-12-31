@@ -7,10 +7,13 @@ SilicaGridView {
     id: grid
 
     property Item latest
+    property Item unsaved
+    readonly property int above: 1 + Recent.unsaved.length
     property Item drag
     property date now: new Date()
     property real room
     property int row: -1
+    property bool atTop: true
     readonly property int columns: 3
     readonly property real gap: Theme.paddingSmall
 
@@ -19,8 +22,9 @@ SilicaGridView {
     function placeAt(x, y) {
         if (latest && latest.present && latest.contains(latest.mapFromItem(grid, x, y)))
             return 0
+        var place = unsaved ? unsaved.placeAt(grid, x, y) : -1
         var row = indexAt(x + contentX, y + contentY)
-        return row < 0 ? -1 : row + 1
+        return row < 0 ? place : row + above
     }
 
     function firstRow() {
@@ -45,6 +49,8 @@ SilicaGridView {
     model: Recent
     cellWidth: Math.floor(width / columns)
     cellHeight: cellWidth + 2 * nameFont.lineSpacing + lineFont.lineSpacing + Theme.paddingLarge
+    onContentYChanged: atTop = contentY <= originY
+    onOriginYChanged: if (atTop && !moving) contentY = originY
     onMovementEnded: noteRow()
     onQuickScrollAnimatingChanged: if (!quickScrollAnimating) noteRow()
     footer: Item {
@@ -71,36 +77,18 @@ SilicaGridView {
         onChosen: grid.chosen(file.path, file.fileName)
     }
 
-    BackgroundItem {
+    Connections {
+        target: Recent
+        onModelReset: grid.row = -1
+    }
+
+    TileTouch {
         id: touch
 
-        property int row: -1
-
-        function tileAt(x, y) {
-            return grid.itemAt(x + grid.contentX, y + grid.contentY)
-        }
-
-        function press(x, y) {
-            var tile = tileAt(x, y)
-            row = tile ? tile.row : -1
-        }
-
-        function tap(x, y) {
-            var tile = tileAt(x, y)
-            if (tile && tile.row === row)
-                tile.chosen()
-        }
-
         objectName: "touch"
-        anchors.fill: parent
-        z: -1
-        highlightedColor: "transparent"
-        onPressed: press(mouse.x, mouse.y)
-        onClicked: tap(mouse.x, mouse.y)
-        onPressAndHold: if (row >= 0) grid.drag.begin(touch, row + 1, mouse.x, mouse.y)
-        onPositionChanged: grid.drag.move(touch, mouse.x, mouse.y)
-        onReleased: grid.drag.letGo(touch)
-        onCanceled: grid.drag.letGo(touch)
+        drag: grid.drag
+        above: grid.above
+        tileAt: function(x, y) { return grid.itemAt(x + grid.contentX, y + grid.contentY) }
     }
 
     FontMetrics {
