@@ -45,6 +45,14 @@ Item {
         Find.same(pageStack.from, 1, "tapped slide")
         var flick = Find.named(list, "flick")
         flick.contentY = 0
+        touch.tapped(10, list.top(2) + 5)
+        Find.same(flick.contentY, 0, "place of the list below a slide just opened")
+        list.width = 960
+        Find.same(flick.contentY, list.top(2) + list.slideHeight - flick.height, "tapped slide in sight after the page was turned")
+        list.width = 540
+        flick.movementStarted()
+        flick.contentY = 0
+        touch.tapped(10, list.top(1) + 5)
         var pager = Find.named(shown.item, "pager")
         pager.moveTo(3, PagedView.Immediate)
         Find.same(shown.item.current, 4, "slide after a move")

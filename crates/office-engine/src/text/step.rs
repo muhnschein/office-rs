@@ -80,6 +80,22 @@ pub enum TextStep {
     Format(Format),
 }
 
+impl TextStep {
+    pub(crate) fn alters(&self) -> bool {
+        match self {
+            TextStep::Edit(edit) => !matches!(edit, Edit::Place(_)),
+            TextStep::Paste(_) | TextStep::Cut(_) | TextStep::Format(_) => true,
+            TextStep::Caret(_)
+            | TextStep::Word(_)
+            | TextStep::Stretch(_)
+            | TextStep::Grab { .. }
+            | TextStep::Drag(_)
+            | TextStep::Drop
+            | TextStep::Copy(_) => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
     pub bold: bool,

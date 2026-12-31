@@ -11,6 +11,7 @@ Item {
     property bool dimmed
     property bool highlighted
     property string loaded
+    readonly property int side: Math.ceil(shaded ? Screen.width / 3 : Screen.width)
     readonly property bool shown: image.status === Image.Ready
     readonly property real signSize: Math.max(28, Math.round(Math.min(width, height) / 56) * 28)
 
@@ -33,14 +34,13 @@ Item {
         objectName: "picture"
         width: parent.width
         height: width
-        sourceSize.width: width
-        sourceSize.height: width
+        sourceSize: Qt.size(picture.side, picture.side)
         opacity: picture.dimmed ? Theme.opacityLow : 1
         source: picture.loaded
     }
     Image {
         visible: false
-        sourceSize: image.sourceSize
+        sourceSize: Qt.size(picture.side, picture.side)
         asynchronous: true
         source: picture.source
         onStatusChanged: {
@@ -48,14 +48,9 @@ Item {
                 picture.loaded = status === Image.Ready ? picture.source : ""
         }
     }
-    Rectangle {
+    Shade {
         anchors.fill: parent
         visible: picture.shaded && picture.shown
-        gradient: Gradient {
-            GradientStop { position: 0.48; color: Qt.rgba(0, 0, 0, 0) }
-            GradientStop { position: 0.78; color: Qt.rgba(0, 0, 0, 0.72) }
-            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.92) }
-        }
     }
     Sign {
         objectName: "smallSign"

@@ -81,6 +81,7 @@ fn undo_steps_of_a_large_table_stay_within_their_share_of_the_heap() {
         },
         on_start: || {},
         heap_used: heap::used_bytes,
+        heap_taken_here: heap::taken_here,
         locale: Locale::default(),
     };
     let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();

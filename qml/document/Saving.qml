@@ -10,8 +10,8 @@ Item {
     property Page page
     property string fileName
     property bool leaving
+    readonly property bool busy: document.saving || outcome !== undefined
     property var outcome
-    property string told: "[]"
 
     signal finished()
 
@@ -46,28 +46,25 @@ Item {
         var ended = outcome
         outcome = undefined
         if (ended && ended.problem)
-            tellProblem(ended.problem)
-        else if (ended && ended.lost.length > 0 && JSON.stringify(ended.lost) !== told)
-            tellLosses(ended.lost)
+            tellProblem(ended)
         else if (leaving && !document.unsaved)
             pageStack.pop()
+        else if (leaving && !document.saving)
+            leaving = false
         else if (ended && !document.unsaved)
             finished()
     }
 
-    function tellProblem(problem) {
-        if (problem === "changed" || problem === "lossy") {
-            ask(problem === "changed" ? replacing() : losing())
-            return
+    function tellProblem(ended) {
+        if (ended.problem === "changed") {
+            ask("../pages/QuestionDialog.qml", replacing())
+        } else if (ended.problem === "lossy") {
+            ask("../pages/LossDialog.qml", { fileName: fileName, lost: ended.lost })
+        } else {
+            leaving = false
+            if (document.status === "ready")
+                Notices.show(words(ended.problem), Notice.Long)
         }
-        leaving = false
-        if (document.status === "ready")
-            Notices.show(words(problem), Notice.Long)
-    }
-
-    function tellLosses(lost) {
-        told = JSON.stringify(lost)
-        pageStack.push(Qt.resolvedUrl("../pages/LossPage.qml"), { fileName: fileName, lost: lost })
     }
 
     function replacing() {
@@ -77,27 +74,15 @@ Item {
             //% "%1 was changed by something else since you opened it. Saving now replaces that with your version."
             text: qsTrId("office-replace-text").arg(fileName),
             //% "Replace"
-            acceptText: qsTrId("office-replace-accept")
+            acceptText: qsTrId("office-replace-accept"),
+            //% "Cancel"
+            cancelText: qsTrId("office-replace-cancel")
         }
     }
 
-    function losing() {
-        return {
-            //% "Lose parts of the document?"
-            title: qsTrId("office-lossy-title"),
-            //% "Kirjo can't keep everything in %1 this time. Parts it doesn't know, such as some formatting, pictures or notes, would be gone from the file."
-            text: qsTrId("office-lossy-text").arg(fileName),
-            //% "Save anyway"
-            acceptText: qsTrId("office-lossy-accept")
-        }
-    }
-
-    function ask(words) {
-        //% "Cancel"
-        words.cancelText = qsTrId("office-replace-cancel")
-        var question = pageStack.push(Qt.resolvedUrl("../pages/QuestionDialog.qml"), words)
+    function ask(dialog, properties) {
+        var question = pageStack.push(Qt.resolvedUrl(dialog), properties)
         question.accepted.connect(document.saveOver)
-        question.rejected.connect(function() { saving.leaving = false })
     }
 
     //% "Saved"

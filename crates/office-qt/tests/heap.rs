@@ -43,13 +43,15 @@ fn drawing_stops_before_documents_and_the_app_lives_on() {
     let before = heap::used();
     let kept: Vec<Vec<u8>> = (0..64).map(|_| Vec::with_capacity(MIB)).collect();
     assert!(heap::used() - before >= 63 * MIB as i64);
-    drop(kept);
+    let own = heap::taken_here();
+    thread::spawn(move || drop(kept)).join().unwrap();
     assert!(heap::used() - before < MIB as i64);
+    assert!((heap::taken_here() - own).abs() < MIB as i64);
 
     heap::set_budget(100 * MIB as u64);
     assert_eq!(heap::exhausted(), Exhausted::default());
-    assert!(heap::has_room(90 * MIB as i64));
-    assert!(!heap::has_room(101 * MIB as i64));
+    assert!(heap::has_drawing_room(86 * MIB as i64));
+    assert!(!heap::has_drawing_room(88 * MIB as i64));
     assert!(fits(140 * MIB));
     assert!(!fits(160 * MIB));
     assert!(fits(140 * MIB));

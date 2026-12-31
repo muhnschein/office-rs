@@ -14,6 +14,12 @@ pub enum SlideStep {
     Leave,
 }
 
+impl SlideStep {
+    pub(crate) fn alters(&self) -> bool {
+        !matches!(self, SlideStep::Type | SlideStep::Leave)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OnSlide {
     pub page: usize,

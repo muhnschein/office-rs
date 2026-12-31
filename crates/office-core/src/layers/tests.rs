@@ -355,16 +355,6 @@ fn tiles_out_of_reach_are_dropped_from_the_front() {
 }
 
 #[test]
-fn a_viewer_that_moves_on_to_a_page_changed_less_recently_takes_its_tiles() {
-    let mut layers = Layers::default();
-    layers.show(5, 0, sight(2.0, 0.0, 0.0), false);
-    paint(&mut layers, "changed page");
-    layers.show(1, 6, sight(2.0, 0.0, 0.0), false);
-    let tile = layers.wanted(0.0)[0];
-    assert!(layers.put(tile, layers.stamp(), "older page"));
-}
-
-#[test]
 fn a_view_that_moves_only_down_looks_ahead_only_there() {
     let mut layers: Layers<&str> = Layers::default();
     layers.show(1, 0, sight(4.0, 1024.0, 1024.0), false);
@@ -394,6 +384,16 @@ fn a_view_is_filled_once_every_tile_in_sight_is_new_and_ready() {
     assert!(layers.is_filled(|_| true));
     layers.show(2, 0, sight(3.0, 0.0, 0.0), false);
     assert!(!layers.is_filled(|_| true));
+}
+
+#[test]
+fn a_viewer_that_moves_on_to_a_page_changed_less_recently_takes_its_tiles() {
+    let mut layers = Layers::default();
+    layers.show(5, 0, sight(2.0, 0.0, 0.0), false);
+    paint(&mut layers, "changed page");
+    layers.show(1, 6, sight(2.0, 0.0, 0.0), false);
+    let tile = layers.wanted(0.0)[0];
+    assert!(layers.put(tile, layers.stamp(), "older page"));
 }
 
 #[test]

@@ -185,9 +185,35 @@ fn desk<T: Fn(News)>(heap_used: fn() -> u64, tell: &T) -> Desk<'_, T> {
         limits,
         heap_used,
         shown: None,
-        stamp: None,
         revision: 0,
+        stamp: None,
+        note: None,
+        fixed: false,
         tell,
+    }
+}
+
+#[test]
+fn a_sketched_view_keeps_what_the_document_said_about_its_file() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/budget.xlsx");
+    let stamp = Some(Stamp::of(&std::fs::metadata(path).unwrap()));
+    let real = View {
+        stamp,
+        note: Some(Note::PartsMissing),
+        fixed: true,
+        ..session().view().unwrap()
+    };
+    let news = told(vec![
+        Hint::News(News::Shown(Arc::new(real))),
+        Hint::Step(1, typed("H3", "41")),
+    ]);
+    let views = views(&news);
+    assert_eq!(views.len(), 2);
+    for view in views {
+        assert_eq!(
+            (view.stamp, view.note, view.fixed),
+            (stamp, Some(Note::PartsMissing), true)
+        );
     }
 }
 

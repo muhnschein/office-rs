@@ -11,10 +11,13 @@ Page {
 
     property Item document
     property bool discarding
+    readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
     property var remorse
-    property bool sharing
+    property var sharing
     property date now: new Date()
+    readonly property bool settled: width !== height && isPortrait === width < height
+                                      && Math.min(width, height) === (parent ? parent.width : Screen.width)
     readonly property bool selecting: Recent.selectedCount > 0
     //% "%n selected"
     readonly property string title: selecting ? qsTrId("office-home-selected", Recent.selectedCount)
@@ -48,10 +51,10 @@ Page {
         Recent.check()
     }
 
-    function open(path, fileName) {
+    function open(path, fileName, operation) {
         var made = Qt.createComponent(Qt.resolvedUrl("DocumentPage.qml"))
         document = made.createObject(homePage, { path: path, fileName: fileName })
-        pageStack.push(document)
+        pageStack.push(document, {}, operation)
     }
 
     function closeDocument() {
@@ -84,8 +87,8 @@ Page {
         discarding = !!pageStack.pop(homePage)
     }
 
-    function openOnceActive(path, fileName) {
-        onceActive(function() { homePage.open(path, fileName) })
+    function openOnceActive(path, fileName, operation) {
+        onceActive(function() { homePage.open(path, fileName, operation) })
     }
 
     function choose(path, fileName) {
@@ -100,6 +103,7 @@ Page {
     }
 
     function lay() {
+        dragSelect.end()
         layout.row = layout.item ? layout.item.view.row : -1
         layout.sourceComponent = isPortrait ? upright : turned
     }
@@ -125,16 +129,17 @@ Page {
     }
 
     function share() {
-        sharing = true
+        sharing = Recent.selectedPaths()
         Recent.check()
     }
 
     function shareChecked() {
-        var wanted = sharing && Recent.shareable && status === PageStatus.Active
-        sharing = false
-        if (!wanted)
+        var asked = sharing
+        var paths = Recent.selectedPaths()
+        sharing = undefined
+        if (!asked || asked.join("\0") !== paths.join("\0") || !Recent.shareable || status !== PageStatus.Active)
             return
-        shareAction.resources = Recent.selectedPaths().map(urlOf)
+        shareAction.resources = paths.map(urlOf)
         Recent.unselect()
         shareAction.trigger()
     }
@@ -155,7 +160,8 @@ Page {
     }
 
     allowedOrientations: Orientation.All
-    onIsPortraitChanged: lay()
+    onSettledChanged: if (settled) lay()
+    onReadingChanged: if (reading) waiting = undefined
     Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()
@@ -178,7 +184,7 @@ Page {
     Notice {
         id: notSaved
 
-        //% "Couldn't change the list. Is the phone's storage full?"
+        //% "Couldn't change the list"
         text: qsTrId("office-home-not-saved")
         duration: Notice.Long
     }
@@ -213,6 +219,11 @@ Page {
 
         Item {
             readonly property alias view: grid
+
+            function show(row) {
+                grid.show(row)
+                menu.createObject(grid.contentItem)
+            }
 
             FileGrid {
                 id: grid
@@ -260,11 +271,16 @@ Page {
                     }
                 }
 
-                HomeMenu {
-                    owner: homePage
-                }
                 EmptyHint { }
             }
+        }
+    }
+
+    Component {
+        id: menu
+
+        HomeMenu {
+            owner: homePage
         }
     }
 
@@ -273,6 +289,10 @@ Page {
 
         SilicaFlickable {
             readonly property alias view: grid
+
+            function show(row) {
+                grid.show(row)
+            }
 
             anchors {
                 fill: parent
@@ -336,7 +356,7 @@ Page {
         readonly property Item view: item ? item.view : null
 
         anchors.fill: parent
-        onLoaded: item.view.row = row
+        onLoaded: item.show(row)
     }
 
     DragSelect {

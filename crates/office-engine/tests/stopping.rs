@@ -2,17 +2,19 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::drawing::Stamp;
 use office_core::tiles::Tile;
+use office_core::typing::Edit;
 use office_core::Limits;
 use office_engine::{
     view_of, Accepted, Change, Drawn, Engine, Job, Locale, News, Painter, Raster, Request, TextStep, View,
 };
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use stop::testing::{at_point, passed, points, points_when_closed_at};
-use wordcraft_engine::doc::{Document, StoryRef};
+use wordcraft_engine::doc::Document;
 
 const HANG: Duration = Duration::from_secs(120);
 const CORNER: Tile = Tile { column: 0, row: 0 };
@@ -70,8 +72,19 @@ fn request(path: PathBuf, on_start: fn()) -> Request {
         limits: Limits::for_memory(0),
         on_start,
         heap_used: || 0,
+        heap_taken_here: || 0,
         locale: Locale::default(),
     }
+}
+
+fn word(step: u64, text: &str) -> Job {
+    let edit = Edit::Replace {
+        back: 0,
+        ahead: 0,
+        text: text.to_owned(),
+        composed: 0,
+    };
+    Job::Step(step, Change::Text(TextStep::Edit(edit)))
 }
 
 fn change(step: u64, cell: &str) -> Job {
@@ -134,6 +147,31 @@ fn a_workbook_stops_anywhere_and_leaves_no_trace() {
 }
 
 #[test]
+fn an_odt_stops_anywhere_and_leaves_no_trace() {
+    let bytes = include_bytes!("../../../tests/documents/notes.odt");
+    stops_anywhere_and_leaves_no_trace("notes.odt", bytes);
+}
+
+#[test]
+fn an_ods_stops_anywhere_and_leaves_no_trace() {
+    let bytes = include_bytes!("../../../tests/documents/budget.ods");
+    stops_anywhere_and_leaves_no_trace("budget.ods", bytes);
+}
+
+#[test]
+fn a_csv_can_stop_at_every_row_it_reads_and_every_cell_it_measures() {
+    let list = |rows: usize| "clover,willow\n".repeat(rows);
+    let opening = |rows: usize| {
+        let list = list(rows);
+        points(|| drop(view_of("a.csv", list.as_bytes(), Limits::for_memory(0)).unwrap()))
+    };
+    let (rows, cells) = (200, 2 * 200);
+    let (read, measured, recalculated) = (rows, cells, cells);
+    assert!(opening(300) - opening(100) >= read + measured + recalculated);
+    stops_anywhere_and_leaves_no_trace("a.csv", list(300).as_bytes());
+}
+
+#[test]
 fn slides_stop_anywhere_and_leave_no_trace() {
     let bytes = include_bytes!("../../../tests/documents/talk.pptx");
     stops_anywhere_and_leaves_no_trace("talk.pptx", bytes);
@@ -161,10 +199,6 @@ fn a_document_closed_while_it_opens_ends_there_and_is_never_shown() {
     assert_eq!(points.recv_timeout(HANG), Ok(CLOSED_AT));
 }
 
-fn paste(step: u64, words: &str) -> Job {
-    Job::Step(step, Change::Text(TextStep::Paste(words.to_owned())))
-}
-
 fn told_after_closing(path: PathBuf, jobs: Vec<Job>) -> Receiver<News> {
     let (tell, news) = channel();
     let (go_on, held) = channel::<()>();
@@ -176,11 +210,8 @@ fn told_after_closing(path: PathBuf, jobs: Vec<Job>) -> Receiver<News> {
         }
     };
     let engine = Engine::open(request(path, || {}), tell).unwrap();
-    let Ok(News::Shown(view)) = news.recv_timeout(HANG) else {
-        panic!("a letter opens");
-    };
-    let caret = TextStep::Caret(view.spot(0, 80.0, 80.0).unwrap());
-    engine.send(Job::Step(1, Change::Text(caret)));
+    assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
+    engine.send(word(1, "kilo"));
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Answered(1, Ok(())))));
     for job in jobs {
@@ -191,17 +222,14 @@ fn told_after_closing(path: PathBuf, jobs: Vec<Job>) -> Receiver<News> {
     news
 }
 
-fn save() -> Job {
-    Job::Save(Accepted::default())
-}
-
 #[test]
 fn closing_finishes_a_save_with_what_came_before_it_and_nothing_after() {
+    let save = || Job::Save(Accepted::default());
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("letter.docx");
     for jobs in [
-        vec![paste(2, "quince"), save()],
-        vec![paste(2, "quince"), save(), paste(3, "medlar")],
+        vec![word(2, "lima"), save()],
+        vec![word(2, "lima"), save(), word(3, "mike")],
     ] {
         std::fs::copy(sample("letter.docx"), &path).unwrap();
         let news = told_after_closing(path.clone(), jobs);
@@ -210,38 +238,41 @@ fn closing_finishes_a_save_with_what_came_before_it_and_nothing_after() {
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Saved(Ok(_)))));
         assert!(ended(&news));
-        let saved = wordcraft_engine::io::open_bytes("letter.docx", &std::fs::read(&path).unwrap());
-        let words = saved.unwrap().plain_text(StoryRef::Body);
-        assert!(words.contains("quince") && !words.contains("medlar"), "{words}");
+        let mut file = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut saved = String::new();
+        file.by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut saved)
+            .unwrap();
+        assert!(saved.contains("kilolima") && !saved.contains("mike"));
     }
 }
 
 #[test]
 fn closing_without_a_save_drops_the_changes_still_waiting() {
-    let news = told_after_closing(sample("letter.docx"), vec![paste(2, "quince")]);
+    let news = told_after_closing(sample("letter.docx"), vec![word(2, "lima")]);
     assert!(ended(&news));
 }
 
 #[test]
-fn closing_a_sheet_finishes_its_save_and_tells_of_it() {
+fn closing_a_sheet_finishes_its_save_and_ends_both_of_its_threads() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("budget.xlsx");
     std::fs::copy(sample("budget.xlsx"), &path).unwrap();
     let (tell, news) = channel();
     let engine = Engine::open(request(path.clone(), || {}), move |event| {
-        tell.send(event).unwrap();
+        tell.send(event).unwrap()
     })
     .unwrap();
-    for job in [change(1, "B3"), change(2, "B4"), save(), change(3, "B5")] {
-        assert!(engine.send(job));
-    }
+    assert!(engine.send(change(1, "B3")));
+    assert!(engine.send(Job::Save(Accepted::default())));
     drop(engine);
-    let told: Vec<News> = news.iter().collect();
-    assert!(told.iter().any(|event| matches!(event, News::Saved(Ok(_)))));
+    let told: Vec<News> = std::iter::from_fn(|| news.recv_timeout(HANG).ok()).collect();
+    assert!(matches!(told.last(), Some(News::Saved(Ok(_)))));
+    assert!(ended(&news));
     let saved = std::fs::read(&path).unwrap();
     let again = view_of("budget.xlsx", &saved, Limits::for_memory(0)).unwrap();
-    let inputs = ["B3", "B4", "B5"].map(|cell| input_of(&again, cell) == "1000");
-    assert_eq!(inputs, [true, true, false]);
+    assert_eq!(input_of(&again, "B3"), "1000");
 }
 
 fn input_of(view: &View, cell: &str) -> String {

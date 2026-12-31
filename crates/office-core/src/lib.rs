@@ -7,6 +7,7 @@ pub mod layers;
 pub mod limits;
 pub mod link;
 pub mod notices;
+pub mod reach;
 pub mod recent;
 pub mod requests;
 pub mod room;
@@ -14,7 +15,7 @@ pub mod search;
 pub mod tiles;
 pub mod typing;
 
-pub use kind::DocumentKind;
+pub use kind::{DocumentKind, Format};
 pub use limits::Limits;
 pub use link::Link;
 pub use notices::Notices;

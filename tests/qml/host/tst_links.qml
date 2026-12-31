@@ -8,6 +8,7 @@ QtObject {
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
     property var found: ({})
+    readonly property string nameInView: guide.headroom >= 0 && guide.status === "ready" ? guide.whereabouts(0, 0, 0).name : ""
     property Document budget: Document { }
     property Document guide: Document {
         path: root.folder + "guide.docx"
@@ -35,7 +36,9 @@ QtObject {
         same(found["web"].is.host, "www.saha-virtanen.example", "site")
         same(found["web"].is.address, "https://www.saha-virtanen.example/larch?lang=en", "address")
         same(found["web-odd"].is.named, "www.saha-virtanen.example", "address in the words")
-        same(found["mail"].is.recipients, "aino@lakeside-sailing.example", "who gets the mail")
+        same(found["mail"].is.to, "aino@lakeside-sailing.example", "who gets the mail")
+        same(found["mail"].is.cc, "jonas@lakeside-sailing.example", "who gets a copy")
+        same(found["mail"].is.bcc, "archive@lakeside-sailing.example", "who gets a hidden copy")
         same(found["mail"].is.subject, "East berths", "subject")
         same(found["hidden"].is.host, "larch-offers.example", "hidden site")
         same(found["hidden"].is.seems, "www.saha-virtanen.example", "site it looks like")
@@ -51,6 +54,9 @@ QtObject {
 
     function lookAtTitles() {
         var titles = guide.titles()
+        same(nameInView, "", "heading in view at the start")
+        guide.headroom = titles[1].y
+        same(nameInView, titles[1].text, "heading in view further down")
         same(titles.map(function(title) { return title.level + " " + title.text }).join("; "),
              "0 1 Why now; 1 1.1 What broke last autumn; 0 2 What we will do; 1 2.1 Lifting the old deck; "
              + "2 2.1.1 Brackets and screws; 0 3 Costs; 1 3.1 If prices rise", "headings")

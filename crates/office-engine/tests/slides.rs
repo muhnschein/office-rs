@@ -8,15 +8,18 @@ use office_core::tiles::Area;
 use office_core::typing::Edit;
 use office_core::Limits;
 use office_engine::{
-    Accepted, Align, Change, Engine, Format, Job, Locale, Look, News, OnSlide, Refusal, Request, SlideStep,
-    TextStep, View, Writing,
+    Accepted, Align, Change, Engine, Format, Job, Locale, Look, News, OnSlide, Refusal, Request, SaveProblem,
+    SlideStep, TextStep, View, Writing,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
+use zip::write::SimpleFileOptions;
+use zip::{ZipArchive, ZipWriter};
 
 const HANG: Duration = Duration::from_secs(120);
 const TITLE: Point = (85.0, 100.0);
@@ -86,8 +89,12 @@ impl Desk {
     }
 
     fn with(bytes: &[u8], limits: Limits) -> Desk {
+        Desk::named("deck.pptx", bytes, limits)
+    }
+
+    fn named(name: &str, bytes: &[u8], limits: Limits) -> Desk {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("deck.pptx");
+        let path = folder.path().join(name);
         std::fs::write(&path, bytes).unwrap();
         let (tell, news) = channel();
         let request = Request {
@@ -96,6 +103,7 @@ impl Desk {
             limits,
             on_start: || {},
             heap_used: || 0,
+            heap_taken_here: || 0,
             locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
@@ -187,15 +195,17 @@ impl Desk {
     }
 
     fn save_bytes(&mut self) -> Vec<u8> {
-        assert!(self.engine.send(Job::Save(Accepted::default())));
+        assert_eq!(self.try_save(Accepted::default()), Ok(()));
+        std::fs::read(&self.path).unwrap()
+    }
+
+    fn try_save(&mut self, accepted: Accepted) -> Result<(), SaveProblem> {
+        assert!(self.engine.send(Job::Save(accepted)));
         loop {
             match self.news.recv_timeout(HANG).unwrap() {
                 News::Shown(view) => self.view = view,
-                News::Saved(outcome) => {
-                    assert_eq!(outcome, Ok(Vec::new()));
-                    return std::fs::read(&self.path).unwrap();
-                }
-                _ => panic!("a deck is saved"),
+                News::Saved(outcome) => return outcome,
+                _ => panic!("a save is answered"),
             }
         }
     }
@@ -210,6 +220,62 @@ impl Desk {
         let tile = office_core::tiles::Tile { column: 0, row: 0 };
         self.view.paint(page, 0.25, tile).rgba
     }
+}
+
+fn signed(name: &str) -> Vec<u8> {
+    const KIND: &str = "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature";
+    const LINKS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+    let link = |kind: &str, target: &str| {
+        format!(r#"<Relationship Id="signed" Type="{KIND}/{kind}" Target="{target}"/></Relationships>"#)
+    };
+    let mut parts = ZipArchive::new(Cursor::new(sample(name))).unwrap();
+    let mut links = String::new();
+    let mut root = parts.by_name("_rels/.rels").unwrap();
+    root.read_to_string(&mut links).unwrap();
+    drop(root);
+    let origin = link("origin", "_xmlsignatures/origin.sigs");
+    let own = link("signature", "sig1.xml");
+    let mut deck = ZipWriter::new(Cursor::new(Vec::new()));
+    for at in 0..parts.len() {
+        let part = parts.by_index_raw(at).unwrap();
+        if part.name().unwrap() != "_rels/.rels" {
+            deck.raw_copy_file(part).unwrap();
+        }
+    }
+    for (path, words) in [
+        ("_rels/.rels", links.replace("</Relationships>", &origin)),
+        ("_xmlsignatures/origin.sigs", String::new()),
+        (
+            "_xmlsignatures/_rels/origin.sigs.rels",
+            format!(r#"<Relationships xmlns="{LINKS}">{own}"#),
+        ),
+        ("_xmlsignatures/sig1.xml", "<Signature/>".to_owned()),
+    ] {
+        deck.start_file(path, SimpleFileOptions::default()).unwrap();
+        deck.write_all(words.as_bytes()).unwrap();
+    }
+    deck.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_signed_deck_stays_as_it_is_until_the_loss_is_accepted() {
+    let before = signed("notes.pptx");
+    let mut desk = Desk::with(&before, Limits::for_memory(0));
+    desk.hold(1, TITLE);
+    desk.type_at_the_end();
+    desk.step(typed("!"));
+    let asked = desk.try_save(Accepted::default()).unwrap_err();
+    let SaveProblem::Lossy(losses) = &asked else {
+        panic!("the signature is asked about: {asked:?}");
+    };
+    assert_eq!(
+        losses.iter().map(|loss| loss.kind).collect::<Vec<_>>(),
+        ["signatures"]
+    );
+    assert!(std::fs::read(&desk.path).unwrap() == before && desk.view.unsaved);
+    assert_eq!(desk.try_save(Accepted::default().and(asked)), Ok(()));
+    let saved = deck_of(&std::fs::read(&desk.path).unwrap());
+    assert!(text_of(&saved, 1).contains("The! outer jetty"));
 }
 
 #[test]
@@ -1229,4 +1295,36 @@ fn moving_slides_that_look_alike_loses_nothing() {
     desk.hold(1, NOWHERE);
     desk.change(SlideStep::Move(0));
     assert_eq!(desk.save().slides.len(), pages);
+}
+
+#[test]
+fn a_deck_that_would_change_its_format_takes_no_changes_but_can_be_copied_from() {
+    let mut desk = Desk::named("talk.ppt", &sample("talk.ppt"), Limits::for_memory(0));
+    let (page, words) = (0..desk.view.page_count())
+        .flat_map(|page| (0..50).map(move |row| (page, (300.0, f64::from(row) * 10.0))))
+        .find(|(page, at)| {
+            desk.hold(*page, *at);
+            desk.writing().selecting
+        })
+        .unwrap();
+    assert!(!desk.view.selected_text().is_empty());
+    desk.step(TextStep::Copy(desk.view.selected_text()));
+    let other_format = || Err(Refusal("other format".to_owned()));
+    let count = desk.view.page_count();
+    for step in [
+        SlideStep::New,
+        SlideStep::Duplicate,
+        SlideStep::Hide,
+        SlideStep::Delete,
+        SlideStep::Move(1),
+        SlideStep::Background("ff0000".to_owned()),
+    ] {
+        assert_eq!(desk.ask(Change::Slide(step.clone())), other_format(), "{step:?}");
+    }
+    desk.change(SlideStep::Type);
+    assert_eq!(desk.ask(Change::Text(typed("x"))), other_format());
+    desk.tap(page, words);
+    desk.change(SlideStep::Leave);
+    assert!(!desk.slide().held);
+    assert_eq!((desk.view.page_count(), desk.view.unsaved), (count, false));
 }

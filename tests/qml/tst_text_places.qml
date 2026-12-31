@@ -1,164 +1,149 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import "../../qml/pages"
 import "find.js" as Find
 
-GuideWindow {
-    steps: [
-        { until: opened, check: jump },
-        { until: gapOpen, check: jumpArrived },
-        { until: gapShut, check: jumpNowhere },
-        { until: gapShut, check: openContents },
-        { until: contentsShown, check: chooseTitle },
-        { until: backOnPage, check: titleInView },
-        { until: gapShut, check: jumpFromBelow },
-        { until: gapOpen, check: wayBackIsNamed },
-        { until: gapShut, check: openShortContents },
-        { until: contentsShown, check: currentTitleIsSeen },
-        { until: backOnPage, check: tapText },
-        { until: writing, check: tapLinkWhileWriting },
-        { until: writing, check: stillWriting },
-        { until: gapOpen, check: tapLinkWithCaretTools },
-        { until: writing, check: writingAgain },
-        { until: stoppedWriting, check: openNoteAgain },
-        { until: gapOpen, check: holdWithNote },
-        { until: wordHeld, check: toolsFitTheirGap },
-        { until: wordHeld, check: toolsStayAtTitle }
-    ]
+Item {
+    id: root
 
-    function jump() {
-        flick.contentY = 60
-        body.forgetAtOnce()
-        scrollBefore = flick.contentY
-        tap("placeCosts")
-        Find.same(flick.contentY > scrollBefore + 300, true, "text scrolled by a jump")
+    property bool reachedEnd
+    property var turned: null
+    readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
+
+    function stretch(body, by, px, py) {
+        var fingers = Find.named(body, "fingers")
+        fingers.began(px, py)
+        fingers.moved(by, px, py)
+        return fingers
     }
 
-    function jumpArrived() {
-        var heading = file.titles().filter(function(title) { return /Costs$/.test(title.text) })[0]
-        var y = heading.y * body.zoom - flick.contentY
-        Find.same(y >= 0 && y < flick.height / 3, true, "heading near the top after a jump")
-        Find.same(motion.at > heading.y * body.zoom, true, "gap below the heading")
-        Find.same(Find.named(body, "backWords").text, "Back", "words on the way back from above the first heading")
-        Find.same(body.writing, false, "writing after a jump")
-        Find.same(body.titleInView(body.titles()), 5, "current heading after a jump")
-        Find.named(body, "tale").item.clicked(null)
-        Find.same(Math.abs(flick.contentY - scrollBefore) < 2, true, "place after going back")
+    function near(found, wanted, what) {
+        Find.same(Math.abs(found - wanted) <= 1, true, what + " (" + found + ", expected " + wanted + ")")
     }
 
-    function jumpNowhere() {
-        scrollBefore = flick.contentY
-        tap("placeGone")
-        Find.same(flick.contentY, scrollBefore, "place after a link to nowhere")
-        Find.same(body.tale, null, "way back from nowhere")
-        Find.same(body.writing, false, "writing after a link to nowhere")
+    function comesBack(body, page, x, y, what) {
+        body.moveTo(page, x, y)
+        var at = body.position()
+        Find.same([at.page, Math.round(at.x), Math.round(at.y)].join(" "), [page, x, y].join(" "), what)
     }
 
-    function openContents() {
-        Find.same(page.forwardNavigation, true, "swipe to the contents")
-        pageStack.nextPage().width = 540
-        pageStack.nextPage().height = 960
-        pageStack.navigateForward()
+    function checkPlaces(page, body) {
+        var flick = Find.named(body, "flick")
+        if (!turned) {
+            comesBack(body, 0, 0, 100, "place in a letter")
+            body.moveTo(0, 0, 1e6)
+            Find.same(Math.round(flick.contentY), Math.round(flick.contentHeight - flick.height), "scroll position past the end of a letter")
+            comesBack(body, 0, 0, 0, "start of a letter")
+            Find.same(flick.contentY, 0, "scroll position at the start of a letter")
+            turned = { step: 0, zoom: body.zoom }
+            holdLine(body, 400)
+            turn(page, body, 960, 540)
+            return false
+        }
+        if (body.stretching || !body.arrived())
+            return false
+        if (turned.step === 8) {
+            body.moveTo(0, 0, 0)
+            Find.named(body, "view").whole(body.revision)
+            turned = null
+            return true
+        }
+        var y = body.position().y
+        var steps = ["turning", "turning back", "a pinch in the middle of turning", "scrolling and turning back",
+            "a turn and a swipe", "turning back in the lower half", "a pinch and a turn at once", "turning back at the end"]
+        var slack = [2, 6, 7].indexOf(turned.step) < 0 ? 0 : 20
+        var ends = [textTo(body, 0, y + 1 - slack), textTo(body, 1000, y + 1 + slack)]
+        var atEnd = turned.step === 7 && Math.abs(flick.contentHeight - flick.height - flick.contentY) <= 1
+        Find.same(ends[0] <= turned.letters && (atEnd || turned.letters <= ends[1]), true, "letter " + turned.letters + " on top after " + steps[turned.step] + ", in " + ends.join(" to "))
+        var paper = Math.ceil(body.document.pageHeight(0) * body.zoom)
+        Find.same(flick.contentHeight, paper, "height to scroll after " + steps[turned.step])
+        if (turned.step === 0) {
+            turn(page, body, 540, 960)
+        } else if (turned.step === 1) {
+            turn(page, body, 960, 540)
+            stretch(body, 1.2, 100, 200).ended()
+            stretch(body, 1 / 1.2, 100, 200).ended()
+        } else if (turned.step === 2) {
+            holdLine(body, 600)
+            turn(page, body, 540, 960)
+            body.wrapped(body.pageWidth + 10)
+            Find.same(body.stretching, false, "page stretched by news of a width no longer asked for")
+        } else {
+            checkLower(page, body)
+        }
+        ++turned.step
+        return false
     }
 
-    function chooseTitle() {
-        var titles = Find.named(current, "titles")
-        Find.same(titles.count, 7, "headings")
-        Find.same(current.titles[0].text, "1 Why now", "first heading")
-        Find.same(current.current, -1, "current heading above the first one")
-        Find.same(Find.named(titles, "noTitles").enabled, false, "words for a document without headings")
-        Find.named(titles, "title3").clicked(null)
+    function checkLower(page, body) {
+        var flick = Find.named(body, "flick")
+        if (turned.step === 3) {
+            page.textZoom = turned.zoom
+            turn(page, body, 960, 540)
+            flick.contentY += 300
+            noteTop(body)
+        } else if (turned.step === 4) {
+            holdLine(body, 0.8 * body.document.pageHeight(0))
+            var y = body.position().y
+            turn(page, body, 540, 960)
+            Find.same(body.position().y, y, "place on the page before turning while it is still shown")
+        } else if (turned.step === 5) {
+            holdLine(body, 600)
+            stretch(body, 1.2, 100, 900).ended()
+            Find.same(body.stretching, true, "page stretched when the phone turns")
+            turn(page, body, 960, 540)
+        } else if (turned.step === 6) {
+            body.moveTo(0, 0, 1e6)
+            turn(page, body, 540, 960)
+        } else {
+            page.textZoom = 100
+            near(body.zoom, page.width / body.leastPageWidth, "zoom of text as large as it gets")
+            page.textZoom = turned.zoom
+        }
     }
 
-    function titleInView() {
-        var top = file.titles()[3].y * body.zoom - flick.contentY
-        Find.same(Math.round(top) >= 0 && Math.round(top) <= Theme.itemSizeMedium, true, "chosen heading at the top")
-        Find.same(body.titleInView(body.titles()), 3, "current heading after choosing it")
-        Find.same(motion.open, false, "gap after choosing a heading")
+    function noteTop(body) {
+        turned.letters = textTo(body, body.pageWidth / 2, body.position().y + 1)
     }
 
-    function jumpFromBelow() {
-        var title = file.titles()[3]
-        file.mark(2, 0, 20, title.y + 5)
-        body.open({ kind: "place", place: "Costs" }, 2)
+    function textTo(body, x, y) {
+        return body.document.place(0, 40, 40, x, y).text.length
     }
 
-    function wayBackIsNamed() {
-        Find.same(Find.named(body, "backWords").text, "Back to “2.1 Lifting the old deck”", "words on the way back")
-        Find.named(body, "tale").item.clicked(null)
-        Find.same(body.titleInView(body.titles()), 3, "current heading after going back")
-        body.goToTitle(6)
+    function holdLine(body, from) {
+        var held = {}
+        for (var y = from; !held.areas; y += 5)
+            held = body.document.place(0, 106, y, 106, y)
+        body.moveTo(0, 0, held.areas[0].y + 1)
     }
 
-    function openShortContents() {
-        pageStack.nextPage().height = 260
-        pageStack.navigateForward()
+    function turn(page, body, width, height) {
+        noteTop(body)
+        page.orientationTransitionRunning = true
+        page.height = height
+        page.width = width
+        page.orientationTransitionRunning = false
     }
 
-    function currentTitleIsSeen() {
-        var titles = Find.named(current, "titles")
-        Find.same(current.current, 6, "current heading near the end")
-        var row = Find.named(titles, "title6")
-        var y = row ? row.y - titles.contentY : -1
-        Find.same(y >= 0 && y + row.height <= titles.height, true, "current heading in a short list")
-        pageStack.navigateBack()
+    function look() {
+        var body = page.ready ? Find.named(page, "body").item : null
+        reachedEnd = !!body && checkPlaces(page, body)
     }
 
-    function tapText() {
-        flick.contentY = 0
-        body.tap(20 * body.zoom, 20 * body.zoom)
-    }
+    DocumentPage {
+        id: page
 
-    function tapLinkWhileWriting() {
-        tap("mail")
-        tap("note1")
+        visible: true
+        width: 540
+        height: 960
+        path: root.folder + "letter.docx"
+        fileName: "letter.docx"
     }
-
-    function stillWriting() {
-        Find.same(current, page, "page after a tap on a link while writing")
-        Find.same(body.tale, null, "note after a tap on its number while writing")
-        body.toggleTools()
-    }
-
-    function tapLinkWithCaretTools() {
-        Find.same(body.caretTools, true, "tools at the caret")
-        tap("mail")
-        tap("note1")
-    }
-
-    function writingAgain() {
-        Find.same(current, page, "page after a tap on a link with the tools at the caret")
-        Find.same(body.tale, null, "note after a tap on its number with the tools at the caret")
-    }
-
-    function stoppedWriting() {
-        body.rest()
-        return !body.writing && !file.moving && gapShut()
-    }
-
-    function holdWithNote() {
-        Find.same(body.caretTools, false, "tools at the caret beside a note")
-        Find.same(Find.named(body, "caret").visible, false, "caret beside a note")
-        var touch = Find.named(body, "touch")
-        touch.holding = body.hold(20 * body.zoom, 20 * body.zoom)
-        Find.same(touch.holding, true, "word held beside a note")
-        touch.holding = false
-    }
-
-    function wordHeld() {
-        return body.selecting && gapOpen() && !file.moving
-    }
-
-    function toolsFitTheirGap() {
-        var tools = Find.named(body, "tools")
-        Find.same(body.shownTale, null, "note once a word is held")
-        Find.same(Find.named(body, "gap").toolsHeight, tools.implicitHeight + Theme.paddingSmall, "height of the word tools after a note")
-        body.goToTitle(3)
-    }
-
-    function toolsStayAtTitle() {
-        var top = motion.toView(file.titles()[3].y * body.zoom) - flick.contentY
-        Find.same(Math.abs(top - motion.inset) < 2, true, "chosen heading while a word is held")
-        Find.same(body.titleInView(body.titles()), 3, "current heading while a word is held")
+    Timer {
+        interval: 20
+        repeat: true
+        running: !root.reachedEnd
+        onTriggered: root.look()
     }
 }

@@ -11,6 +11,7 @@ Item {
     property int noted: -1
     property string title
     property bool front: true
+    property bool turned
     property real enlarged: 1
     readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
     readonly property real zoom: fit * enlarged
@@ -45,6 +46,7 @@ Item {
     property bool seeking
     property bool typesSoon
     property bool resting
+    property bool warned
     property var fixedEnd
     readonly property var movingEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
     property bool atHit
@@ -54,11 +56,23 @@ Item {
     onEnlargedChanged: shownLast = -1
     onWidthChanged: {
         motion.arrive()
-        turned.restart()
+        afterTurn.restart()
     }
     onHeightChanged: {
         tallest = Math.max(tallest, height)
-        turned.restart()
+        afterTurn.restart()
+    }
+
+    function position() {
+        var slide = at(flick.contentY)
+        var above = motion.toPaper(flick.contentY) - slide * step
+        var shown = step - above
+        var next = slide + 1 < count && above > step / 2 && Math.min(step, flick.height - shown) >= shown
+        return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
+    }
+
+    function moveTo(slide, x, y) {
+        flick.contentY = Math.max(0, Math.min(top(slide) + y * zoom, flick.contentHeight - flick.height))
     }
 
     function size(zoom) {
@@ -88,19 +102,6 @@ Item {
         remember()
         if (shownLast >= 0)
             reveal(shownLast)
-    }
-
-    function position() {
-        var slide = at(flick.contentY)
-        var above = flick.contentY - top(slide)
-        var shown = step - above
-        var next = slide + 1 < count && above > step / 2 && Math.min(step, height - shown) >= shown
-        return { page: next ? slide + 1 : slide, x: 0, y: (next ? above - step : above) / zoom }
-    }
-
-    function moveTo(slide, x, y) {
-        var wanted = slide === 0 && y <= 0 ? 0 : top(slide) + y * zoom
-        flick.contentY = Math.max(0, Math.min(wanted, flick.contentHeight - flick.height))
     }
 
     function revealHeld() {
@@ -198,6 +199,7 @@ Item {
 
     function show(slide) {
         var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
+        shownLast = slide
         page.currentChanged.connect(function() {
             atHit = false
             shownLast = page.current
@@ -252,6 +254,7 @@ Item {
 
     function type() {
         startsAfter = -1
+        warned = false
         motion.close()
         typesSoon = !front
         if (typesSoon)
@@ -284,6 +287,18 @@ Item {
         Qt.inputMethod.hide()
     }
 
+    function refuse(problem) {
+        if (problem !== "other format")
+            return
+        keys.focus = false
+        Qt.inputMethod.hide()
+        if (warned)
+            return
+        warned = true
+        //% "Only pptx files can be edited"
+        Notices.show(qsTrId("office-slides-other-format"), Notice.Long)
+    }
+
     function leave() {
         rest()
         document.changeSlide("leave", "")
@@ -295,6 +310,7 @@ Item {
         var slide = at(py)
         var word = spotOn(slide, px, py)
         hint.learned()
+        warned = false
         rest()
         shownLast = -1
         noted = -1
@@ -401,6 +417,7 @@ Item {
     Connections {
         target: body.document
         onStepped: body.follow()
+        onAnswered: body.refuse(problem)
         onLostWord: Qt.inputMethod.reset()
     }
     Connections {
@@ -429,7 +446,7 @@ Item {
             document: body.document
             onSearch: body.searchAsked("")
         }
-        PageHeader {
+        NotedHeader {
             id: header
 
             objectName: "header"
@@ -437,6 +454,8 @@ Item {
             title: body.title
             //% "%n slides"
             description: qsTrId("office-document-slides", body.document.pageCount)
+            note: body.document.note
+            sideBySide: body.turned && !strip.shown
         }
         EditStrip {
             id: strip
@@ -757,6 +776,7 @@ Item {
                     onPencil: body.typeHere()
                     onWrite: body.type()
                     onChanged: {
+                        body.warned = false
                         body.seeking = true
                         body.startsAfter = name === "new" ? body.count : -1
                     }
@@ -799,7 +819,7 @@ Item {
         onTriggered: if (body.typesSoon) body.type()
     }
     Timer {
-        id: turned
+        id: afterTurn
 
         interval: 1
         onTriggered: body.revealHeld()

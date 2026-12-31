@@ -291,6 +291,53 @@ fn text_is_centred_across_the_cells_that_ask_for_it() {
 }
 
 #[test]
+fn a_number_and_shrunk_text_have_the_room_of_all_cells_they_are_centred_across() {
+    let across = |shrink: bool| Alignment {
+        h: HAlign::CenterAcross,
+        shrink,
+        ..Alignment::default()
+    };
+    let drawn = |value: Value, cells: &[&str], align: Alignment| {
+        let book = view(|book| {
+            let sheet = bare(book);
+            sheet.show_gridlines = true;
+            sheet.set_value(at("A1"), value);
+            for cell in cells {
+                let style = Style {
+                    num_fmt: NumFmt::new("mmmm yyyy"),
+                    ..aligned(align)
+                };
+                styled(book, cell, style);
+            }
+        });
+        book.paint(0, 2.0, &Area::new(0.0, 0.0, 360.0, 120.0))
+    };
+    let all = ["A1", "B1", "C1"];
+    let date = |number: f64, cells: &[&str]| drawn(Value::Number(number), cells, across(false));
+    let (september, november) = (46280.0, 46341.0);
+    assert!(date(september, &all[..1]) == date(november, &all[..1]));
+    assert!(date(september, &all) != date(november, &all));
+    let words = |shrink: bool| drawn(Value::text("Quarter one 26"), &all, across(shrink));
+    assert!(words(true) == words(false));
+    let (left, _, right, _) = bounds(&words(true));
+    assert!((left + right).abs_diff(360) < 8 && right - left > 120);
+}
+
+#[test]
+fn stacked_signs_stay_with_their_letter() {
+    let height = |words: &str| {
+        let align = Alignment {
+            rotation: 255,
+            v: VAlign::Top,
+            ..Alignment::default()
+        };
+        let (_, top, _, bottom) = bounds(&cell_of(&written(words, align), 1, 0));
+        bottom - top
+    };
+    assert!(height("e\u{301}e\u{301}").abs_diff(height("éé")) < 6);
+}
+
+#[test]
 fn text_asked_to_shrink_fits_its_cell() {
     let align = Alignment {
         shrink: true,

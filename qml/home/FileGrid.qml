@@ -31,6 +31,12 @@ SilicaGridView {
         row = firstRow()
     }
 
+    function show(wanted) {
+        row = wanted
+        if (row >= 0)
+            positionViewAtIndex(row, GridView.Beginning)
+    }
+
     function nameWidth(text) {
         return nameFont.advanceWidth(text)
     }
@@ -41,7 +47,6 @@ SilicaGridView {
     cellHeight: cellWidth + 2 * nameFont.lineSpacing + lineFont.lineSpacing + Theme.paddingLarge
     onMovementEnded: noteRow()
     onQuickScrollAnimatingChanged: if (!quickScrollAnimating) noteRow()
-    onWidthChanged: showRow.restart()
     footer: Item {
         width: 1
         height: grid.room
@@ -57,21 +62,47 @@ SilicaGridView {
         height: grid.cellHeight
         gap: grid.gap
         wide: grid.width / grid.columns
+        row: index
         column: index % grid.columns
         fonts: grid
         file: model
-        place: index + 1
         now: grid.now
-        drag: grid.drag
-        onChosen: grid.chosen(path, fileName)
+        touched: touch.highlighted && touch.row === index
+        onChosen: grid.chosen(file.path, file.fileName)
     }
 
-    Timer {
-        id: showRow
+    BackgroundItem {
+        id: touch
 
-        interval: 0
-        onTriggered: if (grid.row >= 0) grid.positionViewAtIndex(grid.row, GridView.Beginning)
+        property int row: -1
+
+        function tileAt(x, y) {
+            return grid.itemAt(x + grid.contentX, y + grid.contentY)
+        }
+
+        function press(x, y) {
+            var tile = tileAt(x, y)
+            row = tile ? tile.row : -1
+        }
+
+        function tap(x, y) {
+            var tile = tileAt(x, y)
+            if (tile && tile.row === row)
+                tile.chosen()
+        }
+
+        objectName: "touch"
+        anchors.fill: parent
+        z: -1
+        highlightedColor: "transparent"
+        onPressed: press(mouse.x, mouse.y)
+        onClicked: tap(mouse.x, mouse.y)
+        onPressAndHold: if (row >= 0) grid.drag.begin(touch, row + 1, mouse.x, mouse.y)
+        onPositionChanged: grid.drag.move(touch, mouse.x, mouse.y)
+        onReleased: grid.drag.letGo(touch)
+        onCanceled: grid.drag.letGo(touch)
     }
+
     FontMetrics {
         id: nameFont
 

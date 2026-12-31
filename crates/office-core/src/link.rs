@@ -71,7 +71,9 @@ pub enum Link {
     },
     Mail {
         address: String,
-        recipients: Vec<String>,
+        to: Vec<String>,
+        cc: Vec<String>,
+        bcc: Vec<String>,
         subject: String,
         named: Option<String>,
     },
@@ -125,7 +127,8 @@ fn web(url: &Url, words: &str) -> Option<Link> {
 }
 
 fn mail(url: &Url, words: &str) -> Option<Link> {
-    let mut recipients = addresses(url.path())?;
+    let mut to = addresses(url.path())?;
+    let (mut cc, mut bcc) = (Vec::new(), Vec::new());
     let mut subject = String::new();
     let mut fields: Vec<(String, &str)> = Vec::new();
     for field in url.query().unwrap_or_default().split('&') {
@@ -133,19 +136,22 @@ fn mail(url: &Url, words: &str) -> Option<Link> {
         let name = name.to_ascii_lowercase();
         let again = || fields.iter().any(|(other, _)| *other == name);
         match name.as_str() {
-            "to" | "cc" | "bcc" => recipients.extend(addresses(value)?),
+            "to" => to.extend(addresses(value)?),
+            "cc" => cc.extend(addresses(value)?),
+            "bcc" => bcc.extend(addresses(value)?),
             "subject" if !again() => subject = decoded(value).into_owned(),
             "body" if !again() => {}
             _ => continue,
         }
         fields.push((name, value));
     }
-    if recipients.is_empty() || subject.chars().any(breaks_a_line) {
+    let everyone = || to.iter().chain(&cc).chain(&bcc);
+    if everyone().next().is_none() || subject.chars().any(breaks_a_line) {
         return None;
     }
     let known = |name: &Name| match name {
-        Name::Mail(address) => recipients.iter().any(|other| other.eq_ignore_ascii_case(address)),
-        Name::Site(site) => recipients.iter().any(|other| leads_to(site, domain(other))),
+        Name::Mail(address) => everyone().any(|other| other.eq_ignore_ascii_case(address)),
+        Name::Site(site) => everyone().any(|other| leads_to(site, domain(other))),
     };
     let named = names_in(words).find(|name| !known(name));
     let mut address = format!("mailto:{}", url.path());
@@ -156,7 +162,9 @@ fn mail(url: &Url, words: &str) -> Option<Link> {
     Some(Link::Mail {
         address,
         named: named.map(Name::into_text),
-        recipients,
+        to,
+        cc,
+        bcc,
         subject,
     })
 }

@@ -5,8 +5,8 @@ use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Question, Refusal, Request, View,
-    PICTURE,
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Question, Refusal, Request, TextStep,
+    View, PICTURE,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -33,8 +33,9 @@ fn request(path: PathBuf) -> Request {
         width: 400.0,
         limits: Limits::for_memory(0),
         on_start: || {},
-        locale: Locale::default(),
         heap_used: || 0,
+        heap_taken_here: || 0,
+        locale: Locale::default(),
     }
 }
 
@@ -53,7 +54,7 @@ impl Desk {
         match self.next() {
             News::Shown(view) => view,
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => {
+            News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {
                 panic!("expected a view")
             }
         }
@@ -234,6 +235,7 @@ fn a_change_recalculates_into_a_new_view_and_leaves_the_old_one() {
 fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     let desk = Desk::open(sample("budget.xlsx"));
     let before = desk.view();
+    assert!(!before.fixed);
     let (after, answer) = desk.change(0, "D3", "=SUM(");
     assert!(!answer.unwrap_err().0.is_empty());
     assert_eq!(after.revision, before.revision);
@@ -243,6 +245,35 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     let letter = Desk::open(sample("letter.docx"));
     letter.view();
     assert_eq!(letter.change(0, "A1", "1").1, Err(Refusal::default()));
+    for name in ["budget.ods", "budget.xls", "hives.csv"] {
+        let desk = Desk::open(sample(name));
+        assert!(desk.view().fixed, "{name}");
+        let (after, answer) = desk.change(0, "A1", "1");
+        assert_eq!(answer, Err(Refusal("other format".to_owned())), "{name}");
+        assert!(after.fixed && !after.unsaved, "{name}");
+        let sum = Question {
+            page: 0,
+            cell: "Z9".to_owned(),
+            input: "=1+1".to_owned(),
+        };
+        assert!(!desk.engine.ask(1, sum), "{name}");
+        let copy = Change::Area {
+            page: 0,
+            area: "A1".to_owned(),
+            tool: "copy".to_owned(),
+            value: String::new(),
+        };
+        assert!(desk.engine.send(Job::Step(2, copy)));
+        let told: Vec<News> = (0..3).map(|_| desk.next()).collect();
+        assert!(
+            told.iter().any(|news| matches!(news, News::Copied(2, _))),
+            "{name}"
+        );
+        assert!(
+            told.iter().any(|news| matches!(news, News::Answered(2, Ok(())))),
+            "{name}"
+        );
+    }
     let slides = Desk::open(sample("talk.pptx"));
     slides.view();
     assert!(slides.step(1, Change::Undo).1.is_err());
@@ -290,7 +321,7 @@ fn answers_in_order(name: &str, expected: &Result<(), Refusal>) {
                 assert!(number <= shown, "answer {number} before the view with it");
                 answered = number;
             }
-            News::Failed(_) | News::Told(..) | News::Copied(..) | News::Saved(_) => {
+            News::Failed(_) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {
                 panic!("expected views and answers")
             }
         }
@@ -379,7 +410,7 @@ fn an_unchanged_document_is_written_the_same_each_time() {
             "{name}"
         );
     }
-    assert_eq!(resave("letter.odt", b""), Err(Failure::Unknown));
+    assert_eq!(resave("letter.pdf", b"PDF"), Err(Failure::Unknown));
 }
 
 #[test]
@@ -514,8 +545,9 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     }
     assert!(desk.engine.send(Job::Width(200.0)));
     let narrow = desk.view();
+    assert_eq!(narrow.find(&wide.reading(0, 0.0, 0.0)), Some((0, 0.0, 0.0)));
     let mut moved = 0;
-    for y in &spots {
+    for y in &spots[1..] {
         let mut spot = wide.reading(0, 0.0, *y);
         spot.y = 1.0;
         let there = narrow.find(&spot).unwrap().2;
@@ -530,14 +562,17 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
 }
 
 #[test]
-fn a_place_is_named_after_the_heading_above_it() {
+fn a_place_is_named_after_the_heading_in_view() {
     let view = Desk::open(sample("letter.docx")).view();
     let height = view.page_size(0).1;
     let mut names: Vec<String> = (0..height as u32)
-        .map(|y| view.reading(0, 0.0, y.into()).name)
+        .map(|y| view.title_in_view(y.into()).unwrap_or_default())
         .collect();
     names.dedup();
     assert_eq!(names, ["", "What to sow"]);
+    let title = &view.titles()[0];
+    assert_eq!(view.title_in_view(title.y).unwrap(), title.text);
+    assert_eq!(view.title_in_view(title.y - 0.1), None);
 }
 
 #[test]
@@ -648,7 +683,7 @@ fn a_picture_of_a_talk_shows_the_slide_and_the_next_one_with_room_between() {
 #[test]
 fn files_that_cannot_be_opened_say_why() {
     let folder = tempfile::tempdir().unwrap();
-    assert_eq!(failure(sample("nothing.odt")), Failure::Unknown);
+    assert_eq!(failure(sample("nothing.pdf")), Failure::Unknown);
     assert_eq!(failure(sample("missing.docx")), Failure::Missing);
     let directory = folder.path().join("folder.docx");
     std::fs::create_dir(&directory).unwrap();
@@ -686,12 +721,50 @@ fn a_pipe_does_not_keep_the_reader_waiting() {
 }
 
 #[test]
+fn printed_pages_are_counted_for_texts_only() {
+    let letter = Desk::open(sample("letter.docx"));
+    let end = letter.view().reading(0, 0.0, 1e6);
+    assert!(letter.engine.send(Job::CountPages));
+    let News::Counted(pages) = letter.next() else {
+        panic!("expected the printed pages");
+    };
+    assert_eq!(pages.count(), 4);
+    assert_eq!(pages.page_of(&end), 3);
+    let talk = Desk::open(sample("talk.pptx"));
+    talk.view();
+    assert!(talk.engine.send(Job::CountPages));
+    assert!(!talk.step(1, Change::Undo).0.counted);
+}
+
+#[test]
+fn printed_pages_are_counted_again_only_after_a_change_to_the_text() {
+    let letter = Desk::open(sample("letter.docx"));
+    let count = |number: u64, step: TextStep| {
+        assert!(letter.engine.send(Job::Step(number, Change::Text(step))));
+        assert!(letter.engine.send(Job::CountPages));
+        let before = letter.view().counted;
+        assert!(matches!(letter.next(), News::Answered(..)));
+        let News::Counted(pages) = letter.next() else {
+            panic!("expected the printed pages");
+        };
+        (before, pages.count())
+    };
+    assert!(!letter.view().counted);
+    assert_eq!(count(1, TextStep::Copy(String::new())), (false, 4));
+    assert_eq!(count(2, TextStep::Copy(String::new())), (true, 4));
+    let (before, longer) = count(3, TextStep::Paste("Beans\n".repeat(200)));
+    assert!(!before && longer > 4, "{longer}");
+    assert!(letter.engine.send(Job::Width(300.0)));
+    assert!(letter.view().counted);
+}
+
+#[test]
 fn a_crash_while_working_is_told_as_a_damaged_document() {
     let (tell, news) = channel();
     let crash = move |event| match event {
         News::Shown(_) => panic!("made up"),
         News::Failed(failure) => tell.send(failure).unwrap(),
-        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) => {}
+        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {}
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));
@@ -702,7 +775,17 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
 
 #[test]
 fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
-    for name in ["letter.docx", "budget.xlsx", "talk.pptx"] {
+    for name in [
+        "letter.docx",
+        "notes.odt",
+        "notes.doc",
+        "notes.rtf",
+        "budget.xlsx",
+        "budget.ods",
+        "budget.xls",
+        "talk.pptx",
+        "talk.ppt",
+    ] {
         let whole = std::fs::read(sample(name)).unwrap();
         for part in 0..12 {
             let at = whole.len() * part / 12;

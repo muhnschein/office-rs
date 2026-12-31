@@ -29,6 +29,7 @@ impl Clock {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            heap_taken_here: || 0,
             locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
@@ -50,7 +51,7 @@ impl Clock {
                 }
                 News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
                 News::Failed(failure) => panic!("{failure:?}"),
-                News::Saved(_) => panic!("nothing was to be saved"),
+                News::Saved(_) | News::Counted(_) => panic!("nothing was to be saved or counted"),
             }
         }
     }

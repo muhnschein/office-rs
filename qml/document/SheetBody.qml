@@ -9,7 +9,7 @@ Item {
     property Document document: Document { }
     property Finder finder: Finder { }
     property string title
-    property bool wide
+    property bool turned
     property real zoom: plainZoom
     property int page: document.firstPage
     property var pageIds: []
@@ -21,8 +21,6 @@ Item {
     property string to
     property int blockedBy
     property int question
-    property int copying
-    property string copied
     property string held
     property bool plain
     property int pointed: -1
@@ -32,6 +30,8 @@ Item {
     property real pull
     property real pullAside
     property bool late
+    property bool used
+    property bool warned
     property int patience: 600
     property real touchedAt: -1
     readonly property bool typing: mode === "typing"
@@ -41,12 +41,13 @@ Item {
     readonly property var block: revision > 0 && selecting ? document.block(page, from, to) : ({})
     readonly property var cellArea: areaOf(typing ? cell : "", revision)
     readonly property string current: typing ? cell : selecting && block.first ? block.first : ""
-    readonly property bool handled: startHandle.pressed || endHandle.pressed || pointHandle.pressed
+    readonly property bool handled: startHandle.held || endHandle.held || pointHandle.held
     readonly property bool dragging: handled || pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
     readonly property real barHeight: Theme.itemSizeSmall
-    readonly property real headRoom: mode === "" ? header.height + (several ? listRoom : 0) : wide && typing ? 0 : barHeight
+    readonly property real headRoom: mode === "" ? header.height + (several ? listRoom : 0) : turned && typing ? 0 : barHeight
     readonly property bool pending: typing && field.editing && field.text !== original
+    readonly property bool fixed: revision > 0 && document.isFixed()
     readonly property bool several: document.pageCount > 1
 
     property real headHeight: headRoom
@@ -76,6 +77,7 @@ Item {
     function keepInPlace(name, touch) {
         var apart = !!touch && !touch.column && panes.holdsColumn(areaOf(name, revision))
         touchedAt = apart ? touch.x : -1
+        used = true
         if (!touch)
             return
         if (touch.column)
@@ -145,7 +147,9 @@ Item {
             return
         Qt.inputMethod.commit()
         var name = nameAt(px, py)
-        if (selecting)
+        if (fixed)
+            look(name, touched(px, py))
+        else if (selecting)
             drop()
         else if (name !== "" && !(typing && (name === cell || pointAt(name))) && commit())
             type(name, touched(px, py))
@@ -157,6 +161,18 @@ Item {
         var name = nameAt(px, py)
         if (name !== "" && commit())
             select(name, touched(px, py))
+    }
+
+    function look(name, touch) {
+        if (!warned) {
+            warned = true
+            //% "Only xlsx files can be edited"
+            Notices.show(qsTrId("office-sheet-other-format"), Notice.Long)
+        }
+        if (name === "" || name === block.first)
+            drop()
+        else
+            select(name, touch)
     }
 
     function type(name, touch, seen) {
@@ -342,11 +358,10 @@ Item {
             Notices.show(qsTrId("office-sheet-freeze-too-large"), Notice.Long)
             return
         }
-        var own = copying > 0 || copied !== "" && copied === Clipboard.text
-        var step = name === "paste" ? document.changeArea(page, block.name, own ? "pasteOwn" : name, Clipboard.text)
+        var step = name === "paste" ? document.changeArea(page, block.name, ownCopy.isNewest() ? "pasteOwn" : name, Clipboard.text)
                                     : document.changeArea(page, block.name, name, value)
         if (name === "copy" || name === "cut")
-            copying = step
+            ownCopy.ask(step)
         if (/^(paste|insert|delete|sort)/.test(name))
             wait(step)
         else if (/freeze/i.test(name))
@@ -388,6 +403,14 @@ Item {
         return typing && pointedCell !== "" && here ? areaOf(here.name, revision) : undefined
     }
 
+    function insetIn(area) {
+        return area ? Math.min(Theme.paddingMedium, area.width * zoom / 2) : 0
+    }
+
+    function heldText(first, last, revision) {
+        return first !== "" && revision > 0 && document.block(page, first, first).last === last ? inputOf(first) : ""
+    }
+
     function grab(end) {
         var first = block.first
         var last = block.last
@@ -405,13 +428,17 @@ Item {
         var name = nameAt(Math.max(0, px), Math.max(0, py))
         if (name === "")
             return
-        if (pointHandle.pressed)
+        if (pointHandle.held)
             pointAt(document.block(page, pointedCell, name).name)
         else
             to = name
     }
 
-    Behavior on headHeight { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+    Behavior on headHeight {
+        enabled: body.used
+
+        NumberAnimation { duration: 200; easing.type: Easing.InOutQuad }
+    }
 
     onBlockChanged: if (block.name) shown = block
     Component.onCompleted: showNew()
@@ -471,23 +498,23 @@ Item {
             if (question === body.question)
                 field.result = answer
         }
-        onCopied: {
-            body.copied = text
-            Clipboard.text = text
-            if (step >= body.copying)
-                body.copying = 0
-        }
+        onCopied: ownCopy.take(step, text)
         onAnswered: {
             if (step >= body.blockedBy)
                 body.blockedBy = 0
             if (problem !== "") {
                 tools.reset()
-                if (step === body.copying)
-                    body.copying = 0
+                ownCopy.refuse(step)
                 //% "This change is not possible here"
                 Notices.show(qsTrId("office-sheet-refused"))
             }
         }
+    }
+
+    OwnCopy {
+        id: ownCopy
+
+        objectName: "ownCopy"
     }
 
     Column {
@@ -500,11 +527,13 @@ Item {
 
         Behavior on opacity { FadeAnimation {} }
 
-        PageHeader {
+        NotedHeader {
             id: header
 
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
+            note: body.document.note
+            sideBySide: body.turned && !strip.shown
         }
         ComboBox {
             id: sheets
@@ -572,7 +601,7 @@ Item {
         y: body.mode === "" ? header.topMargin + (header.titleHeight - height) / 2 : (bar.height - height) / 2
         visible: shown && body.headRoom > 0
         document: body.document
-        writing: body.mode !== ""
+        writing: body.mode !== "" && !body.fixed
         blocked: body.blocked
         pending: body.pending
         ready: body.commit
@@ -717,7 +746,7 @@ Item {
             ready: body.commit
             onSearch: body.searchAsked("")
             //% "Sheets"
-            other: qsTrId("office-sheets-title")
+            other: body.fixed ? "" : qsTrId("office-sheets-title")
             otherEnabled: !body.blocked
             onOtherChosen: body.listSheets()
         }
@@ -789,6 +818,8 @@ Item {
                 width: grid.width
                 height: motion.size
                 visible: height > 0
+                place: body.fixed ? tools.place : ""
+                content: body.fixed ? body.heldText(tools.first, tools.last, body.revision) : ""
                 onFullHeightChanged: motion.fullSize = fullHeight
                 Component.onCompleted: motion.fullSize = fullHeight
 
@@ -823,6 +854,7 @@ Item {
                     last: body.shown.last || ""
                     number: body.shown.number || "General"
                     filled: true
+                    fixed: body.fixed
                     pasting: Clipboard.hasText
                     columnWidth: body.shown.columnWidth || 0
                     onTool: body.use(name, value)
@@ -838,8 +870,9 @@ Item {
                 space: space
                 motion: motion
                 zoom: body.zoom
+                inset: body.insetIn(area)
                 area: body.block.area
-                onPressed: body.grab(false)
+                onTaken: body.grab(false)
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
             Handle {
@@ -850,8 +883,9 @@ Item {
                 space: space
                 motion: motion
                 zoom: body.zoom
+                inset: body.insetIn(body.block.area)
                 area: body.corner(body.block.area)
-                onPressed: body.grab(true)
+                onTaken: body.grab(true)
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
             Handle {
@@ -862,6 +896,7 @@ Item {
                 space: space
                 motion: motion
                 zoom: body.zoom
+                inset: body.insetIn(body.pointedArea(body.references, body.revision))
                 area: body.corner(body.pointedArea(body.references, body.revision))
                 onMovedTo: grid.stretch(Qt.point(px, py), finger)
             }
@@ -881,7 +916,7 @@ Item {
 
         objectName: "pad"
         open: body.typing && !field.letters && pageStack.panelSize === 0
-        beside: body.wide
+        beside: body.turned
         roomWidth: body.width
         roomHeight: body.height
         decimal: body.revision > 0 ? body.document.decimalMark() : "."

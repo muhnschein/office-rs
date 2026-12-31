@@ -26,20 +26,22 @@ QtObject {
         }
         onSaved: {
             ++root.rounds
-            root.same(problem, root.rounds === 3 ? "changed" : "", "problem of save " + root.rounds)
+            root.same(problem, ["lossy", "", "changed", "lossy", ""][root.rounds - 1], "problem of save " + root.rounds)
             if (root.rounds > 2) {
-                root.reachedEnd = root.rounds === 4
-                saveOver()
+                root.reachedEnd = root.rounds === 5
+                if (!root.reachedEnd)
+                    saveOver()
                 return
             }
-            root.same(lost.length + " " + lost[0].kind + " " + lost[0].count, "1 signatures 1", "losses of save " + root.rounds)
             root.same(saving, false, "saving after save " + root.rounds)
             if (root.rounds === 1) {
-                root.same(unsaved, true, "change made during the save still unsaved")
-                root.same(place(0, 0, 0, 150, 45).text, "2 000,00 €".replace(" ", String.fromCharCode(160)), "rent typed during the save")
+                root.same(lost.length + " " + lost[0].kind + " " + lost[0].count, "1 signatures 1", "losses asked about")
+                root.same(place(0, 0, 0, 150, 45).text, "2\u00a0000,00 €", "rent typed during the save")
                 saveOver()
+                changeCell(0, "B3", "2500")
             } else {
-                root.same(unsaved, false, "unsaved after the last save")
+                root.same(lost.length, 0, "losses of a save that was agreed to")
+                root.same(unsaved, true, "change made during the save still unsaved")
                 root.closed.path = root.folder + "closed.xlsx"
             }
         }
@@ -60,8 +62,8 @@ QtObject {
     property Document again: Document {
         layoutWidth: 400
         onStatusChanged: if (status === "ready" && lastStep === 0 && !working) {
-            root.same(place(0, 0, 0, 150, 45).text, "2 000,00 €".replace(" ", String.fromCharCode(160)), "rent in the file")
-            root.same(root.told.join(), "1,2", "answered steps")
+            root.same(place(0, 0, 0, 150, 45).text, "2\u00a0000,00 €", "rent in the file")
+            root.same(root.told.join(), "1,2,3", "answered steps")
             root.same(root.rounds, 2, "saves, one of three asked for during another")
             changeCell(0, "B3", "3000")
             save()

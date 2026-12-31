@@ -18,6 +18,7 @@ Item {
     property bool fitting
     property real next: -1
     property real inset
+    property real backTo
     property real room: flick ? flick.height : 0
     readonly property bool moving: animation.running
 
@@ -47,6 +48,8 @@ Item {
 
     function begin(place) {
         next = -1
+        if (lift < 0)
+            backTo = flick.contentY <= -lift ? flick.contentY : 0
         cut = place / zoom
         reserved = fullSize
         open = true
@@ -76,7 +79,7 @@ Item {
     }
 
     function lowestView() {
-        return Math.min(at - inset, at + fullSize + Theme.paddingLarge - room)
+        return Math.min(at - Theme.itemSizeExtraSmall, at + fullSize + Theme.paddingLarge - room)
     }
 
     function shownFrom(y) {
@@ -85,6 +88,10 @@ Item {
 
     function inSight() {
         return open && at + size > flick.contentY && at < flick.contentY + room
+    }
+
+    function isWhole() {
+        return open && at >= flick.contentY && lowestView() < flick.contentY + 1
     }
 
     function moveTo(place) {
@@ -112,6 +119,7 @@ Item {
         animation.stop()
         size = 0
         reserved = 0
+        backTo = 0
     }
 
     function arrive() {
@@ -124,7 +132,8 @@ Item {
         var hidden = Math.max(0, Math.min(size, flick.contentY - at))
         var last = Math.max(0, paperHeight - (lift === 0 ? flick.height : room))
         var kept = flick.contentY - (keepBelow ? size : hidden)
-        run(0, kept > 0 ? Math.max(0, Math.min(last, kept + lift)) : 0)
+        var place = kept > 0 ? kept + lift : lift > 0 && next < 0 ? backTo : 0
+        run(0, Math.max(0, Math.min(last, place)))
     }
 
     function run(sizeTo, contentTo) {
@@ -140,6 +149,7 @@ Item {
         if (moving || inSight()) {
             reserved = fullSize
             run(fullSize, moving ? Math.max(contentAnimation.to, lowestView()) : openView())
+            fitting = true
             return
         }
         var grown = flick.contentY >= at + size ? fullSize - size : 0
@@ -155,6 +165,7 @@ Item {
         id: animation
 
         onStopped: {
+            motion.fitting = false
             if (motion.open || motion.size > 0)
                 return
             motion.reserved = 0

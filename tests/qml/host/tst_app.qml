@@ -14,8 +14,17 @@ QtObject {
         same(App.kindOf("letter.docx"), "text", "kind of a docx")
         same(App.kindOf("budget.xlsx"), "sheet", "kind of an xlsx")
         same(App.kindOf("talk.pptx"), "slides", "kind of a pptx")
+        same(App.kindOf("notes.odt"), "text", "kind of an odt")
+        same(App.kindOf("talk.odp"), "", "kind of an odp")
         same(App.kindOf("photo.jpg"), "", "kind of a photo")
-        same(App.fileFilters.join(" "), "*.docx *.xlsx *.pptx", "file filter")
+        same(App.fileFilters.join(" "), "*.docx *.odt *.doc *.rtf *.txt *.xlsx *.ods *.xls *.csv *.pptx *.ppt *.odp", "file filter")
+        same(App.localPath("file:///x/My%20letter%C3%A4%23.docx"), "/x/My letterä#.docx", "path of a file address")
+        same(App.localPath("/x/50%25 #1.docx"), "/x/50%25 #1.docx", "path given without an address")
+        same(App.localPath("https://example.org/a.docx"), "", "path of a web address")
+        same(App.reaches("/run/media/user/card/a.docx"), true, "reach of a memory card")
+        same(App.reaches("/home/someone/Documents/a.docx"), true, "reach of Documents")
+        same(App.reaches("/home/someone/Music/a.docx"), false, "reach of Music")
+
         same(/^\S.*\d/.test(App.osName()), true, "the system's name and version")
 
         var notices = Qt.resolvedUrl("notices.txt")

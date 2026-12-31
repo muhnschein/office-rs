@@ -87,7 +87,7 @@ Page {
                 bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                //% "Touch and hold a word, or tap a cell, to open its tools."
+                //% "Touch and hold a word or a cell to open its tools."
                 text: qsTrId("office-about-hint")
             }
 

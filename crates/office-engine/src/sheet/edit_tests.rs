@@ -42,7 +42,7 @@ pub fn text(book: &Workbook, page: usize, cell: &str) -> String {
     display::cell_text(book, sheet, CellRef::parse(cell).unwrap())
 }
 
-fn texts(session: &Session, cells: &str) -> Vec<String> {
+pub fn texts(session: &Session, cells: &str) -> Vec<String> {
     let of = |cell| text(book(session), 0, cell);
     cells.split(' ').map(of).collect()
 }
@@ -53,7 +53,7 @@ fn style(session: &Session, cell: &str) -> Style {
     book.styles.get(id).clone()
 }
 
-fn tool(session: &mut Session, area: &str, tool: &str, value: &str) {
+pub fn tool(session: &mut Session, area: &str, tool: &str, value: &str) {
     use_tool(session, 0, area, tool, value).unwrap();
 }
 
@@ -493,6 +493,22 @@ fn copied_text_leaves_out_hidden_rows_and_the_end_of_a_huge_area() {
     let mut rows = text.lines();
     assert_eq!(rows.next().map(|row| row.split('\t').count()), Some(1000));
     assert_eq!(rows.count(), 1998);
+}
+
+#[test]
+fn copied_text_of_a_huge_area_holds_nothing_beside_it() {
+    for (area, beside, rows, columns) in [("A1:CV20001", "CW1", 2000, 100), ("B1:XFD150", "B151", 150, 1000)]
+    {
+        let mut session = typed(&[("A1", "in"), ("B1", "in"), (beside, "beside")]);
+        tool(&mut session, area, "copy", "");
+        let text = copied(&session).unwrap();
+        assert!(text.starts_with("in\t") && !text.contains("beside"), "{area}");
+        assert_eq!(text.lines().count(), rows, "{area}");
+        assert!(
+            text.lines().all(|row| row.split('\t').count() == columns),
+            "{area}"
+        );
+    }
 }
 
 #[test]

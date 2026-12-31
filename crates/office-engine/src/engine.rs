@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
 use crate::painter::STACK_BYTES;
+use crate::printed::PrintedPages;
 use crate::region::Locale;
-use crate::saving::{Accepted, Loss, Saver};
+use crate::saving::{Accepted, Saver};
 use crate::session::{Change, Failure, Refusal, Session};
 use crate::sketching::{draw, Hint};
 use crate::text::TextStep;
 use crate::view::View;
-use office_core::{DocumentKind, Limits};
+use office_core::{DocumentKind, Format, Limits};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -23,6 +24,7 @@ pub struct Request {
     pub locale: Locale,
     pub on_start: fn(),
     pub heap_used: fn() -> u64,
+    pub heap_taken_here: fn() -> i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -30,6 +32,14 @@ pub enum Job {
     Width(f64),
     Step(u64, Change),
     Save(Accepted),
+    CountPages,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    pub page: usize,
+    pub cell: String,
+    pub input: String,
 }
 
 impl Job {
@@ -43,26 +53,20 @@ struct Order {
     owed: Option<Wanted>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Question {
-    pub page: usize,
-    pub cell: String,
-    pub input: String,
-}
-
 pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
     Told(u64, Option<String>),
     Copied(u64, String),
-    Saved(Result<Vec<Loss>, SaveProblem>),
+    Saved(Result<(), SaveProblem>),
+    Counted(Arc<PrintedPages>),
 }
 
 pub struct Engine {
     orders: Sender<Order>,
-    open: Wanted,
     sketch: Option<Sender<Hint>>,
+    open: Wanted,
 }
 
 impl Engine {
@@ -70,28 +74,26 @@ impl Engine {
         let (orders, waiting) = channel();
         let open = Wanted::default();
         let watch = open.watch();
-        let is_sheet =
-            DocumentKind::of_file_name(&request.path.to_string_lossy()) == Some(DocumentKind::Sheet);
-        let sketch = if is_sheet {
+        let sketch = if is_changeable_sheet(&request.path) {
             let (hints, heard) = channel();
             let news = hints.clone();
             let (limits, heap_used) = (request.limits, request.heap_used);
             start("sketch", request.on_start, move || {
-                draw(limits, heap_used, &heard, &tell);
+                draw(limits, heap_used, &heard, &tell)
             })?;
             start("document", request.on_start, move || {
-                read(&request, watch, &waiting, &|told| {
+                read(watch, &request, &waiting, &|told| {
                     drop(news.send(Hint::News(told)))
                 });
             })?;
             Some(hints)
         } else {
             start("document", request.on_start, move || {
-                read(&request, watch, &waiting, &tell)
+                read(watch, &request, &waiting, &tell)
             })?;
             None
         };
-        Ok(Engine { orders, open, sketch })
+        Ok(Engine { orders, sketch, open })
     }
 
     pub fn send(&self, job: Job) -> bool {
@@ -110,6 +112,11 @@ impl Engine {
     }
 }
 
+fn is_changeable_sheet(path: &Path) -> bool {
+    Format::of_file_name(&path.to_string_lossy())
+        .is_some_and(|format| format.kind() == DocumentKind::Sheet && format.saved_as() == Some(format))
+}
+
 fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
     let work = move || {
         on_start();
@@ -119,7 +126,7 @@ fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> st
     thread.stack_size(STACK_BYTES).spawn(work).map(drop)
 }
 
-fn read(request: &Request, watch: Watch, waiting: &Receiver<Order>, tell: &impl Fn(News)) {
+fn read(watch: Watch, request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) {
     let work = || watch.run(|| work(request, waiting, tell));
     let outcome = catch_unwind(AssertUnwindSafe(work)).unwrap_or(Some(Err(Failure::Damaged)));
     if let Some(Err(failure)) = outcome {
@@ -151,10 +158,16 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                 }
                 Job::Save(accepted) => {
                     untold.tell(&mut session, tell)?;
-                    let outcome = session.save(&mut saver, accepted);
+                    let outcome = session.save(&mut saver, &accepted);
                     untold.stale = outcome.is_ok();
                     untold.tell(&mut session, tell)?;
                     tell(News::Saved(outcome));
+                }
+                Job::CountPages => {
+                    untold.tell(&mut session, tell)?;
+                    if let Some(pages) = session.printed_pages() {
+                        tell(News::Counted(pages));
+                    }
                 }
             }
             drop(owed);

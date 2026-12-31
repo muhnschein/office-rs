@@ -27,10 +27,11 @@ fn words_in_many_narrow_columns_stay_whole_in_smaller_letters() {
     let request = Request {
         path: repository.join("tests/documents/guide.docx"),
         width: 400.0,
-        locale: Locale::default(),
         limits: Limits::for_memory(0),
         on_start: || {},
         heap_used: || 0,
+        heap_taken_here: || 0,
+        locale: Locale::default(),
     };
     let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
     let view = || match news.recv_timeout(HANG).unwrap() {

@@ -111,6 +111,7 @@ impl Desk {
             locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
+            heap_taken_here: || 0,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
@@ -177,7 +178,7 @@ impl Desk {
             }
             News::Failed(failure) => panic!("{failure:?}"),
             News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
-            News::Saved(_) => panic!("nothing was saved"),
+            News::Saved(_) | News::Counted(_) => panic!("nothing was saved or counted"),
         }
     }
 
@@ -1024,6 +1025,50 @@ fn a_text_box_is_written_in_where_it_is_tapped() {
     desk.run(TextStep::Caret(late));
     desk.compose("x");
     assert!(desk.text().contains("besidex the"));
+}
+
+#[test]
+fn a_passage_taken_past_its_text_or_note_reaches_as_far_as_that_goes() {
+    let mut desk = Desk::open(sample("notes.docx"));
+    let top = middle(&word(&desk.view, "The"));
+    let bottom = (120.0, desk.view.page_size(0).1 - 44.0);
+    for (held, end, past) in [(top, true, bottom), (bottom, false, (20.0, 40.0))] {
+        desk.run(TextStep::Word(spot(&desk.view, held)));
+        let word = desk.view.selected_text();
+        assert!(!word.is_empty());
+        for grabbed in [false, true] {
+            if grabbed {
+                desk.run(TextStep::Grab { end });
+                desk.run(TextStep::Drag(desk.view.reach(0, held.0, held.1).unwrap()));
+            }
+            let there = desk.view.reach(0, past.0, past.1).unwrap();
+            desk.run(if grabbed {
+                TextStep::Drag(there)
+            } else {
+                TextStep::Stretch(there)
+            });
+            let passage = desk.view.selected_text();
+            assert!(passage.len() > word.len(), "{passage}");
+            assert!(
+                if end {
+                    passage.starts_with(&word)
+                } else {
+                    passage.ends_with(&word)
+                },
+                "{passage}"
+            );
+        }
+        desk.run(TextStep::Drop);
+        desk.run(TextStep::Caret(desk.view.reach(0, past.0, past.1).unwrap()));
+        assert_eq!(desk.view.selected_text(), "");
+    }
+    desk.tap(bottom);
+    let note = paragraph_of(&desk.view).text.clone();
+    desk.run(TextStep::Drag(desk.view.reach(0, top.0, top.1).unwrap()));
+    assert_eq!(paragraph_of(&desk.view).text, note);
+    desk.run(TextStep::Grab { end: true });
+    desk.run(TextStep::Drag(desk.view.reach(0, top.0, top.1).unwrap()));
+    assert_ne!(paragraph_of(&desk.view).text, note);
 }
 
 #[test]

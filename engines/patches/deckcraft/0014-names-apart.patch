@@ -1,0 +1,449 @@
+diff --git a/crates/render/src/chart.rs b/crates/render/src/chart.rs
+index 92631a1f..44fbc739 100644
+--- a/crates/render/src/chart.rs
++++ b/crates/render/src/chart.rs
+@@ -202,6 +202,177 @@ fn split_label(name: &str) -> String {
+     }
+ }
+ 
++/// How the category names under a plot are set so that none prints over its neighbour.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct NameLayout {
++    /// Every n-th category is named.
++    every: usize,
++    /// The most a name's lines may take, when the names are set level on up to three lines.
++    room: Option<f64>,
++    /// The room the names take under the plot, in text sizes.
++    drop: f64,
++}
++
++/// The most a turned name may reach down, as a share of the chart area's height.
++const TURNED_SHARE: f64 = 0.45;
++/// The most lines a level name takes.
++const NAME_LINES: usize = 3;
++/// The most characters of a name that are measured and drawn.
++const NAME_CHARS: usize = 100;
++/// The least a wrapped name beside a bar shrinks to; one that would be smaller takes one line.
++const LEAST_NAME: f64 = 0.4;
++/// How far apart names' lines must be beside horizontal bars, in text sizes.
++const BESIDE_LINE: f64 = 0.9;
++
++/// A category name's typed lines, each as its words and their widths.
++type NameWords = Vec<Vec<(String, f64)>>;
++
++/// A chart's category names, each measured once however often its layout is tried.
++struct Names<'a, 'ctx> {
++    rctx: &'a Ctx<'ctx>,
++    chart: &'a Chart,
++    base: f64,
++    space: f64,
++    widths: std::cell::RefCell<std::collections::HashMap<String, f64>>,
++    words: std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<NameWords>>>,
++}
++
++impl<'a, 'ctx> Names<'a, 'ctx> {
++    fn of(rctx: &'a Ctx<'ctx>, chart: &'a Chart, base: f64) -> Self {
++        let space = measure_label_width(rctx, "n n", base) - measure_label_width(rctx, "nn", base);
++        Names { rctx, chart, base, space, widths: Default::default(), words: Default::default() }
++    }
++
++    /// Name `i`'s typed lines, with single spaces, of at most [`NAME_CHARS`] characters.
++    fn typed(&self, i: usize) -> Vec<String> {
++        let whole = self.chart.categories.get(i).map_or("", String::as_str);
++        let mut name: String = whole.chars().take(NAME_CHARS).collect();
++        if name.len() < whole.len() {
++            name.push('…');
++        }
++        name.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
++    }
++
++    fn words(&self, i: usize) -> std::rc::Rc<NameWords> {
++        let measure = || {
++            let word = |w: &str| (w.to_string(), self.measured(w));
++            std::rc::Rc::new(self.typed(i).iter().map(|line| line.split(' ').filter(|w| !w.is_empty()).map(word).collect()).collect())
++        };
++        self.words.borrow_mut().entry(i).or_insert_with(measure).clone()
++    }
++
++    fn measured(&self, text: &str) -> f64 {
++        let measure = || measure_label_width(self.rctx, text, self.base);
++        *self.widths.borrow_mut().entry(text.to_string()).or_insert_with(measure)
++    }
++
++    /// Name `i` on as few lines as fit `room`; `None` when a word is wider or it takes too many.
++    fn level(&self, i: usize, room: f64) -> Option<Vec<String>> {
++        let mut lines: Vec<String> = Vec::new();
++        for typed in self.words(i).iter() {
++            let mut used = f64::INFINITY;
++            for (word, width) in typed {
++                if *width > room {
++                    return None;
++                }
++                if let Some(line) = lines.last_mut().filter(|_| used + self.space + width <= room) {
++                    line.push(' ');
++                    line.push_str(word);
++                    used += self.space + width;
++                } else {
++                    lines.push(word.clone());
++                    used = *width;
++                }
++            }
++        }
++        (lines.len() <= NAME_LINES).then_some(lines)
++    }
++
++    /// Name `i` on one line, and how wide that is.
++    fn straight(&self, i: usize) -> (String, f64) {
++        let name = self.typed(i).join(" ");
++        let width = self.measured(&name);
++        (name, width)
++    }
++
++    /// Name `i` as set beside a horizontal bar with `room` above and below its middle together, and
++    /// the width of its widest line: as typed, or on one line when the typed ones would shrink to
++    /// less than [`LEAST_NAME`].
++    fn beside_bar(&self, i: usize, room: f64) -> (String, f64) {
++        let lines = self.typed(i);
++        if lines.len() > 1 && self.base * 1.2 * LEAST_NAME * lines.len() as f64 > room {
++            return self.straight(i);
++        }
++        (lines.join("\n"), lines.iter().map(|l| self.measured(l)).fold(0.0, f64::max))
++    }
++
++    /// Name `i` on one line of at most `width`, cut with an ellipsis; empty when not even one
++    /// letter fits.
++    fn cut(&self, i: usize, width: f64) -> String {
++        let (name, full) = self.straight(i);
++        if full <= width {
++            return name;
++        }
++        let mut keep = (name.chars().count() as f64 * (width / full).max(0.0)) as usize;
++        while keep > 0 {
++            let kept = format!("{}…", name.chars().take(keep).collect::<String>().trim_end());
++            if measure_label_width(self.rctx, &kept, self.base) <= width {
++                return kept;
++            }
++            keep = (keep * 9 / 10).min(keep - 1);
++        }
++        String::new()
++    }
++
++    /// How many categories apart names must be for `needed` room each when neighbours are `band`
++    /// apart.
++    fn every(&self, needed: f64, band: f64) -> usize {
++        (needed / band.max(1e-6)).ceil().clamp(1.0, self.chart.categories.len().max(1) as f64) as usize
++    }
++
++    /// The names under a plot whose categories are `band` apart, in an area `height` tall: level
++    /// when every name fits its band, else turned.
++    fn under(&self, band: f64, height: f64) -> NameLayout {
++        let count = self.chart.categories.len();
++        if count == 0 || value_x_scale(self.chart, 2).is_some() {
++            return NameLayout { every: 1, room: Some(band), drop: 1.8 };
++        }
++        // A band narrower than half a letter holds no name, so a huge chart measures only some.
++        let room = band - self.base * 0.1;
++        if room > self.base * 0.5
++            && let Some(lines) = (0..count).try_fold(1, |most, i| self.level(i, room).map(|l| most.max(l.len())))
++            && (lines == 1 || self.base * 1.2 * lines as f64 <= height * TURNED_SHARE)
++        {
++            return NameLayout { every: 1, room: Some(room), drop: 0.6 + 1.2 * lines as f64 };
++        }
++        let every = self.every(self.base * 1.25, band * std::f64::consts::FRAC_1_SQRT_2);
++        let widest = (0..count).step_by(every).map(|i| self.straight(i).1).fold(0.0_f64, f64::max);
++        let reach = (widest * std::f64::consts::FRAC_1_SQRT_2).min(height * TURNED_SHARE);
++        NameLayout { every, room: None, drop: reach / self.base + 1.4 }
++    }
++
++    /// `gutter`, or as much more left of the plot as the turned names of the first categories need
++    /// to start inside the chart. `share` is where in the plot's width a category's middle lies.
++    fn gutter(&self, layout: NameLayout, gutter: f64, area: Rect, share: impl Fn(usize) -> f64) -> f64 {
++        if layout.room.is_some() {
++            return gutter;
++        }
++        let needed = |i: usize| {
++            let reach = (self.straight(i).1 * std::f64::consts::FRAC_1_SQRT_2).min(area.height() * TURNED_SHARE);
++            (reach + self.base * 0.5 - area.x0 - area.width() * share(i)) / (1.0 - share(i)).max(1e-6)
++        };
++        let widest = (0..self.chart.categories.len()).step_by(layout.every).map(needed).fold(gutter, f64::max);
++        widest.min(gutter.max(area.width() * 0.3))
++    }
++
++    /// The names beside horizontal bars in an area `height` tall.
++    fn beside(&self, height: f64) -> NameLayout {
++        let band = (height - self.base * 1.6) / self.chart.categories.len().max(1) as f64;
++        let every = self.every(self.base * BESIDE_LINE, band);
++        NameLayout { every, room: Some(band * every as f64), drop: 1.6 }
++    }
++}
++
+ pub(crate) struct LabelStyle {
+     pub(crate) size: f64,
+     pub(crate) align: Align,
+@@ -549,14 +720,19 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+     area = draw_axis_titles(ctx, rctx, &AxisTitleDrawing { chart: c, transform: m, base, text_color: text_col, horiz }, area);
+     // For horizontal bar charts, size the left gutter from the measured category labels first so
+     // the value-axis tick count and plot area reflect the real remaining width.
++    let category_names = Names::of(rctx, c, base);
++    let beside = category_names.beside(area.height());
+     let horiz_gutter = if horiz {
+-        let max_w = c.categories.iter().map(|n| measure_label_width(rctx, n, base)).fold(0.0_f64, f64::max);
++        let max_w =
++            (0..c.categories.len()).step_by(beside.every).map(|i| category_names.beside_bar(i, beside.room.unwrap_or(0.0)).1).fold(0.0_f64, f64::max);
+         clamp_soft(max_w + base * 0.8, base * 4.5, area.width() * 0.5)
+     } else {
+         0.0
+     };
+     // As many major units as the value axis has room for labels (PowerPoint's automatic unit).
+-    let axis_len = if horiz { (area.width() - horiz_gutter).max(1.0) } else { area.height() - base * 1.8 };
++    let slots = c.categories.len().max(1) as f64;
++    let roughly = if horiz { beside } else { category_names.under((area.width() - base * 3.0) / slots, area.height()) };
++    let axis_len = if horiz { (area.width() - horiz_gutter).max(1.0) } else { area.height() - base * roughly.drop };
+     let max_intervals = (axis_len / if horiz { base * 6.0 } else { base * 1.9 }).floor().clamp(2.0, 12.0) as usize;
+     // A logarithmic axis is scaled in exponents of its base.
+     let log = c.log_axis_scale(max_intervals).map(|sc| (c.y_log_base.unwrap_or(10.0), sc));
+@@ -585,10 +761,29 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+         clamp_soft(label_w(false, (min, max, step)), base * 1.5, area.width() * 0.3)
+     };
+     let gutter_r = second.filter(|_| !c.y2_hidden).map(|sc| clamp_soft(label_w(true, sc), base * 1.5, area.width() * 0.3)).unwrap_or(0.0);
++    let ncat = c.categories.len().max(c.series.iter().map(|s| s.values.len()).max().unwrap_or(0)).max(1);
++    // Forecast reserves empty category slots so the line can run past the data. Charts with no
++    // forecast keep the old band.
++    let (back, fwd) = forecast_pad(c);
++    let nspan = ncat as f64 + back + fwd;
++    // Where category `i`'s band starts along its axis: left to right, or bottom to top on a
++    // horizontal bar chart, unless the axis is reversed. The forecast's empty slots stay on
++    // their own side of the data.
++    let backwards = horiz != c.cat_reversed;
++    let slot = |i: usize| if backwards { ncat.saturating_sub(i + 1) as f64 + fwd } else { i as f64 + back };
++    let names_under = |gutter: f64| category_names.under((area.width() - gutter - gutter_r) / nspan, area.height());
++    let mut gutter = gutter;
++    let mut names = beside;
++    if !horiz {
++        names = names_under(gutter);
++        let room = Rect::new(area.x0, area.y0, area.x1 - gutter_r, area.y1);
++        gutter = category_names.gutter(names, gutter, room, |i| (slot(i) + 0.5) / nspan);
++        names = names_under(gutter);
++    }
+     let plot = if horiz {
+         Rect::new(area.x0 + gutter, area.y0, area.x1, auto_plot_bottom(area, base, 1.6))
+     } else {
+-        Rect::new(area.x0 + gutter, area.y0, area.x1 - gutter_r, auto_plot_bottom(area, base, 1.8))
++        Rect::new(area.x0 + gutter, area.y0, area.x1 - gutter_r, auto_plot_bottom(area, base, names.drop))
+     };
+     if let Some(f) = &c.plot_fill {
+         crate::paint::fill_path(ctx, rctx, f, None, &plot.to_path(0.1), plot, m, deckcraft_geom::preset::FillMode::Norm, 1.0, rctx.pres);
+@@ -632,24 +827,28 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
+             to_axis: &to_axis,
+         },
+     );
+-    let ncat = c.categories.len().max(c.series.iter().map(|s| s.values.len()).max().unwrap_or(0)).max(1);
+-    // Forecast reserves empty category slots so the line can run past the data. Charts with no
+-    // forecast keep the old band.
+-    let (back, fwd) = forecast_pad(c);
+-    let nspan = ncat as f64 + back + fwd;
+     let band = if horiz { plot.height() / nspan } else { plot.width() / nspan };
+-    // Where category `i`'s band starts along its axis: left to right, or bottom to top on a
+-    // horizontal bar chart, unless the axis is reversed. The forecast's empty slots stay on
+-    // their own side of the data.
+-    let backwards = horiz != c.cat_reversed;
+-    let slot = |i: usize| if backwards { ncat.saturating_sub(i + 1) as f64 + fwd } else { i as f64 + back };
+     // Scatter and bubble charts have a value x axis: one scale over every series' x values, with its
+     // own tick labels in place of category names.
+     let xscale = if horiz { None } else { value_x_scale(c, (plot.width() / (base * 2.5)).floor().clamp(2.0, 12.0) as usize) };
+     let to_x = |v: f64| xscale.map(|(lo, hi, _)| plot.x0 + (v - lo) / positive_span(hi - lo) * plot.width());
+     draw_category_labels(
+         ctx,
+-        &CategoryLabelDrawing { rctx, chart: c, transform: m, area, plot, horiz, band, slot: &slot, xscale, base, text_color: text_col },
++        &CategoryLabelDrawing {
++            rctx,
++            chart: c,
++            transform: m,
++            area,
++            plot,
++            horiz,
++            band,
++            slot: &slot,
++            xscale,
++            names: &category_names,
++            layout: names,
++            base,
++            text_color: text_col,
++        },
+     );
+     if let Some(b) = boxes {
+         crate::chartex::draw_boxes(ctx, rctx, c, b, m, plot, band, horiz, &to_v);
+@@ -982,6 +1181,8 @@ struct CategoryLabelDrawing<'a, 'ctx> {
+     band: f64,
+     slot: &'a dyn Fn(usize) -> f64,
+     xscale: Option<(f64, f64, f64)>,
++    names: &'a Names<'a, 'ctx>,
++    layout: NameLayout,
+     base: f64,
+     text_color: Rgba,
+ }
+@@ -1012,34 +1213,46 @@ fn draw_category_labels(ctx: &mut RenderContext, draw: &CategoryLabelDrawing<'_,
+             );
+         }
+     }
+-    // Category labels: wrapped onto two lines when they don't fit their band (long date ranges).
+-    let wraps = !horiz && c.categories.iter().any(|n| n.chars().count() as f64 * base * 0.5 > band);
+-    for (i, name) in c.categories.iter().enumerate().filter(|_| xscale.is_none()) {
++    let (names, layout) = (draw.names, draw.layout);
++    for i in (0..c.categories.len()).step_by(layout.every).filter(|_| xscale.is_none()) {
+         let mid = if horiz { plot.y0 + band * (slot(i) + 0.5) } else { plot.x0 + band * (slot(i) + 0.5) };
+         if horiz {
+             let x0 = area.x0;
+             let x1 = (plot.x0 - base * 0.4).max(area.x0 + 1.0);
+-            let half_h = band * 0.48;
+-            let band_rect = Rect::new(x0, (mid - half_h).max(plot.y0), x1, (mid + half_h).min(plot.y1));
+-            let single_half_h = half_h.max(base);
+-            let single_rect = Rect::new(x0, (mid - single_half_h).max(area.y0), x1, (mid + single_half_h).min(area.y1));
+-            draw_clipped_wrapped_label(
++            let half_h = (band * layout.every as f64 * 0.48).min(mid - area.y0).min(area.y1 - mid).max(base * 0.7);
++            let band_rect = Rect::new(x0, mid - half_h, x1, mid + half_h);
++            // Evenly about the bar, so a name at the area's edge keeps clear of the next one.
++            let single_half_h = half_h.max(base).min(mid - area.y0).min(area.y1 - mid).max(base * 0.7);
++            let single_rect = Rect::new(x0, mid - single_half_h, x1, mid + single_half_h);
++            let style = LabelStyle { size: base, align: Align::Right, anchor: Anchor::Middle, col: text_col, bold: false };
++            if half_h * 2.0 < base * 2.4 * LEAST_NAME {
++                // No room for a second line even when small: one line, cut where it has to be.
++                label(ctx, rctx, m, &names.cut(i, x1 - x0), single_rect, style);
++                continue;
++            }
++            draw_clipped_wrapped_label(ctx, rctx, m, &names.beside_bar(i, layout.room.unwrap_or(band)).0, (band_rect, single_rect), style);
++        } else if let Some(room) = layout.room {
++            let lines = names.level(i, room).unwrap_or_default();
++            label(
+                 ctx,
+                 rctx,
+                 m,
+-                name,
+-                (band_rect, single_rect),
+-                LabelStyle { size: base, align: Align::Right, anchor: Anchor::Middle, col: text_col, bold: false },
++                &lines.join("\n"),
++                Rect::new(mid - band / 2.0, plot.y1 + 3.0, mid + band / 2.0, plot.y1 + base * (layout.drop - 0.2)),
++                LabelStyle { size: base, align: Align::Center, anchor: Anchor::Top, col: text_col, bold: false },
+             );
+         } else {
+-            let text = if wraps { split_label(name) } else { name.clone() };
++            // The name ends under its category; one near the left edge is cut to stay in the chart.
++            let end = Point::new(mid, plot.y1 + base * 0.5);
++            let reach = (area.height() * TURNED_SHARE).min(end.x) * std::f64::consts::SQRT_2;
++            let turned = m * Affine::translate(end.to_vec2()) * Affine::rotate(-std::f64::consts::FRAC_PI_4);
+             label(
+                 ctx,
+                 rctx,
+-                m,
+-                &text,
+-                Rect::new(mid - band / 2.0, plot.y1 + 3.0, mid + band / 2.0, plot.y1 + base * if wraps { 2.8 } else { 1.6 }),
+-                LabelStyle { size: base, align: Align::Center, anchor: Anchor::Top, col: text_col, bold: false },
++                turned,
++                &names.cut(i, reach),
++                Rect::new(-reach, -base * 0.65, 0.0, base * 0.65),
++                LabelStyle { size: base, align: Align::Right, anchor: Anchor::Middle, col: text_col, bold: false },
+             );
+         }
+     }
+@@ -1807,6 +2020,101 @@ mod tests {
+ 
+     const AREA: Rect = Rect::new(0.0, 0.0, 400.0, 300.0);
+ 
++    fn with_names<T>(names: &[&str], look: impl FnOnce(&Names) -> T) -> T {
++        let p = deckcraft_model::Presentation::default();
++        let rctx = Ctx::for_slide(&p, &p.slides[0]).expect("slide context");
++        let c = Chart { categories: names.iter().map(|n| n.to_string()).collect(), ..Chart::sample(ChartType::Column) };
++        look(&Names::of(&rctx, &c, 10.0))
++    }
++
++    #[test]
++    fn category_names_stay_level_then_wrap_then_turn_as_their_bands_narrow() {
++        let plan = |band| with_names(&["Old harbour", "New station", "Town market"], |n| n.under(band, 300.0));
++        assert!((plan(90.0).drop - 1.8).abs() < 1e-9);
++        assert!((plan(45.0).drop - 3.0).abs() < 1e-9);
++        let turned = plan(20.0);
++        assert!(turned.room.is_none() && turned.every == 1 && turned.drop > 3.0, "{turned:?}");
++        let word = with_names(&["Verwaltungsgemeinschaft", "Haushaltsplanung"], |n| n.under(45.0, 300.0));
++        assert_eq!(word.room, None, "no line break helps one long word");
++    }
++
++    #[test]
++    fn a_name_takes_as_few_lines_as_fit_and_keeps_the_typed_ones() {
++        let lines = |name: &str, room| with_names(&[name], |n| n.level(0, room));
++        let of = |lines: &[&str]| Some(lines.iter().map(|l| l.to_string()).collect::<Vec<_>>());
++        assert_eq!(lines("Office for the environment and water", 65.0), of(&["Office for the", "environment", "and water"]));
++        assert_eq!(lines("Office for the environment and water", 300.0), of(&["Office for the environment and water"]));
++        assert_eq!(lines("Q1\n2024", 300.0), of(&["Q1", "2024"]));
++        assert_eq!(lines("one two three four", 22.0), None, "four lines are too many");
++    }
++
++    #[test]
++    fn typed_line_breaks_make_room_when_level_and_vanish_when_turned() {
++        let (level, turned) = with_names(&["January\n2024"; 12], |n| (n.under(60.0, 300.0), n.cut(0, 200.0)));
++        assert!((level.drop - 3.0).abs() < 1e-9);
++        assert_eq!(turned, "January 2024");
++    }
++
++    #[test]
++    fn turned_names_skip_categories_until_their_lines_clear_each_other() {
++        let names: Vec<String> = (0..200).map(|i| format!("Day {i}")).collect();
++        let names: Vec<&str> = names.iter().map(String::as_str).collect();
++        let plan = with_names(&names, |n| n.under(2.0, 300.0));
++        assert_eq!(plan.room, None);
++        let apart = plan.every as f64 * 2.0 * std::f64::consts::FRAC_1_SQRT_2;
++        assert!((12.5..14.0).contains(&apart), "{plan:?}");
++    }
++
++    #[test]
++    fn a_first_name_that_starts_left_of_the_chart_widens_the_gutter() {
++        let area = Rect::new(0.0, 0.0, 400.0, 300.0);
++        let gutter = |first: &str, band: f64| {
++            let names = [first, "Two", "Three", "Four"];
++            with_names(&names, |n| n.gutter(n.under(band, 300.0), 20.0, area, |i| (i as f64 + 0.5) / 4.0))
++        };
++        assert_eq!(gutter("One", 15.0), 20.0);
++        assert_eq!(gutter("Table by the window", 400.0), 20.0);
++        let wide = gutter("A table for twenty by the window", 15.0);
++        assert!(wide > 40.0 && wide < 120.0, "{wide}");
++        let most = gutter(&"Table by the window ".repeat(5), 15.0);
++        assert!(most > wide && most <= 120.0, "{most}");
++    }
++
++    #[test]
++    fn turned_names_never_take_more_than_their_share_of_the_height() {
++        let long = "x".repeat(400);
++        let plan = with_names(&[&long, &long], |n| n.under(20.0, 300.0));
++        let cut = with_names(&[&long], |n| n.straight(0).0);
++        assert_eq!(cut, format!("{}…", "x".repeat(NAME_CHARS)));
++        assert!((plan.drop - (300.0 * TURNED_SHARE / 10.0 + 1.4)).abs() < 1e-9, "{plan:?}");
++    }
++
++    #[test]
++    fn twenty_names_beside_bars_are_all_shown_when_their_lines_fit() {
++        let every = |height| with_names(&["Bar"; 20], |n| n.beside(height).every);
++        assert_eq!((every(197.0), every(194.0)), (1, 2));
++    }
++
++    #[test]
++    fn typed_lines_beside_a_bar_are_kept_only_where_they_fit() {
++        let text = |room| with_names(&["January\n2024"], |n| n.beside_bar(0, room));
++        let (tall, low) = (text(10.0), text(9.0));
++        assert_eq!((tall.0.as_str(), low.0.as_str()), ("January\n2024", "January 2024"));
++        assert!(low.1 > tall.1);
++    }
++
++    #[test]
++    fn a_cut_name_fits_its_width_and_ends_in_an_ellipsis() {
++        let name = "Départment of tests and trials";
++        with_names(&[name], |n| {
++            let cut = n.cut(0, 60.0);
++            assert!(cut.ends_with('…') && name.starts_with(cut.trim_end_matches('…')) && cut.chars().count() > 8, "{cut}");
++            assert!(measure_label_width(n.rctx, &cut, 10.0) <= 60.0, "{cut}");
++            assert_eq!(n.cut(0, 1000.0), name);
++            assert_eq!(n.cut(0, 3.0), "");
++        });
++    }
++
+     #[test]
+     fn category_by_series_cells_are_budgeted() {
+         assert!(!over_cell_budget(&Chart::sample(ChartType::Column)));
