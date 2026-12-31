@@ -6,6 +6,11 @@ CoverBench {
     steps: [
         function() {
             Find.same(Find.named(cover, "coverHome").visible, true, "kingfisher with nothing open")
+            var bird = Find.named(cover, "coverBird")
+            var name = Find.named(cover, "coverName")
+            Find.same(bird.status, Image.Ready, "kingfisher is drawn")
+            Find.same(bird.x >= 0 && bird.x + bird.width <= cover.width && bird.y + bird.height <= cover.height, true, "whole kingfisher inside the cover")
+            Find.same(name.y + name.height <= bird.y, true, "name above the kingfisher")
             open("letter.docx")
             return true
         },
