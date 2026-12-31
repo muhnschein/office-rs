@@ -8,6 +8,7 @@ const FOLDERS: [&str; 4] = [
     "android_storage/Download",
 ];
 
+#[must_use]
 pub fn is_within_reach(path: &Path, home: &Path) -> bool {
     path.strip_prefix(home).map_or(true, |inside| {
         FOLDERS.iter().any(|folder| inside.starts_with(folder))

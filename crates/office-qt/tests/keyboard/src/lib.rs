@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(non_snake_case)]
+#![allow(missing_debug_implementations, non_snake_case, unsafe_code)]
+#![allow(clippy::needless_pass_by_value, clippy::unused_self)]
 
 use cpp::cpp;
 use qmetaobject::prelude::*;
+use qmetaobject::qml_register_type;
 use qttypes::QVariantMap;
 
 cpp! {{
@@ -28,6 +30,7 @@ impl Keyboard {
     }
 
     fn replace(&self, from: i32, length: i32, composed: QString, finished: QString) {
+        // SAFETY: QML calls this on Qt's main thread, and the tests call it only while an item has the focus.
         unsafe {
             cpp!([from as "int", length as "int", composed as "QString", finished as "QString"] {
                 QInputMethodEvent event(composed, QList<QInputMethodEvent::Attribute>());
@@ -38,6 +41,7 @@ impl Keyboard {
     }
 
     fn moveCaret(&self, to: i32) {
+        // SAFETY: QML calls this on Qt's main thread, and the tests call it only while an item has the focus.
         unsafe {
             cpp!([to as "int"] {
                 const QInputMethodEvent::Attribute caret(QInputMethodEvent::Selection, to, 0, QVariant());
@@ -48,6 +52,7 @@ impl Keyboard {
     }
 
     fn press(&self, key: i32, modifiers: i32, text: QString) -> bool {
+        // SAFETY: QML calls this on Qt's main thread, and the tests call it only while an item has the focus.
         unsafe {
             cpp!([key as "int", modifiers as "int", text as "QString"] -> bool as "bool" {
                 QKeyEvent event(QEvent::KeyPress, key, Qt::KeyboardModifiers(modifiers), text);
@@ -58,6 +63,7 @@ impl Keyboard {
     }
 
     fn ask(&self) -> QVariantMap {
+        // SAFETY: QML calls this on Qt's main thread, and the tests call it only while an item has the focus.
         unsafe {
             cpp!([] -> QVariantMap as "QVariantMap" {
                 QInputMethodQueryEvent event(Qt::ImQueryAll);
@@ -77,5 +83,5 @@ impl Keyboard {
 }
 
 pub fn register_keyboard() {
-    qmetaobject::qml_register_type::<Keyboard>(c"OfficeTest", 1, 0, c"Keyboard");
+    qml_register_type::<Keyboard>(c"OfficeTest", 1, 0, c"Keyboard");
 }

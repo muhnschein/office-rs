@@ -165,7 +165,7 @@ fn each_style_has_its_own_pattern() {
         "##..##..##..##..##..##..##..##..##.."
     );
     assert_eq!(pattern(BorderStyle::Hair), "#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.");
-    let seen: std::collections::HashSet<String> = EVERY_STYLE.map(pattern).into();
+    let seen: HashSet<String> = EVERY_STYLE.map(pattern).into();
     let solid = "#".repeat(36);
     assert!(seen.contains(&solid));
     assert_eq!(seen.len(), 9);

@@ -125,11 +125,11 @@ pub fn styled<'a>(paragraphs: &'a [Vec<Piece>], hits: &[(&InNote, bool)]) -> (Ve
     let mut texts = Vec::new();
     for (number, pieces) in paragraphs.iter().enumerate() {
         let mut text = String::new();
-        let mut start = 0;
+        let mut start: usize = 0;
         let here: Vec<_> = hits.iter().filter(|(hit, _)| hit.paragraph == number).collect();
         for piece in pieces {
-            let end = start + piece.words.chars().count();
-            let inside = |at: usize| at.clamp(start, end) - start;
+            let end = start.saturating_add(piece.words.chars().count());
+            let inside = |at: usize| at.clamp(start, end).saturating_sub(start);
             let marks = here.iter().map(|(hit, is_current)| {
                 let range = inside(hit.letters.start)..inside(hit.letters.end);
                 (range, *is_current)
@@ -137,7 +137,8 @@ pub fn styled<'a>(paragraphs: &'a [Vec<Piece>], hits: &[(&InNote, bool)]) -> (Ve
             let words = with_marks(&piece.words, &marks.collect::<Vec<_>>());
             start = end;
             if let Some(target) = &piece.link {
-                text.push_str(&format!("<a href=\"{}\">{words}</a>", links.len()));
+                let linked = format!("<a href=\"{}\">{words}</a>", links.len());
+                text.push_str(&linked);
                 links.push(target);
             } else {
                 text.push_str(&words);

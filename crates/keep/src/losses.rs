@@ -46,6 +46,11 @@ pub struct Loss {
 
 type Facts = BTreeMap<Kind, i64>;
 
+fn add(facts: &mut Facts, kind: Kind, count: i64) {
+    let sum = facts.entry(kind).or_default();
+    *sum = sum.saturating_add(count);
+}
+
 const PARTS: &[(&str, Kind)] = &[
     ("image", Kind::Pictures),
     ("chart", Kind::Charts),
@@ -161,10 +166,11 @@ fn count(tree: &Tree, sign: i64, sheet: bool, facts: &mut Facts) {
         }
         if !sheet && matches!(tree.local(id), "t" | "delText") && tree.is_leaf(id) {
             let letters = tree.leaf_text(id).chars().filter(|c| !c.is_whitespace()).count();
-            *facts.entry(Kind::Text).or_default() += sign * letters as i64;
+            let letters = i64::try_from(letters).unwrap_or(i64::MAX);
+            add(facts, Kind::Text, sign.saturating_mul(letters));
         }
         if let Some(kind) = element_kind(tree, id) {
-            *facts.entry(kind).or_default() += sign;
+            add(facts, kind, sign);
         }
     }
 }
@@ -209,7 +215,7 @@ fn measure(package: &Package, other: &Package, sign: i64, missing: Missing, fact
         if let Some(kind) =
             listed(PARTS, &short).filter(|kind| *kind != Kind::Pictures || met.insert(package.print(&part)))
         {
-            *facts.entry(kind).or_default() += sign;
+            add(facts, kind, sign);
         }
         if (!gone || HOLDERS.contains(&short.as_str())) && read(&part, &short) {
             count_part(package, &part, short == "worksheet", sign, facts);
@@ -220,7 +226,7 @@ fn measure(package: &Package, other: &Package, sign: i64, missing: Missing, fact
 fn count_part(package: &Package, part: &str, sheet: bool, sign: i64, facts: &mut Facts) {
     match package.tree(part) {
         Ok(tree) => count(&tree, sign, sheet, facts),
-        Err(_) if sign > 0 => *facts.entry(Kind::Unknown).or_default() += 1,
+        Err(_) if sign > 0 => add(facts, Kind::Unknown, 1),
         Err(_) => {}
     }
 }
@@ -230,7 +236,9 @@ fn gone(from: &Package, to: &Package, missing: Missing) -> Facts {
     measure(from, to, 1, missing, &mut facts);
     measure(to, from, -1, Missing::Counts, &mut facts);
     let turned = facts.get(&Kind::Links).copied().unwrap_or(0).min(0);
-    facts.entry(Kind::Fields).and_modify(|fields| *fields += turned);
+    facts
+        .entry(Kind::Fields)
+        .and_modify(|fields| *fields = fields.saturating_add(turned));
     facts
 }
 
@@ -279,14 +287,15 @@ pub fn lost(
     };
     let mut facts = gone(&o, &m, missing);
     for (kind, count) in wanted {
-        *facts.entry(kind).or_default() -= count;
+        add(&mut facts, kind, count.saturating_neg());
     }
     if o.hides_links() {
-        *facts.entry(Kind::Unknown).or_default() += 1;
+        add(&mut facts, Kind::Unknown, 1);
     }
     let left = |(kind, count): (Kind, i64)| Some((kind, usize::try_from(count).ok()?));
     let mut counts: BTreeMap<Kind, usize> = facts.into_iter().filter_map(left).collect();
-    *counts.entry(Kind::Charts).or_default() += sheets;
+    let charts = counts.entry(Kind::Charts).or_default();
+    *charts = charts.saturating_add(sheets);
     counts.retain(|_, count| *count > 0);
     let mut out: Vec<Loss> = counts
         .into_iter()
@@ -339,7 +348,7 @@ mod tests {
             ("<hyperlink/>", Some(Kind::Links)),
         ] {
             let source = format!("<r xmlns:p=\"p\" xmlns:a=\"a\">{element}</r>");
-            let tree = Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!("{element}"));
+            let tree = Tree::parse(source.into_bytes()).expect(element);
             assert_eq!(element_kind(&tree, 1), wanted, "{element}");
         }
     }
@@ -347,7 +356,7 @@ mod tests {
     #[test]
     fn letters_count_without_spaces_and_copies_for_old_readers() {
         let source = "<r><t>a b</t><delText>c</delText><t><x/></t><Fallback><t>d</t></Fallback><t>e</t></r>";
-        let tree = Tree::parse(source.into()).unwrap_or_else(|_| unreachable!());
+        let tree = Tree::parse(source.into()).unwrap();
         let mut facts = Facts::new();
         count(&tree, 2, false, &mut facts);
         assert_eq!(facts, Facts::from([(Kind::Text, 8)]));

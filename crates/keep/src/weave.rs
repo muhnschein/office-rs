@@ -51,15 +51,23 @@ pub struct Weave<'t> {
     rough: bool,
 }
 
+struct Own {
+    id: Id,
+    matched: bool,
+    taken: bool,
+}
+
+struct Old {
+    id: Id,
+    own: Option<usize>,
+    kept: bool,
+    taken: bool,
+}
+
 struct Kids {
-    o: Vec<Id>,
-    b: Vec<Id>,
-    n: Vec<Id>,
-    o_of_b: Vec<Option<usize>>,
-    b_of_n: Vec<Option<usize>>,
-    kept: Vec<bool>,
-    taken_o: Vec<bool>,
-    taken_b: Vec<bool>,
+    o: Vec<Own>,
+    b: Vec<Old>,
+    n: Vec<(Id, Option<usize>)>,
 }
 
 const MARKS: &[&str] = &[
@@ -89,20 +97,33 @@ const UNSEEN: &[&str] = &[
     "pctPosVOffset",
 ];
 
+pub fn source(tree: &Tree, range: Range<usize>) -> Result<&str, Error> {
+    tree.src().get(range).ok_or(Error::Conflict)
+}
+
+pub fn rewritten(tree: &Tree, id: Id, edits: Edits) -> Result<String, Error> {
+    let whole = tree.whole(id);
+    let inside = |at: usize| at.checked_sub(whole.start).ok_or(Error::Conflict);
+    let edits = edits
+        .into_iter()
+        .map(|(r, new)| Ok((inside(r.start)?..inside(r.end)?, new)))
+        .collect::<Result<Edits, Error>>()?;
+    splice(source(tree, whole)?, edits)
+}
+
 fn texts(tree: &Tree) -> Vec<(u64, u64)> {
     const STEP: u64 = 0x0100_0000_01b3;
+    let joined =
+        |(h, p): (u64, u64), (kh, kp): (u64, u64)| (h.wrapping_mul(kp).wrapping_add(kh), p.wrapping_mul(kp));
     let mut out = vec![(0u64, 1u64); tree.len()];
     for id in (0..tree.len()).rev() {
         if UNSEEN.contains(&tree.local(id)) {
             continue;
         }
+        let mut own = (0, 1);
         if tree.is_leaf(id) {
             for byte in tree.leaf_text(id).bytes() {
-                let (h, p) = out[id];
-                out[id] = (
-                    h.wrapping_mul(STEP).wrapping_add(u64::from(byte)),
-                    p.wrapping_mul(STEP),
-                );
+                own = joined(own, (u64::from(byte), STEP));
             }
         }
         if MARKS.contains(&tree.local(id))
@@ -110,16 +131,13 @@ fn texts(tree: &Tree) -> Vec<(u64, u64)> {
                 .parent(id)
                 .is_some_and(|p| matches!(tree.local(p), "r" | "Choice"))
         {
-            let (h, p) = out[id];
-            out[id] = (
-                h.wrapping_mul(STEP)
-                    .wrapping_add(hash_of((family(tree, id), comment(tree, id)))),
-                p.wrapping_mul(STEP),
-            );
+            own = joined(own, (hash_of((family(tree, id), comment(tree, id))), STEP));
         }
-        for k in tree.kids(id) {
-            let ((h, p), (kh, kp)) = (out[id], out[k]);
-            out[id] = (h.wrapping_mul(kp).wrapping_add(kh), p.wrapping_mul(kp));
+        for kid in tree.kids(id).filter_map(|k| out.get(k)) {
+            own = joined(own, *kid);
+        }
+        if let Some(place) = out.get_mut(id) {
+            *place = own;
         }
     }
     out
@@ -247,7 +265,7 @@ fn turns(tree: &Tree, meanings: &[u64]) -> Vec<u32> {
     let mut met: HashMap<u64, u32> = HashMap::new();
     let mut turn = |(id, meaning): (Id, &u64)| {
         let count = met.entry(*meaning).or_default();
-        *count += u32::from(!tree.local(id).ends_with("Pr"));
+        *count = count.saturating_add(u32::from(!tree.local(id).ends_with("Pr")));
         *count
     };
     meanings.iter().enumerate().map(&mut turn).collect()
@@ -275,16 +293,16 @@ const SHIFTING: &[&str] = &[
 ];
 
 fn note_prefixes(tree: &Tree, id: Id, used: &mut HashSet<String>) {
-    used.insert(tree.prefix(id).to_string());
+    used.insert(tree.prefix(id).to_owned());
     if let Some(needs) = tree.get(id, "Requires") {
-        used.extend(needs.split_whitespace().map(str::to_string));
+        used.extend(needs.split_whitespace().map(str::to_owned));
     }
     let names = tree
         .attrs(id)
         .iter()
         .filter(|a| !tree.is_binding(a))
         .map(|a| tree.attr_name(a));
-    used.extend(names.filter_map(|name| Some(name.split_once(':')?.0.to_string())));
+    used.extend(names.filter_map(|name| Some(name.split_once(':')?.0.to_owned())));
 }
 
 fn ordered(a: Option<Place>, b: Option<Place>) -> bool {
@@ -329,12 +347,16 @@ type Load = HashMap<(u64, u64), i64>;
 
 fn load(tree: &Tree, id: Id, sign: i64, out: &mut Load) {
     let heavy = |id: &Id| !UNWEIGHED.contains(&tree.local(*id));
+    let mut add = |key: (u64, u64)| {
+        let count = out.entry(key).or_default();
+        *count = count.saturating_add(sign);
+    };
     for id in tree.below(id).filter(heavy) {
         let own = tree.name_key(id);
-        *out.entry((own, 0)).or_default() += sign;
+        add((own, 0));
         for a in tree.attrs(id) {
             if !tree.is_binding(a) && !renumbered(tree, id, a) {
-                *out.entry((own, hash_of(tree.attr_key(a)))).or_default() += sign;
+                add((own, hash_of(tree.attr_key(a))));
             }
         }
     }
@@ -346,7 +368,7 @@ impl<'t> Weave<'t> {
         b_means: &'t dyn Meaning,
         n_means: &'t dyn Meaning,
         refs: &'t mut dyn Refs,
-    ) -> Weave<'t> {
+    ) -> Self {
         let [o, b, n] = trees;
         let (hb, hn) = (b.hashes(b_means), n.hashes(n_means));
         Weave {
@@ -377,7 +399,7 @@ impl<'t> Weave<'t> {
     }
 
     pub fn same(&self) -> bool {
-        self.hb[ROOT] == self.hn[ROOT]
+        self.unchanged(ROOT, ROOT)
     }
 
     pub fn rough(&self) -> bool {
@@ -401,9 +423,9 @@ impl<'t> Weave<'t> {
         self.moved.clear();
         self.rough = true;
         self.attributes(ROOT, Some(ROOT), ROOT)?;
-        let kids: Vec<Id> = self.n.kids(ROOT).collect();
-        let new = kids
-            .into_iter()
+        let tree = self.n;
+        let new = tree
+            .kids(ROOT)
             .map(|k| self.emit(k, ROOT))
             .collect::<Result<String, Error>>()?;
         self.set_inside(ROOT, new);
@@ -420,7 +442,10 @@ impl<'t> Weave<'t> {
 
     fn opened(&self, id: Id, content: &str) -> (Range<usize>, String) {
         let end = self.o.open(id).end;
-        (end - 2..end, format!(">{content}</{}>", self.o.qname(id)))
+        (
+            end.saturating_sub(2)..end,
+            format!(">{content}</{}>", self.o.qname(id)),
+        )
     }
 
     fn declare_root(&mut self) -> Result<(), Error> {
@@ -438,19 +463,16 @@ impl<'t> Weave<'t> {
             .attrs(ROOT)
             .iter()
             .find(|a| self.o.attr_local(a) == "Ignorable");
-        match listed {
-            Some(a) => {
-                let end = self.o.attr_inside(a).end;
-                self.edits.push((end..end, format!(" {prefixes}")));
+        if let Some(a) = listed {
+            let end = self.o.attr_inside(a).end;
+            self.edits.push((end..end, format!(" {prefixes}")));
+        } else {
+            match self.o.uri(ROOT, "mc").as_deref() {
+                Some(COMPATIBILITY) => {}
+                Some(_) => return Err(Error::Conflict),
+                None => new.push_str(&binding("mc", COMPATIBILITY)),
             }
-            None => {
-                match self.o.uri(ROOT, "mc").as_deref() {
-                    Some(COMPATIBILITY) => {}
-                    Some(_) => return Err(Error::Conflict),
-                    None => new.push_str(&binding("mc", COMPATIBILITY)),
-                }
-                new.push_str(&format!(" mc:Ignorable=\"{prefixes}\""));
-            }
+            new.extend([" mc:Ignorable=\"", &prefixes, "\""]);
         }
         let at = self.o.name_end(ROOT);
         self.edits.push((at..at, new));
@@ -544,7 +566,7 @@ impl<'t> Weave<'t> {
             return Err(Error::Conflict);
         }
         for ((o, b), n) in ours.into_iter().zip(old).zip(new) {
-            if self.hb[b] != self.hn[n] {
+            if !self.unchanged(b, n) {
                 self.node(o, Some(b), n)?;
             }
         }
@@ -560,7 +582,6 @@ impl<'t> Weave<'t> {
     pub fn woven(&mut self, o: Id, b: Id, n: Id) -> Result<String, Error> {
         let mark = self.edits.len();
         self.node_or_replace(o, Some(b), n)?;
-        let whole = self.o.whole(o);
         let mut edits = self.edits.split_off(mark);
         for (id, content) in self.fill.split_off(&o) {
             if self.o.below(o).contains(&id) {
@@ -569,11 +590,7 @@ impl<'t> Weave<'t> {
                 self.fill.insert(id, content);
             }
         }
-        let edits = edits
-            .into_iter()
-            .map(|(r, new)| (r.start - whole.start..r.end - whole.start, new))
-            .collect();
-        splice(&self.o.src()[whole], edits)
+        rewritten(self.o, o, edits)
     }
 
     pub fn drop_attr(&mut self, o: Id, name: &str) {
@@ -607,7 +624,7 @@ impl<'t> Weave<'t> {
         }
         let raw = match self.refs.text(self.n, n)? {
             Some(raw) => raw,
-            None => self.n.src()[self.n.inside(n)].to_string(),
+            None => source(self.n, self.n.inside(n))?.to_owned(),
         };
         if new.trim_matches(WHITE) != new
             && self.n.get(n, "space").is_some()
@@ -615,7 +632,7 @@ impl<'t> Weave<'t> {
             && self.o.get(o, "space").is_none()
         {
             let at = self.o.name_end(o);
-            self.edits.push((at..at, " xml:space=\"preserve\"".to_string()));
+            self.edits.push((at..at, " xml:space=\"preserve\"".to_owned()));
         }
         self.set_inside(o, raw);
         Ok(())
@@ -682,7 +699,7 @@ impl<'t> Weave<'t> {
         let raw = self
             .refs
             .attr(self.n, n, a)?
-            .unwrap_or_else(|| self.n.attr_raw(a).to_string());
+            .unwrap_or_else(|| self.n.attr_raw(a).to_owned());
         let raw = raw.replace('"', "&quot;");
         let known = self
             .o
@@ -696,10 +713,10 @@ impl<'t> Weave<'t> {
             return Ok(());
         }
         let name = self.n.attr_name(a);
-        let mut new = String::new();
-        if let Some((prefix, _)) = name.split_once(':') {
-            new = self.bindings(&HashSet::from([prefix.to_string()]), n, o, false)?;
-        }
+        let new = match name.split_once(':') {
+            Some((prefix, _)) => self.bindings(&HashSet::from([prefix.to_owned()]), n, o, false)?,
+            None => String::new(),
+        };
         let at = self.o.name_end(o);
         self.edits.push((at..at, format!("{new} {name}=\"{raw}\"")));
         Ok(())
@@ -734,35 +751,32 @@ impl<'t> Weave<'t> {
 
     fn reused(&self, n: Id, id: Id) -> Option<Id> {
         let free = !self.coarse && !WHOLE.contains(&self.n.local(n));
-        let known = self.moved.get(&self.hn[id]).filter(|_| free)?;
-        let same_turn = known.iter().find(|(turn, _)| *turn == self.turns[1][id]);
-        same_turn.or(known.first()).map(|(_, o)| *o)
+        let known = self.moved.get(self.hn.get(id)?).filter(|_| free)?;
+        let own_turn = self.turns[1].get(id);
+        let same_turn = known.iter().find(|(turn, _)| Some(turn) == own_turn);
+        same_turn.or_else(|| known.first()).map(|(_, o)| *o)
     }
 
     fn is_copy(&mut self, meaning: u64) -> bool {
         let (hb, hn) = (&self.hb, &self.hn);
         let copies = self.copies.get_or_insert_with(|| {
             let mut left: HashMap<u64, i64> = HashMap::new();
-            hb.iter().for_each(|h| *left.entry(*h).or_default() += 1);
-            hn.iter().for_each(|h| *left.entry(*h).or_default() -= 1);
+            for (h, sign) in hb.iter().map(|h| (h, 1)).chain(hn.iter().map(|h| (h, -1))) {
+                let count = left.entry(*h).or_default();
+                *count = count.saturating_add(sign);
+            }
             left.into_iter().filter(|(_, n)| *n < 0).map(|(h, _)| h).collect()
         });
         copies.contains(&meaning)
     }
 
     fn again(&mut self, o: Id, n: Id) -> Result<Option<String>, Error> {
-        let base = self.o.whole(o).start;
-        let whole = &self.o.src()[self.o.whole(o)];
         let mut edits = Edits::new();
-        if !self.own_effects(o, &mut edits)
-            || (self.is_copy(self.hn[n]) && !self.own_marks(o, n, &mut edits)?)
-        {
+        let copied = self.meaning_n(n).is_none_or(|meaning| self.is_copy(meaning));
+        if !self.own_effects(o, &mut edits) || (copied && !self.own_marks(o, n, &mut edits)?) {
             return Ok(None);
         }
-        let edits = edits
-            .into_iter()
-            .map(|(r, new)| (r.start - base..r.end - base, new));
-        splice(whole, edits.collect()).map(Some)
+        rewritten(self.o, o, edits).map(Some)
     }
 
     fn own_effects(&mut self, o: Id, edits: &mut Edits) -> bool {
@@ -800,7 +814,7 @@ impl<'t> Weave<'t> {
         edits.extend(controls.map(|id| (self.o.whole(id), String::new())));
         for ((_, old), (id, new)) in ours.into_iter().zip(theirs) {
             let raw = self.refs.attr(self.n, id, new)?;
-            let raw = raw.unwrap_or_else(|| self.n.attr_raw(new).to_string());
+            let raw = raw.unwrap_or_else(|| self.n.attr_raw(new).to_owned());
             let mark = self.o.attr_name(old);
             edits.push((
                 self.o.attr_whole(old),
@@ -812,7 +826,6 @@ impl<'t> Weave<'t> {
 
     pub fn emit(&mut self, n: Id, scope: Id) -> Result<String, Error> {
         let tree = self.n;
-        let base = tree.whole(n).start;
         let mut edits = Vec::new();
         let mut used = HashSet::new();
         let mut nested = false;
@@ -836,10 +849,11 @@ impl<'t> Weave<'t> {
                 if on_slide(tree, id).is_some_and(|own| self.shown.contains(&own)) {
                     self.rough = true;
                 }
-                self.redrawn += usize::from(tree.local(id) == "drawing");
+                let drawn = usize::from(tree.local(id) == "drawing");
+                self.redrawn = self.redrawn.saturating_add(drawn);
                 note_prefixes(tree, id, &mut used);
                 self.translate(id, &mut edits)?;
-                id += 1;
+                id = id.saturating_add(1);
             }
         }
         used.remove("xml");
@@ -850,11 +864,7 @@ impl<'t> Weave<'t> {
             let at = tree.name_end(n);
             edits.push((at..at, self.bindings(&used, n, scope, nested)?));
         }
-        let edits = edits
-            .into_iter()
-            .map(|(r, new)| (r.start - base..r.end - base, new))
-            .collect();
-        splice(&tree.src()[tree.whole(n)], edits)
+        rewritten(tree, n, edits)
     }
 
     fn translate(&mut self, n: Id, edits: &mut Edits) -> Result<(), Error> {
@@ -886,17 +896,21 @@ impl<'t> Weave<'t> {
     }
 
     pub fn remember(&mut self, o: Id, b: Id, depth: usize) {
-        let same = kin(self.o, o, self.b, b) && self.text_o[o] == self.text_b[b] && self.agree(o, b);
-        if same && self.portable(o) {
-            let (known, turn) = (self.moved.entry(self.hb[b]).or_default(), self.turns[0][b]);
-            if !known.iter().any(|(other, _)| *other == turn) {
-                known.push((turn, o));
+        let same = kin(self.o, o, self.b, b) && self.text_o.get(o) == self.text_b.get(b) && self.agree(o, b);
+        let meaning = self.meaning_b(b).filter(|_| same && self.portable(o));
+        if let (Some(meaning), Some(turn)) = (meaning, self.turns[0].get(b)) {
+            let known = self.moved.entry(meaning).or_default();
+            if !known.iter().any(|(other, _)| other == turn) {
+                known.push((*turn, o));
             }
         }
-        if depth > 0 {
-            let (o_kids, b_kids): (Vec<_>, Vec<_>) = (self.o.kids(o).collect(), self.b.kids(b).collect());
-            for (i, j) in self.match_ob(&o_kids, &b_kids) {
-                self.remember(o_kids[i], b_kids[j], depth - 1);
+        let Some(depth) = depth.checked_sub(1) else {
+            return;
+        };
+        let (o_kids, b_kids): (Vec<_>, Vec<_>) = (self.o.kids(o).collect(), self.b.kids(b).collect());
+        for (i, j) in self.match_ob(&o_kids, &b_kids) {
+            if let (Some(o), Some(b)) = (o_kids.get(i), b_kids.get(j)) {
+                self.remember(*o, *b, depth);
             }
         }
     }
@@ -924,7 +938,7 @@ impl<'t> Weave<'t> {
             let name = family(tree, id);
             match identity(tree, id) {
                 Some(own) => hash_of((name, own)),
-                None => hash_of((name, text[id], title(tree, id))),
+                None => hash_of((name, text.get(id), title(tree, id))),
             }
         };
         let o_keys: Vec<u64> = o.iter().map(|id| key(self.o, &self.text_o, *id)).collect();
@@ -934,13 +948,16 @@ impl<'t> Weave<'t> {
             all.iter().filter(|x| family(tree, **x) == name).take(2).count() == 1
         };
         let score = |i: usize, j: usize| {
-            if !kin(self.o, o[i], self.b, b[j]) || identity(self.o, o[i]) != identity(self.b, b[j]) {
+            let (Some(&x), Some(&y)) = (o.get(i), b.get(j)) else {
+                return 0;
+            };
+            if !kin(self.o, x, self.b, y) || identity(self.o, x) != identity(self.b, y) {
                 return 0;
             }
-            let alike = likeness(&label(self.o, o[i]), &label(self.b, b[j]));
-            let sure = alike >= 50 || (only(self.o, o, o[i]) && only(self.b, b, b[j]));
+            let alike = likeness(&label(self.o, x), &label(self.b, y));
+            let sure = alike >= 50 || (only(self.o, o, x) && only(self.b, b, y));
             if sure {
-                1 + alike
+                alike.saturating_add(1)
             } else {
                 0
             }
@@ -955,25 +972,28 @@ impl<'t> Weave<'t> {
     }
 
     fn match_anchors(&self, o: &[Id], b: &[Id], score: &dyn Fn(usize, usize) -> u32) -> Vec<(usize, usize)> {
-        let kinds = |tree: &Tree, all: &[Id]| -> Vec<Option<u64>> {
-            all.iter().map(|id| anchored(tree, *id)).collect()
+        let kinds = |tree: &Tree, text: &[(u64, u64)], all: &[Id]| {
+            let mut out: HashMap<_, (Vec<usize>, Vec<u64>)> = HashMap::new();
+            for (i, id) in all.iter().enumerate() {
+                let (places, texts) = out.entry(anchored(tree, *id)).or_default();
+                places.push(i);
+                texts.push(hash_of(text.get(*id)));
+            }
+            out
         };
-        let (ours, theirs) = (kinds(self.o, o), kinds(self.b, b));
+        let (ours, mut theirs) = (kinds(self.o, &self.text_o, o), kinds(self.b, &self.text_b, b));
         let mut pairs = Vec::new();
-        for kind in ours.iter().collect::<HashSet<_>>() {
-            let of_kind =
-                |all: &[Option<u64>]| -> Vec<usize> { (0..all.len()).filter(|i| all[*i] == *kind).collect() };
-            let (x, y) = (of_kind(&ours), of_kind(&theirs));
-            let text = |all: &[(u64, u64)], ids: &[Id], at: &[usize]| -> Vec<u64> {
-                at.iter().map(|i| hash_of(all[ids[*i]])).collect()
-            };
-            let (x_text, y_text) = (text(&self.text_o, o, &x), text(&self.text_b, b, &y));
+        for (kind, (x, x_text)) in ours {
+            let (y, y_text) = theirs.remove(&kind).unwrap_or_default();
             if x.len() == y.len() {
                 pairs.extend(x.into_iter().zip(y));
                 continue;
             }
-            let found = align(&x_text, &y_text, &|i, j| score(x[i], y[j]));
-            pairs.extend(found.into_iter().map(|(i, j)| (x[i], y[j])));
+            let pair = |i: usize, j: usize| Some((*x.get(i)?, *y.get(j)?));
+            let found = align(&x_text, &y_text, &|i, j| {
+                pair(i, j).map_or(0, |(i, j)| score(i, j))
+            });
+            pairs.extend(found.into_iter().filter_map(|(i, j)| pair(i, j)));
         }
         pairs.sort_unstable();
         pairs
@@ -981,7 +1001,11 @@ impl<'t> Weave<'t> {
 
     fn level(&self, o: &[Id], b: &[Id], pairs: &mut Vec<(usize, usize)>) {
         let ends = pairs.iter().copied().chain([(o.len(), b.len())]);
-        let starts = std::iter::once((0, 0)).chain(pairs.iter().map(|(i, j)| (i + 1, j + 1)));
+        let starts = std::iter::once((0, 0)).chain(
+            pairs
+                .iter()
+                .map(|(i, j)| (i.saturating_add(1), j.saturating_add(1))),
+        );
         let mut more = Vec::new();
         for ((i, j), (to_i, to_j)) in starts.zip(ends) {
             let (Some(ours), Some(theirs)) = (o.get(i..to_i), b.get(j..to_j)) else {
@@ -1008,27 +1032,30 @@ impl<'t> Weave<'t> {
         let own = |tree: &Tree, id: Id| identity(tree, id).map(|own| (tree.name_key(id), own));
         let ours: HashMap<_, usize> = left_o
             .iter()
-            .filter_map(|i| Some((own(self.o, o[*i])?, *i)))
+            .filter_map(|i| Some((own(self.o, *o.get(*i)?)?, *i)))
             .collect();
         pairs.extend(
             left_b
                 .iter()
-                .filter_map(|j| Some((*ours.get(&own(self.b, b[*j])?)?, *j))),
+                .filter_map(|j| Some((*ours.get(&own(self.b, *b.get(*j)?)?)?, *j))),
         );
         pairs.sort_unstable();
     }
 
     fn match_bn(&self, b: &[Id], n: &[Id]) -> Vec<(usize, usize)> {
-        let b_keys: Vec<u64> = b.iter().map(|id| self.hb[*id]).collect();
-        let n_keys: Vec<u64> = n.iter().map(|id| self.hn[*id]).collect();
+        let b_keys: Vec<u64> = b.iter().map(|id| hash_of(self.meaning_b(*id))).collect();
+        let n_keys: Vec<u64> = n.iter().map(|id| hash_of(self.meaning_n(*id))).collect();
         let score = |i: usize, j: usize| {
-            let row = linked(self.n, n[j]);
-            let same = kin(self.b, b[i], self.n, n[j])
-                && (!row || self.hb[b[i]] == self.hn[n[j]])
-                && steady(self.b, b[i]) == steady(self.n, n[j])
-                && shape_id(self.b, b[i]) == shape_id(self.n, n[j]);
+            let (Some(&x), Some(&y)) = (b.get(i), n.get(j)) else {
+                return 0;
+            };
+            let row = linked(self.n, y);
+            let same = kin(self.b, x, self.n, y)
+                && (!row || self.unchanged(x, y))
+                && steady(self.b, x) == steady(self.n, y)
+                && shape_id(self.b, x) == shape_id(self.n, y);
             if same {
-                1 + likeness(&label(self.b, b[i]), &label(self.n, n[j]))
+                likeness(&label(self.b, x), &label(self.n, y)).saturating_add(1)
             } else {
                 0
             }
@@ -1040,49 +1067,61 @@ impl<'t> Weave<'t> {
         let o: Vec<Id> = self.o.kids(o).collect();
         let b: Vec<Id> = b.map(|b| self.b.kids(b).collect()).unwrap_or_default();
         let n: Vec<Id> = self.n.kids(n).collect();
-        let mut kids = Kids {
-            o_of_b: vec![None; b.len()],
-            b_of_n: vec![None; n.len()],
-            kept: vec![false; b.len()],
-            taken_o: vec![false; o.len()],
-            taken_b: vec![false; b.len()],
-            o,
-            b,
-            n,
+        let (ob, bn) = (self.match_ob(&o, &b), self.match_bn(&b, &n));
+        let own = |id: Id| Own {
+            id,
+            matched: false,
+            taken: false,
         };
-        for (i, j) in self.match_ob(&kids.o, &kids.b) {
-            kids.o_of_b[j] = Some(i);
+        let old = |id: Id| Old {
+            id,
+            own: None,
+            kept: false,
+            taken: false,
+        };
+        let mut kids = Kids {
+            o: o.into_iter().map(own).collect(),
+            b: b.into_iter().map(old).collect(),
+            n: n.into_iter().map(|id| (id, None)).collect(),
+        };
+        for (i, j) in ob {
+            if let (Some(own), Some(old)) = (kids.o.get_mut(i), kids.b.get_mut(j)) {
+                own.matched = true;
+                old.own = Some(i);
+            }
         }
-        for (j, k) in self.match_bn(&kids.b, &kids.n) {
-            kids.b_of_n[k] = Some(j);
-            kids.kept[j] = self.hb[kids.b[j]] == self.hn[kids.n[k]];
+        for (j, k) in bn {
+            if let (Some(old), Some((new, from))) = (kids.b.get_mut(j), kids.n.get_mut(k)) {
+                old.kept = self.unchanged(old.id, *new);
+                *from = Some(j);
+            }
         }
         kids
     }
 
     fn take_strays(&self, parents: (Id, Id), kids: &mut Kids) {
-        let mut matched = vec![false; kids.o.len()];
-        kids.o_of_b.iter().flatten().for_each(|i| matched[*i] = true);
-        let mut j = 0;
-        while j < kids.b.len() {
-            if kids.o_of_b[j].is_some() {
-                j += 1;
+        let all = kids.o.len();
+        let mut from = 0;
+        let alike = |x: &Old, y: &Old| x.own.is_some() == y.own.is_some();
+        let mut runs = kids.b.chunk_by_mut(alike).peekable();
+        while let Some(run) = runs.next() {
+            if let Some(own) = run.last().and_then(|old| old.own) {
+                from = own;
                 continue;
             }
-            let end = (j..kids.b.len())
-                .find(|j| kids.o_of_b[*j].is_some())
-                .unwrap_or(kids.b.len());
-            let from = j.checked_sub(1).and_then(|p| kids.o_of_b[p]).unwrap_or(0);
-            let to = kids.o_of_b.get(end).copied().flatten().unwrap_or(kids.o.len());
-            let changed = (j..end).filter(|x| !kids.kept[*x]);
-            let places: Vec<_> = changed.map(|x| place(self.b, parents.1, kids.b[x])).collect();
-            let stray = |i: &usize| !matched[*i] && places.contains(&place(self.o, parents.0, kids.o[*i]));
-            let strays: Vec<usize> = (from..to).filter(stray).collect();
-            if !strays.is_empty() {
-                kids.taken_b[j..end].fill(true);
+            let to = runs.peek().and_then(|next| next.first()?.own).unwrap_or(all);
+            let changed = run.iter().filter(|old| !old.kept);
+            let places: Vec<_> = changed.map(|old| place(self.b, parents.1, old.id)).collect();
+            let mut found = false;
+            for own in kids.o.iter_mut().take(to).skip(from) {
+                if !own.matched && places.contains(&place(self.o, parents.0, own.id)) {
+                    own.taken = true;
+                    found = true;
+                }
             }
-            strays.into_iter().for_each(|i| kids.taken_o[i] = true);
-            j = end;
+            for old in run {
+                old.taken = found;
+            }
         }
     }
 
@@ -1090,15 +1129,15 @@ impl<'t> Weave<'t> {
         if matches!(self.b.local(parent), "row" | "sheetData") {
             return;
         }
-        for (j, to) in kids.o_of_b.iter().enumerate().filter(|(j, _)| !kids.kept[*j]) {
-            if let Some(i) = to {
-                let mut below = self.b.below(kids.b[j]);
+        for old in kids.b.iter().filter(|old| !old.kept) {
+            if let Some(own) = old.own.and_then(|i| kids.o.get(i)) {
+                let mut below = self.b.below(old.id);
                 let depth = match below.len() <= MAX_MOVED {
                     true if below.any(|id| self.b.local(id) == "drawing") => 6,
                     true => 3,
                     false => 0,
                 };
-                self.remember(kids.o[*i], kids.b[j], depth);
+                self.remember(own.id, old.id, depth);
             }
         }
     }
@@ -1110,18 +1149,16 @@ impl<'t> Weave<'t> {
             self.take_strays((o, b), &mut kids);
         }
         self.remember_changed(b.unwrap_or(ROOT), &kids);
-        let mut free: Vec<bool> = kids.taken_o.iter().map(|taken| !taken).collect();
-        kids.o_of_b.iter().flatten().for_each(|i| free[*i] = false);
+        let mut free: Vec<bool> = kids.o.iter().map(|own| !own.taken && !own.matched).collect();
         let mut at = 0;
-        for k in 0..kids.n.len() {
-            at = self.child((o, n), &kids, &mut free, k, at)?;
+        for new in &kids.n {
+            at = self.child((o, n), &kids, &mut free, *new, at)?;
         }
-        let lives: HashSet<usize> = kids.b_of_n.iter().flatten().copied().collect();
-        let dead = (0..kids.b.len())
-            .filter(|j| !lives.contains(j))
-            .filter_map(|j| kids.o_of_b[j]);
-        let taken = (0..kids.o.len()).filter(|i| kids.taken_o[*i]);
-        dead.chain(taken).for_each(|i| self.delete(kids.o[i]));
+        let lives: HashSet<usize> = kids.n.iter().filter_map(|(_, from)| *from).collect();
+        let gone = kids.b.iter().enumerate().filter(|(j, _)| !lives.contains(j));
+        let dead = gone.filter_map(|(_, old)| kids.o.get(old.own?));
+        let taken = kids.o.iter().filter(|own| own.taken);
+        dead.chain(taken).for_each(|own| self.delete(own.id));
         Ok(())
     }
 
@@ -1130,29 +1167,24 @@ impl<'t> Weave<'t> {
         parents: (Id, Id),
         kids: &Kids,
         free: &mut [bool],
-        k: usize,
+        (new, from): (Id, Option<usize>),
         at: usize,
     ) -> Result<usize, Error> {
-        let Some(j) = kids.b_of_n[k] else {
-            return self.insert(parents, kids, free, k, at);
+        let Some(old) = from.and_then(|j| kids.b.get(j)) else {
+            return self.insert(parents, kids, free, new, at);
         };
-        match kids.o_of_b[j] {
-            Some(i) if kids.kept[j] => Ok(i + 1),
-            Some(i) => self
-                .node_or_replace(kids.o[i], Some(kids.b[j]), kids.n[k])
-                .map(|()| i + 1),
-            None if kids.kept[j] && !kids.taken_b[j] => Ok(self.pass(parents.0, kids, free, at)),
-            None => self.insert(parents, kids, free, k, at),
+        match old.own.and_then(|i| Some((i.saturating_add(1), kids.o.get(i)?))) {
+            Some((next, _)) if old.kept => Ok(next),
+            Some((next, own)) => self.node_or_replace(own.id, Some(old.id), new).map(|()| next),
+            None if old.kept && !old.taken => Ok(self.pass(parents.0, kids, free, at)),
+            None => self.insert(parents, kids, free, new, at),
         }
     }
 
     fn pass(&self, o: Id, kids: &Kids, free: &[bool], at: usize) -> usize {
-        let stray = at < kids.o.len() && free[at] && place(self.o, o, kids.o[at]).is_none();
-        if stray {
-            at + 1
-        } else {
-            at
-        }
+        let own = kids.o.get(at).filter(|_| free.get(at) == Some(&true));
+        let stray = own.is_some_and(|own| place(self.o, o, own.id).is_none());
+        at.saturating_add(usize::from(stray))
     }
 
     pub fn node_or_replace(&mut self, o: Id, b: Option<Id>, n: Id) -> Result<(), Error> {
@@ -1174,33 +1206,33 @@ impl<'t> Weave<'t> {
         (o, n): (Id, Id),
         kids: &Kids,
         free: &mut [bool],
-        k: usize,
+        new: Id,
         at: usize,
     ) -> Result<usize, Error> {
-        let new = kids.n[k];
         let own = identity(self.n, new);
         let spot = place(self.n, n, new);
         let key = self.n.name_key(new);
         let single = spot.filter(|s| !s.repeats).map(|s| s.rank);
-        for i in (0..kids.o.len()).filter(|i| free[*i]) {
-            let old = kids.o[i];
+        let mine = kids.o.iter().zip(free.iter_mut()).enumerate();
+        for (i, (old, free)) in mine.filter(|(_, (_, free))| **free) {
+            let old = old.id;
             let twin = own.is_some() && self.o.name_key(old) == key && identity(self.o, old) == own;
             if twin || (single.is_some() && place(self.o, o, old).map(|r| r.rank) == single) {
-                free[i] = false;
+                *free = false;
                 let done = if twin || (LISTS.contains(&self.n.local(new)) && self.o.name_key(old) == key) {
                     self.node_or_replace(old, None, new)
                 } else {
                     self.renew(old, None, new)
                 };
-                return done.map(|()| at.max(i + 1));
+                return done.map(|()| at.max(i.saturating_add(1)));
             }
         }
-        let mut at = at;
-        while at < kids.o.len() && free[at] && self.goes_before(o, kids.o[at], new, spot) {
-            at += 1;
-        }
+        let ahead = kids.o.iter().zip(free.iter()).skip(at);
+        let passed = ahead.take_while(|(own, free)| **free && self.goes_before(o, own.id, new, spot));
+        let at = at.saturating_add(passed.count());
         let text = self.emit(new, o)?;
-        self.insert_at(o, at.checked_sub(1).map(|i| kids.o[i]), text);
+        let after = at.checked_sub(1).and_then(|i| kids.o.get(i));
+        self.insert_at(o, after.map(|own| own.id), text);
         Ok(at)
     }
 
@@ -1216,20 +1248,25 @@ impl<'t> Weave<'t> {
             self.fill.entry(parent).or_default().push_str(&text);
             return;
         }
-        let at = after.map_or(self.o.inside(parent).start, |k| self.o.whole(k).end);
+        let at = after.map_or_else(|| self.o.inside(parent).start, |k| self.o.whole(k).end);
         self.edits.push((at..at, text));
     }
 
-    pub fn meaning_b(&self, id: Id) -> u64 {
-        self.hb[id]
+    pub fn meaning_b(&self, id: Id) -> Option<u64> {
+        self.hb.get(id).copied()
     }
 
     pub fn stays(&self, b: Id) -> bool {
-        self.hn.contains(&self.hb[b])
+        self.hb.get(b).is_some_and(|meaning| self.hn.contains(meaning))
     }
 
-    pub fn meaning_n(&self, id: Id) -> u64 {
-        self.hn[id]
+    pub fn meaning_n(&self, id: Id) -> Option<u64> {
+        self.hn.get(id).copied()
+    }
+
+    pub fn unchanged(&self, b: Id, n: Id) -> bool {
+        self.meaning_b(b)
+            .is_some_and(|old| self.meaning_n(n) == Some(old))
     }
 }
 
@@ -1271,7 +1308,7 @@ mod tests {
 
     fn tree(uri: &str, inside: &str) -> Tree {
         let source = format!("<x:root xmlns:x=\"{uri}\" xmlns:y=\"y\">{inside}</x:root>");
-        Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!("{inside}"))
+        Tree::parse(source.into_bytes()).expect(inside)
     }
 
     fn asked<T>(uri: &str, inside: &str, ask: impl Fn(&Tree, Id) -> T) -> T {
@@ -1376,7 +1413,7 @@ mod tests {
         let mut used = HashSet::new();
         let inside = "<x:a xmlns:z=\"z\" Requires=\"p q\" y:b=\"1\" c=\"2\"/>";
         note_prefixes(&tree(SLIDES, inside), 1, &mut used);
-        assert_eq!(used, ["x", "p", "q", "y"].map(str::to_string).into());
+        assert_eq!(used, ["x", "p", "q", "y"].map(str::to_owned).into());
     }
 
     #[test]
@@ -1384,7 +1421,7 @@ mod tests {
         let of = |inside: &str| {
             asked(WORD, inside, |t, id| -> Vec<String> {
                 let found = own_numbers(t, id).into_iter();
-                found.map(|(_, a)| t.attr_name(a).to_string()).collect()
+                found.map(|(_, a)| t.attr_name(a).to_owned()).collect()
             })
         };
         assert_eq!(of("<x:docPr id=\"1\" name=\"a\" descr=\"b\"/>"), ["id", "name"]);
@@ -1488,7 +1525,7 @@ mod tests {
         for (o, b, wanted) in [
             (other.clone(), format!("<x:q/>{strange}"), vec![(0, 1)]),
             (format!("{greeting}{other}"), strange.clone(), vec![]),
-            (strange.clone(), format!("{greeting}{other}"), vec![]),
+            (strange, format!("{greeting}{other}"), vec![]),
             (format!("{greeting}{other}"), para("hello big word"), vec![(0, 0)]),
             (
                 format!("<x:tbl><x:t>abc</x:t></x:tbl>{other}{other}"),
@@ -1503,7 +1540,10 @@ mod tests {
         ] {
             assert_eq!(matched(WORD, &o, &b), wanted, "{o} {b}");
         }
-        let rows = |all: &[u32]| -> String { all.iter().map(|at| format!("<x:row r=\"{at}\"/>")).collect() };
+        let rows = |all: &[u32]| -> String {
+            let row = |at: &u32| ["<x:row r=\"", &at.to_string(), "\"/>"].concat();
+            all.iter().map(row).collect()
+        };
         let sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         assert_eq!(matched(sheet, &rows(&[1, 2, 3]), &rows(&[2, 4])), [(1, 0)]);
         assert_eq!(
@@ -1602,8 +1642,8 @@ mod tests {
         let mut weave = Weave::new([&o, &b, &n], &Bare, &Bare, &mut refs);
         assert_eq!(weave.run(), Ok(()));
         let new = weave.finish().and_then(Tree::parse);
-        let new = new.unwrap_or_else(|_| unreachable!());
-        new.src()[new.inside(ROOT)].to_string()
+        let new = new.unwrap();
+        source(&new, new.inside(ROOT)).unwrap().to_owned()
     }
 
     fn weaves(uri: &str, cases: &[[&str; 4]]) {

@@ -6,8 +6,9 @@ use super::script::runs_backwards;
 use super::wrap::ranges;
 use gridcraft_engine::core::Value;
 use gridcraft_engine::model::{HAlign, ReadingOrder, TextRun, VAlign, Workbook};
-use gridcraft_engine::numfmt::{format_general_fit_in, Formatted};
-use kurbo::{Affine, Point, Rect};
+use gridcraft_engine::numfmt::{format_general_fit_in, FormatColor, Formatted};
+use kurbo::{Affine, Point, Rect, Vec2};
+use office_core::numbers::whole;
 use unicode_segmentation::UnicodeSegmentation;
 
 const PADDING: f64 = 2.5;
@@ -102,7 +103,7 @@ impl Cell {
             Some(runs) => Words::mixed(text, backwards, &style.font, runs, theme),
             None => Words::plain(text, backwards, &style.font, theme),
         };
-        words.coloured(shown.color.and_then(|colour| colour.rgb()))
+        words.coloured(shown.color.and_then(FormatColor::rgb))
     }
 
     fn alignment(&self, value: &Value, shown: &Formatted, backwards: bool) -> HAlign {
@@ -213,7 +214,7 @@ impl Cell {
     fn narrow_number(&self, number: f64, words: &Words, inner: f64, book: &Workbook) -> Row {
         let room = |letter: &str, part: f64| {
             let width = words.with(letter).all().width.max(1.0) * part;
-            (inner / width).floor().max(1.0) as usize
+            whole((inner / width).floor().max(1.0))
         };
         let general = self.look.style.num_fmt.as_str() == "General";
         let short = general
@@ -255,7 +256,7 @@ impl Cell {
                 let narrow = if row.width > 0.0 { width / row.width } else { scale };
                 let x = self.row_start(width, block.align, place);
                 let at = Affine::translate((x, y + row.up * scale));
-                row.paint(ink, at * Affine::scale_non_uniform(narrow, scale));
+                row.paint(ink, at.pre_scale_non_uniform(narrow, scale));
                 y += row.height() * scale;
             }
         });
@@ -276,7 +277,7 @@ impl Cell {
             .filter(|(_, letter)| !letter.trim().is_empty());
         let block = Block {
             rows: letters
-                .map(|(at, letter)| words.row(at..at + letter.len()))
+                .map(|(at, letter)| words.row(at..at.saturating_add(letter.len())))
                 .collect(),
             align: match self.look.style.align.h {
                 HAlign::General => HAlign::Center,
@@ -314,11 +315,11 @@ impl Cell {
                 self.rect.y1,
             ))
         };
-        let at = Affine::translate(corner - bounds.origin()) * turned;
+        let at = turned.then_translate(Vec2::new(corner.x - bounds.x0, corner.y - bounds.y0));
         ink.clipped(&clip, |ink| {
             let mut y = 0.0;
             for row in &block.rows {
-                row.paint(ink, at * Affine::translate((0.0, y + row.up)));
+                row.paint(ink, at.pre_translate(Vec2::new(0.0, y + row.up)));
                 y += row.height();
             }
         });
@@ -350,8 +351,8 @@ fn wrapped(words: &Words, room: f64) -> Vec<Row> {
 
 fn repeated(words: &Words, inner: f64, most: usize) -> Row {
     let width = words.all().width.max(1.0);
-    let letters = words.text.chars().count().max(1);
-    let times = ((inner / width).floor() as usize).clamp(1, (most / letters).max(1));
+    let most = most.checked_div(words.text.chars().count()).unwrap_or(most);
+    let times = whole((inner / width).floor()).clamp(1, most.max(1));
     words.with(&words.text.repeat(times)).all()
 }
 
@@ -366,7 +367,7 @@ fn spread(words: &Words, fill: char, at: usize, inner: f64, most: usize) -> Row 
     let gap = inner - start - tail.width;
     if fill != ' ' && gap > 0.0 {
         let one = words.with(fill.encode_utf8(&mut [0; 4])).all().width.max(1.0);
-        let times = ((gap / one).floor() as usize).min(most);
+        let times = whole((gap / one).floor()).min(most);
         row.join(words.with(&fill.to_string().repeat(times)).all(), start);
     }
     row.join(tail, start + gap.max(0.0));

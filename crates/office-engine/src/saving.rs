@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::{create, name, print, OnDisk, SaveProblem};
 use crate::engine::Request;
-use crate::session::{format_of, resave, Edited, Failure, Session};
+use crate::keeping::{from_values, Dropped, Heap, Keeper};
+use crate::session::{format_of, resave, Change, Edited, Failure, Session};
 use keep::{How, Kind};
-use office_core::drafts::{Draft, Loss, Losses};
+use office_core::drafts::{Draft, Loss, Losses, Source};
 use office_core::recent;
 use office_core::{Format, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::{Cell, RefCell};
@@ -19,7 +20,8 @@ pub struct Accepted {
 }
 
 impl Accepted {
-    pub fn and(mut self, problem: SaveProblem) -> Accepted {
+    #[must_use]
+    pub fn and(mut self, problem: SaveProblem) -> Self {
         match problem {
             SaveProblem::Changed => self.changes = true,
             SaveProblem::Lossy(lost) => self.losses.extend(lost),
@@ -38,37 +40,40 @@ pub(crate) struct Saver {
     already_lost: Vec<Loss>,
     room: Room,
     heap_used: fn() -> u64,
-    draft: Option<Draft>,
+    keeper: Keeper,
     from_draft: bool,
+    settled: bool,
     base: Option<Vec<u8>>,
     lost_in_draft: Vec<Loss>,
 }
 
 impl Saver {
-    pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
+    pub fn open(request: &Request, keeper: Keeper) -> Result<(Session, Self, Vec<Change>), Failure> {
         let name = name(&request.path);
         let format = format_of(&name)?;
         let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
         if let Some(draft) = draft.as_ref().filter(|draft| is_saved(draft, request)) {
-            draft.discard().map_err(|_| Failure::Draft)?;
+            draft.discard().ok().ok_or(Failure::Draft)?;
         }
         let kept = draft.as_ref().filter(|draft| draft.exists()).map(Draft::read);
-        let mut kept = kept.transpose().map_err(|_| Failure::Draft)?;
-        let losses = kept
+        let mut kept = kept.transpose().ok().ok_or(Failure::Draft)?;
+        let (losses, steps) = kept
             .as_mut()
-            .map(|kept| std::mem::take(&mut kept.losses))
+            .map(|kept| (std::mem::take(&mut kept.losses), std::mem::take(&mut kept.steps)))
             .unwrap_or_default();
-        let (disk, original, edited) = match kept {
-            Some(kept) => (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited)),
-            None => {
-                let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
-                (disk, keep::transitional(&bytes).unwrap_or(bytes), None)
-            }
+        let failed = draft.as_ref().is_some_and(Draft::has_given_up_steps);
+        let steps = if failed { Vec::new() } else { from_values(steps) };
+        let (disk, original, edited) = if let Some(kept) = kept {
+            (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited))
+        } else {
+            let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
+            (disk, keep::transitional(&bytes).unwrap_or(bytes), None)
         };
         let before = (request.heap_taken_here)();
         let session = match &edited {
             Some(edited) => Session::from_bytes(&name, edited, request.limits, &request.locale)
-                .map_err(|_| Failure::Draft)?
+                .ok()
+                .ok_or(Failure::Draft)?
                 .with_changes(&original),
             None => Session::from_bytes(&name, &original, request.limits, &request.locale)?,
         };
@@ -79,42 +84,60 @@ impl Saver {
             first: edited
                 .as_ref()
                 .map_or(first, |edited| parts_of(edited).or_larger(first)),
-            kept: u64::try_from((request.heap_taken_here)() - before).unwrap_or(0),
+            kept: u64::try_from((request.heap_taken_here)().saturating_sub(before)).unwrap_or(0),
         };
         let session = session.with_stamp(disk.stamp());
-        let saver = Saver {
+        let saver = Self {
             name,
             path: request.path.to_string_lossy().into_owned(),
             disk,
+            settled: edited.as_ref().is_some_and(|edited| *edited != original),
             original,
             unedited: None,
             already_lost: losses.accepted,
             room,
             heap_used: request.heap_used,
-            draft,
+            keeper,
             from_draft: edited.is_some(),
             base: edited.filter(|_| format == Format::Odt),
             lost_in_draft: losses.lost,
         };
-        Ok((session, saver))
+        if let Some(draft) = draft {
+            let heap = Heap {
+                bytes: request.limits.heap_bytes,
+                used: request.heap_used,
+            };
+            saver
+                .keeper
+                .open(draft, heap, saver.source(), &saver.already_lost, &steps);
+        }
+        Ok((session, saver, steps))
+    }
+
+    fn source(&self) -> Source {
+        self.disk.source(self.path.clone())
     }
 
     pub fn is_outdated(&self) -> bool {
         self.from_draft && self.disk.is_changed()
     }
 
-    pub fn write_draft(&self, edited: &Edited) -> bool {
-        let source = self.disk.source(self.path.clone());
+    pub fn write_draft(&self, step: u64, edited: &Edited) -> bool {
         let losses = Losses {
             lost: added(&self.lost_in_draft, edited.lost.as_deref().unwrap_or_default()),
             accepted: self.already_lost.clone(),
         };
-        let write = |draft: &Draft| draft.write(&source, &self.original, &edited.bytes, &losses);
-        self.draft.as_ref().is_some_and(|draft| write(draft).is_ok())
+        self.keeper
+            .write(step, self.source(), &self.original, &edited.bytes, &losses)
     }
 
-    pub fn drop_draft(&self) -> bool {
-        self.draft.as_ref().is_none_or(|draft| draft.discard().is_ok())
+    pub fn settle(&self, step: u64) {
+        self.keeper.settle(step);
+    }
+
+    pub fn drop_draft(&self, step: u64, state: Dropped) -> bool {
+        self.keeper
+            .drop_draft(step, self.source(), &self.already_lost, state)
     }
 
     pub fn stamp(&self) -> recent::Stamp {
@@ -126,7 +149,7 @@ impl Saver {
     }
 
     pub fn can_write(&mut self, format: Format, grown: u64) -> bool {
-        let fits = |saver: &Saver| {
+        let fits = |saver: &Self| {
             let used = (saver.heap_used)();
             let opens = format != Format::Odt || saver.room.can_open_again(saver.room.first, grown, used);
             opens && saver.room.can_write(grown, used)
@@ -137,13 +160,17 @@ impl Saver {
         }
     }
 
-    pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
+    pub fn save(
+        &mut self,
+        step: u64,
+        edited: Edited,
+        grown: u64,
+        accepted: &Accepted,
+    ) -> Result<(), SaveProblem> {
         self.disk.is_writable()?;
         let (bytes, lost) = self.joined(edited, grown)?;
         self.ask_about(&lost, accepted)?;
-        if let Some(draft) = &self.draft {
-            draft.announce(print(&bytes)).unwrap_or_default();
-        }
+        self.keeper.announce(step, print(&bytes));
         let written = self.disk.write(&bytes, accepted.changes);
         match written {
             Ok(()) => self.already_lost = lost,
@@ -181,7 +208,9 @@ impl Saver {
         if let Some(lost) = edited.lost {
             return Ok((edited.bytes, added(&self.lost_in_draft, &lost)));
         }
-        let kept = quietly(|| self.keep(edited.bytes, grown));
+        let bytes = edited.bytes;
+        let kept = quietly(|| self.keep(&bytes, grown));
+        drop(bytes);
         let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
         let lost = losses(&kept, compared);
         Ok((kept.bytes, lost))
@@ -196,7 +225,7 @@ impl Saver {
         }
     }
 
-    fn keep(&mut self, edited: Vec<u8>, grown: u64) -> (keep::Saved, bool) {
+    fn keep(&mut self, edited: &[u8], grown: u64) -> (keep::Saved, bool) {
         let again = |bytes: &[u8]| {
             let fits = self
                 .room
@@ -205,14 +234,14 @@ impl Saver {
         };
         let again = |bytes: &[u8]| {
             let once = again(bytes)?;
-            if self.from_draft {
+            if self.settled {
                 again(&once)
             } else {
                 Some(once)
             }
         };
         let copy = edited.len() as u64;
-        let room = self.room_beside(&edited, grown);
+        let room = self.room_beside(edited, grown);
         let spare = room.filter(|room| room / 2 >= copy);
         let unedited = RefCell::new(self.unedited.take());
         let compared = Cell::new(false);
@@ -229,7 +258,7 @@ impl Saver {
             made
         };
         let trees = spare
-            .map(|room| room - copy)
+            .map(|room| room.saturating_sub(copy))
             .or(room)
             .unwrap_or(LEAST_FOR_COMPARING);
         let trees = usize::try_from(trees).unwrap_or(usize::MAX);
@@ -240,9 +269,9 @@ impl Saver {
 
     fn room_beside(&self, edited: &[u8], grown: u64) -> Option<u64> {
         let parts = parts_of(edited).or_larger(self.room.first);
-        let result = 2 * edited.len().max(self.original.len());
+        let result = edited.len().max(self.original.len()).saturating_mul(2);
         let baseline = if self.unedited.is_some() { 0 } else { edited.len() };
-        let copies = (result + baseline) as u64;
+        let copies = result.saturating_add(baseline) as u64;
         self.room.for_comparing(parts, grown, copies, (self.heap_used)())
     }
 }
@@ -276,7 +305,7 @@ fn added(before: &[Loss], since: &[Loss]) -> Vec<Loss> {
     let mut all = before.to_vec();
     for loss in since {
         match all.iter_mut().find(|known| known.kind == loss.kind) {
-            Some(known) => known.count += loss.count,
+            Some(known) => known.count = known.count.saturating_add(loss.count),
             None => all.push(loss.clone()),
         }
     }
@@ -454,8 +483,8 @@ mod tests {
                 pause: Duration::ZERO,
             }),
         };
-        let (_, mut saver) = Saver::open(&request).unwrap();
-        assert_eq!(saver.keep(settled, 0).0.how, How::Untouched);
+        let (_, mut saver, _) = Saver::open(&request, Keeper::default()).unwrap();
+        assert_eq!(saver.keep(&settled, 0).0.how, How::Untouched);
     }
 
     fn add_mixed_runs(path: &Path) {
@@ -474,10 +503,8 @@ mod tests {
             part.read_to_end(&mut bytes).unwrap();
             if name == "word/document.xml" {
                 let text = String::from_utf8(bytes).unwrap();
-                let end = text.rfind("<w:sectPr").unwrap();
-                bytes = [&text[..end], "<w:p>", &runs, "</w:p>", &text[end..]]
-                    .concat()
-                    .into_bytes();
+                let (before, after) = text.split_at(text.rfind("<w:sectPr").unwrap());
+                bytes = [before, "<w:p>", &runs, "</w:p>", after].concat().into_bytes();
             }
             to.start_file(name, SimpleFileOptions::default()).unwrap();
             to.write_all(&bytes).unwrap();

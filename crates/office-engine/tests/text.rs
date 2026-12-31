@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+use office_core::numbers::{self, real, whole};
 use office_core::tiles::{Area, Tile};
 use office_core::typing::{Edit, Input, Paragraph, Step, Typing, Written};
 use office_core::Limits;
@@ -15,7 +21,7 @@ use wordcraft_engine::doc::{Document, StoryRef};
 use wordcraft_engine::io::{open_bytes, save_bytes};
 use wordcraft_engine::Session;
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const WIDTH: f64 = 400.0;
 
 type Point = (f64, f64);
@@ -60,7 +66,7 @@ fn middle(area: &Area) -> Point {
 
 fn word(view: &View, text: &str) -> Area {
     let (width, height) = view.page_size(0);
-    let steps = |to: f64, by: f64| (1..(to / by) as usize).map(move |step| step as f64 * by);
+    let steps = |to: f64, by: f64| (1..whole(to / by)).map(move |step| real(step) * by);
     let mut points = steps(height, 8.0).flat_map(|y| steps(width, 6.0).map(move |x| (x, y)));
     let found = points.find_map(|at| view.place(0, at, at).filter(|place| place.text == text));
     found.unwrap_or_else(|| panic!("no word {text}")).areas[0]
@@ -95,11 +101,11 @@ fn command(step: TextStep) -> Input<Change> {
 }
 
 impl Desk {
-    fn open(path: PathBuf) -> Desk {
-        Desk::with_bytes(&std::fs::read(path).unwrap())
+    fn open(path: PathBuf) -> Self {
+        Self::with_bytes(&std::fs::read(path).unwrap())
     }
 
-    fn with_bytes(bytes: &[u8]) -> Desk {
+    fn with_bytes(bytes: &[u8]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("made.docx");
         std::fs::write(&path, bytes).unwrap();
@@ -118,7 +124,7 @@ impl Desk {
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
             panic!("expected a view");
         };
-        let mut desk = Desk {
+        let mut desk = Self {
             engine,
             news,
             typing: Typing::default(),
@@ -133,16 +139,16 @@ impl Desk {
         desk
     }
 
-    fn with_document(document: &Document) -> Desk {
-        Desk::with_bytes(&save_bytes("made.docx", document).unwrap())
+    fn with_document(document: &Document) -> Self {
+        Self::with_bytes(&save_bytes("made.docx", document).unwrap())
     }
 
-    fn with_text(text: &str) -> Desk {
-        Desk::with_document(&Document::from_text(text))
+    fn with_text(text: &str) -> Self {
+        Self::with_document(&Document::from_text(text))
     }
 
-    fn at_end_of(text: &str, last: &str) -> Desk {
-        let mut desk = Desk::with_text(text);
+    fn at_end_of(text: &str, last: &str) -> Self {
+        let mut desk = Self::with_text(text);
         desk.tap_after(last);
         desk
     }
@@ -207,7 +213,7 @@ impl Desk {
         let settled: String = chars[..start].iter().chain(&chars[shown.caret..]).collect();
         assert_eq!(self.typing.text(), settled);
         let units: usize = chars[..start].iter().map(|c| c.len_utf16()).sum();
-        assert_eq!(self.typing.caret(), units as i32);
+        assert_eq!(self.typing.caret(), i32::try_from(units).unwrap());
         self.settle();
         assert!(!self.typing.take_lost_word());
         assert!(self.refused.is_empty());
@@ -220,7 +226,8 @@ impl Desk {
 
     fn compose(&mut self, text: &str) {
         for (end, c) in text.char_indices() {
-            self.key(written(&text[..end + c.len_utf8()], "", 0, 0));
+            let so_far = text.get(..end + c.len_utf8()).unwrap();
+            self.key(written(so_far, "", 0, 0));
         }
     }
 
@@ -266,7 +273,7 @@ impl Desk {
     fn next_until_saved(&self) -> News {
         match self.news.recv_timeout(HANG).unwrap() {
             News::Saved(Err(problem)) => panic!("{problem:?}"),
-            news @ (News::Shown(_) | News::Saved(Ok(_))) => news,
+            news @ (News::Shown(_) | News::Saved(Ok(()))) => news,
             _ => panic!("expected the end of saving"),
         }
     }
@@ -384,7 +391,7 @@ fn moving_the_caret_with_the_keyboard_keeps_the_composed_word() {
         desk.key(place(to));
         assert_eq!(desk.text(), text);
         assert_eq!(desk.view.writing().unwrap().composed.len(), 1);
-        assert_eq!(paragraph_of(&desk.view).caret, to as usize + 1);
+        assert_eq!(paragraph_of(&desk.view).caret, usize::try_from(to).unwrap() + 1);
     }
 }
 
@@ -965,17 +972,17 @@ fn every_place_in_a_letter_can_be_tapped_held_and_typed_at() {
     let mut desk = Desk::open(sample("letter.docx"));
     let whole = desk.text();
     let (width, height) = desk.view.page_size(0);
-    for row in 0..(height / 45.0) as usize {
+    for row in 0..numbers::whole(height / 45.0) {
         for column in 0..4 {
-            let at = (width * column as f64 / 3.0, row as f64 * 45.0);
+            let at = (width * f64::from(column) / 3.0, real(row) * 45.0);
             desk.tap(at);
             desk.key(written("x", "", 0, 0));
             desk.key(written("", "xy", 0, 0));
             desk.undo();
             desk.run(TextStep::Word(spot(&desk.view, at)));
             desk.run(TextStep::Stretch(spot(&desk.view, (width / 2.0, height / 2.0))));
-            desk.view.marks(0.0, height);
-            desk.view.selected_text();
+            drop(desk.view.marks(0.0, height));
+            drop(desk.view.selected_text());
         }
     }
     desk.run(TextStep::Drop);
@@ -993,7 +1000,7 @@ fn a_picture_can_be_selected_deleted_and_brought_back() {
     assert!(!desk.view.selected_text().contains('\u{fffc}'));
     desk.run(TextStep::Cut(String::new()));
     desk.key(written("", "x", 0, 0));
-    desk.view.paint(0, 1.0, Tile { column: 0, row: 0 });
+    drop(desk.view.paint(0, 1.0, Tile { column: 0, row: 0 }));
     desk.undo();
     desk.undo();
     assert_eq!(pictures(&desk.saved()), before);

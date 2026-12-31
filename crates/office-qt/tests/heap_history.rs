@@ -12,7 +12,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 const MIB: u64 = 1024 * 1024;
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const STEPS: u64 = 40;
 const HEAP: u64 = 128 * MIB;
 

@@ -80,9 +80,10 @@ fn freezing_and_unfreezing_can_be_taken_back() {
 fn after(freeze: (u32, u32), area: &str, tool: &str) -> Option<(u32, u32)> {
     let mut session = in_file(freeze);
     use_tool(&mut session, 0, area, tool, "").unwrap();
-    let now = book(&session).sheet(0).unwrap().freeze;
+    let frozen = |session: &Session| book(session).sheet(0).unwrap().freeze;
+    let now = frozen(&session);
     session.execute("edit.undo", json!({})).unwrap();
-    assert_eq!(book(&session).sheet(0).unwrap().freeze, Some(freeze));
+    assert_eq!(frozen(&session), Some(freeze));
     now
 }
 

@@ -6,7 +6,8 @@ use gridcraft_chart::{
 use gridcraft_engine::calc::evaluate;
 use gridcraft_engine::core::Value;
 use gridcraft_engine::model::{Chart, Sparkline, Workbook};
-use kurbo::{Affine, BezPath, Circle, CircleSegment, Rect, Shape as _};
+use kurbo::{Affine, BezPath, Circle, CircleSegment, Rect, Shape as _, Vec2};
+use office_core::numbers::single;
 
 const CHART_FONT: &str = "Calibri";
 const MOST_CHARACTERS: usize = 1024;
@@ -18,7 +19,7 @@ struct ChartFont;
 
 impl Measure for ChartFont {
     fn text_width(&self, text: &str, size: f32, bold: bool) -> f32 {
-        chart_line(text, size, bold).width as f32
+        single(chart_line(text, size, bold).width)
     }
 }
 
@@ -58,11 +59,11 @@ pub fn paint_sparkline(ink: &mut Ink, book: &Workbook, sheet: usize, sparkline: 
         value => vec![value.as_f64()],
     };
     let [r, g, b] = sparkline.color.resolve(&book.theme).unwrap_or(SPARKLINE_COLOUR);
-    let (width, height) = (rect.width() as f32, rect.height() as f32);
+    let (width, height) = (single(rect.width()), single(rect.height()));
     let colour = [r, g, b, 255];
     let parts = render_sparkline_vector(sparkline.kind, &values, colour, sparkline.markers, width, height);
     ink.within(Affine::translate((rect.x0, rect.y0)), |ink| {
-        paint_parts(ink, &parts)
+        paint_parts(ink, &parts);
     });
 }
 
@@ -167,8 +168,8 @@ fn paint_label(ink: &mut Ink, part: &Prim) {
             VAlign::Bottom => -0.2,
         };
     let at = Affine::translate((f64::from(*x), f64::from(*y)))
-        * Affine::rotate(f64::from(*rotation))
-        * Affine::translate((dx, dy));
+        .pre_rotate(f64::from(*rotation))
+        .pre_translate(Vec2::new(dx, dy));
     ink.line(&line, at, translucent(*color));
 }
 

@@ -59,7 +59,7 @@ fn blank_book(locale: &str) -> Option<Vec<u8>> {
     let mut book = gridcraft_engine::model::Workbook::new();
     let (paper, ..) = Region::from_tag(locale).paper();
     for sheet in &mut book.sheets {
-        Arc::make_mut(sheet).print.paper = paper.to_owned();
+        paper.clone_into(&mut Arc::make_mut(sheet).print.paper);
     }
     gridcraft_engine::io::save_bytes(&book, "document.xlsx").ok()
 }

@@ -9,6 +9,7 @@ use deckcraft_engine::model::resolve::{self, Ctx};
 use deckcraft_engine::model::text::{Align as Aligned, Bullet, Paragraph as Words, TextBody};
 use deckcraft_engine::model::{Background, ColorRef, Fill, Presentation};
 use deckcraft_engine::{DocState, TextSel};
+use office_core::numbers::single;
 use office_core::tiles::Area;
 use office_core::typing::Paragraph;
 use std::sync::Arc;
@@ -23,30 +24,30 @@ pub struct SlidePassage {
 }
 
 impl SlidePassage {
-    pub fn new(state: &DocState, held: bool, composed: usize, revision: u64) -> SlidePassage {
+    pub fn new(state: &DocState, held: bool, composed: usize, revision: u64) -> Self {
         let page = state.selection.slide;
         let Some(slide) = state.doc.slides.get(page) else {
-            return SlidePassage::default();
+            return Self::default();
         };
-        let stage = Stage::of(&state.doc, page).filter(|_| held);
+        let drawn = Stage::of(&state.doc, page).filter(|_| held);
         let edited = state.selection.text.as_ref();
-        let mut passage = SlidePassage {
+        let mut passage = Self {
             slide: OnSlide {
                 page,
                 revision,
                 held,
                 hidden: slide.hidden,
-                background: background(slide.background.as_ref(), stage.as_ref().map(|stage| &stage.ctx)),
+                background: background(slide.background.as_ref(), drawn.as_ref().map(|drawn| &drawn.ctx)),
                 background_kind: background_kind(slide.background.as_ref()),
                 frame: None,
-                blanks: stage.as_ref().map_or_else(Vec::new, |stage| {
-                    stage.blanks(edited.map(|selected| selected.shape))
+                blanks: drawn.as_ref().map_or_else(Vec::new, |drawn| {
+                    drawn.blanks(edited.map(|selected| selected.shape))
                 }),
             },
-            ..SlidePassage::default()
+            ..Self::default()
         };
-        if let (Some(stage), Some(selected)) = (&stage, edited) {
-            passage.write(stage, selected, page, composed);
+        if let (Some(drawn), Some(selected)) = (&drawn, edited) {
+            passage.write(drawn, selected, page, composed);
         }
         passage
     }
@@ -77,7 +78,9 @@ impl SlidePassage {
     }
 
     pub fn wear(&mut self, worn: &[Worn]) {
-        worn.iter().for_each(|worn| worn.show_in(&mut self.writing.look));
+        for worn in worn {
+            worn.show_in(&mut self.writing.look);
+        }
     }
 
     pub fn writing(&self) -> &Writing {
@@ -156,7 +159,7 @@ fn paragraph(body: &TextBody, selected: &TextSel) -> Paragraph {
     let before: String = text.chars().take(start.1).collect();
     Paragraph {
         text: format!("{before}\n"),
-        caret: start.1 + 1,
+        caret: start.1.saturating_add(1),
         anchor: start.1,
     }
 }
@@ -169,9 +172,9 @@ fn first_letter(body: &TextBody, from: Place, to: Place) -> Place {
     };
     let mut before = from;
     while before.0 < to.0 && ends_here(before) {
-        before = (before.0 + 1, 0);
+        before = (before.0.saturating_add(1), 0);
     }
-    (before.0, before.1 + 1)
+    (before.0, before.1.saturating_add(1))
 }
 
 pub fn look(ctx: &Ctx, frame: &Frame, from: Place, to: Place) -> Look {
@@ -185,9 +188,9 @@ pub fn look(ctx: &Ctx, frame: &Frame, from: Place, to: Place) -> Look {
     };
     let shown = resolve::run(ctx, &frame.shape, paragraph, &props_at(&frame.body, first));
     let color = resolve::text_color(ctx, &shown);
-    let all = &frame.body.paragraphs[from.0..=to.0.min(frame.body.paragraphs.len() - 1)];
-    let props: Vec<_> = all
-        .iter()
+    let to_the_end = frame.body.paragraphs.iter().take(to.0.saturating_add(1));
+    let props: Vec<_> = to_the_end
+        .skip(from.0)
         .map(|paragraph| resolve::para(ctx, &frame.shape, paragraph))
         .collect();
     let align = props.first().map(|props| align(props.align));
@@ -199,7 +202,7 @@ pub fn look(ctx: &Ctx, frame: &Frame, from: Place, to: Place) -> Look {
             .iter()
             .all(|props| matches!(props.bullet, Some(Bullet::Char { .. }))),
         color: format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b),
-        size: shown.size.unwrap_or_default() as f32,
+        size: single(shown.size.unwrap_or_default()),
         font: resolve::font_family(ctx, &shown),
         align: align.filter(|shared| props.iter().all(|props| self::align(props.align) == *shared)),
         highlight: shown

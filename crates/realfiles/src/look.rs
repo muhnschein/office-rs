@@ -29,8 +29,8 @@ pub struct Look {
 }
 
 impl Look {
-    fn at_nothing(result: &str, open: Duration) -> Look {
-        Look {
+    fn at_nothing(result: &str, open: Duration) -> Self {
+        Self {
             result: result.to_owned(),
             pages: 0,
             open,
@@ -39,6 +39,7 @@ impl Look {
         }
     }
 
+    #[must_use]
     pub fn to_line(&self) -> String {
         let (open, paint) = (self.open.as_millis(), self.paint.as_millis());
         format!(
@@ -83,7 +84,7 @@ pub fn look(path: &Path, picture: Option<&Path>) -> std::io::Result<Look> {
     let news = events.recv();
     let opened = started.elapsed();
     let mut look = match news {
-        Ok(Event::Opened(Ok(view))) => show(path, view, &events, tell, picture)?,
+        Ok(Event::Opened(Ok(view))) => show(path, &view, &events, tell, picture)?,
         Ok(Event::Opened(Err(failure))) => Look::at_nothing(failure.name(), opened),
         Ok(Event::Exhausted | Event::Drawn(_)) | Err(_) => Look::at_nothing(MEMORY, opened),
     };
@@ -128,18 +129,18 @@ fn open(path: &Path, limits: Limits, tell: Sender<Event>) -> std::io::Result<Eng
 
 fn show(
     path: &Path,
-    view: Arc<View>,
+    view: &Arc<View>,
     events: &Receiver<Event>,
     tell: Sender<Event>,
     picture: Option<&Path>,
 ) -> std::io::Result<Look> {
     let name = path.to_string_lossy();
-    let parts = DocumentKind::of_file_name(&name).map_or_else(Vec::new, |kind| parts(&view, kind));
+    let parts = DocumentKind::of_file_name(&name).map_or_else(Vec::new, |kind| parts(view, kind));
     let started = Instant::now();
     let painter = Painter::start(DRAWING_THREADS, heap::limit_drawing_thread, move |drawn| {
         tell.send(Event::Drawn(drawn)).unwrap_or_default();
     })?;
-    wish(&painter, &view, &parts);
+    wish(&painter, view, &parts);
     let drawn = wait_for(parts.len(), &painter, events);
     let paint = started.elapsed();
     let result = match drawn {

@@ -89,10 +89,11 @@ pub enum Link {
 }
 
 impl Link {
-    pub fn read(target: &str, words: &str) -> Link {
+    #[must_use]
+    pub fn read(target: &str, words: &str) -> Self {
         let target = target.trim();
         if let Some(place) = target.strip_prefix('#') {
-            return Link::Place(place.to_owned());
+            return Self::Place(place.to_owned());
         }
         let known = (target.len() <= LONGEST_ADDRESS)
             .then(|| Url::parse(target).ok())
@@ -102,7 +103,7 @@ impl Link {
                 "mailto" => mail(&url, words),
                 _ => None,
             });
-        known.unwrap_or_else(|| Link::Unknown {
+        known.unwrap_or_else(|| Self::Unknown {
             address: shown(target.chars().take(LONGEST_SHOWN)),
         })
     }
@@ -119,7 +120,9 @@ fn web(url: &Url, words: &str) -> Option<Link> {
             seems: name.contains('.').then(|| shown(name.chars())),
         });
     }
-    let named = names_in(words).find(|name| !leads_to(name.host(), &host));
+    let named = names_in(words)
+        .into_iter()
+        .find(|name| !leads_to(name.host(), &host));
     Some(Link::Web {
         address,
         host,
@@ -154,11 +157,11 @@ fn mail(url: &Url, words: &str) -> Option<Link> {
         Name::Mail(address) => everyone().any(|other| other.eq_ignore_ascii_case(address)),
         Name::Site(site) => everyone().any(|other| leads_to(site, domain(other))),
     };
-    let named = names_in(words).find(|name| !known(name));
+    let named = names_in(words).into_iter().find(|name| !known(name));
     let mut address = format!("mailto:{}", url.path());
     for (at, (name, value)) in fields.iter().enumerate() {
         address.push(if at == 0 { '?' } else { '&' });
-        address.push_str(&format!("{name}={value}"));
+        address.extend([name.as_str(), "=", value]);
     }
     Some(Link::Mail {
         address,
@@ -196,7 +199,7 @@ fn domain(address: &str) -> &str {
 fn leads_to(name: &str, host: &str) -> bool {
     let bare = |host: &str| {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        host.strip_prefix("www.").map_or(host.clone(), str::to_owned)
+        host.strip_prefix("www.").unwrap_or(&host).to_owned()
     };
     let (name, host) = (bare(name), bare(host));
     host.strip_suffix(&name)
@@ -211,18 +214,18 @@ enum Name {
 impl Name {
     fn host(&self) -> &str {
         match self {
-            Name::Site(host) => host,
-            Name::Mail(address) => domain(address),
+            Self::Site(host) => host,
+            Self::Mail(address) => domain(address),
         }
     }
 
     fn into_text(self) -> String {
         match self {
-            Name::Site(text) | Name::Mail(text) => text,
+            Self::Site(text) | Self::Mail(text) => text,
         }
     }
 
-    fn mailbox(user: &str, host: &str, mut after: Chars) -> Option<Name> {
+    fn mailbox(user: &str, host: &str, mut after: Chars) -> Option<Self> {
         let mut user = user.trim_start_matches('.');
         while let Some(first) = user.chars().next().filter(|c| !c.is_alphanumeric()) {
             let closed = after.next() == Some(if first == '{' { '}' } else { first });
@@ -232,10 +235,10 @@ impl Name {
             user = user.strip_prefix(first)?;
         }
         let host = host_of(&format!("http://{host}"))?;
-        (host.contains('.') && !user.is_empty()).then(|| Name::Mail(format!("{user}@{host}")))
+        (host.contains('.') && !user.is_empty()).then(|| Self::Mail(format!("{user}@{host}")))
     }
 
-    fn of(token: &str, after_scheme: bool, alone: bool) -> Option<Name> {
+    fn of(token: &str, after_scheme: bool, alone: bool) -> Option<Self> {
         let token = token.trim_matches(|c: char| !c.is_alphanumeric());
         let site = |host: &str| host_of(&format!("http://{host}")).map(Name::Site);
         let small = token.to_lowercase();
@@ -284,7 +287,7 @@ fn host_of(address: &str) -> Option<String> {
     url.host_str().map(str::to_owned)
 }
 
-fn names_in(words: &str) -> impl Iterator<Item = Name> {
+fn names_in(words: &str) -> Vec<Name> {
     let seen = words
         .chars()
         .filter(|c| c.is_whitespace() || !is_unseen(*c) && !adds_nothing(*c));
@@ -295,21 +298,20 @@ fn names_in(words: &str) -> impl Iterator<Item = Name> {
         plain.push_str(&turned);
     }
     let alone = plain.split_whitespace().nth(1).is_none();
-    let names: Vec<Name> = plain
+    plain
         .split_whitespace()
         .flat_map(|word| names_of(word, alone))
-        .collect();
-    names.into_iter()
+        .collect()
 }
 
 fn names_of(word: &str, alone: bool) -> Vec<Name> {
     let mut names = Vec::new();
     let mut after_scheme = false;
     let ends_it = |c: char| !in_a_name(c);
-    let (mut at, mut mailbox_from) = (0, 0);
+    let (mut at, mut mailbox_from) = (0_usize, 0);
     for piece in word.split_inclusive(ends_it) {
         let from = at;
-        at += piece.len();
+        at = from.saturating_add(piece.len());
         let token = piece.trim_end_matches(ends_it);
         let end = piece.chars().next_back().filter(|c| ends_it(*c));
         if token.is_empty() {
@@ -331,9 +333,9 @@ fn names_of(word: &str, alone: bool) -> Vec<Name> {
         }
         let mailbox = token.rsplit_once('@').and_then(|(user, host)| {
             let host = host.trim_end_matches(|c: char| !c.is_alphanumeric());
-            let host_from = from + user.len() + 1;
-            let after = word[host_from + host.len()..].chars();
-            Name::mailbox(&word[mailbox_from..host_from - 1], host, after)
+            let (before, rest) = word.split_at_checked(from.saturating_add(user.len()))?;
+            let after = rest.strip_prefix('@')?.strip_prefix(host)?.chars();
+            Name::mailbox(before.get(mailbox_from..)?, host, after)
         });
         let name = mailbox.or_else(|| Name::of(token, after_scheme, alone));
         after_scheme = false;
@@ -355,7 +357,7 @@ fn spaced(letters: &[char]) -> String {
     let latin = |c: Option<&char>| c.is_some_and(char::is_ascii_alphanumeric);
     for (at, c) in letters.iter().enumerate() {
         let before = at.checked_sub(1).and_then(|before| letters.get(before));
-        let after = letters.get(at + 1);
+        let after = at.checked_add(1).and_then(|after| letters.get(after));
         let new_script =
             |before: &char| unspaced(*before) && latin(Some(c)) || latin(Some(before)) && unspaced(*c);
         let dots = *c == '.' && before == Some(&'.');
@@ -378,6 +380,7 @@ fn in_a_mailbox(c: char) -> bool {
     in_a_name(c) || "!#$%&'*/=?^`{|}~".contains(c)
 }
 
+#[must_use]
 pub fn goes_on_in_a_name(c: char) -> bool {
     let dot = "．｡。․﹒＠".contains(c);
     in_a_name(c) && !unspaced(c) || dot || !c.is_whitespace() && (is_unseen(c) || adds_nothing(c))

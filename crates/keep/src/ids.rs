@@ -279,13 +279,14 @@ pub fn twins(from: &[Entry], to: &[Entry], space: Space) -> HashMap<String, Stri
             .collect();
     }
     let keys = |all: &[Entry]| -> Vec<u64> { all.iter().map(|(_, words)| hash_of(words)).collect() };
-    let score = |i: usize, j: usize| match likeness(&from[i].1, &to[j].1) {
-        alike if alike >= 30 => alike,
-        _ => 0,
+    let score = |i: usize, j: usize| {
+        let both = from.get(i).zip(to.get(j));
+        let alike = both.map(|((_, old), (_, new))| likeness(old, new));
+        alike.filter(|alike| *alike >= 30).unwrap_or(0)
     };
     align(&keys(from), &keys(to), &score)
         .into_iter()
-        .map(|(i, j)| (from[i].0.clone(), to[j].0.clone()))
+        .filter_map(|(i, j)| Some((from.get(i)?.0.clone(), to.get(j)?.0.clone())))
         .collect()
 }
 
@@ -401,7 +402,7 @@ impl Ids {
 fn fresh(used: &HashSet<String>, value: &str) -> Option<String> {
     if let Some((stem, tail)) = value.strip_suffix('}').and_then(|v| v.rsplit_once('-')) {
         let start = u64::from_str_radix(tail, 16).ok()?;
-        return (start.checked_add(1)?..)
+        return (start.checked_add(1)?..=u64::MAX)
             .map(|n| format!("{stem}-{n:012X}}}"))
             .find(|id| !used.contains(id));
     }
@@ -418,9 +419,9 @@ mod tests {
 
     fn own<T>(uri: &str, element: &str, name: &str, ask: fn(&Tree, Id, &Attr) -> T) -> T {
         let source = format!("<e xmlns:x=\"{uri}\" xmlns:r=\"{RELATIONSHIPS}\"><{element}/></e>");
-        let tree = Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!("{element}"));
+        let tree = Tree::parse(source.into_bytes()).unwrap_or_else(|_| panic!("{element}"));
         let attr = tree.attrs(1).iter().find(|a| tree.attr_name(a) == name);
-        ask(&tree, 1, attr.unwrap_or_else(|| unreachable!("{name}")))
+        ask(&tree, 1, attr.unwrap_or_else(|| panic!("{name}")))
     }
 
     #[test]
@@ -493,16 +494,16 @@ mod tests {
 
     #[test]
     fn notes_pair_by_their_words() {
-        let entry = |id: &str, words: &str| (id.to_string(), words.to_string());
+        let entry = |id: &str, words: &str| (id.to_owned(), words.to_owned());
         let ours = [entry("1", "a note about the first thing"), entry("2", "zzzz")];
         let theirs = [entry("7", "a note about the first thinge"), entry("8", "qqqqqq")];
         let found = twins(&ours, &theirs, Space::Footnote);
-        assert_eq!(found, HashMap::from([("1".to_string(), "7".to_string())]));
+        assert_eq!(found, HashMap::from([("1".to_owned(), "7".to_owned())]));
     }
 
     #[test]
     fn notes_with_few_words_in_common_are_no_pair() {
-        let entry = |id: &str, words: &str| (id.to_string(), words.to_string());
+        let entry = |id: &str, words: &str| (id.to_owned(), words.to_owned());
         let ours = [entry("1", "abcdefghijklmnopqrst")];
         let theirs = [entry("7", "abc0123456789012345678")];
         let alike = likeness(&ours[0].1, &theirs[0].1);
@@ -514,7 +515,7 @@ mod tests {
     fn the_end_of_a_known_bookmark_takes_its_old_number() {
         let tree = |inside: &str| {
             let source = format!("<body>{inside}</body>");
-            Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!("{inside}"))
+            Tree::parse(source.into_bytes()).unwrap_or_else(|_| panic!("{inside}"))
         };
         let ours =
             tree("<other id=\"9\" name=\"a\"/><bookmarkStart id=\"40\" name=\"a\"/><bookmarkEnd id=\"40\"/>");
@@ -527,7 +528,7 @@ mod tests {
 
     fn numbered(inside: &str) -> Tree {
         let source = format!("<body>{inside}</body>");
-        Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!("{inside}"))
+        Tree::parse(source.into_bytes()).unwrap_or_else(|_| panic!("{inside}"))
     }
 
     #[test]
@@ -539,7 +540,7 @@ mod tests {
         let told: Vec<_> = (1..4)
             .map(|id| ids.translate(&new, id, &new.attrs(id)[0]))
             .collect();
-        assert_eq!(told, ["3", "3", "8"].map(|id| Some(id.to_string())));
+        assert_eq!(told, ["3", "3", "8"].map(|id| Some(id.to_owned())));
     }
 
     #[test]

@@ -31,7 +31,7 @@ fn moved_to(all: &[String]) -> String {
     let edit = |parts: &mut Parts| put(parts, SHEET1, &cells(all));
     let saved = forgetful().save(&original, edit);
     assert_eq!(saved.how, How::Woven);
-    text_of(&unzip(&saved.bytes), SHEET1).to_string()
+    text_of(&unzip(&saved.bytes), SHEET1).to_owned()
 }
 
 #[test]
@@ -98,12 +98,7 @@ fn a_look_the_engine_shows_differently_elsewhere_costs_no_more_than_the_sheet() 
         "",
     );
     let cell = |at: &str, look: u32, value: u32| format!("<c r=\"{at}\" s=\"{look}\"><v>{value}</v></c>");
-    let data = |last: &str| {
-        row(
-            1,
-            &[cell("A1", 1, 5), cell("B1", 2, 3), last.to_string()].concat(),
-        )
-    };
+    let data = |last: &str| row(1, &[cell("A1", 1, 5), cell("B1", 2, 3), last.to_owned()].concat());
     let original = book_with(&data(&cell("C1", 1, 7)), "", &styles, LINKS, &[]);
     let engine = Engine::default().turning(&cell("C1", 1, 7), &cell("C1", 2, 7));
     let edited = sheet(&data(&cell("D1", 2, 7)), "");

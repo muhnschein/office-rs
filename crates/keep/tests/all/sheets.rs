@@ -28,16 +28,21 @@ pub fn sheet(data: &str, after: &str) -> String {
 }
 
 fn strings(all: &[&str]) -> String {
-    let items: String = all.iter().map(|t| format!("<si><t>{t}</t></si>")).collect();
+    let items = all
+        .iter()
+        .map(|t| format!("<si><t>{t}</t></si>"))
+        .collect::<Vec<_>>()
+        .concat();
     let count = all.len();
     format!("<sst xmlns=\"{S}\" count=\"{count}\" uniqueCount=\"{count}\">{items}</sst>")
 }
 
 pub fn workbook(sheets: &[(&str, &str, &str)], after: &str) -> String {
-    let all: String = sheets
+    let all = sheets
         .iter()
         .map(|(name, id, rel)| format!("<sheet name=\"{name}\" sheetId=\"{id}\" r:id=\"{rel}\"/>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<workbook xmlns=\"{S}\" xmlns:r=\"{R}\"><sheets>{all}</sheets>{after}</workbook>")
 }
 
@@ -352,7 +357,7 @@ fn a_new_name_joins_the_old_ones() {
             BOOK,
             &name("old"),
             &format!("{}{}", name("new"), name("old")),
-        )
+        );
     };
     weaves(&engine, &original, edit, edit);
 }
@@ -368,7 +373,7 @@ fn a_changed_choice_list_drops_its_newer_twin_and_says_so() {
     let saved = engine.save(&original, |parts| {
         swap(parts, SHEET1, "sqref=\"A1\"", "sqref=\"A1:A2\"");
     });
-    let mut wanted = original.clone();
+    let mut wanted = original;
     put(
         &mut wanted,
         SHEET1,
@@ -455,7 +460,7 @@ fn a_new_named_style_comes_with_its_look() {
     };
     weaves(&Engine::default(), &original, edit, |parts| {
         edit(parts);
-        let mut all = text_of(parts, STYLES).to_string();
+        let mut all = text_of(parts, STYLES).to_owned();
         for section in ["fonts", "cellStyleXfs", "cellXfs", "cellStyles"] {
             all = all.replace(
                 &format!("<{section} count=\"1\""),
@@ -535,7 +540,7 @@ fn a_formula_that_starts_or_stops_spilling_says_so() {
         let edit = |parts: &mut Parts| put(parts, SHEET1, &sheet(&row(1, new), ""));
         let saved = Engine::default().save(&original, edit);
         assert_eq!(saved.how, How::Woven);
-        let data = text_of(&unzip(&saved.bytes), SHEET1).to_string();
+        let data = text_of(&unzip(&saved.bytes), SHEET1).to_owned();
         assert_eq!(data.contains("cm=\"1\""), new == spilling, "{data}");
     }
 }
@@ -626,12 +631,12 @@ fn an_anchor_the_engine_rewrites_is_moved_or_replaced_as_a_whole() {
     }
     let moved = |parts: &mut Parts| put(parts, DRAWING, &drawings(&two(4, 2, &drawn("Box", 7))));
     weaves(&engine, &original, moved, |parts| {
-        put(parts, DRAWING, &drawings(&one(4, &odd)))
+        put(parts, DRAWING, &drawings(&one(4, &odd)));
     });
     let grown = |parts: &mut Parts| put(parts, DRAWING, &drawings(&two(1, 3, &drawn("Box", 7))));
     let saved = engine.save(&original, grown);
     assert_eq!(saved.how, How::Woven);
-    let text = text_of(&unzip(&saved.bytes), DRAWING).to_string();
+    let text = text_of(&unzip(&saved.bytes), DRAWING).to_owned();
     assert!(
         text.contains("<xdr:twoCellAnchor>") && !text.contains("oneCellAnchor"),
         "{text}"
@@ -694,7 +699,7 @@ fn a_new_threaded_comment_brings_its_author_along() {
     assert_eq!(text_of(&got, list), people(&person("Me", one)));
     assert_eq!(text_of(&got, threads), comment(one));
 
-    let mut known = bare.clone();
+    let mut known = bare;
     let mut links = LINKS.to_vec();
     links.push(("rId7", "person", "persons/person.xml"));
     put(&mut known, BOOK_RELS, &rels(&links));
@@ -727,7 +732,7 @@ fn moved_formulas_leave_one_first_cell_to_a_group() {
     };
     let engine = Engine::default().turning(first, plain).turning(next, plain);
     let saved = engine.save(&book(&data("B", [first, next, next]), ""), |parts| {
-        put(parts, SHEET1, &sheet(&data("C", [plain; 3]), ""))
+        put(parts, SHEET1, &sheet(&data("C", [plain; 3]), ""));
     });
     let got = unzip(&saved.bytes);
     assert!(text_of(&got, SHEET1).matches("ref=\"B1:B3\"").count() <= 1);
@@ -739,10 +744,11 @@ fn table(id: u32, name: &str) -> String {
 }
 
 fn with_tables(all: &[(&str, &str, u32)]) -> Parts {
-    let uses: String = all
+    let uses = all
         .iter()
         .map(|(rel, ..)| format!("<tablePart r:id=\"{rel}\"/>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let mut parts = book(
         &row(1, &number("A1", 1)),
         &format!("<tableParts>{uses}</tableParts>"),
@@ -816,7 +822,7 @@ fn a_look_the_engine_never_writes_stays() {
     let cell = format!("<c r=\"A1\"{zero}><v>1</v></c>");
     let engine = Engine::new(&[zero]);
     let saved = engine.save(&book(&row(1, &cell), ""), |parts| {
-        swap(parts, SHEET1, "<v>1</v>", "<v>2</v>")
+        swap(parts, SHEET1, "<v>1</v>", "<v>2</v>");
     });
     assert!(text_of(&unzip(&saved.bytes), SHEET1).contains(zero));
 }

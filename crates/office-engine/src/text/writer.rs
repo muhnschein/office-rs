@@ -55,10 +55,10 @@ impl Writer {
             }
             TextStep::Drop => {}
             TextStep::Paste(text) if self.copied.as_ref() == Some(text) => {
-                return run(session, "edit.paste", json!({}));
+                return run(session, "edit.paste", &json!({}));
             }
             TextStep::Paste(text) if text.is_empty() => {}
-            TextStep::Paste(text) => return run(session, "edit.pasteText", json!({"text": text})),
+            TextStep::Paste(text) => return run(session, "edit.pasteText", &json!({"text": text})),
             TextStep::Copy(_) | TextStep::Cut(_) if session.sel.is_collapsed() => {}
             TextStep::Copy(text) => return self.take(session, "edit.copy", text),
             TextStep::Cut(text) => return self.take(session, "edit.cut", text),
@@ -68,9 +68,9 @@ impl Writer {
     }
 
     fn take(&mut self, session: &mut Session, command: &str, text: &str) -> Result<(), Refusal> {
-        run(session, command, json!({}))?;
+        run(session, command, &json!({}))?;
         self.copied = Some(text.to_owned());
-        run(session, "edit.clearClipboard", json!({}))
+        run(session, "edit.clearClipboard", &json!({}))
     }
 
     fn edit(&mut self, session: &mut Session, edit: &Edit, before: usize) -> Result<(), Refusal> {
@@ -81,12 +81,12 @@ impl Writer {
                 text,
                 composed,
             } => {
-                replace(session, (*back, *ahead), text, before + composed > 0)?;
+                replace(session, (*back, *ahead), text, before > 0 || *composed > 0)?;
                 self.composed = *composed;
                 Ok(())
             }
-            Edit::Backspace => run(session, "text.backspace", json!({})),
-            Edit::Enter => run(session, "text.newParagraph", json!({})),
+            Edit::Backspace => run(session, "text.backspace", &json!({})),
+            Edit::Enter => run(session, "text.newParagraph", &json!({})),
             Edit::Place(chars) => {
                 let mut at = session.sel.focus.clone();
                 at.off = 0;
@@ -99,8 +99,8 @@ impl Writer {
     }
 }
 
-fn run(session: &mut Session, command: &str, params: Value) -> Result<(), Refusal> {
-    session.run_ime(command, &params).map_err(Refusal::from_engine)?;
+fn run(session: &mut Session, command: &str, params: &Value) -> Result<(), Refusal> {
+    session.run_ime(command, params).map_err(Refusal::from_engine)?;
     Ok(())
 }
 
@@ -123,7 +123,8 @@ pub fn back_by(session: &Session, at: &Pos, chars: usize) -> usize {
 fn ahead_by(session: &Session, at: &Pos, chars: usize) -> usize {
     let paragraph = session.doc.para_at(at);
     let after = paragraph.and_then(|p| p.text.get(at.off..)).unwrap_or_default();
-    at.off + after.chars().take(chars).map(char::len_utf8).sum::<usize>()
+    let passed = after.chars().take(chars).map(char::len_utf8).sum();
+    at.off.saturating_add(passed)
 }
 
 fn follows_object(session: &Session, at: &Pos) -> bool {
@@ -144,9 +145,9 @@ fn replace(
         return Ok(());
     }
     if (back, ahead, text) == (1, 0, "") && follows_object(session, &end) {
-        return run(session, "text.backspace", json!({}));
+        return run(session, "text.backspace", &json!({}));
     }
-    if back + ahead == 0 {
+    if (back, ahead) == (0, 0) {
         return write_over(session, text);
     }
     let joins = session.typing_open() && (composing || !text.is_empty());
@@ -159,9 +160,9 @@ fn replace(
 
 fn write_over(session: &mut Session, text: &str) -> Result<(), Refusal> {
     if text.is_empty() {
-        run(session, "text.delete", json!({}))
+        run(session, "text.delete", &json!({}))
     } else {
-        run(session, "text.insert", json!({"text": text}))
+        run(session, "text.insert", &json!({"text": text}))
     }
 }
 
@@ -258,7 +259,7 @@ fn apply(session: &mut Session, format: &Format) -> Result<(), Refusal> {
         Format::Row(Row::Below) => ("table.insertRowBelow", json!({})),
         Format::Row(Row::Delete) => ("table.deleteRow", json!({})),
     };
-    run(session, command, params)
+    run(session, command, &params)
 }
 
 fn apply_style(session: &mut Session, style: &str) -> Result<(), Refusal> {
@@ -268,7 +269,7 @@ fn apply_style(session: &mut Session, style: &str) -> Result<(), Refusal> {
     if start.story == end.story && start.path == end.path {
         session.set_selection(Selection::caret(start));
     }
-    let outcome = run(session, "para.style", json!({"style": style}));
+    let outcome = run(session, "para.style", &json!({"style": style}));
     if session.undo_mark() != steps {
         session.undo();
         session.set_selection(own.clone());

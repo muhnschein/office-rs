@@ -13,9 +13,10 @@ pub struct Limits {
 }
 
 impl Limits {
-    pub fn for_memory(total_bytes: u64) -> Limits {
+    #[must_use]
+    pub fn for_memory(total_bytes: u64) -> Self {
         let heap_bytes = (total_bytes / 2).clamp(LEAST_HEAP, MOST_HEAP);
-        Limits {
+        Self {
             heap_bytes,
             file_bytes: heap_bytes / 4,
             picture_bytes: heap_bytes / 4,
@@ -23,8 +24,9 @@ impl Limits {
         }
     }
 
-    pub fn for_meminfo(meminfo: &str) -> Limits {
-        Limits::for_memory(total_memory(meminfo).unwrap_or(0))
+    #[must_use]
+    pub fn for_meminfo(meminfo: &str) -> Self {
+        Self::for_memory(total_memory(meminfo).unwrap_or(0))
     }
 }
 

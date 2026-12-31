@@ -13,6 +13,7 @@ pub const TIMEOUT: &str = "timeout";
 pub const HEADER: &str = "verdict\texpected\tresult\topen ms\tpaint ms\tpeak MiB\tpages\tname";
 const NO_NUMBERS: &str = "\t-\t-\t-\t-";
 
+#[derive(Debug)]
 pub struct Run<'a> {
     pub program: &'a Path,
     pub files: &'a Path,
@@ -25,14 +26,14 @@ impl Run<'_> {
         if let Some(pictures) = self.pictures {
             std::fs::create_dir_all(pictures)?;
         }
-        let mut wrong = 0;
+        let mut wrong = 0_usize;
         say(HEADER);
         for entry in entries {
             let line = self
                 .one(entry)
                 .map_err(|error| std::io::Error::new(error.kind(), format!("{}: {error}", entry.name)))?;
             let as_expected = line.split('\t').next() == Some(entry.expected.as_str());
-            wrong += usize::from(!as_expected);
+            wrong = wrong.saturating_add(usize::from(!as_expected));
             let verdict = if as_expected { "ok" } else { "WRONG" };
             say(&format!("{verdict}\t{}\t{line}\t{}", entry.expected, entry.name));
         }

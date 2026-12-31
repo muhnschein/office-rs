@@ -6,9 +6,10 @@ use unicode_segmentation::UnicodeSegmentation;
 const SHORT: usize = 48;
 
 pub fn wrap(text: &str, room: f64, measure: impl Fn(&str) -> f64) -> Vec<String> {
-    ranges(text, room, |range| measure(&text[range]))
+    ranges(text, room, |range| measure(text.get(range).unwrap_or_default()))
         .into_iter()
-        .map(|range| text[range].to_owned())
+        .filter_map(|range| text.get(range))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -22,7 +23,7 @@ pub fn ranges(text: &str, room: f64, measure: impl Fn(Range<usize>) -> f64) -> V
             lines.push(trimmed(text, start..good));
             start = good;
         }
-        while !fitting && (end - start > SHORT || !fits(start, end)) {
+        while !fitting && (end.saturating_sub(start) > SHORT || !fits(start, end)) {
             let cut = longest(text, start..end, |cut| fits(start, cut));
             if cut >= end {
                 break;
@@ -43,20 +44,25 @@ pub fn ranges(text: &str, room: f64, measure: impl Fn(Range<usize>) -> f64) -> V
 }
 
 fn trimmed(text: &str, line: Range<usize>) -> Range<usize> {
-    line.start..line.start + text[line.clone()].trim_end().len()
+    let start = line.start;
+    let shown = text.get(line).unwrap_or_default().trim_end().len();
+    start..start.saturating_add(shown)
 }
 
 fn longest(text: &str, word: Range<usize>, fits: impl Fn(usize) -> bool) -> usize {
-    let after = |at: usize| at + text[at..].graphemes(true).next().map_or(1, str::len);
+    let after = |at: usize| {
+        let mut letters = text.get(at..).unwrap_or_default().graphemes(true);
+        at.saturating_add(letters.next().map_or(1, str::len))
+    };
     let mut good = after(word.start).min(word.end);
-    let mut step = 1;
+    let mut step = 1_usize;
     while good < word.end {
         let mut far = good;
         for _ in 0..step {
             far = if far < word.end { after(far) } else { far };
         }
         match (fits(far), step) {
-            (true, _) => (good, step) = (far, step * 2),
+            (true, _) => (good, step) = (far, step.saturating_mul(2)),
             (false, 1) => break,
             (false, _) => step /= 2,
         }
@@ -67,9 +73,10 @@ fn longest(text: &str, word: Range<usize>, fits: impl Fn(usize) -> bool) -> usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use office_core::numbers::real;
 
     fn wrapped(text: &str, room: f64) -> Vec<String> {
-        wrap(text, room, |text| text.chars().count() as f64)
+        wrap(text, room, |text| real(text.chars().count()))
     }
 
     #[test]
@@ -109,7 +116,7 @@ mod tests {
             let measured = std::cell::Cell::new(0);
             let lines = wrap(&"a".repeat(letters), room, |text| {
                 measured.set(measured.get() + text.len());
-                text.len() as f64
+                real(text.len())
             });
             assert_eq!(lines.concat().len(), letters);
             assert!(measured.get() < letters * 20, "{room} {}", measured.get());

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use crate::numbers::pixels;
 
 pub const TILE: u32 = 512;
 const SIDE: f64 = TILE as f64;
@@ -13,39 +14,47 @@ pub struct Area {
 }
 
 impl Area {
-    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Area {
-        Area { x, y, width, height }
+    #[must_use]
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Self { x, y, width, height }
     }
 
+    #[must_use]
     pub fn right(&self) -> f64 {
         self.x + self.width
     }
 
+    #[must_use]
     pub fn bottom(&self) -> f64 {
         self.y + self.height
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         !(self.width > 0.0 && self.height > 0.0)
     }
 
-    pub fn overlap(&self, other: &Area) -> Area {
+    #[must_use]
+    pub fn overlap(&self, other: &Self) -> Self {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
         let width = (self.right().min(other.right()) - x).max(0.0);
         let height = (self.bottom().min(other.bottom()) - y).max(0.0);
-        Area { x, y, width, height }
+        Self { x, y, width, height }
     }
 
-    pub fn moved(&self, dx: f64, dy: f64) -> Area {
-        Area::new(self.x + dx, self.y + dy, self.width, self.height)
+    #[must_use]
+    pub fn moved(&self, dx: f64, dy: f64) -> Self {
+        Self::new(self.x + dx, self.y + dy, self.width, self.height)
     }
 
-    pub fn scaled(&self, by: f64) -> Area {
-        Area::new(self.x * by, self.y * by, self.width * by, self.height * by)
+    #[must_use]
+    pub fn scaled(&self, by: f64) -> Self {
+        Self::new(self.x * by, self.y * by, self.width * by, self.height * by)
     }
 
-    pub fn grown(&self, across: f64, down: f64) -> Area {
-        Area::new(
+    #[must_use]
+    pub fn grown(&self, across: f64, down: f64) -> Self {
+        Self::new(
             self.x - across,
             self.y - down,
             self.width + 2.0 * across,
@@ -61,6 +70,7 @@ pub struct Tile {
 }
 
 impl Tile {
+    #[must_use]
     pub fn area(self) -> Area {
         Area::new(
             f64::from(self.column) * SIDE,
@@ -78,6 +88,7 @@ pub struct Gap {
 }
 
 impl Gap {
+    #[must_use]
     pub fn to_view(&self, y: f64) -> f64 {
         if y < self.at {
             y
@@ -86,6 +97,7 @@ impl Gap {
         }
     }
 
+    #[must_use]
     pub fn to_paper(&self, y: f64) -> f64 {
         if y < self.at {
             y
@@ -123,9 +135,10 @@ pub struct Sight {
 }
 
 impl Sight {
+    #[must_use]
     pub fn scene(&self, drawn_at: f64) -> Scene {
         let (width, height) = (self.page.0 * drawn_at, self.page.1 * drawn_at);
-        if drawn_at == self.zoom {
+        if drawn_at.total_cmp(&self.zoom).is_eq() {
             return Scene::new(width, height, self.window, self.gap);
         }
         let scale = self.zoom / drawn_at;
@@ -150,7 +163,8 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub fn new(width: f64, height: f64, window: Area, gap: Gap) -> Scene {
+    #[must_use]
+    pub fn new(width: f64, height: f64, window: Area, gap: Gap) -> Self {
         let window = Area::new(
             window.x.round(),
             window.y.round(),
@@ -161,7 +175,7 @@ impl Scene {
             at: gap.at.round(),
             height: gap.height.round(),
         };
-        Scene {
+        Self {
             paper: Area::new(0.0, 0.0, width.ceil(), height.ceil()),
             window,
             gap,
@@ -169,6 +183,7 @@ impl Scene {
         }
     }
 
+    #[must_use]
     pub fn pieces(&self) -> Vec<Piece> {
         let mut pieces = Vec::new();
         for (band, shift) in self.gap.bands(&self.paper) {
@@ -187,10 +202,12 @@ impl Scene {
         pieces
     }
 
+    #[must_use]
     pub fn wanted(&self, margin: f64) -> Vec<Tile> {
         self.wanted_around(margin, margin)
     }
 
+    #[must_use]
     pub fn wanted_around(&self, across: f64, down: f64) -> Vec<Tile> {
         let around = self.window.grown(across, down);
         let mut tiles: Vec<(Tile, f64)> = Vec::new();
@@ -234,7 +251,7 @@ fn tiles_over(area: &Area) -> impl Iterator<Item = Tile> {
 }
 
 fn span(from: f64, to: f64) -> std::ops::Range<u32> {
-    ((from / SIDE).floor() as u32)..((to / SIDE).ceil() as u32)
+    pixels((from / SIDE).floor())..pixels((to / SIDE).ceil())
 }
 
 #[cfg(test)]
@@ -258,7 +275,7 @@ mod tests {
     #[test]
     fn pieces_fill_the_window_and_nothing_else() {
         let pieces = scene(Area::new(0.0, 300.0, 1080.0, 1000.0), NO_GAP).pieces();
-        assert_eq!(covered(&pieces), 1080.0 * 1000.0);
+        assert!((covered(&pieces) - (1080.0 * 1000.0)).abs() < 1e-9);
         assert_eq!(pieces.len(), 9);
         assert_eq!(
             pieces[0],
@@ -294,7 +311,7 @@ mod tests {
     #[test]
     fn a_window_above_the_paper_leaves_room_for_the_title() {
         let pieces = scene(Area::new(0.0, -200.0, 1080.0, 700.0), NO_GAP).pieces();
-        assert_eq!(covered(&pieces), 1080.0 * 500.0);
+        assert!((covered(&pieces) - (1080.0 * 500.0)).abs() < 1e-9);
         assert!(pieces.iter().all(|p| p.target.y >= 200.0));
     }
 
@@ -342,7 +359,7 @@ mod tests {
             height: 400.0,
         };
         let window = Area::new(0.0, 4500.0, 1080.0, 1000.0);
-        assert_eq!(covered(&scene(window, far).pieces()), 1080.0 * 500.0);
+        assert!((covered(&scene(window, far).pieces()) - (1080.0 * 500.0)).abs() < 1e-9);
     }
 
     #[test]
@@ -385,10 +402,10 @@ mod tests {
     #[test]
     fn a_tile_is_as_far_as_both_its_ways() {
         let window = Area::new(600.0, 600.0, 100.0, 100.0);
-        assert_eq!(distance(&tile(0, 0).area(), &window), 88.0 + 88.0);
-        assert_eq!(distance(&tile(3, 0).area(), &window), 836.0 + 88.0);
-        assert_eq!(distance(&tile(2, 4).area(), &window), 324.0 + 1348.0);
-        assert_eq!(distance(&tile(1, 1).area(), &window), -1.0);
+        assert!((distance(&tile(0, 0).area(), &window) - (88.0 + 88.0)).abs() < 1e-9);
+        assert!((distance(&tile(3, 0).area(), &window) - (836.0 + 88.0)).abs() < 1e-9);
+        assert!((distance(&tile(2, 4).area(), &window) - (324.0 + 1348.0)).abs() < 1e-9);
+        assert!((distance(&tile(1, 1).area(), &window) - -1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -420,7 +437,7 @@ mod tests {
                 piece.target.y,
                 piece.target.height,
             ] {
-                assert_eq!(value.fract(), 0.0, "{piece:?}");
+                assert!(value.fract().abs() < 1e-9, "{piece:?}");
             }
         }
     }
@@ -456,7 +473,7 @@ mod tests {
                 target: Area::new(0.0, 450.0, 468.0, 336.0)
             }
         );
-        assert_eq!(covered(&pieces), 1080.0 * (1500.0 - 150.0));
+        assert!((covered(&pieces) - (1080.0 * (1500.0 - 150.0))).abs() < 1e-9);
     }
 
     #[test]
@@ -471,9 +488,9 @@ mod tests {
             sight.scene(3.0),
             Scene::new(1080.9, 3000.0, Area::new(0.0, 99.6, 1080.0, 1000.0), NO_GAP)
         );
-        assert_eq!(sight.scene(3.0).window.y, 100.0);
+        assert!((sight.scene(3.0).window.y - 100.0).abs() < 1e-9);
         assert_eq!(sight.scene(1.5).paper, Area::new(0.0, 0.0, 541.0, 1500.0));
-        assert_eq!(sight.scene(1.5).window.y, 49.8);
+        assert!((sight.scene(1.5).window.y - 49.8).abs() < 1e-9);
     }
 
     #[test]
@@ -536,11 +553,11 @@ mod tests {
             at: 100.0,
             height: 40.0,
         };
-        assert_eq!(gap.to_view(99.0), 99.0);
-        assert_eq!(gap.to_view(100.0), 140.0);
-        assert_eq!(gap.to_paper(99.0), 99.0);
-        assert_eq!(gap.to_paper(120.0), 100.0);
-        assert_eq!(gap.to_paper(150.0), 110.0);
+        assert!((gap.to_view(99.0) - 99.0).abs() < 1e-9);
+        assert!((gap.to_view(100.0) - 140.0).abs() < 1e-9);
+        assert!((gap.to_paper(99.0) - 99.0).abs() < 1e-9);
+        assert!((gap.to_paper(120.0) - 100.0).abs() < 1e-9);
+        assert!((gap.to_paper(150.0) - 110.0).abs() < 1e-9);
     }
 
     #[test]

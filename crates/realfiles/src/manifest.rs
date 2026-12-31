@@ -8,14 +8,14 @@ pub struct Entry {
 }
 
 pub fn read(text: &str) -> Result<Vec<Entry>, String> {
-    let entries: Vec<Entry> = text.lines().enumerate().map(entry).collect::<Result<_, _>>()?;
+    let entries: Vec<Entry> = (1..).zip(text.lines()).map(entry).collect::<Result<_, _>>()?;
     if entries.is_empty() {
         return Err("the manifest names no file".to_owned());
     }
     Ok(entries)
 }
 
-fn entry((at, line): (usize, &str)) -> Result<Entry, String> {
+fn entry((number, line): (usize, &str)) -> Result<Entry, String> {
     let columns: Vec<&str> = line.split('\t').collect();
     match columns[..] {
         [name, expected, ..] if columns.len() == COLUMNS && !name.contains('/') => Ok(Entry {
@@ -23,8 +23,7 @@ fn entry((at, line): (usize, &str)) -> Result<Entry, String> {
             expected: expected.to_owned(),
         }),
         _ => Err(format!(
-            "manifest line {}: want {COLUMNS} columns and a plain file name",
-            at + 1
+            "manifest line {number}: want {COLUMNS} columns and a plain file name"
         )),
     }
 }
@@ -55,6 +54,6 @@ mod tests {
 
     #[test]
     fn an_empty_manifest_is_an_error() {
-        assert!(read("").is_err());
+        read("").unwrap_err();
     }
 }

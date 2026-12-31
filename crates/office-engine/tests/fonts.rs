@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
 use office_engine::add_fonts;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,16 +26,17 @@ fn renamed(file: &str, family: &str, style: &str) -> Vec<u8> {
     let entry = entries.find(|at| font[*at..].starts_with(b"name")).unwrap();
     let mut names = Vec::new();
     let mut words = Vec::new();
+    let short = |length: usize| u16::try_from(length).unwrap();
     for (kind, word) in [(1, family), (2, style)] {
         let word: Vec<u8> = word.encode_utf16().flat_map(u16::to_be_bytes).collect();
-        names.extend([3, 1, 0x409, kind, word.len() as u16, words.len() as u16]);
+        names.extend([3, 1, 0x409, kind, short(word.len()), short(words.len())]);
         words.extend(word);
     }
-    let start = font.len() as u32;
-    let head = [0, 2, 6 + 2 * names.len() as u16];
+    let start = u32::try_from(font.len()).unwrap();
+    let head = [0, 2, 6 + 2 * short(names.len())];
     font.extend(head.into_iter().chain(names).flat_map(u16::to_be_bytes));
     font.extend(words);
-    let length = font.len() as u32 - start;
+    let length = u32::try_from(font.len()).unwrap() - start;
     font[entry + 8..entry + 12].copy_from_slice(&start.to_be_bytes());
     font[entry + 12..entry + 16].copy_from_slice(&length.to_be_bytes());
     font

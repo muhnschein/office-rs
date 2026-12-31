@@ -12,16 +12,18 @@ pub enum NameProblem {
 }
 
 impl NameProblem {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            NameProblem::Empty => "empty",
-            NameProblem::Unusable => "unusable",
-            NameProblem::TooLong => "too-long",
-            NameProblem::Taken => "taken",
+            Self::Empty => "empty",
+            Self::Unusable => "unusable",
+            Self::TooLong => "too-long",
+            Self::Taken => "taken",
         }
     }
 }
 
+#[must_use]
 pub fn file_name(typed: &str, extension: &str) -> String {
     let typed = typed.trim();
     let has_it = typed
@@ -68,8 +70,8 @@ pub fn free_name(folder: &Path, wanted: &str, extension: &str, has_draft: impl F
 }
 
 fn fitted(wanted: &str, end: &str, extension: &str) -> String {
-    let room = LONGEST.saturating_sub(end.len() + ".".len() + extension.len());
-    let kept = &wanted[..wanted.floor_char_boundary(room)];
+    let room = LONGEST.saturating_sub(format!("{end}.{extension}").len());
+    let (kept, _) = wanted.split_at(wanted.floor_char_boundary(room));
     format!("{}{end}", kept.trim_end())
 }
 

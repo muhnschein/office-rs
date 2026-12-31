@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::recent::Stamp;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::borrow::Cow;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Result, Write};
@@ -14,7 +15,8 @@ const SOURCE: &str = "source.json";
 const ORIGINAL: &str = "original";
 const EDITED: &str = "edited";
 const SAVING: &str = "saving";
-const END_OF_LOSSES: u8 = b'\n';
+const FAILED: &str = "failed";
+const END_OF_FIRST_LINE: u8 = b'\n';
 const LOCK: &str = "lock";
 const HALF_WRITTEN: &str = "new";
 const HALF_GONE: &str = "gone";
@@ -33,9 +35,10 @@ pub struct Loss {
 }
 
 impl Loss {
-    pub fn new(kind: &'static str, count: usize) -> Loss {
+    #[must_use]
+    pub fn new(kind: &'static str, count: usize) -> Self {
         let kind = kind.into();
-        Loss { kind, count }
+        Self { kind, count }
     }
 }
 
@@ -45,12 +48,29 @@ pub struct Losses {
     pub accepted: Vec<Loss>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct FirstLine {
+    #[serde(flatten)]
+    losses: Losses,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    steps: Vec<Value>,
+}
+
+impl FirstLine {
+    fn to_bytes(&self) -> Result<Vec<u8>> {
+        let mut line = serde_json::to_vec(self)?;
+        line.push(END_OF_FIRST_LINE);
+        Ok(line)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub source: Source,
     pub original: Vec<u8>,
     pub edited: Vec<u8>,
     pub losses: Losses,
+    pub steps: Vec<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,36 +79,85 @@ pub struct Draft {
 }
 
 impl Draft {
+    #[must_use]
     pub fn exists(&self) -> bool {
         self.folder.is_dir()
     }
 
-    pub fn read(&self) -> Result<Kept> {
+    fn read_edited(&self) -> Result<(FirstLine, Vec<u8>)> {
         let mut edited = fs::read(self.folder.join(EDITED))?;
-        let ends = |byte: &u8| *byte == END_OF_LOSSES;
+        let ends = |byte: &u8| *byte == END_OF_FIRST_LINE;
         let end = edited.iter().position(ends).ok_or(ErrorKind::InvalidData)?;
-        let losses = serde_json::from_slice(&edited[..end])?;
-        edited.drain(..=end);
+        let noted: Vec<u8> = edited.drain(..=end).collect();
+        Ok((serde_json::from_slice(&noted)?, edited))
+    }
+
+    pub fn read(&self) -> Result<Kept> {
+        let (FirstLine { losses, steps }, edited) = self.read_edited()?;
         Ok(Kept {
             source: self.source()?,
             original: fs::read(self.folder.join(ORIGINAL))?,
             edited,
             losses,
+            steps,
         })
     }
 
     pub fn write(&self, source: &Source, original: &[u8], edited: &[u8], losses: &Losses) -> Result<()> {
-        let mut noted = serde_json::to_vec(losses)?;
-        noted.push(END_OF_LOSSES);
-        let edited = [&noted, edited];
+        self.write_with_steps(source, original, edited, losses, &[])
+    }
+
+    pub fn write_with_steps(
+        &self,
+        source: &Source,
+        original: &[u8],
+        edited: &[u8],
+        losses: &Losses,
+        steps: &[Value],
+    ) -> Result<()> {
+        let first = FirstLine {
+            losses: losses.clone(),
+            steps: steps.to_vec(),
+        };
+        let edited = [&first.to_bytes()?, edited];
         if self.source().is_ok_and(|kept| kept == *source) {
-            let new = self.folder.join(EDITED).with_extension(HALF_WRITTEN);
-            return clean_up(&new, put(&new, &edited, &self.folder.join(EDITED)));
+            return self.replace_edited(&edited);
         }
         self.discard()?;
         let new = self.folder.with_extension(HALF_WRITTEN);
         remove(&new)?;
         clean_up(&new, self.create(&new, source, original, &edited))
+    }
+
+    pub fn add_steps(&self, steps: &[Value]) -> Result<()> {
+        let (mut first, edited) = self.read_edited()?;
+        first.steps = steps.to_vec();
+        self.replace_edited(&[&first.to_bytes()?, &edited])
+    }
+
+    pub fn give_up_steps(&self) -> Result<()> {
+        self.replace(FAILED, &[])
+    }
+
+    #[must_use]
+    pub fn has_given_up_steps(&self) -> bool {
+        self.folder.join(FAILED).exists()
+    }
+
+    pub fn size(&self) -> Result<u64> {
+        Ok(fs::metadata(self.folder.join(EDITED))?.len())
+    }
+
+    fn replace_edited(&self, bytes: &[&[u8]]) -> Result<()> {
+        for mark in [SAVING, FAILED] {
+            remove(&self.folder.join(mark))?;
+        }
+        self.replace(EDITED, bytes)
+    }
+
+    fn replace(&self, name: &str, bytes: &[&[u8]]) -> Result<()> {
+        let new = self.folder.join(name).with_extension(HALF_WRITTEN);
+        clean_up(&new, put(&new, bytes, &self.folder.join(name)))
     }
 
     fn create(&self, new: &Path, source: &Source, original: &[u8], edited: &[&[u8]]) -> Result<()> {
@@ -105,11 +174,10 @@ impl Draft {
         if !self.exists() {
             return Ok(());
         }
-        let new = self.folder.join(SAVING).with_extension(HALF_WRITTEN);
-        let print = serde_json::to_vec(&print)?;
-        clean_up(&new, put(&new, &[&print], &self.folder.join(SAVING)))
+        self.replace(SAVING, &[&serde_json::to_vec(&print)?])
     }
 
+    #[must_use]
     pub fn announced(&self) -> Option<u64> {
         serde_json::from_slice(&fs::read(self.folder.join(SAVING)).ok()?).ok()
     }
@@ -178,6 +246,7 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
+#[must_use]
 pub fn wait_for_the_app_before(data: &Path, within: Duration) -> Option<File> {
     DirBuilder::new().recursive(true).mode(0o700).create(data).ok()?;
     let lock = File::create(data.join(LOCK)).ok()?;
@@ -205,7 +274,9 @@ pub struct Drafts {
 }
 
 impl Drafts {
-    pub fn load(data: Option<&Path>) -> (Drafts, Vec<Unsaved>) {
+    #[must_use]
+    #[allow(clippy::print_stderr)]
+    pub fn load(data: Option<&Path>) -> (Self, Vec<Unsaved>) {
         let folder = data.map(|data| data.join(FOLDER));
         let inside = folder.as_ref().and_then(|folder| fs::read_dir(folder).ok());
         let mut found = Vec::new();
@@ -222,7 +293,7 @@ impl Drafts {
             .iter()
             .map(|(unsaved, draft)| (unsaved.path.clone(), draft.clone()))
             .collect();
-        let drafts = Drafts {
+        let drafts = Self {
             folder,
             known,
             last_number: 0,
@@ -230,10 +301,12 @@ impl Drafts {
         (drafts, found.into_iter().map(|(unsaved, _)| unsaved).collect())
     }
 
+    #[must_use]
     pub fn has(&self, path: &str) -> bool {
         self.find(path).is_some()
     }
 
+    #[must_use]
     pub fn find(&self, path: &str) -> Option<&Draft> {
         let (_, draft) = self.known.iter().find(|(known, _)| known == path)?;
         Some(draft)
@@ -244,7 +317,9 @@ impl Drafts {
             return Some(draft.clone());
         }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        self.last_number = now.map_or(0, |now| now.as_nanos()).max(self.last_number + 1);
+        self.last_number = now
+            .map_or(0, |now| now.as_nanos())
+            .max(self.last_number.saturating_add(1));
         let folder = self.folder.as_ref()?.join(self.last_number.to_string());
         Some(Draft { folder })
     }
@@ -267,6 +342,7 @@ impl Drafts {
     }
 }
 
+#[allow(clippy::print_stderr)]
 fn find(draft: Draft) -> Option<(Unsaved, Draft)> {
     let (Ok(source), Ok(written)) = (draft.source(), draft.written()) else {
         eprintln!("a draft could not be read");
@@ -285,7 +361,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    const HANG: Duration = Duration::from_secs(120);
+    const HANG: Duration = Duration::from_mins(2);
 
     fn source(path: &str) -> Source {
         Source {
@@ -309,7 +385,7 @@ mod tests {
     #[test]
     fn a_folder_that_is_gone_cannot_be_written_to_disk() {
         let folder = tempfile::tempdir().unwrap();
-        assert!(sync_folder(&folder.path().join("draft")).is_ok());
+        sync_folder(&folder.path().join("draft")).unwrap();
         assert!(sync_folder(&folder.path().join("gone/draft")).is_err());
     }
 
@@ -348,6 +424,7 @@ mod tests {
             original: b"original".to_vec(),
             edited: b"second".to_vec(),
             losses,
+            steps: Vec::new(),
         };
         assert_eq!(found.read().unwrap(), kept);
         again.discard("/b.docx").unwrap();
@@ -355,6 +432,40 @@ mod tests {
         assert!(!again.has("/a.docx") && !found.exists());
         assert_eq!(names(&data.path().join(FOLDER)), [""; 0]);
         assert_eq!(Drafts::load(Some(data.path())).1, []);
+    }
+
+    #[test]
+    fn steps_are_added_to_a_draft_until_new_content_has_them() {
+        let data = tempfile::tempdir().unwrap();
+        let draft = Drafts::load(Some(data.path())).0.place("/a").unwrap();
+        let steps = [Value::from("a\nb"), Value::from(2)];
+        assert!(draft.add_steps(&steps).is_err() && !draft.exists());
+        assert!(draft.give_up_steps().is_err() && !draft.has_given_up_steps());
+        let losses = Losses {
+            lost: vec![Loss::new("notes", 1)],
+            accepted: Vec::new(),
+        };
+        draft
+            .write_with_steps(&source("/a"), b"before", b"1\n2", &losses, &steps[..1])
+            .unwrap();
+        assert_eq!(draft.read().unwrap().steps, steps[..1]);
+        draft.announce(9).unwrap();
+        draft.give_up_steps().unwrap();
+        assert!(draft.has_given_up_steps());
+        draft.add_steps(&steps).unwrap();
+        let kept = fs::metadata(draft.folder.join(EDITED)).unwrap().len();
+        assert_eq!((draft.size().unwrap(), kept > 1), (kept, true));
+        assert!(!draft.has_given_up_steps());
+        let kept = Kept {
+            source: source("/a"),
+            original: b"before".to_vec(),
+            edited: b"1\n2".to_vec(),
+            losses,
+            steps: steps.to_vec(),
+        };
+        assert_eq!((draft.read().unwrap(), draft.announced()), (kept, None));
+        draft.write(&source("/a"), b"", b"3", &Losses::default()).unwrap();
+        assert_eq!(draft.read().unwrap().steps, [Value::Null; 0]);
     }
 
     #[test]
@@ -479,6 +590,7 @@ mod tests {
             original: b"second".to_vec(),
             edited: b"after".to_vec(),
             losses: Losses::default(),
+            steps: Vec::new(),
         };
         assert_eq!(draft.read().unwrap(), kept);
         assert_eq!(draft.announced(), None);

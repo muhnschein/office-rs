@@ -23,7 +23,7 @@ impl Notices {
         let (parts, mut rest) = printed.split_once("== Text 1\n").unwrap_or((printed, ""));
         let mut texts = Vec::new();
         while !rest.is_empty() {
-            let next = format!("\n== Text {}\n", texts.len() + 2);
+            let next = format!("\n== Text {}\n", texts.len().saturating_add(2));
             let (text, after) = rest.split_once(&next).unwrap_or((rest, ""));
             texts.push(text.trim().to_owned());
             rest = after;
@@ -56,9 +56,9 @@ fn part(printed: &str) -> Option<Part> {
     };
     for line in lines {
         match line.split_once(": ") {
-            Some(("Licence", licence)) => part.licence = licence.to_owned(),
+            Some(("Licence", licence)) => licence.clone_into(&mut part.licence),
             Some(("Source", source)) if source.starts_with("http") => {
-                part.source = source.to_owned();
+                source.clone_into(&mut part.source);
             }
             Some(("Texts", numbers)) => {
                 part.texts = numbers.split(", ").filter_map(|n| n.parse().ok()).collect();

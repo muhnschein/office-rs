@@ -11,11 +11,13 @@ pub struct Query {
 }
 
 impl Query {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.word.trim().is_empty()
     }
 }
 
+#[must_use]
 pub fn plain(letter: char) -> Option<char> {
     match letter {
         '\u{ad}'
@@ -38,10 +40,11 @@ pub struct Letters {
 }
 
 impl Letters {
-    pub fn of(text: &str) -> Letters {
-        let mut letters = Letters::default();
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        let mut letters = Self::default();
         for (at, letter) in text.chars().enumerate() {
-            letters.push(letter, at..at + 1);
+            letters.push(letter, at..at.saturating_add(1));
         }
         letters
     }
@@ -53,18 +56,22 @@ impl Letters {
         }
     }
 
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.origins.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.origins.is_empty()
     }
 
+    #[must_use]
     pub fn origin(&self, found: &Range<usize>) -> Option<Range<usize>> {
         let first = self.origins.get(found.start)?;
         let last = self.origins.get(found.end.checked_sub(1)?)?;
@@ -72,35 +79,40 @@ impl Letters {
     }
 }
 
+#[must_use]
 pub fn beside(at: usize, by: i32, count: usize) -> usize {
-    let (at, by) = (at as i64, i64::from(by));
-    match i64::try_from(count) {
-        Ok(count) if count > 0 => (at + by).rem_euclid(count) as usize,
-        _ => 0,
-    }
+    let wrapped = || {
+        let at = i64::try_from(at).ok()?.checked_add(i64::from(by))?;
+        let at = at.checked_rem_euclid(i64::try_from(count).ok()?)?;
+        usize::try_from(at).ok()
+    };
+    wrapped().unwrap_or(0)
 }
 
+#[must_use]
 pub fn marked<'a>(text: &'a str, marks: &[(Range<usize>, bool)]) -> Vec<(&'a str, Option<bool>)> {
     let mut parts = Vec::new();
     let mut done = 0;
-    let mut place = (0, 0);
+    let mut place = (0, 0_usize);
     let mut byte = |letter: usize| {
         let (counted, at) = if place.0 <= letter { place } else { (0, 0) };
-        let rest = &text[at..];
-        let ahead = rest.char_indices().nth(letter - counted);
-        place = (letter, at + ahead.map_or(rest.len(), |(ahead, _)| ahead));
+        let rest = text.get(at..).unwrap_or_default();
+        let ahead = rest.char_indices().nth(letter.saturating_sub(counted));
+        let ahead = ahead.map_or(rest.len(), |(ahead, _)| ahead);
+        place = (letter, at.saturating_add(ahead));
         place.1
     };
     for (range, is_current) in marks {
         let (start, end) = (byte(range.start).max(done), byte(range.end));
-        if start >= end {
+        let hit = text.get(start..end).filter(|hit| !hit.is_empty());
+        let (Some(before), Some(hit)) = (text.get(done..start), hit) else {
             continue;
-        }
-        parts.push((&text[done..start], None));
-        parts.push((&text[start..end], Some(*is_current)));
+        };
+        parts.push((before, None));
+        parts.push((hit, Some(*is_current)));
         done = end;
     }
-    parts.push((&text[done..], None));
+    parts.push((text.get(done..).unwrap_or_default(), None));
     parts.retain(|(part, _)| !part.is_empty());
     parts
 }
@@ -170,6 +182,10 @@ mod tests {
         assert_eq!(
             marked("abc", &[(0..3, true), (1..2, false)]),
             [("abc", Some(true))]
+        );
+        assert_eq!(
+            marked("abc", &[(2..2, false), (0..1, true)]),
+            [("a", Some(true)), ("bc", None)]
         );
         assert_eq!(marked("", &[(0..1, true)]), []);
     }

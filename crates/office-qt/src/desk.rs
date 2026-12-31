@@ -19,7 +19,7 @@ static LAST_NUMBER: AtomicI32 = AtomicI32::new(0);
 pub type Seen = (Arc<Found>, usize);
 
 pub fn next_number() -> i32 {
-    LAST_NUMBER.fetch_add(1, Ordering::Relaxed) + 1
+    LAST_NUMBER.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
 }
 
 fn views() -> MutexGuard<'static, BTreeMap<i32, Arc<View>>> {

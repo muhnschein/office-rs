@@ -114,8 +114,8 @@ fn only_web_and_mail_links_are_known() {
     }
     assert_eq!(unknown("file:///a\u{202e}b\n"), "file:///a\u{fffd}b");
     let long = format!("https://saha.example/{}", "a".repeat(LONGEST_ADDRESS));
-    assert_eq!(unknown(&long), long[..LONGEST_SHOWN]);
-    let fits = &long[..LONGEST_ADDRESS];
+    assert_eq!(unknown(&long), long.split_at(LONGEST_SHOWN).0);
+    let fits = long.split_at(LONGEST_ADDRESS).0;
     assert_eq!(web(fits, "").0, fits);
 }
 

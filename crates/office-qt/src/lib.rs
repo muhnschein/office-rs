@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![recursion_limit = "1024"]
-#![allow(non_snake_case, clippy::useless_transmute)]
+#![allow(non_snake_case, clippy::needless_pass_by_value, clippy::useless_transmute)]
 
-pub mod app;
+mod app;
 mod desk;
 mod document;
 mod files;
 mod finder;
 mod fingers;
 mod formula;
+#[allow(unsafe_code)]
 pub mod heap;
 mod hit_marks;
 mod keyboard;

@@ -6,9 +6,11 @@ use crate::sheet::edit::sheet_name_problem;
 use crate::sheet::{BookView, Decoded};
 use crate::slides::{OnSlide, SlidePassage, SlidesView};
 use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
+use office_core::numbers::pixels;
 use office_core::recent::{self, Stamp};
 use office_core::search::Query;
 use office_core::tiles::{Area, Tile};
+use std::fmt;
 use std::sync::Arc;
 
 pub const PICTURE: u32 = 1080;
@@ -57,6 +59,7 @@ pub(crate) enum Written {
     Slide(Box<SlidePassage>),
 }
 
+#[allow(clippy::struct_excessive_bools)]
 pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
@@ -71,16 +74,26 @@ pub struct View {
     pub(crate) writing: Written,
 }
 
+impl fmt::Debug for View {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("View")
+            .field("revision", &self.revision)
+            .field("last_step", &self.last_step)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Content {
     pub fn decoded(&self) -> Option<Decoded> {
         match self {
-            Content::Book(book) => Some(book.decoded()),
-            Content::Text(_) | Content::Slides(_) => None,
+            Self::Book(book) => Some(book.decoded()),
+            Self::Text(_) | Self::Slides(_) => None,
         }
     }
 }
 
 impl View {
+    #[must_use]
     pub fn page_count(&self) -> usize {
         match self.content.as_ref() {
             Content::Text(text) => text.page_count(),
@@ -89,6 +102,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn first_page(&self) -> usize {
         match self.content.as_ref() {
             Content::Book(book) => book.first_page(),
@@ -96,6 +110,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn page_name(&self, page: usize) -> &str {
         match self.content.as_ref() {
             Content::Book(book) => book.page_name(page),
@@ -104,15 +119,18 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn page_id(&self, page: usize) -> Option<u64> {
         self.book()?.page_id(page)
     }
 
+    #[must_use]
     pub fn sheet_name_problem(&self, page: usize, name: &str) -> &'static str {
         self.book()
             .map_or("", |book| sheet_name_problem(book.workbook(), page, name))
     }
 
+    #[must_use]
     pub fn page_size(&self, page: usize) -> (f64, f64) {
         match self.content.as_ref() {
             Content::Text(text) => text.page_size(page),
@@ -121,10 +139,12 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn frozen(&self, page: usize) -> Option<(f64, f64)> {
         self.book()?.frozen(page)
     }
 
+    #[must_use]
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
         match self.content.as_ref() {
             Content::Book(book) => book.columns(page, from, to),
@@ -132,6 +152,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn rows(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
         match self.content.as_ref() {
             Content::Book(book) => book.rows(page, from, to),
@@ -139,6 +160,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn place(&self, page: usize, from: (f64, f64), to: (f64, f64)) -> Option<Place> {
         match self.content.as_ref() {
             Content::Text(text) => text.words(page, from, to),
@@ -147,6 +169,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn reading(&self, page: usize, x: f64, y: f64) -> recent::Spot {
         let (x, y) = (finite(x), finite(y));
         let spot = match self.content.as_ref() {
@@ -171,6 +194,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn find(&self, spot: &recent::Spot) -> Option<(usize, f64, f64)> {
         let last = self.page_count().checked_sub(1)?;
         if let Content::Book(_) = self.content.as_ref() {
@@ -189,6 +213,7 @@ impl View {
         Some((spot.page, spot.x, y))
     }
 
+    #[must_use]
     pub fn has_notes(&self, page: usize) -> bool {
         match self.content.as_ref() {
             Content::Slides(slides) => slides.has_notes(page),
@@ -196,6 +221,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn notes(&self, page: usize) -> Vec<String> {
         match self.content.as_ref() {
             Content::Slides(slides) => slides.notes(page),
@@ -203,6 +229,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn show_from(&self, page: usize) -> Vec<usize> {
         match self.content.as_ref() {
             Content::Slides(slides) => slides.show_from(page),
@@ -210,6 +237,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn mark(&self, page: usize, x: f64, y: f64) -> Option<Mark> {
         match self.content.as_ref() {
             Content::Text(text) => text.mark(page, x, y),
@@ -217,6 +245,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn point(&self, mark: &Mark) -> Option<(f64, f64)> {
         match self.content.as_ref() {
             Content::Text(text) => text.point(mark),
@@ -224,10 +253,12 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn target(&self, page: usize, at: (f64, f64), reach: f64) -> Option<(Target, Mark)> {
         self.wrapped_text()?.target(page, at, reach)
     }
 
+    #[must_use]
     pub fn bookmark(&self, name: &str) -> Option<Mark> {
         self.wrapped_text()?.bookmark(name)
     }
@@ -237,6 +268,7 @@ impl View {
             .map_or_else(Vec::new, |text| text.shown_at(mark))
     }
 
+    #[must_use]
     pub fn title_in_view(&self, y: f64) -> Option<String> {
         self.wrapped_text()?.title_in_view(finite(y))
     }
@@ -245,6 +277,7 @@ impl View {
         self.wrapped_text().map_or_else(Vec::new, TextView::titles)
     }
 
+    #[must_use]
     pub fn title_above(&self, mark: &Mark) -> &str {
         self.wrapped_text().map_or("", |text| text.title_above(mark))
     }
@@ -256,6 +289,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn search(&self, query: &Query) -> Found {
         let mut search = Search::of(query);
         match self.content.as_ref() {
@@ -266,6 +300,7 @@ impl View {
         search.found
     }
 
+    #[must_use]
     pub fn page_revision(&self, page: usize) -> u64 {
         match self.content.as_ref() {
             Content::Slides(slides) => slides.page_revision(page),
@@ -273,6 +308,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn is_hidden(&self, page: usize) -> bool {
         match self.content.as_ref() {
             Content::Slides(slides) => slides.is_hidden(page),
@@ -280,6 +316,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn writing(&self) -> Option<&Writing> {
         match &self.writing {
             Written::Nowhere => None,
@@ -288,6 +325,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn on_slide(&self) -> Option<&OnSlide> {
         match &self.writing {
             Written::Slide(passage) => Some(passage.slide()),
@@ -314,6 +352,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn marks(&self, from: f64, to: f64) -> Vec<Area> {
         match (self.content.as_ref(), &self.writing) {
             (Content::Text(text), Written::Text(passage)) => passage.marks(text, from, to),
@@ -322,6 +361,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn selected_text(&self) -> String {
         match (self.content.as_ref(), &self.writing) {
             (Content::Text(text), Written::Text(passage)) => passage.selected_text(text),
@@ -330,6 +370,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn styles(&self) -> Vec<(String, String)> {
         match self.content.as_ref() {
             Content::Text(text) => text.styles(),
@@ -337,22 +378,27 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn block(&self, page: usize, from: &str, to: &str) -> Option<Block> {
         self.book()?.block(page, from, to)
     }
 
+    #[must_use]
     pub fn sum(&self, page: usize, area: &str) -> Option<String> {
         self.book()?.sum(page, area)
     }
 
+    #[must_use]
     pub fn beside(&self, page: usize, cell: &str, down: i64, right: i64) -> Option<String> {
         self.book()?.beside(page, cell, down, right)
     }
 
+    #[must_use]
     pub fn locked(&self, page: usize, cell: &str) -> bool {
         self.book().is_some_and(|book| book.locked(page, cell))
     }
 
+    #[must_use]
     pub fn keeps_text(&self, page: usize, cell: &str) -> bool {
         self.book().is_some_and(|book| book.keeps_text(page, cell))
     }
@@ -368,6 +414,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn paint(&self, page: usize, zoom: f64, tile: Tile) -> Raster {
         self.paint_area(page, zoom, tile.area())
     }
@@ -386,6 +433,7 @@ impl View {
         }
     }
 
+    #[must_use]
     pub fn picture(&self, page: usize, x: f64, y: f64, width: f64) -> Raster {
         let side = f64::from(PICTURE);
         if let Content::Slides(_) = self.content.as_ref() {
@@ -417,10 +465,10 @@ impl View {
             if top >= PICTURE || !zoom.is_finite() {
                 break;
             }
-            let room = Area::new(0.0, 0.0, wide, f64::from(PICTURE - top));
+            let room = Area::new(0.0, 0.0, wide, f64::from(PICTURE.saturating_sub(top)));
             picture.put(&self.paint_area(page, zoom, room), SLIDE_GAP, top);
             top = top
-                .saturating_add((height * zoom).ceil() as u32)
+                .saturating_add(pixels((height * zoom).ceil()))
                 .saturating_add(SLIDE_GAP);
         }
         picture

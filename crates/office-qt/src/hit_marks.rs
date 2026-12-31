@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
+#![allow(unsafe_code)]
 use crate::desk;
 use crate::document::{index, maps};
 use cpp::cpp;
+use office_core::numbers::single;
 use office_core::tiles::{Area, Gap};
 use qmetaobject::prelude::*;
 use qmetaobject::scenegraph::{ContainerNode, SGNode};
@@ -73,7 +74,7 @@ impl HitMarks {
     }
 
     fn redraw(&self) {
-        (self as &dyn QQuickItem).update();
+        <dyn QQuickItem>::update(self);
     }
 
     fn places(&self) -> QVariantList {
@@ -99,7 +100,7 @@ impl HitMarks {
 }
 
 fn corners(areas: &[Area]) -> Vec<f32> {
-    let corner = |x: f64, y: f64| [x as f32, y as f32];
+    let corner = |x: f64, y: f64| [single(x), single(y)];
     let halves = |area: &Area| {
         let (left, top, right, bottom) = (area.x, area.y, area.right(), area.bottom());
         [
@@ -117,6 +118,7 @@ fn corners(areas: &[Area]) -> Vec<f32> {
 impl QQuickItem for HitMarks {
     fn component_complete(&mut self) {
         let item = self.get_cpp_object();
+        // SAFETY: Qt completes a live item, and `item` is it.
         unsafe {
             cpp!([item as "QQuickItem *"] { item->setFlag(QQuickItem::ItemHasContents); });
         }
@@ -127,6 +129,7 @@ impl QQuickItem for HitMarks {
         let node = node.into_raw();
         let corners = corners(&self.areas());
         let (from, count, color) = (corners.as_ptr(), corners.len() / 2, self.color);
+        // SAFETY: `node` is null or was made here, and `from` holds `count` pairs until the call ends.
         unsafe {
             let node = cpp!([node as "QSGGeometryNode *", from as "const float *", count as "size_t",
                              color as "QColor"] -> *mut c_void as "QSGNode *" {

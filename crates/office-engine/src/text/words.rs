@@ -42,10 +42,10 @@ impl<'a> Words<'a> {
                 if c == OBJ {
                     let text = self.object(off).map_or("", InlineObject::plain_text);
                     words.extend(text.chars().take(room));
-                    room -= text.chars().take(room).count();
+                    room = room.saturating_sub(text.chars().count());
                 } else {
                     words.push(c);
-                    room -= 1;
+                    room = room.saturating_sub(1);
                 }
             }
         }
@@ -55,7 +55,7 @@ impl<'a> Words<'a> {
     pub fn letters(&self) -> Letters {
         let mut letters = Letters::default();
         for (off, c) in self.seen.iter().flat_map(|seen| self.chars(seen)) {
-            let origin = off..off + c.len_utf8();
+            let origin = off..off.saturating_add(c.len_utf8());
             if c == OBJ {
                 let text = self.object(off).map_or("", InlineObject::plain_text);
                 text.chars().for_each(|c| letters.push(c, origin.clone()));
@@ -82,7 +82,7 @@ impl<'a> Words<'a> {
             names.push(RIGHT_TO_LEFT);
         }
         if !before.is_empty() || !after.is_empty() {
-            names.push_str(&format!("{before}{own}{after}\n"));
+            names.extend([&before, &own, &after, "\n"]);
         }
         names.push_str(&own);
         names
@@ -117,7 +117,8 @@ impl<'a> Words<'a> {
     fn chars(&self, part: &Range<usize>) -> impl DoubleEndedIterator<Item = (usize, char)> + 'a {
         let start = part.start;
         let text = self.paragraph.text.get(part.clone()).unwrap_or_default();
-        text.char_indices().map(move |(at, c)| (start + at, c))
+        text.char_indices()
+            .map(move |(at, c)| (start.saturating_add(at), c))
     }
 
     fn object(&self, off: usize) -> Option<&'a InlineObject> {

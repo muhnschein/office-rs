@@ -39,7 +39,7 @@ pub fn unzip(bytes: &[u8]) -> Parts {
 }
 
 pub fn rels(list: &[(&str, &str, &str)]) -> String {
-    let all: String = list
+    let all = list
         .iter()
         .map(|(id, kind, target)| {
             let mode = if target.contains("://") {
@@ -49,7 +49,8 @@ pub fn rels(list: &[(&str, &str, &str)]) -> String {
             };
             format!("<Relationship Id=\"{id}\" Type=\"{R}/{kind}\" Target=\"{target}\"{mode}/>")
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<Relationships xmlns=\"{RELS}\">{all}</Relationships>")
 }
 
@@ -60,13 +61,12 @@ pub fn package(parts: &[(&str, &str)]) -> Parts {
         .collect();
     let overrides: String = parts
         .iter()
-        .filter(|(name, _)| name.ends_with(".xml"))
-        .map(|(name, _)| {
-            let stem = name.rsplit('/').next().unwrap().trim_end_matches(".xml");
-            format!(
+        .filter_map(|(name, _)| {
+            let stem = name.strip_suffix(".xml")?.rsplit('/').next()?;
+            Some(format!(
                 "<Override PartName=\"/{name}\" ContentType=\"test/{}\"/>",
                 stem.trim_end_matches(char::is_numeric)
-            )
+            ))
         })
         .collect();
     let types = format!(
@@ -101,9 +101,9 @@ pub struct Engine {
     unlike: bool,
 }
 
-fn cut(text: String, from: &str, to: &str) -> String {
+fn cut(text: &str, from: &str, to: &str) -> String {
     let mut pieces = text.split(from);
-    let mut out = pieces.next().unwrap_or_default().to_string();
+    let mut out = pieces.next().unwrap_or_default().to_owned();
     pieces.for_each(|piece| out.push_str(piece.split_once(to).unwrap().1));
     out
 }
@@ -124,24 +124,24 @@ fn tell_shapes_apart(parts: &mut Parts) {
         .map(|rest| target(rest.split('"').next().unwrap()))
         .collect();
     for name in slides {
-        let text = text_of(parts, &name).to_string();
+        let text = text_of(parts, &name).to_owned();
         let mut pieces = text.split(SHAPE);
-        let mut out = pieces.next().unwrap().to_string();
+        let mut out = pieces.next().unwrap().to_owned();
         for piece in pieces {
             let (id, rest) = piece.split_once('"').unwrap();
             let mut id = id.parse().unwrap();
             if !taken.insert(id) {
                 id = free.next().unwrap();
             }
-            out += &format!("{SHAPE}{id}\"{rest}");
+            out.extend([SHAPE, &id.to_string(), "\"", rest]);
         }
         put(parts, &name, &out);
     }
 }
 
 impl Engine {
-    pub fn new(forgets: &[&str]) -> Engine {
-        Engine {
+    pub fn new(forgets: &[&str]) -> Self {
+        Self {
             turns: forgets.iter().map(|f| (f.to_string(), String::new())).collect(),
             drops: Vec::new(),
             cuts: Vec::new(),
@@ -150,36 +150,36 @@ impl Engine {
         }
     }
 
-    pub fn turning(mut self, from: &str, to: &str) -> Engine {
-        self.turns.push((from.to_string(), to.to_string()));
+    pub fn turning(mut self, from: &str, to: &str) -> Self {
+        self.turns.push((from.to_owned(), to.to_owned()));
         self
     }
 
-    pub fn cutting(mut self, from: &str, to: &str) -> Engine {
-        self.cuts.push((from.to_string(), to.to_string()));
+    pub fn cutting(mut self, from: &str, to: &str) -> Self {
+        self.cuts.push((from.to_owned(), to.to_owned()));
         self
     }
 
-    pub fn adding(mut self, main: &str, kind: &str, text: &str) -> Engine {
+    pub fn adding(mut self, main: &str, kind: &str, text: &str) -> Self {
         self.adds
-            .push((main.to_string(), kind.to_string(), text.to_string()));
+            .push((main.to_owned(), kind.to_owned(), text.to_owned()));
         self
     }
 
-    pub fn telling_shapes_apart(mut self) -> Engine {
+    pub fn telling_shapes_apart(mut self) -> Self {
         self.unlike = true;
         self
     }
 
-    pub fn dropping(mut self, part: &str) -> Engine {
-        self.drops.push(part.to_string());
+    pub fn dropping(mut self, part: &str) -> Self {
+        self.drops.push(part.to_owned());
         self
     }
 
     fn reread(&self, text: &str) -> String {
         let turned = self.turns.iter();
-        let turned = turned.fold(text.to_string(), |t, (from, to)| t.replace(from, to));
-        self.cuts.iter().fold(turned, |t, (from, to)| cut(t, from, to))
+        let turned = turned.fold(text.to_owned(), |t, (from, to)| t.replace(from, to));
+        self.cuts.iter().fold(turned, |t, (from, to)| cut(&t, from, to))
     }
 
     fn add(&self, parts: &mut Parts) {
@@ -228,7 +228,7 @@ impl Engine {
         let mut edited = self.resave(original);
         edit(&mut edited);
         let reopen = |bytes: &[u8]| Some(zip(&self.resave(&unzip(bytes))));
-        keep::save(&zip(original), zip(&edited), usize::MAX, &reopen)
+        keep::save(&zip(original), &zip(&edited), usize::MAX, &reopen)
     }
 }
 
@@ -240,11 +240,11 @@ pub fn swap(parts: &mut Parts, name: &str, from: &str, to: &str) {
     let text = text_of(parts, name);
     assert!(text.contains(from), "{from} is not in {text}");
     let new = text.replacen(from, to, 1).into_bytes();
-    parts.insert(name.to_string(), new);
+    parts.insert(name.to_owned(), new);
 }
 
 pub fn put(parts: &mut Parts, name: &str, text: &str) {
-    parts.insert(name.to_string(), text.as_bytes().to_vec());
+    parts.insert(name.to_owned(), text.as_bytes().to_vec());
 }
 
 pub fn assert_saved(saved: &Saved, how: How, wanted: &Parts) {
@@ -270,7 +270,7 @@ pub fn body(engine: &Engine, original: &str, edit: (&str, &str), wish: (&str, &s
     const MAIN: &str = "word/document.xml";
     let change = |parts: &mut Parts| swap(parts, MAIN, edit.0, edit.1);
     weaves(engine, &word(original), change, |parts| {
-        swap(parts, MAIN, wish.0, wish.1)
+        swap(parts, MAIN, wish.0, wish.1);
     });
 }
 

@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+use office_core::numbers::whole;
 use office_core::tiles::Tile;
 use office_core::Limits;
 use office_engine::{Change, Engine, Job, Locale, News, Request, View};
@@ -9,7 +15,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const HANG: Duration = Duration::from_secs(60);
+const HANG: Duration = Duration::from_mins(1);
 const DAYS_TO_1970: f64 = 25_569.0;
 const ROUNDING: f64 = 1e-6;
 const MARKED: [u8; 4] = [200, 30, 30, 255];
@@ -21,7 +27,7 @@ struct Clock {
 }
 
 impl Clock {
-    fn open() -> Clock {
+    fn open() -> Self {
         let (tell, news) = channel();
         let request = Request {
             path: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents/clock.xlsx"),
@@ -36,7 +42,7 @@ impl Clock {
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let steps = Cell::new(0);
         assert!(matches!(news.recv_timeout(HANG).unwrap(), News::Shown(_)));
-        Clock { engine, news, steps }
+        Self { engine, news, steps }
     }
 
     fn view_after(&self, step: u64) -> Arc<View> {
@@ -92,10 +98,7 @@ fn middle(view: &View, name: &str, across: bool) -> f64 {
 
 fn is_marked(view: &View) -> bool {
     let raster = view.paint(0, 1.0, Tile { column: 0, row: 0 });
-    let (x, y) = (
-        middle(view, "B", true) as usize,
-        middle(view, "1", false) as usize,
-    );
+    let (x, y) = (whole(middle(view, "B", true)), whole(middle(view, "1", false)));
     raster.rgba[(y * raster.width as usize + x) * 4..][..4] == MARKED
 }
 
