@@ -8,17 +8,19 @@ Item {
     clip: true
 
     HighlightImage {
-        x: -Math.round(home.width / 9)
-        y: Math.round(home.height * 0.235)
-        width: Math.round(home.width * 1.28)
-        height: Math.round(width * 1274 / 1090)
+        objectName: "coverBird"
+        y: Math.max(parent.height - height, name.y + name.height + Theme.paddingLarge)
+        width: parent.width
+        height: Math.round(width * 1240 / 1000)
         sourceSize.width: width
         sourceSize.height: height
-        source: "../icons/alcedo.svg"
+        source: Theme.colorScheme === Theme.DarkOnLight ? "../icons/alcedo-light.svg" : "../icons/alcedo.svg"
         color: Theme.highlightColor
-        opacity: Theme.opacityHigh
     }
     Label {
+        id: name
+
+        objectName: "coverName"
         anchors {
             top: parent.top
             right: parent.right

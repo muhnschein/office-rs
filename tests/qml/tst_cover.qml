@@ -7,6 +7,28 @@ CoverBench {
     steps: [
         function() {
             Find.same(Find.named(cover, "coverHome").visible, true, "kingfisher with nothing open")
+            var bird = Find.named(cover, "coverBird")
+            var name = Find.named(cover, "coverName")
+            Find.same(bird.status, Image.Ready, "kingfisher is drawn")
+            var sizes = [[470, 752], [300, 480], [198, 300], [126, 200]]
+            sizes.forEach(function(size) {
+                cover.width = size[0]
+                cover.height = size[1]
+                var at = " on a cover of " + size.join(" x ")
+                Find.same(bird.y - name.y - name.height >= Theme.paddingLarge, true, "room between name and kingfisher" + at)
+                Find.same(bird.x === 0 && bird.width === cover.width, true, "kingfisher as wide as the cover" + at)
+                Find.same(bird.y + bird.height >= cover.height, true, "kingfisher down to the lower edge" + at)
+            })
+            cover.width = 470
+            cover.height = 752
+            Find.same(bird.y + bird.height, cover.height, "kingfisher pushed down on a large cover")
+            cover.width = 198
+            cover.height = 300
+            Find.same(/alcedo\.svg$/.test(bird.source), true, "kingfisher for a dark ambience")
+            Theme.setColorScheme(Theme.DarkOnLight)
+            Find.same(/alcedo-light\.svg$/.test(bird.source), true, "kingfisher for a light ambience")
+            Find.same(bird.status, Image.Ready, "kingfisher for a light ambience is drawn")
+            Theme.setColorScheme(Theme.LightOnDark)
             open("letter.docx")
             return true
         },

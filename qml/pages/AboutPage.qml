@@ -76,21 +76,6 @@ Page {
                 text: qsTrId("office-about-tagline")
             }
 
-            SectionHeader {
-                //% "Tip"
-                text: qsTrId("office-about-hint-title")
-            }
-
-            Label {
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * Theme.horizontalPageMargin
-                bottomPadding: Theme.paddingLarge
-                wrapMode: Text.Wrap
-                color: Theme.highlightColor
-                //% "Touch and hold a word or a cell to open its tools."
-                text: qsTrId("office-about-hint")
-            }
-
             AboutEntry {
                 objectName: "sourceEntry"
                 width: parent.width

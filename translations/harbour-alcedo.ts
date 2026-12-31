@@ -209,15 +209,6 @@
         <source>Office suite for Sailfish OS</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-about-hint-title">
-        <source>Tip</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-about-hint">
-        <source>Touch and hold a word or a cell to open its tools.</source>
-        <oldsource>Touch and hold a word, or tap a cell, to open its tools.</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-about-parts">
         <source>Third-party software</source>
         <translation type="unfinished"></translation>
