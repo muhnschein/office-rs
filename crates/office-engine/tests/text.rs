@@ -1152,6 +1152,21 @@ fn a_word_can_be_composed_and_corrected_while_changes_are_tracked() {
 }
 
 #[test]
+fn a_tracked_change_names_the_app_as_its_author() {
+    let document = made("one two", &[("review.trackChanges", json!({"value": true}))]);
+    let mut desk = Desk::with_document(&document);
+    desk.tap_after("two");
+    desk.key(written("", " three", 0, 0));
+    let saved = desk.saved();
+    let authors: Vec<&str> = saved
+        .revisions
+        .iter()
+        .map(|change| change.author.as_str())
+        .collect();
+    assert_eq!(authors, ["Kirjo"]);
+}
+
+#[test]
 fn a_picture_that_was_cut_comes_back_when_pasted() {
     let mut desk = Desk::open(sample("letter.docx"));
     let shown = |document: &Document| {
