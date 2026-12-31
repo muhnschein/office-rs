@@ -13,7 +13,7 @@ Dialog {
 
     function asked() {
         if (!opens)
-            //% "Kirjo can't open this link"
+            //% "Alcedo can't open this link"
             return qsTrId("office-link-refused")
         if (mail)
             //% "Do you want to write to this address?"
@@ -148,7 +148,7 @@ Dialog {
                 visible: question.link.kind === "unknown"
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                //% "Kirjo only opens web and mail links."
+                //% "Alcedo only opens web and mail links."
                 text: qsTrId("office-link-kinds")
             }
             Button {

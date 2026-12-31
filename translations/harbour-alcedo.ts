@@ -4,7 +4,7 @@
 <context>
     <name></name>
     <message id="office-app-name">
-        <source>Kirjo</source>
+        <source>Alcedo</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-title">
@@ -20,7 +20,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
-        <source>This is not a document Kirjo knows</source>
+        <source>This is not a document Alcedo knows</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-menu-about">
@@ -76,11 +76,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-memory-hint">
-        <source>Close Kirjo before you open another document</source>
+        <source>Close Alcedo before you open another document</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-damaged-hint">
-        <source>The file is damaged, or made in a way Kirjo doesn&apos;t know</source>
+        <source>The file is damaged, or made in a way Alcedo doesn&apos;t know</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-opening">
@@ -88,7 +88,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-out-of-reach">
-        <source>Kirjo isn&apos;t allowed to open files in this folder</source>
+        <source>Alcedo isn&apos;t allowed to open files in this folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-out-of-reach-hint">
@@ -375,7 +375,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-text">
-        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
+        <source>Alcedo can&apos;t keep everything in %1. The saved file would no longer have:</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-accept">
@@ -387,7 +387,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-undrawn">
-        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
+        <source>Too little memory to show everything. Save your changes, then close Alcedo.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-size">
@@ -455,7 +455,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-lost-hint">
-        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close Alcedo first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saving">
@@ -677,7 +677,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-kept">
-        <source>Kirjo had to close this document</source>
+        <source>Alcedo had to close this document</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-draft">
@@ -685,7 +685,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-kept-hint">
-        <source>Your unsaved changes are kept as they were a moment ago. Close Kirjo, then open the file again.</source>
+        <source>Your unsaved changes are kept as they were a moment ago. Close Alcedo, then open the file again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-draft-hint">
@@ -855,7 +855,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-folder-passing">
-        <source>Kirjo can only keep files in Documents, in Downloads and on memory cards</source>
+        <source>Alcedo can only keep files in Documents, in Downloads and on memory cards</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-folder-read-only">
@@ -903,7 +903,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown-hint">
-        <source>Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
+        <source>Alcedo opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-not-yet-hint">
@@ -1365,7 +1365,7 @@ Hold it for tools.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-link-refused">
-        <source>Kirjo can&apos;t open this link</source>
+        <source>Alcedo can&apos;t open this link</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-link-ask-mail">
@@ -1409,7 +1409,7 @@ Hold it for tools.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-link-kinds">
-        <source>Kirjo only opens web and mail links.</source>
+        <source>Alcedo only opens web and mail links.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

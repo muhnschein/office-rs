@@ -2,7 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Nemo.DBus 2.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "find.js" as Find
 
 Item {
@@ -99,7 +99,7 @@ Item {
         return function(current) {
             if (!shows("gone.docx")(current))
                 return false
-            Find.same(Find.named(current, "problem").text, "Kirjo isn't allowed to open files in this folder", "problem of a file in Music")
+            Find.same(Find.named(current, "problem").text, "Alcedo isn't allowed to open files in this folder", "problem of a file in Music")
             earlier = current
             return true
         }
@@ -142,15 +142,15 @@ Item {
     DBusInterface {
         id: app
 
-        service: "io.github.muhnschein.kirjo"
-        path: "/io/github/muhnschein/kirjo"
+        service: "io.github.muhnschein.alcedo"
+        path: "/io/github/muhnschein/alcedo"
         iface: "org.freedesktop.Application"
     }
 
     DBusInterface {
         id: share
 
-        service: "io.github.muhnschein.kirjo"
+        service: "io.github.muhnschein.alcedo"
         path: "/share/files"
         iface: "org.sailfishos.share"
     }
@@ -163,7 +163,7 @@ Item {
     }
 
     Component.onCompleted: {
-        var made = Qt.createComponent(Qt.resolvedUrl("../../qml/harbour-kirjo.qml"))
+        var made = Qt.createComponent(Qt.resolvedUrl("../../qml/harbour-alcedo.qml"))
         window = made.createObject(root)
         if (!window)
             console.error("FAILED: " + made.errorString())

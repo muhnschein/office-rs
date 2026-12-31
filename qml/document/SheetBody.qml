@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Item {
     id: body
@@ -560,231 +560,12 @@ Item {
         objectName: "ownCopy"
     }
 
-    Column {
-        id: head
-
-        objectName: "head"
-        width: parent.width
-        opacity: body.mode === "" ? 1 : 0
-        visible: opacity > 0 && !header.folded
-
-        Behavior on opacity { FadeAnimation {} }
-
-        NotedHeader {
-            id: header
-
-            objectName: "header"
-            leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
-            title: body.title
-            note: body.document.note
-            sideBySide: body.turned && !strip.shown
-            yields: body.searching && body.mode === ""
-            space: body.height - (body.several ? body.listHeight : 0) - letters.height
-        }
-        ComboBox {
-            id: sheets
-
-            objectName: "sheets"
-            visible: body.several
-            //% "Sheet"
-            label: qsTrId("office-document-sheet")
-            value: body.revision > 0 ? body.document.pageName(body.page) : ""
-            enabled: !body.blocked
-            onPressed: currentIndex = body.page
-            onHeightChanged: if (height > 0) body.listRoom = height
-            onContentHeightChanged: if (contentHeight > 0) body.listHeight = contentHeight
-            menu: ContextMenu {
-                Repeater {
-                    model: body.document.pageCount
-
-                    MenuItem {
-                        text: body.revision > 0 ? body.document.pageName(index) : ""
-                        onClicked: body.show(index)
-                    }
-                }
-            }
-        }
-    }
-    Item {
-        id: bar
-
-        objectName: "bar"
-        width: parent.width
-        height: body.barHeight
-        opacity: body.mode !== "" && body.headRoom > 0 ? 1 : 0
-        visible: opacity > 0
-
-        Behavior on opacity { FadeAnimation {} }
-
-        Label {
-            anchors {
-                left: parent.left
-                leftMargin: strip.x + strip.width + Theme.paddingLarge
-                right: parent.right
-                rightMargin: Theme.horizontalPageMargin
-                verticalCenter: parent.verticalCenter
-            }
-            horizontalAlignment: Text.AlignRight
-            truncationMode: TruncationMode.Fade
-            color: Theme.highlightColor
-            text: body.title
-        }
-    }
-    BusyIndicator {
-        readonly property bool cornered: body.headRoom === 0
-
-        objectName: "busy"
-        x: ((cornered ? numbers.width : strip.x) - width) / 2
-        y: cornered ? letters.y + (letters.height - height) / 2 : strip.y + (strip.height - height) / 2
-        size: BusyIndicatorSize.ExtraSmall
-        running: body.late
-    }
-    EditStrip {
-        id: strip
-
-        objectName: "strip"
-        x: Theme.itemSizeSmall
-        y: body.mode === "" ? header.topMargin + (header.titleHeight - height) / 2 : (bar.height - height) / 2
-        visible: shown && body.headRoom > 0
-        document: body.document
-        writing: body.mode !== "" && !body.fixed
-        blocked: body.blocked
-        pending: body.pending
-        ready: body.commit
-        onUsed: body.wait(step)
-    }
-
-    LineNames {
-        id: letters
-
-        objectName: "letters"
-        anchors {
-            left: numbers.right
-            leftMargin: panes.columnsTaken
-            right: grid.right
-        }
-        y: body.headHeight
-        height: Theme.itemSizeExtraSmall * 0.6
-        zoom: body.zoom
-        leastZoom: pinch.least
-        unsettled: pinch.stepping
-        view: grid.contentX + panes.columnsTaken
-        current: body.current.replace(/[0-9]/g, "")
-        linesBetween: function(from, to) { return body.revision > 0 ? body.document.columns(body.page, from, to) : [] }
-    }
-
-    LineNames {
-        id: numbers
-
-        objectName: "numbers"
-        anchors {
-            top: letters.bottom
-            topMargin: panes.rowsTaken
-            bottom: grid.bottom
-        }
-        width: widest.width + 2 * Theme.paddingMedium
-        upright: true
-        zoom: body.zoom
-        leastZoom: pinch.least
-        unsettled: pinch.stepping
-        view: grid.contentY + panes.rowsTaken
-        cut: motion.cut
-        gapSize: motion.size
-        current: body.current.replace(/[A-Z]/g, "")
-        linesBetween: function(from, to) { return body.revision > 0 ? body.document.rows(body.page, from, to) : [] }
-
-        TextMetrics {
-            id: widest
-
-            readonly property var last: {
-                var end = body.revision > 0 ? body.document.pageHeight(body.page) - 1 : -1
-                return end > 0 ? body.document.rows(body.page, end, end)[0] : undefined
-            }
-
-            font.pixelSize: Theme.fontSizeExtraSmall
-            text: last ? last.name : ""
-        }
-    }
-
-    Paper {
-        id: paper
-
-        anchors {
-            fill: grid
-            leftMargin: panes.columnsSolid
-            topMargin: panes.rowsSolid
-        }
-        document: body.document
-        revision: body.revision
-        page: body.page
-        zoom: body.zoom
-        zooming: pinch.active
-        viewX: grid.contentX + panes.columnsSolid
-        viewY: grid.contentY + panes.rowsSolid
-        gapAt: motion.at
-        gapSize: motion.size
-    }
-
-    FrozenPanes {
-        id: panes
-
-        objectName: "panes"
-        anchors.fill: grid
-        paper: paper
-        flick: grid
-        letters: letters
-        numbers: numbers
-        wanted: body.mode === ""
-        stirred: (touch.pressed || grid.dragging) && !pinch.active
-        leastZoom: pinch.least
-        roomAcross: body.width - numbers.width
-        roomDown: header.space - header.height + (header.folded && body.several ? body.listHeight : 0)
-    }
-
-    SheetMarks {
-        objectName: "searchMarks"
-        anchors.fill: grid
-        finder: body.finder
-        panes: panes
-        paper: paper
-        flick: grid
-        motion: motion
-        page: body.page
-        zoom: body.zoom
-    }
-    WideFlick {
-        id: grid
-
-        property point reach
-        property point finger
-        readonly property real seenWidth: width
-        readonly property real seenHeight: height
-
-        function stretch(to, by) {
-            reach = to
-            finger = by
-            body.pull = body.pullAt(by.y - contentY, height)
-            body.pullAside = body.pullAt(by.x - contentX, width)
-            body.stretchTo(to.x, to.y)
-        }
-
-        objectName: "grid"
-        anchors {
-            left: numbers.right
-            right: pad.beside ? pad.left : parent.right
-            top: letters.bottom
-            bottom: body.selecting ? summary.top : pad.beside ? parent.bottom : pad.top
-        }
-        interactive: !pinch.active
-        contentWidth: paper.fullWidth
-        contentHeight: paper.fullHeight + motion.reserved
-        onMovementStarted: body.atHit = false
-        onSeenHeightChanged: {
-            motion.keepInSight()
-            if (body.atHit && !body.occupied && body.finder.fresh && body.finder.count > 0)
-                body.goToHit()
-        }
-        onSeenWidthChanged: if (body.typing && body.cellArea) body.showCell()
+    SilicaFlickable {
+        objectName: "pulley"
+        anchors.fill: parent
+        interactive: !pinch.active && !pad.touched
+        contentWidth: width
+        contentHeight: height
 
         SaveMenu {
             document: body.document
@@ -796,208 +577,433 @@ Item {
             otherEnabled: !body.blocked
             onOtherChosen: body.listSheets()
         }
+        Column {
+            id: head
+
+            objectName: "head"
+            width: parent.width
+            opacity: body.mode === "" ? 1 : 0
+            visible: opacity > 0 && !header.folded
+
+            Behavior on opacity { FadeAnimation {} }
+
+            NotedHeader {
+                id: header
+
+                objectName: "header"
+                leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
+                title: body.title
+                note: body.document.note
+                sideBySide: body.turned && !strip.shown
+                yields: body.searching && body.mode === ""
+                space: body.height - (body.several ? body.listHeight : 0) - letters.height
+            }
+            ComboBox {
+                id: sheets
+
+                objectName: "sheets"
+                visible: body.several
+                //% "Sheet"
+                label: qsTrId("office-document-sheet")
+                value: body.revision > 0 ? body.document.pageName(body.page) : ""
+                enabled: !body.blocked
+                onPressed: currentIndex = body.page
+                onHeightChanged: if (height > 0) body.listRoom = height
+                onContentHeightChanged: if (contentHeight > 0) body.listHeight = contentHeight
+                menu: ContextMenu {
+                    Repeater {
+                        model: body.document.pageCount
+
+                        MenuItem {
+                            text: body.revision > 0 ? body.document.pageName(index) : ""
+                            onClicked: body.show(index)
+                        }
+                    }
+                }
+            }
+        }
         Item {
-            id: space
+            id: bar
 
-            width: paper.fullWidth
-            height: paper.fullHeight + motion.size
+            objectName: "bar"
+            width: parent.width
+            height: body.barHeight
+            opacity: body.mode !== "" && body.headRoom > 0 ? 1 : 0
+            visible: opacity > 0
 
-            Touch {
-                id: touch
+            Behavior on opacity { FadeAnimation {} }
 
-                objectName: "touch"
-                anchors.fill: parent
-                onPressed: grid.press(mouse.x)
-                onPositionChanged: grid.steer(mouse.x)
-                onTapped: body.tap(px, py)
-                onHeld: body.hold(px, py)
+            Label {
+                anchors {
+                    left: parent.left
+                    leftMargin: strip.x + strip.width + Theme.paddingLarge
+                    right: parent.right
+                    rightMargin: Theme.horizontalPageMargin
+                    verticalCenter: parent.verticalCenter
+                }
+                horizontalAlignment: Text.AlignRight
+                truncationMode: TruncationMode.Fade
+                color: Theme.highlightColor
+                text: body.title
             }
-            CellFrame {
-                objectName: "selection"
-                area: body.selecting ? body.block.area : undefined
-                zoom: body.zoom
-                toView: motion.toView
-                color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
-                border.width: 0
-            }
-            Repeater {
-                model: body.typing ? body.references.slice(0, 60) : []
+        }
+        BusyIndicator {
+            readonly property bool cornered: body.headRoom === 0
 
+            objectName: "busy"
+            x: ((cornered ? numbers.width : strip.x) - width) / 2
+            y: cornered ? letters.y + (letters.height - height) / 2 : strip.y + (strip.height - height) / 2
+            size: BusyIndicatorSize.ExtraSmall
+            running: body.late
+        }
+        EditStrip {
+            id: strip
+
+            objectName: "strip"
+            x: Theme.itemSizeSmall
+            y: body.mode === "" ? header.topMargin + (header.titleHeight - height) / 2 : (bar.height - height) / 2
+            visible: shown && body.headRoom > 0
+            document: body.document
+            writing: body.mode !== "" && !body.fixed
+            blocked: body.blocked
+            pending: body.pending
+            ready: body.commit
+            onUsed: body.wait(step)
+        }
+
+        LineNames {
+            id: letters
+
+            objectName: "letters"
+            anchors {
+                left: numbers.right
+                leftMargin: panes.columnsTaken
+                right: grid.right
+            }
+            y: body.headHeight
+            height: Theme.itemSizeExtraSmall * 0.6
+            zoom: body.zoom
+            leastZoom: pinch.least
+            unsettled: pinch.stepping
+            view: grid.contentX + panes.columnsTaken
+            current: body.current.replace(/[0-9]/g, "")
+            linesBetween: function(from, to) { return body.revision > 0 ? body.document.columns(body.page, from, to) : [] }
+        }
+
+        LineNames {
+            id: numbers
+
+            objectName: "numbers"
+            anchors {
+                top: letters.bottom
+                topMargin: panes.rowsTaken
+                bottom: grid.bottom
+            }
+            width: widest.width + 2 * Theme.paddingMedium
+            upright: true
+            zoom: body.zoom
+            leastZoom: pinch.least
+            unsettled: pinch.stepping
+            view: grid.contentY + panes.rowsTaken
+            cut: motion.cut
+            gapSize: motion.size
+            current: body.current.replace(/[A-Z]/g, "")
+            linesBetween: function(from, to) { return body.revision > 0 ? body.document.rows(body.page, from, to) : [] }
+
+            TextMetrics {
+                id: widest
+
+                readonly property var last: {
+                    var end = body.revision > 0 ? body.document.pageHeight(body.page) - 1 : -1
+                    return end > 0 ? body.document.rows(body.page, end, end)[0] : undefined
+                }
+
+                font.pixelSize: Theme.fontSizeExtraSmall
+                text: last ? last.name : ""
+            }
+        }
+
+        Paper {
+            id: paper
+
+            anchors {
+                fill: grid
+                leftMargin: panes.columnsSolid
+                topMargin: panes.rowsSolid
+            }
+            document: body.document
+            revision: body.revision
+            page: body.page
+            zoom: body.zoom
+            zooming: pinch.active
+            viewX: grid.contentX + panes.columnsSolid
+            viewY: grid.contentY + panes.rowsSolid
+            gapAt: motion.at
+            gapSize: motion.size
+        }
+
+        FrozenPanes {
+            id: panes
+
+            objectName: "panes"
+            anchors.fill: grid
+            paper: paper
+            flick: grid
+            letters: letters
+            numbers: numbers
+            wanted: body.mode === ""
+            stirred: (touch.pressed || grid.dragging) && !pinch.active
+            leastZoom: pinch.least
+            roomAcross: body.width - numbers.width
+            roomDown: header.space - header.height + (header.folded && body.several ? body.listHeight : 0)
+        }
+
+        SheetMarks {
+            objectName: "searchMarks"
+            anchors.fill: grid
+            finder: body.finder
+            panes: panes
+            paper: paper
+            flick: grid
+            motion: motion
+            page: body.page
+            zoom: body.zoom
+        }
+        WideFlick {
+            id: grid
+
+            property point reach
+            property point finger
+            readonly property real seenWidth: width
+            readonly property real seenHeight: height
+
+            function stretch(to, by) {
+                reach = to
+                finger = by
+                body.pull = body.pullAt(by.y - contentY, height)
+                body.pullAside = body.pullAt(by.x - contentX, width)
+                body.stretchTo(to.x, to.y)
+            }
+
+            objectName: "grid"
+            anchors {
+                left: numbers.right
+                right: pad.beside ? pad.left : parent.right
+                top: letters.bottom
+                bottom: body.selecting ? summary.top : pad.beside ? parent.bottom : pad.top
+            }
+            interactive: !pinch.active
+            contentWidth: paper.fullWidth
+            contentHeight: paper.fullHeight + motion.reserved
+            onMovementStarted: body.atHit = false
+            onSeenHeightChanged: {
+                motion.keepInSight()
+                if (body.atHit && !body.occupied && body.finder.fresh && body.finder.count > 0)
+                    body.goToHit()
+            }
+            onSeenWidthChanged: if (body.typing && body.cellArea) body.showCell()
+
+            Item {
+                id: space
+
+                width: paper.fullWidth
+                height: paper.fullHeight + motion.size
+
+                Touch {
+                    id: touch
+
+                    objectName: "touch"
+                    anchors.fill: parent
+                    onTapped: body.tap(px, py)
+                    onHeld: body.hold(px, py)
+                }
                 CellFrame {
-                    readonly property bool here: modelData.sheet === "" || body.revision > 0 && modelData.sheet === body.document.pageName(body.page)
-
-                    objectName: "reference"
-                    area: here && body.revision > 0
-                          ? body.document.block(body.page, modelData.name, modelData.name).area : undefined
+                    objectName: "selection"
+                    area: body.selecting ? body.block.area : undefined
                     zoom: body.zoom
                     toView: motion.toView
-                    border.color: field.paperHues[modelData.number % field.paperHues.length]
+                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+                    border.width: 0
                 }
-            }
-            CellFrame {
-                objectName: "typed"
-                area: body.cellArea
-                zoom: body.zoom
-                toView: motion.toView
-                color: field.text === body.original ? "transparent" : "white"
-                border.color: Theme.highlightDimmerColor
-                clip: true
+                Repeater {
+                    model: body.typing ? body.references.slice(0, 60) : []
 
-                Text {
-                    anchors {
-                        fill: parent
-                        margins: 2 * parent.border.width
+                    CellFrame {
+                        readonly property bool here: modelData.sheet === "" || body.revision > 0 && modelData.sheet === body.document.pageName(body.page)
+
+                        objectName: "reference"
+                        area: here && body.revision > 0
+                              ? body.document.block(body.page, modelData.name, modelData.name).area : undefined
+                        zoom: body.zoom
+                        toView: motion.toView
+                        border.color: field.paperHues[modelData.number % field.paperHues.length]
                     }
-                    visible: field.text !== body.original
-                    horizontalAlignment: implicitWidth > width ? Text.AlignRight : Text.AlignLeft
-                    verticalAlignment: Text.AlignBottom
-                    font.pixelSize: Math.max(1, Math.round(body.zoom * 11 * 96 / 72))
-                    textFormat: Text.PlainText
-                    color: "black"
-                    text: field.text
                 }
-            }
-            Gap {
-                objectName: "gap"
-                x: grid.contentX
-                y: motion.at
-                width: grid.width
-                height: motion.size
-                visible: height > 0
-                place: body.fixed ? tools.place : ""
-                content: body.fixed ? body.heldText(tools.first, tools.last, body.revision) : ""
-                onFullHeightChanged: motion.fullSize = fullHeight
-                Component.onCompleted: motion.fullSize = fullHeight
+                CellFrame {
+                    objectName: "typed"
+                    area: body.cellArea
+                    zoom: body.zoom
+                    toView: motion.toView
+                    color: field.text === body.original ? "transparent" : "white"
+                    border.color: Theme.highlightDimmerColor
+                    clip: true
 
-                FormulaField {
-                    id: field
-
-                    objectName: "field"
-                    width: parent.width
-                    height: tools.visible ? 0 : implicitHeight
-                    visible: !tools.visible
-                    place: body.cell
-                    decimal: pad.decimal
-                    references: body.references
-                    onEdited: {
-                        problem = ""
-                        body.read()
+                    Text {
+                        anchors {
+                            fill: parent
+                            margins: 2 * parent.border.width
+                        }
+                        visible: field.text !== body.original
+                        horizontalAlignment: implicitWidth > width ? Text.AlignRight : Text.AlignLeft
+                        verticalAlignment: Text.AlignBottom
+                        font.pixelSize: Math.max(1, Math.round(body.zoom * 11 * 96 / 72))
+                        textFormat: Text.PlainText
+                        color: "black"
+                        text: field.text
                     }
-                    onAccepted: body.accept()
-                    onCancelled: body.cancel()
-                    onKeyboardGone: field.letters = false
                 }
-                SheetTools {
-                    id: tools
+                Gap {
+                    objectName: "gap"
+                    x: grid.contentX
+                    y: motion.at
+                    width: grid.width
+                    height: motion.size
+                    visible: height > 0
+                    place: body.fixed ? tools.place : ""
+                    content: body.fixed ? body.heldText(tools.first, tools.last, body.revision) : ""
+                    onFullHeightChanged: motion.fullSize = fullHeight
+                    Component.onCompleted: motion.fullSize = fullHeight
 
-                    property bool wanted
+                    FormulaField {
+                        id: field
 
-                    objectName: "tools"
-                    width: parent.width
-                    height: visible ? fullHeight : 0
-                    visible: wanted
-                    first: body.shown.first || ""
-                    last: body.shown.last || ""
-                    number: body.shown.number || "General"
-                    filled: true
-                    fixed: body.fixed
-                    pasting: Clipboard.hasText
-                    columnWidth: body.shown.columnWidth || 0
-                    onTool: body.use(name, value)
-                    onMore: body.openMore()
+                        objectName: "field"
+                        width: parent.width
+                        height: tools.visible ? 0 : implicitHeight
+                        visible: !tools.visible
+                        place: body.cell
+                        decimal: pad.decimal
+                        references: body.references
+                        onEdited: {
+                            problem = ""
+                            body.read()
+                        }
+                        onAccepted: body.accept()
+                        onCancelled: body.cancel()
+                        onKeyboardGone: field.letters = false
+                    }
+                    SheetTools {
+                        id: tools
+
+                        property bool wanted
+
+                        objectName: "tools"
+                        width: parent.width
+                        height: visible ? fullHeight : 0
+                        visible: wanted
+                        first: body.shown.first || ""
+                        last: body.shown.last || ""
+                        number: body.shown.number || "General"
+                        filled: true
+                        fixed: body.fixed
+                        pasting: Clipboard.hasText
+                        columnWidth: body.shown.columnWidth || 0
+                        onTool: body.use(name, value)
+                        onMore: body.openMore()
+                    }
+                }
+                Handle {
+                    id: startHandle
+
+                    objectName: "startHandle"
+                    above: true
+                    visible: body.selecting && !!area
+                    space: space
+                    motion: motion
+                    zoom: body.zoom
+                    inset: body.insetIn(area)
+                    area: body.block.area
+                    onTaken: body.grab(false)
+                    onMovedTo: grid.stretch(Qt.point(px, py), finger)
+                }
+                Handle {
+                    id: endHandle
+
+                    objectName: "endHandle"
+                    visible: startHandle.visible
+                    space: space
+                    motion: motion
+                    zoom: body.zoom
+                    inset: body.insetIn(body.block.area)
+                    area: body.corner(body.block.area)
+                    onTaken: body.grab(true)
+                    onMovedTo: grid.stretch(Qt.point(px, py), finger)
+                }
+                Handle {
+                    id: pointHandle
+
+                    objectName: "pointHandle"
+                    visible: !!area
+                    space: space
+                    motion: motion
+                    zoom: body.zoom
+                    inset: body.insetIn(body.pointedArea(body.references, body.revision))
+                    area: body.corner(body.pointedArea(body.references, body.revision))
+                    onMovedTo: grid.stretch(Qt.point(px, py), finger)
                 }
             }
-            Handle {
-                id: startHandle
+        }
 
-                objectName: "startHandle"
-                above: true
-                visible: body.selecting && !!area
-                space: space
-                motion: motion
-                zoom: body.zoom
-                inset: body.insetIn(area)
-                area: body.block.area
-                onTaken: body.grab(false)
-                onMovedTo: grid.stretch(Qt.point(px, py), finger)
-            }
-            Handle {
-                id: endHandle
+        SheetSummary {
+            id: summary
 
-                objectName: "endHandle"
-                visible: startHandle.visible
-                space: space
-                motion: motion
-                zoom: body.zoom
-                inset: body.insetIn(body.block.area)
-                area: body.corner(body.block.area)
-                onTaken: body.grab(true)
-                onMovedTo: grid.stretch(Qt.point(px, py), finger)
-            }
-            Handle {
-                id: pointHandle
+            objectName: "summary"
+            anchors.bottom: parent.bottom
+            visible: body.selecting
+            cells: body.shown.cells || 0
+        }
+        NumberPad {
+            id: pad
 
-                objectName: "pointHandle"
-                visible: !!area
-                space: space
-                motion: motion
-                zoom: body.zoom
-                inset: body.insetIn(body.pointedArea(body.references, body.revision))
-                area: body.corner(body.pointedArea(body.references, body.revision))
-                onMovedTo: grid.stretch(Qt.point(px, py), finger)
+            objectName: "pad"
+            open: body.typing && !field.letters && pageStack.panelSize === 0
+            beside: body.turned
+            roomWidth: body.width
+            roomHeight: body.height
+            decimal: body.revision > 0 ? body.document.decimalMark() : "."
+            onKey: field.press(text)
+            onWord: field.word(name)
+            onLetters: field.letters = true
+            onMore: {
+                field.keep()
+                var list = pageStack.push(Qt.resolvedUrl("FunctionPage.qml"), { functions: Formula.functions() })
+                list.picked.connect(field.word)
             }
         }
-    }
 
-    SheetSummary {
-        id: summary
+        PinchZoom {
+            id: pinch
 
-        objectName: "summary"
-        anchors.bottom: parent.bottom
-        visible: body.selecting
-        cells: body.shown.cells || 0
-    }
-    NumberPad {
-        id: pad
-
-        objectName: "pad"
-        open: body.typing && !field.letters && pageStack.panelSize === 0
-        beside: body.turned
-        roomWidth: body.width
-        roomHeight: body.height
-        decimal: body.revision > 0 ? body.document.decimalMark() : "."
-        onKey: field.press(text)
-        onWord: field.word(name)
-        onLetters: field.letters = true
-        onMore: {
-            field.keep()
-            var list = pageStack.push(Qt.resolvedUrl("FunctionPage.qml"), { functions: Formula.functions() })
-            list.picked.connect(field.word)
+            objectName: "pinch"
+            anchors {
+                left: parent.left
+                right: grid.right
+                top: letters.top
+                bottom: grid.bottom
+            }
+            flick: grid
+            zoom: body.zoom
+            least: body.plainZoom * 0.4
+            most: body.plainZoom * 3
+            toPaper: function(x, y) { return { x: x / body.zoom, y: motion.toPaper(y) / body.zoom } }
+            toContent: function(spot) { return { x: spot.x * body.zoom, y: motion.toView(spot.y * body.zoom) } }
+            onActiveChanged: {
+                motion.arrive()
+                if (!active && body.selecting && !motion.open)
+                    released.start()
+            }
+            onStretched: body.zoom = to
         }
-    }
-
-    PinchZoom {
-        id: pinch
-
-        objectName: "pinch"
-        anchors {
-            left: parent.left
-            right: grid.right
-            top: letters.top
-            bottom: grid.bottom
-        }
-        flick: grid
-        zoom: body.zoom
-        least: body.plainZoom * 0.4
-        most: body.plainZoom * 3
-        toPaper: function(x, y) { return { x: x / body.zoom, y: motion.toPaper(y) / body.zoom } }
-        toContent: function(spot) { return { x: spot.x * body.zoom, y: motion.toView(spot.y * body.zoom) } }
-        onActiveChanged: {
-            motion.arrive()
-            if (!active && body.selecting && !motion.open)
-                released.start()
-        }
-        onStretched: body.zoom = to
     }
 
     GapMotion {

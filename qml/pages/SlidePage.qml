@@ -2,7 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Nemo.KeepAlive 1.2
-import Kirjo 1.0
+import Alcedo 1.0
 import "../document"
 
 FullscreenContentPage {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Item {
     id: body
@@ -507,8 +507,6 @@ Item {
                 objectName: "touch"
                 width: flick.contentWidth
                 height: flick.contentHeight
-                onPressed: flick.press(mouse.x)
-                onPositionChanged: flick.steer(mouse.x)
                 onTapped: body.tap(px, py)
                 onHeld: holding = body.hold(px, py)
                 onDragged: body.stretch(px, py)

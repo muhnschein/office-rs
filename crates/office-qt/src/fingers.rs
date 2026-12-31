@@ -3,7 +3,7 @@
 
 use crate::desk;
 use cpp::cpp;
-use office_core::fingers::{Finger, Heard, Pinch};
+use office_core::fingers::{Finger, Heard, Lead, Pinch};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QQuickItem};
 use std::cell::RefCell;
@@ -149,8 +149,10 @@ pub struct Fingers {
     began: qt_signal!(px: f64, py: f64),
     moved: qt_signal!(by: f64, px: f64, py: f64),
     ended: qt_signal!(),
+    led: qt_signal!(dx: f64, dy: f64),
     number: i32,
     pinch: Pinch,
+    lead: Lead,
     heard: Option<Heard>,
     last_move: Option<(f64, f64, f64)>,
 }
@@ -183,6 +185,10 @@ fn hear(number: i32, fingers: &[Finger], cancelled: bool) -> i32 {
     let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
         return LEAVE;
     };
+    let way = item.borrow_mut().lead.hear(fingers);
+    if let Some((dx, dy)) = way {
+        item.borrow().led(dx, dy);
+    }
     let mut item = item.borrow_mut();
     let (before, slack) = (item.pinch.has_taken(), item.slack);
     let heard = if cancelled {

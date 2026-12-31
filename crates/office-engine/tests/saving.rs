@@ -428,7 +428,7 @@ fn a_link_stays_a_link_and_its_target_gets_the_change() {
 #[test]
 fn what_an_interrupted_save_left_behind_goes_with_the_next_one() {
     let folder = folder_with(&["budget.xlsx"]);
-    fs::write(folder.path().join(".kirjo-saving"), "half a file").unwrap();
+    fs::write(folder.path().join(".alcedo-saving"), "half a file").unwrap();
     let mut desk = Desk::open(folder.path().join("budget.xlsx"));
     desk.set_rent("1000");
     assert_eq!(desk.save(), Ok(()));

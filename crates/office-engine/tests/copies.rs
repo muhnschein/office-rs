@@ -290,9 +290,9 @@ fn a_copy_that_cannot_be_written_leaves_nothing_behind() {
     assert_eq!(desk.copy_to(&gone), Err(SaveProblem::Unwritable));
     let long = place.path(&"a".repeat(300));
     assert_eq!(desk.copy_to(&long), Err(SaveProblem::Name));
-    fs::create_dir(place.path(".kirjo-saving")).unwrap();
+    fs::create_dir(place.path(".alcedo-saving")).unwrap();
     assert!(desk.copy_to(&place.path("a.xlsx")).is_err());
-    assert_eq!(place.names(), [".kirjo-saving", "budget.xlsx", "closed"]);
+    assert_eq!(place.names(), [".alcedo-saving", "budget.xlsx", "closed"]);
 }
 
 #[test]

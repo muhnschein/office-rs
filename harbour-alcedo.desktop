@@ -1,24 +1,24 @@
 [Desktop Entry]
 Type=Application
 X-Nemo-Application-Type=silica-qt5
-Icon=harbour-kirjo
-Exec=harbour-kirjo
-Name=Kirjo
+Icon=harbour-alcedo
+Exec=harbour-alcedo
+Name=Alcedo
 Comment=An office suite for Sailfish OS
 MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/msword;application/rtf;text/plain;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;text/csv;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;
 X-DBusActivatable=true
-X-Maemo-Service=io.github.muhnschein.kirjo
-X-Maemo-Object-Path=/io/github/muhnschein/kirjo
-X-Maemo-Method=io.github.muhnschein.kirjo.openFiles
+X-Maemo-Service=io.github.muhnschein.alcedo
+X-Maemo-Object-Path=/io/github/muhnschein/alcedo
+X-Maemo-Method=io.github.muhnschein.alcedo.openFiles
 X-Share-Methods=files
 
 [X-Share Method files]
-Description=Open in Kirjo
+Description=Open in Alcedo
 Capabilities=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/msword;application/rtf;text/plain;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;text/csv;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;
 SupportsMultipleFiles=no
 
 [X-Sailjail]
 OrganizationName=io.github.muhnschein
-ApplicationName=kirjo
+ApplicationName=alcedo
 Permissions=Documents;Downloads;RemovableMedia
-ExecDBus=harbour-kirjo -prestart
+ExecDBus=harbour-alcedo -prestart

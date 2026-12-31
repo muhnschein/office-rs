@@ -33,6 +33,26 @@ pub struct Pinch {
     pair: Option<Pair>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Lead {
+    start: Option<Finger>,
+}
+
+impl Lead {
+    pub fn hear(&mut self, fingers: &[Finger]) -> Option<(f64, f64)> {
+        let [finger] = fingers else {
+            self.start = None;
+            return None;
+        };
+        let start = *self.start.get_or_insert(*finger);
+        if finger.lifted {
+            self.start = None;
+        }
+        let is_led = !start.outside && !finger.lifted && start.id == finger.id;
+        is_led.then_some((finger.x - start.x, finger.y - start.y))
+    }
+}
+
 fn apart(a: &Finger, b: &Finger) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
 }
@@ -256,5 +276,26 @@ mod tests {
         assert_eq!(pinch.cancel(), Heard::Ended);
         assert!(!pinch.has_taken());
         assert_eq!(pinch.cancel(), Heard::NotOurs);
+    }
+
+    #[test]
+    fn a_single_finger_leads_from_where_it_went_down() {
+        let mut lead = Lead::default();
+        assert_eq!(lead.hear(&[at(1, 50.0, 60.0)]), Some((0.0, 0.0)));
+        assert_eq!(lead.hear(&[at(1, 52.0, 90.0)]), Some((2.0, 30.0)));
+        assert_eq!(lead.hear(&[lifted(at(1, 52.0, 95.0))]), None);
+        assert_eq!(lead.hear(&[at(1, 10.0, 10.0)]), Some((0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_finger_from_outside_or_beside_another_leads_nowhere() {
+        let mut lead = Lead::default();
+        assert_eq!(lead.hear(&[outside(at(1, 50.0, 60.0))]), None);
+        assert_eq!(lead.hear(&[at(1, 50.0, 90.0)]), None);
+        assert_eq!(lead.hear(&[]), None);
+        assert_eq!(lead.hear(&[at(1, 5.0, 5.0)]), Some((0.0, 0.0)));
+        assert_eq!(lead.hear(&[at(1, 5.0, 9.0), at(2, 80.0, 80.0)]), None);
+        assert_eq!(lead.hear(&[at(2, 80.0, 90.0)]), Some((0.0, 0.0)));
+        assert_eq!(lead.hear(&[at(3, 80.0, 95.0)]), None);
     }
 }

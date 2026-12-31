@@ -115,7 +115,7 @@ pub(crate) unsafe fn qml_check_main(count: c_int, arguments: *mut *mut c_char) -
 #[must_use]
 pub fn qml_check(files: &[&str]) -> c_int {
     crate::register_types();
-    let owned: Vec<_> = std::iter::once(c"harbour-kirjo".to_owned())
+    let owned: Vec<_> = std::iter::once(c"harbour-alcedo".to_owned())
         .chain(std::iter::once(CHECK_FLAG.to_owned()))
         .chain(files.iter().map(|file| c_string(file)))
         .collect();

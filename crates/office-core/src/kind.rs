@@ -225,11 +225,11 @@ mod tests {
     }
 
     #[test]
-    fn other_apps_offer_kirjo_for_exactly_the_files_it_opens() {
+    fn other_apps_offer_alcedo_for_exactly_the_files_it_opens() {
         let types: String = Format::ALL
             .map(|format| format!("{};", mime_type(format)))
             .concat();
-        let desktop = include_str!("../../../harbour-kirjo.desktop");
+        let desktop = include_str!("../../../harbour-alcedo.desktop");
         for key in ["MimeType=", "Capabilities="] {
             let offered = desktop.lines().find_map(|line| line.strip_prefix(key));
             assert_eq!(offered, Some(types.as_str()), "{key}");

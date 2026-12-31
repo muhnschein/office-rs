@@ -1170,7 +1170,7 @@ fn a_tracked_change_names_the_app_as_its_author() {
         .iter()
         .map(|change| change.author.as_str())
         .collect();
-    assert_eq!(authors, ["Kirjo"]);
+    assert_eq!(authors, ["Alcedo"]);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "../document"
 import "../files"
 
@@ -41,7 +41,7 @@ Page {
     function problem(name) {
         switch (name) {
         case "unknown":
-            //% "This is not a document Kirjo knows"
+            //% "This is not a document Alcedo knows"
             return qsTrId("office-document-unknown")
         case "not-yet":
             //% "Presentations from LibreOffice can't be opened yet"
@@ -62,7 +62,7 @@ Page {
             //% "This file can't be read"
             return qsTrId("office-document-unreadable")
         case "out-of-reach":
-            //% "Kirjo isn't allowed to open files in this folder"
+            //% "Alcedo isn't allowed to open files in this folder"
             return qsTrId("office-document-out-of-reach")
         case "too-large":
             //% "This file is too large for this phone"
@@ -77,7 +77,7 @@ Page {
             //% "The changes since you last saved are lost"
             return qsTrId("office-document-lost")
         case "kept":
-            //% "Kirjo had to close this document"
+            //% "Alcedo had to close this document"
             return qsTrId("office-document-kept")
         case "draft":
             //% "Your unsaved changes to this file can't be opened"
@@ -91,7 +91,7 @@ Page {
     function hint(name) {
         switch (name) {
         case "unknown":
-            //% "Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files"
+            //% "Alcedo opens texts, sheets and slides, such as docx, xlsx and pptx files"
             return qsTrId("office-document-unknown-hint")
         case "not-yet":
             //% "Save it as pptx in LibreOffice to open it here"
@@ -121,19 +121,19 @@ Page {
             //% "Insert the card and open the file again"
             return qsTrId("office-document-card-out-hint")
         case "memory":
-            //% "Close Kirjo before you open another document"
+            //% "Close Alcedo before you open another document"
             return qsTrId("office-document-memory-hint")
         case "lost":
-            //% "The file is as you last saved it. If it can't be opened again, close Kirjo first."
+            //% "The file is as you last saved it. If it can't be opened again, close Alcedo first."
             return qsTrId("office-document-lost-hint")
         case "kept":
-            //% "Your unsaved changes are kept as they were a moment ago. Close Kirjo, then open the file again."
+            //% "Your unsaved changes are kept as they were a moment ago. Close Alcedo, then open the file again."
             return qsTrId("office-document-kept-hint")
         case "draft":
             //% "To open the file as you last saved it, hold it in the list and discard the changes."
             return qsTrId("office-document-draft-hint")
         case "damaged":
-            //% "The file is damaged, or made in a way Kirjo doesn't know"
+            //% "The file is damaged, or made in a way Alcedo doesn't know"
             return qsTrId("office-document-damaged-hint")
         default:
             return ""

@@ -106,6 +106,10 @@ impl Document {
             self.drafts_asked = self.drafts_asked.saturating_sub(1);
             self.drafting = self.held_draft || self.drafts_asked > 0;
             self.drafted = kept && !self.drafting;
+            let name = self.held_name.take_if(|_| !self.drafting);
+            if let Some(name) = name.filter(|_| kept) {
+                recent::name_place(&self.path.to_string(), name);
+            }
             let held = self.held_picture.take_if(|_| !self.drafting);
             if let Some((page, x, y, width)) = held.filter(|_| kept) {
                 self.picture(page, x, y, width);
@@ -168,6 +172,7 @@ impl Document {
         self.held_copy = None;
         self.held_draft = false;
         self.held_picture = None;
+        self.held_name = None;
         self.drafts_asked = 0;
         self.drafting = false;
         self.checking = false;

@@ -165,6 +165,7 @@ pub struct Document {
     held_draft: bool,
     drafts_asked: usize,
     held_picture: Option<(i32, f64, f64, f64)>,
+    held_name: Option<String>,
     draft_failed: bool,
     told_undrafted: bool,
     draft: Option<Draft>,
@@ -664,16 +665,20 @@ impl Document {
         mark.into()
     }
 
-    fn remember(&self, page: i32, x: f64, y: f64) {
+    fn remember(&mut self, page: i32, x: f64, y: f64) {
         if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
             let path = self.path.to_string();
+            self.held_name = None;
             let mut spot = self.named(&view, page, (x, y));
             if self.isUnsaved() {
                 let known = recent::find(&path).map_or_else(String::new, |known| known.name);
                 spot.name = match view.page_id(page) {
                     Some(sheet) if spot.name != known && !self.is_saved(sheet, &spot.name) => String::new(),
                     Some(_) => spot.name,
-                    None => known,
+                    None => {
+                        self.held_name = self.drafting.then_some(spot.name);
+                        known
+                    }
                 };
             }
             recent::remember(path, spot, view.stamp);

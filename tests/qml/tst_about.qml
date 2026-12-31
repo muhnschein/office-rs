@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "../../qml/pages"
 import "find.js" as Find
 
@@ -28,7 +28,7 @@ Item {
             Find.same(Find.named(about, name).label, expected[name], name)
         Clipboard.text = ""
         Find.named(about, "reportEntry").clicked(null)
-        Find.same(Clipboard.text, "Kirjo " + App.version + "\n" + App.osName(), "versions copied for a report")
+        Find.same(Clipboard.text, "Alcedo " + App.version + "\n" + App.osName(), "versions copied for a report")
         Find.named(about, "partsEntry").clicked(null)
         checkPushed("PartsPage.qml")
     }

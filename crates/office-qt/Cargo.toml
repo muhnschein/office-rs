@@ -1,6 +1,6 @@
 [package]
 name = "office-qt"
-description = "Qt/QML glue for Kirjo"
+description = "Qt/QML glue for Alcedo"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

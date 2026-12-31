@@ -54,21 +54,21 @@ mod tests {
 
     #[test]
     fn the_desktop_file_grants_what_is_within_reach() {
-        let desktop = include_str!("../../../harbour-kirjo.desktop");
+        let desktop = include_str!("../../../harbour-alcedo.desktop");
         assert!(desktop.contains("\nPermissions=Documents;Downloads;RemovableMedia\n"));
     }
 
     #[test]
-    fn other_apps_reach_kirjo_under_the_name_the_sandbox_grants() {
-        let desktop = include_str!("../../../harbour-kirjo.desktop");
+    fn other_apps_reach_alcedo_under_the_name_the_sandbox_grants() {
+        let desktop = include_str!("../../../harbour-alcedo.desktop");
         let value = |key: &str| {
             desktop
                 .lines()
                 .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
         };
         assert_eq!(value("X-DBusActivatable"), Some("true"));
-        assert_eq!(value("Exec"), Some("harbour-kirjo"));
-        assert_eq!(value("ExecDBus"), Some("harbour-kirjo -prestart"));
+        assert_eq!(value("Exec"), Some("harbour-alcedo"));
+        assert_eq!(value("ExecDBus"), Some("harbour-alcedo -prestart"));
         assert_eq!(value("X-Share-Methods"), Some("files"));
         assert!(desktop.contains("\n[X-Share Method files]\n"));
         let organization = value("OrganizationName").unwrap_or_default();
