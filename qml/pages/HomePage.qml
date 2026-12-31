@@ -294,6 +294,7 @@ Page {
     }
     PageBusyIndicator {
         objectName: "busy"
+        z: 1
         running: saveQueue.busy || !!(homePage.waiting || homePage.opening || homePage.slowDraft) && !!homePage.document && homePage.document.drafting
     }
 

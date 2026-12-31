@@ -162,9 +162,9 @@ Page {
         return file.drafting
     }
 
-    function quit() {
-        if (!takeOver())
-            file.keepDraft()
+    function goAway() {
+        if (!halfTyped || body.item.mistake() !== "" || !takeOver())
+            leave()
     }
 
     function warn() {
@@ -207,9 +207,9 @@ Page {
             if (Qt.application.active)
                 documentPage.warn()
             else
-                documentPage.leave()
+                documentPage.goAway()
         }
-        onAboutToQuit: documentPage.quit()
+        onAboutToQuit: documentPage.goAway()
     }
 
     Document {

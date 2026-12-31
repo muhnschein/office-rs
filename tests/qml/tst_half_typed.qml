@@ -11,7 +11,7 @@ EditedSheet {
     stages: [
         openSheet, typeAndLeave, backHome, openSheet, checkTaken, typeMistake, answer, checkMistake,
         leaveFormula, backHome, openSheet, checkKept, answerDiscard, backHome, openSheet, checkDiscarded,
-        addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet, typeAndQuit
+        addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet, goAway
     ]
     property string rentBefore
 
@@ -125,11 +125,16 @@ EditedSheet {
         return true
     }
 
-    function typeAndQuit() {
+    function goAway() {
         var body = sheet()
-        type(body, "A1", "2")
-        current.quit()
-        Find.same(body.pending + " " + current.drafting, "false true", "value taken over when the app closes")
+        var field = Find.named(body, "field")
+        type(body, "A1", "=SUM(")
+        current.goAway()
+        Find.same(body.pending + field.problem, "true", "formula with a mistake while the app is in the background")
+        field.put("=2", 2)
+        current.goAway()
+        Find.same(body.pending + " " + current.drafting, "false true", "value taken over when the app goes away")
+        Find.same(body.typing + " " + field.text, "true =2", "cell still open when the app comes back")
         reachedEnd = true
         return true
     }
