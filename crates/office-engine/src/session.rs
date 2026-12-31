@@ -23,6 +23,7 @@ use std::path::Path;
 use std::sync::Arc;
 use wordcraft_engine::doc::{Block, Document};
 
+const AUTHOR: &str = "Kirjo";
 const OTHER_FORMAT: &str = "other format";
 const BYTES_PER_PARAGRAPH: u64 = 2048;
 const BYTES_PER_LETTER: u64 = 3;
@@ -177,6 +178,7 @@ impl Open {
                 let document = wordcraft_engine::io::open_bytes(name, bytes).map_err(|e| failed(&e))?;
                 let note = note::on_text(&document);
                 let mut session = wordcraft_engine::Session::new(document);
+                AUTHOR.clone_into(&mut session.author);
                 session.view.proofing = false;
                 session.prefs.autocorrect.enabled = false;
                 session.prefs.paste_adjusts_spacing = false;
