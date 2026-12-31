@@ -10,6 +10,7 @@ TwoDrafts {
     function scrollDown() {
         grid().headerItem.height += 2000
         grid().contentY = grid().originY + 1000
+        grid().row = 1
     }
 
     function fromTop() {
@@ -29,6 +30,7 @@ TwoDrafts {
             return false
         Find.same(Recent.latest.fileName, name, "file on top of the list")
         Find.same(fromTop(), 0, "way from the top after opening " + name)
+        Find.same(grid().row, -1, "row to go to when the phone turns after opening " + name)
         return true
     }
 
@@ -44,6 +46,7 @@ TwoDrafts {
             var file = Recent.pathAt(Recent.count - 1)
             Find.same(Recent.forget([file]), true, "removing the last file")
             Find.same(fromTop(), 1000, "way from the top after removing a file")
+            Find.same(grid().row, 1, "row to go to when the phone turns after removing a file")
             reachedEnd = true
             return true
         }

@@ -77,6 +77,11 @@ SilicaGridView {
         onChosen: grid.chosen(file.path, file.fileName)
     }
 
+    Connections {
+        target: Recent
+        onModelReset: grid.row = -1
+    }
+
     TileTouch {
         id: touch
 
