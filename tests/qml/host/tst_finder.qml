@@ -20,6 +20,8 @@ QtObject {
         { act: searchFromFirst, check: function() { same(finder.at, 2, "first hit below the first") } },
         { act: function() { finder.step(1) }, check: function() { same(chosen, 5, "hits chosen") } },
         { act: wrap, until: function() { return finder.revision !== oldRevision }, check: wrapped },
+        { act: function() { search("crossbeams") }, check: goesOnFromElsewhere },
+        { act: function() { finder.goOnFrom(0, 0, 1e6); search("crossbeams") }, check: startsAnew },
         { act: function() { finder.search("COSTS", true, false, 0, 0, 0) }, check: nothing },
         { act: function() { finder.search("costs", false, true, 0, 0, 0) }, check: function() { same(finder.count > 1, true, "whole words") } },
         { act: function() { finder.search("cost", false, true, 0, 0, 0) }, check: nothing },
@@ -137,6 +139,26 @@ QtObject {
         same(finder.hit.areas[0].y > below, true, "hit moved down")
         same(chosen, 5, "hits chosen after the text was wrapped anew")
         oldRevision = guide.revision
+    }
+
+    function goesOnFromElsewhere() {
+        var first = finder.hit.areas[0]
+        finder.step(-1)
+        finder.goOnFrom(0, 0, first.y + first.height)
+        same(finder.at, finder.count, "hit before the next step")
+        finder.step(1)
+        same(finder.at, 2, "next hit from another place")
+        finder.step(1)
+        same(finder.at, 3, "hit after that")
+        finder.goOnFrom(0, 0, first.y + first.height)
+        finder.step(-1)
+        same(finder.at, 1, "hit before another place")
+    }
+
+    function startsAnew() {
+        same(finder.at, 1, "first hit of a new search")
+        finder.step(1)
+        same(finder.at, 2, "second hit of a new search")
     }
 
     function nothing() {

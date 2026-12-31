@@ -104,6 +104,22 @@ ApplicationWindow {
         tap("note1")
     }
 
+    function headerGivesWay(view) {
+        var header = Find.named(body, "header")
+        var bar = Find.named(page, "searchBar")
+        var height = page.height
+        Find.same([bar.visible, header.folded, header.height === header.fullHeight].join(), "true,false,true", "header with room for it")
+        page.height = bar.height + header.fullHeight + Theme.itemSizeExtraSmall
+        Find.same([header.folded, header.height, header.visible].join(), "true,0,false", "header without room for it")
+        Find.same(Find.named(body, "strip").visible, false, "undo without room for the header")
+        Find.same(view.height >= Theme.itemSizeExtraSmall, true, "room for the document above the search")
+        bar.open = false
+        Find.same(header.folded, false, "header once the search is closed")
+        bar.open = true
+        page.height = height
+        Find.same(header.folded, false, "header once there is room again")
+    }
+
     function look() {
         if (body && body.waiting)
             Find.named(body, "view").whole(body.revision)

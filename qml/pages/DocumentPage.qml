@@ -288,6 +288,11 @@ Page {
             documentPage.attachContents()
         }
     }
+    Binding {
+        target: body.item
+        property: "searching"
+        value: bar.open
+    }
     Connections {
         target: body.item
         onSearchAsked: documentPage.search(words)

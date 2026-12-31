@@ -45,7 +45,7 @@ Item {
     readonly property bool dragging: handled || pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
     readonly property real barHeight: Theme.itemSizeSmall
-    readonly property real headRoom: mode === "" ? header.height + (several ? listRoom : 0) : turned && typing ? 0 : barHeight
+    readonly property real headRoom: header.folded ? 0 : mode === "" ? header.height + (several ? listRoom : 0) : turned && typing ? 0 : barHeight
     readonly property bool pending: typing && field.editing && field.text !== original
     readonly property bool fixed: revision > 0 && document.isFixed()
     readonly property bool several: document.pageCount > 1
@@ -55,6 +55,7 @@ Item {
     property real listRoom
     property var shown: ({})
     property bool atHit
+    property bool searching
 
     signal searchAsked(string words)
 
@@ -523,17 +524,20 @@ Item {
         objectName: "head"
         width: parent.width
         opacity: body.mode === "" ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !header.folded
 
         Behavior on opacity { FadeAnimation {} }
 
         NotedHeader {
             id: header
 
+            objectName: "header"
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
             note: body.document.note
             sideBySide: body.turned && !strip.shown
+            yields: body.searching && body.mode === ""
+            space: body.height - (body.several ? body.listHeight : 0) - letters.height
         }
         ComboBox {
             id: sheets
@@ -692,7 +696,7 @@ Item {
         stirred: (touch.pressed || grid.dragging) && !pinch.active
         leastZoom: pinch.least
         roomAcross: body.width - numbers.width
-        roomDown: body.height - header.height - (body.several ? body.listHeight : 0) - letters.height
+        roomDown: header.space - header.height + (header.folded && body.several ? body.listHeight : 0)
     }
 
     SheetMarks {

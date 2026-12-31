@@ -87,7 +87,8 @@ Sheets don't show yet: right-to-left order of columns (Hebrew, Arabic text in su
 - Sheets: cell found by what it shows, not by its formula: "5831" doesn't find 5,831.00. Hidden rows, columns, sheets left out. "Whole cell" instead of "Whole words".
 - Slides: tables, groups, SmartArt too (its shapes are locked, not skipped). Hidden slides count.
 - Marks lie over tiles (`SearchMarks.qml`), only near the screen, neighbours joined into one; tiles aren't painted again. All light marks of a page = one drawn item (`HitMarks`, `hit_marks.rs`): one item per mark froze pinching for seconds. Current hit: `SolidHit.qml`, a shader that redraws that piece of `Paper` in highlight colour, its letters black or white. Sheets: one set per frozen part (`SheetMarks.qml`). Notes: words marked in their rich text (`Finder.noteTexts()`).
-- Page follows hit when keyboard or rotation changes its room, until finger scrolls or picks another sheet (`atHit`).
+- Page follows hit when keyboard or rotation changes its room, until finger scrolls or picks another sheet, title or link (`atHit`). After a picked title or link the next step starts from there (`Finder.goOnFrom`).
+- Search open and too little room for title plus three rows (keyboard on a small screen, phone turned) → title, note, list of sheets give way (`NotedHeader.folded`). Without that the document's height goes negative and draws over the bar.
 - Hit in a note opens note's gap, in slide notes a gap below slide with plain notes; shuts when search goes on.
 - Searching and writing exclude each other: typing, marking words, holding slide closes bar; opening bar takes typed cell over first, stays shut when that has a mistake.
 - Words held while reading: Copy, Search, Share.

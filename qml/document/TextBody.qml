@@ -59,6 +59,7 @@ Item {
     readonly property real layoutWidth: document.layoutWidth
     readonly property bool occupied: writing || selecting || caretTools
     property bool atHit
+    property bool searching
 
     signal zoomed(real to)
     signal searchAsked(string words)
@@ -128,8 +129,10 @@ Item {
 
     function show(name, inset) {
         var place = document.shownAt(name)[0]
-        if (place)
-            scrollTo(place.y * zoom - inset)
+        if (!place)
+            return
+        leaveHit(place.y)
+        scrollTo(place.y * zoom - inset)
     }
 
     function searchFrom() {
@@ -209,8 +212,15 @@ Item {
         rest()
         if (tale)
             forgetAtOnce()
-        if (title)
-            scrollTo(motion.toView(title.y * zoom) - motion.inset)
+        if (!title)
+            return
+        leaveHit(title.y)
+        scrollTo(motion.toView(title.y * zoom) - motion.inset)
+    }
+
+    function leaveHit(y) {
+        atHit = false
+        finder.goOnFrom(0, 0, y)
     }
 
     function titles() {
@@ -590,6 +600,8 @@ Item {
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
             note: body.document.note
+            yields: body.searching
+            space: body.height
         }
         EditStrip {
             id: strip
@@ -597,6 +609,7 @@ Item {
             objectName: "strip"
             x: Theme.itemSizeSmall
             y: header.topMargin + (header.titleHeight - height) / 2
+            visible: shown && !header.folded
             document: body.document
             writing: body.writing
             onUsed: {

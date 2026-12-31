@@ -21,8 +21,10 @@ GuideWindow {
         { until: gapOpen, check: findNothing },
         { until: nothing, check: notesGone },
         { until: found, check: holdSlide },
-        { until: held, check: searchShut },
-        { until: letGo, check: stillSearching }
+        { until: held, check: moveSlide },
+        { until: undoShown, check: searchShut },
+        { until: letGo, check: stillSearching },
+        { until: undoShown, check: undoGivesWay }
     ]
 
     function found() {
@@ -64,6 +66,7 @@ GuideWindow {
         Find.same([named("searchWhere").text, named("searchWhere").parent.columns].join(), " \u00b7 Slide 2,2", "place in a wide bar")
         bar.width = page.width
         Find.same(motion.open, false, "gap for a hit on a slide")
+        headerGivesWay(flick)
         Find.same([lightMarksOn(body, 1), lightMarksOn(body, 4)].join(), "0,1", "light marks on both slides")
         finder.step(1)
         Find.same(named("searchWhere").text, "Slide 2, in the notes", "hit in the notes")
@@ -79,6 +82,10 @@ GuideWindow {
                   "marked word in the notes")
         var line = motion.at + texts.placeOf(finder.hit.paragraph, finder.hit.share) - flick.contentY
         Find.same(line >= 0 && line < flick.height, true, "marked word in sight")
+        flick.contentY += line
+        body.bringNote()
+        line = motion.at + texts.placeOf(finder.hit.paragraph, finder.hit.share) - flick.contentY
+        Find.same(line >= Theme.itemSizeExtraSmall, true, "whole line of the marked word below the edge")
         flick.movementStarted()
         flick.contentY = 0
         body.bringNote()
@@ -141,6 +148,10 @@ GuideWindow {
         body.hold(100, body.top(1) + 60)
     }
 
+    function moveSlide() {
+        file.changeSlide("move", "2")
+    }
+
     function searchShut() {
         Find.same([bar.visible, finder.active].join(), "false,false", "search once a slide is held")
         Find.same(Find.named(body, "gap").visible, true, "tools for the held slide")
@@ -155,5 +166,14 @@ GuideWindow {
 
     function stillSearching() {
         Find.same([bar.visible, finder.active].join(), "true,true", "search once the slide is let go")
+    }
+
+    function undoShown() {
+        return file.canUndo && !file.moving
+    }
+
+    function undoGivesWay() {
+        headerGivesWay(flick)
+        Find.same(Find.named(body, "strip").visible, true, "undo once there is room again")
     }
 }

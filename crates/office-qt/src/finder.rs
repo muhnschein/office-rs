@@ -35,11 +35,13 @@ pub struct Finder {
     chosen: qt_signal!(),
     search: qt_method!(fn(&mut self, word: QString, matchCase: bool, whole: bool, page: i32, x: f64, y: f64)),
     step: qt_method!(fn(&mut self, by: i32)),
+    goOnFrom: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     end: qt_method!(fn(&mut self)),
     noteTexts: qt_method!(fn(&self) -> QVariantList),
     asked: u64,
     query: Query,
     from: Option<(usize, (f64, f64))>,
+    left_at: Option<(usize, (f64, f64))>,
     wanted: Option<Wanted>,
     found: Arc<Found>,
     place: usize,
@@ -53,6 +55,7 @@ impl Finder {
             whole: wholeWords,
         };
         self.from = Some((index(page), (x, y)));
+        self.left_at = None;
         self.active = true;
         self.ask();
     }
@@ -126,8 +129,23 @@ impl Finder {
         if !self.fresh {
             return;
         }
-        self.place = beside(self.place, by, self.found.hits.len());
+        let count = self.found.hits.len();
+        self.place = match self.left_at.take() {
+            Some((page, at)) => {
+                let next = self.found.first_from(page, at);
+                if by > 0 {
+                    next
+                } else {
+                    beside(next, by, count)
+                }
+            }
+            None => beside(self.place, by, count),
+        };
         self.tell(true);
+    }
+
+    fn goOnFrom(&mut self, page: i32, x: f64, y: f64) {
+        self.left_at = Some((index(page), (x, y)));
     }
 
     fn tell(&mut self, is_chosen: bool) {

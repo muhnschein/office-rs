@@ -24,6 +24,7 @@ GuideWindow {
         { until: gapOpen, check: noteOpened },
         { until: atFirstOfMany, check: goBelowTheNote },
         { until: gapOpen, check: noteShutAgain },
+        { until: found, check: goesOnFromTheHeading },
         { until: found, check: startsWhereTheWordWas },
         { until: found, check: closeFarFromTheHit },
         { until: wordHeld, check: liftFinger },
@@ -34,7 +35,11 @@ GuideWindow {
         { until: found, check: writeAgain },
         { until: writing, check: openToolsAtCaret },
         { until: gapOpen, check: searchWithToolsOpen },
-        { until: atFirstOfMany, check: noteKeepsTheSearch }
+        { until: atFirstOfMany, check: noteKeepsTheSearch },
+        { until: gapShut, check: holdAnyWord },
+        { until: wordHeld, check: liftFinger },
+        { until: gapOpen, check: cutWord },
+        { until: undoShown, check: undoGivesWay }
     ]
 
     function found() {
@@ -162,6 +167,22 @@ GuideWindow {
         field.text = "crossbeams"
     }
 
+    function goesOnFromTheHeading() {
+        headerGivesWay(flick)
+        finder.step(-finder.at)
+        var lowest = finder.hit.areas[0].y
+        finder.step(1)
+        var above = body.titles().filter(function(title) { return title.y < lowest })
+        var heading = above[above.length - 1]
+        body.goToTitle(above.length - 1)
+        var top = flick.contentY
+        flick.anchors.bottomMargin = 40
+        Find.same(flick.contentY, top, "heading picked once the room changes")
+        flick.anchors.bottomMargin = 0
+        finder.step(1)
+        Find.same([finder.at > 2, finder.hit.areas[0].y >= heading.y].join(), "true,true", "next match below the heading picked")
+    }
+
     function startsWhereTheWordWas() {
         while (finder.at < all)
             finder.step(1)
@@ -250,5 +271,25 @@ GuideWindow {
         while (finder.hit.inNote)
             finder.step(1)
         Find.same([bar.visible, finder.active, motion.open].join(), "true,true,false", "search once its note shut")
+        bar.close()
+    }
+
+    function holdAnyWord() {
+        flick.contentY = 0
+        body.hold(100, 60)
+    }
+
+    function cutWord() {
+        Find.named(body, "cut").clicked(null)
+    }
+
+    function undoShown() {
+        return file.canUndo && gapShut()
+    }
+
+    function undoGivesWay() {
+        named("search").clicked()
+        headerGivesWay(flick)
+        Find.same(Find.named(body, "strip").visible, true, "undo once there is room again")
     }
 }

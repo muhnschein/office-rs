@@ -50,6 +50,7 @@ Item {
     property var fixedEnd
     readonly property var movingEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
     property bool atHit
+    property bool searching
 
     signal searchAsked(string words)
 
@@ -188,7 +189,8 @@ Item {
         if (noted < 0 || !atHit || !motion.open || motion.moving)
             return
         var line = motion.at + notes.placeOf(finder.hit.paragraph, finder.hit.share)
-        flick.contentY = within(flick.contentY, flick.height, line, Theme.itemSizeExtraSmall, flick.contentHeight)
+        var around = Math.max(0, Math.min(Theme.itemSizeExtraSmall, (flick.height - Theme.itemSizeExtraSmall) / 2))
+        flick.contentY = within(flick.contentY, flick.height, line - around, Theme.itemSizeExtraSmall + 2 * around, flick.contentHeight)
     }
 
     function within(from, room, start, size, most) {
@@ -456,6 +458,8 @@ Item {
             description: qsTrId("office-document-slides", body.document.pageCount)
             note: body.document.note
             sideBySide: body.turned && !strip.shown
+            yields: body.searching
+            space: body.height
         }
         EditStrip {
             id: strip
@@ -463,6 +467,7 @@ Item {
             objectName: "strip"
             x: Theme.itemSizeSmall
             y: header.topMargin + (header.titleHeight - height) / 2
+            visible: shown && !header.folded
             document: body.document
             writing: body.writing
             onUsed: body.seeking = true
