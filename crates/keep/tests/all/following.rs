@@ -39,9 +39,9 @@ const THREE: &[(u32, u32)] = &[(1, 5), (2, 6), (3, 7)];
 const FIRST_ADDED: &[(u32, u32)] = &[(2, 5), (3, 6), (4, 7)];
 const SECOND_ADDED: &[(u32, u32)] = &[(1, 5), (3, 6), (4, 7)];
 
-fn with_rules(ruled: &str, rules: &str, new: &str, moved: &str) -> Saved {
+fn with_rules(old: &str, rules: &str, new: &str, moved: &str) -> Saved {
     let ext = newer(rules);
-    let original = book(&rows(THREE), &format!("{ruled}{ext}"));
+    let original = book(&rows(THREE), &format!("{old}{ext}"));
     let engine = Engine::default().cutting(EXT.0, EXT.1);
     engine.save(&original, |parts| put(parts, SHEET1, &sheet(new, moved)))
 }
@@ -299,7 +299,10 @@ fn the_first_sheet_in_view_stays_the_same_sheet() {
     let engine = Engine::default().cutting(" firstSheet=\"", "\"");
     let order = |parts: &mut Parts, to: [(&str, &str, &str); 2]| {
         let from = workbook(&[ONE, TWO], "");
-        let list = |all: &str| all[all.find("<sheets>").unwrap()..all.find("</sheets>").unwrap()].to_string();
+        let list = |all: &str| {
+            let (_, rest) = all.split_once("<sheets>").unwrap();
+            rest.split_once("</sheets>").unwrap().0.to_owned()
+        };
         swap(parts, BOOK, &list(&from), &list(&workbook(&to, "")));
     };
     let saved = engine.save(&original, |parts| order(parts, [TWO, ONE]));
@@ -434,7 +437,7 @@ fn table(columns: &[&str], rows: &[(u32, u32)]) -> String {
     let own = |(at, from): &(u32, u32)| {
         let cells = columns.iter().map(|name| {
             let value = from * 10 + u32::from(name.as_bytes()[1]);
-            number(&format!("{}{at}", &name[..1]), value)
+            number(&format!("{}{at}", name.split_at(1).0), value)
         });
         row(*at, &cells.collect::<String>())
     };

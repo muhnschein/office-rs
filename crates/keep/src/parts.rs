@@ -31,6 +31,14 @@ const RELS_ROOT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"y
 
 type Pairs = Vec<(usize, usize)>;
 
+pub fn matched<'r>(
+    pairs: &'r [(usize, usize)],
+    old: &'r [Rel],
+    new: &'r [Rel],
+) -> impl Iterator<Item = (&'r Rel, &'r Rel)> {
+    pairs.iter().filter_map(|(i, j)| old.get(*i).zip(new.get(*j)))
+}
+
 pub struct Parts<'p, 'a> {
     pub o: &'p Package<'a>,
     pub b: &'p Package<'a>,
@@ -91,7 +99,7 @@ impl<'p, 'a> Side<'p, 'a> {
                 let kind = tree.get(id, "type").unwrap_or_default();
                 self.keys
                     .entry(rel.clone())
-                    .or_insert(format!("{} {kind} {section}", tree.local(id)));
+                    .or_insert_with(|| format!("{} {kind} {section}", tree.local(id)));
             }
             if let Some(key) = tree.get(id, "sheetId").filter(|_| tree.local(id) == "sheet") {
                 self.keys.insert(rel.clone(), format!("sheet {key}"));
@@ -101,11 +109,11 @@ impl<'p, 'a> Side<'p, 'a> {
     }
 
     fn print(&self, i: usize) -> Option<(u32, u64)> {
-        self.package.print(self.rels[i].part.as_ref()?)
+        self.package.print(self.rels.get(i)?.part.as_ref()?)
     }
 
     fn deep_print(&self, i: usize) -> Option<u64> {
-        let rels = self.package.rels(self.rels[i].part.as_ref()?);
+        let rels = self.package.rels(self.rels.get(i)?.part.as_ref()?);
         let mut below: Vec<_> = rels
             .iter()
             .map(|r| (r.short(), r.part.as_ref().and_then(|p| self.package.print(p))))
@@ -114,14 +122,18 @@ impl<'p, 'a> Side<'p, 'a> {
         Some(hash_of((self.print(i), below)))
     }
 
+    fn tree(&self, i: usize) -> Option<Tree> {
+        self.package.tree(self.rels.get(i)?.part.as_ref()?).ok()
+    }
+
     fn words(&self, i: usize) -> (String, String) {
-        let tree = self.rels[i].part.as_ref().and_then(|p| self.package.tree(p).ok());
+        let tree = self.tree(i);
         tree.map(|t| (label(&t, ROOT), t.src().to_owned()))
             .unwrap_or_default()
     }
 
     fn shapes(&self, i: usize) -> HashSet<(String, String)> {
-        let tree = self.rels[i].part.as_ref().and_then(|p| self.package.tree(p).ok());
+        let tree = self.tree(i);
         let own = |tree: &Tree, id: usize| {
             let get = |name: &str| tree.get(id, name).filter(|value| !value.is_empty());
             Some((get("id")?.into_owned(), get("name")?.into_owned()))
@@ -134,12 +146,13 @@ impl<'p, 'a> Side<'p, 'a> {
     }
 
     fn place(&self, i: usize) -> (usize, usize) {
-        let order = self.order.get(&self.rels[i].id).copied();
+        let order = self.rels.get(i).and_then(|r| self.order.get(&r.id)).copied();
         (order.unwrap_or(usize::MAX), i)
     }
 
     fn file(&self, i: usize) -> &str {
-        self.rels[i].target.rsplit('/').next().unwrap_or("")
+        let target = self.rels.get(i).map_or("", |r| &r.target);
+        target.rsplit('/').next().unwrap_or("")
     }
 }
 
@@ -186,7 +199,9 @@ impl Matching {
     fn by_shapes(&mut self, x: &Side, y: &Side) {
         let ours: Vec<_> = self.x.iter().map(|i| x.shapes(*i)).collect();
         let theirs: Vec<_> = self.y.iter().map(|j| y.shapes(*j)).collect();
-        self.best_first(|i, j| Some(ours[i].intersection(&theirs[j]).count()).filter(|shared| *shared > 0));
+        self.best_first(&ours, &theirs, |a, b| {
+            Some(a.intersection(b).count()).filter(|shared| *shared > 0)
+        });
         if self.x.iter().any(|i| x.shapes(*i).is_empty()) {
             return;
         }
@@ -209,19 +224,17 @@ impl Matching {
     fn by_likeness(&mut self, x: &Side, y: &Side) {
         let ours: Vec<_> = self.x.iter().map(|i| x.words(*i)).collect();
         let theirs: Vec<_> = self.y.iter().map(|j| y.words(*j)).collect();
-        self.best_first(|i, j| {
-            let (a, b) = (&ours[i], &theirs[j]);
+        self.best_first(&ours, &theirs, |a, b| {
             let (words, source) = (likeness(&a.0, &b.0), likeness(&a.1, &b.1));
             (words >= ALIKE || source >= SAME_SOURCE).then_some((words, source))
         });
     }
 
-    fn best_first<S: Ord>(&mut self, score: impl Fn(usize, usize) -> Option<S>) {
+    fn best_first<T, S: Ord>(&mut self, ours: &[T], theirs: &[T], score: impl Fn(&T, &T) -> Option<S>) {
         let mut scores = Vec::new();
-        for i in 0..self.x.len() {
-            for j in 0..self.y.len() {
-                let scored = score(i, j).map(|s| (std::cmp::Reverse(s), i.abs_diff(j), self.x[i], self.y[j]));
-                scores.extend(scored);
+        for (i, (x, a)) in self.x.iter().zip(ours).enumerate() {
+            for (j, (y, b)) in self.y.iter().zip(theirs).enumerate() {
+                scores.extend(score(a, b).map(|s| (std::cmp::Reverse(s), i.abs_diff(j), *x, *y)));
             }
         }
         scores.sort_unstable();
@@ -284,7 +297,10 @@ fn pair(x: &mut Side, y: &mut Side, from: Between) -> Pairs {
         if let Some(sheets) = &sheets {
             m.settled(sheets);
         }
-        m.by(|i| x.keys.get(&x.rels[i].id), |j| y.keys.get(&y.rels[j].id));
+        m.by(
+            |i| x.keys.get(&x.rels.get(i)?.id),
+            |j| y.keys.get(&y.rels.get(j)?.id),
+        );
         let slides = kind.0 == "slide";
         if slides && from == Between::Result {
             m.in_order(x, y);
@@ -295,12 +311,12 @@ fn pair(x: &mut Side, y: &mut Side, from: Between) -> Pairs {
         }
         if engine {
             m.by(
-                |i| Some((&x.rels[i].id, x.print(i)?)),
-                |j| Some((&y.rels[j].id, y.print(j)?)),
+                |i| Some((&x.rels.get(i)?.id, x.print(i)?)),
+                |j| Some((&y.rels.get(j)?.id, y.print(j)?)),
             );
         }
         if kind.1 {
-            m.by(|i| Some(&x.rels[i].target), |j| Some(&y.rels[j].target));
+            m.by(|i| Some(&x.rels.get(i)?.target), |j| Some(&y.rels.get(j)?.target));
         }
         m.by(|i| x.print(i), |j| y.print(j));
         if slides {
@@ -364,8 +380,8 @@ impl<'p, 'a> Parts<'p, 'a> {
                 self.b_of_n.insert(to_n.clone(), to_b.clone());
                 self.above.insert(to_b.clone(), above);
             }
-            for (i, j) in self.pairs(&to_b, &to_n) {
-                let (old, new) = (&self.b.rels(&to_b)[i], &self.n.rels(&to_n)[j]);
+            let (old, new) = (self.b.rels(&to_b), self.n.rels(&to_n));
+            for (old, new) in matched(&self.pairs(&to_b, &to_n), &old, &new) {
                 let (Some(old_part), Some(new_part)) = (&old.part, &new.part) else {
                     continue;
                 };
@@ -392,7 +408,7 @@ impl<'p, 'a> Parts<'p, 'a> {
         let pairs = self.pairs(b, n);
         let theirs: HashSet<&String> = y.iter().map(|r| &r.id).collect();
         let shared = x.iter().filter(|r| theirs.contains(&r.id)).count();
-        shared != pairs.len() || pairs.into_iter().any(|(i, j)| x[i].id != y[j].id)
+        shared != pairs.len() || matched(&pairs, &x, &y).any(|(old, new)| old.id != new.id)
     }
 
     pub fn pairs(&self, b: &str, n: &str) -> Pairs {
@@ -424,8 +440,8 @@ impl<'p, 'a> Parts<'p, 'a> {
             return;
         };
         let (o_rels, b_rels) = (self.o.rels(&o), self.b.rels(b));
-        for (i, j) in self.pairs_with_original(&o, b) {
-            if let (Some(from), Some(to)) = (&o_rels[i].part, &b_rels[j].part) {
+        for (ours, theirs) in matched(&self.pairs_with_original(&o, b), &o_rels, &b_rels) {
+            if let (Some(from), Some(to)) = (&ours.part, &theirs.part) {
                 self.o_of_b
                     .entry(to.clone())
                     .or_insert_with(|| Some(from.clone()));
@@ -566,10 +582,14 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     fn target(&self, from: &str, rel: &Rel, part: Option<&str>) -> String {
-        part.map_or(rel.target.clone(), |part| {
-            let written = self.changes.names.get(part).map(String::as_str);
-            relative(from, written.unwrap_or(self.o.written_name(part)))
-        })
+        let Some(part) = part else {
+            return rel.target.clone();
+        };
+        let written = self.changes.names.get(part);
+        relative(
+            from,
+            written.map_or_else(|| self.o.written_name(part), String::as_str),
+        )
     }
 
     pub fn new_parts(&self) -> Vec<(String, String)> {
@@ -577,15 +597,12 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     pub fn homes(&mut self) -> Vec<(String, String)> {
-        let paired: Vec<(String, String)> = self.b_of_n.clone().into_iter().collect();
-        let known = paired
-            .into_iter()
-            .filter_map(|(n, b)| Some((n, self.original(&b)?)));
-        known
-            .collect::<Vec<_>>()
-            .into_iter()
-            .chain(self.new_parts())
-            .collect()
+        let mut out = Vec::new();
+        for (n, b) in self.b_of_n.clone() {
+            out.extend(self.original(&b).map(|o| (n, o)));
+        }
+        out.extend(self.new_parts());
+        out
     }
 
     fn free_name(&self, wanted: &str) -> String {
@@ -598,7 +615,7 @@ impl<'p, 'a> Parts<'p, 'a> {
         }
         let (stem, extension) = wanted.rsplit_once('.').unwrap_or((wanted, "bin"));
         let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
-        (1..)
+        (1..=u32::MAX)
             .map(|i| format!("{stem}{i}.{extension}"))
             .find(|n| !taken(n))
             .unwrap_or_default()
@@ -672,7 +689,10 @@ impl<'p, 'a> Parts<'p, 'a> {
         let end = tree.inside(ROOT).end;
         if tree.self_closing(ROOT) {
             let added: String = added.collect();
-            edits.push((end - 2..end, format!(">{added}</{}>", tree.qname(ROOT))));
+            edits.push((
+                end.saturating_sub(2)..end,
+                format!(">{added}</{}>", tree.qname(ROOT)),
+            ));
         } else {
             edits.push((end..end, added.collect()));
         }
@@ -754,13 +774,13 @@ mod tests {
     type Link<'l> = (&'l str, &'l str, &'l str, &'l str);
 
     fn holding(main: &str, links: &[Link]) -> Vec<u8> {
-        let rels: String = links
+        let rels: Vec<_> = links
             .iter()
             .map(|(id, kind, target, _)| {
                 format!("<Relationship Id=\"{id}\" Type=\"x/{kind}\" Target=\"{target}\"/>")
             })
             .collect();
-        let rels = format!("<Relationships>{rels}</Relationships>");
+        let rels = format!("<Relationships>{}</Relationships>", rels.concat());
         let main = format!("<d xmlns:r=\"{RELATIONSHIPS}\">{main}</d>");
         let mut all = vec![
             ("[Content_Types].xml", "<Types/>"),
@@ -858,8 +878,13 @@ mod tests {
             slide(5, LAST_WORDS),
         ];
         let again = slide(9, HELLO_AGAIN);
-        let list =
-            |names: &[&str]| -> String { names.iter().map(|id| format!("<x r:id=\"{id}\"/>")).collect() };
+        let list = |names: &[&str]| -> String {
+            names
+                .iter()
+                .map(|id| format!("<x r:id=\"{id}\"/>"))
+                .collect::<Vec<_>>()
+                .concat()
+        };
         let ours = [
             ("a", "slide", "s1.xml", &*texts[0]),
             ("b", "slide", "s2.xml", &*texts[1]),
@@ -968,7 +993,11 @@ mod tests {
 
     #[test]
     fn a_slide_with_its_words_in_new_clothes_is_known() {
-        let dressed = format!("<s><look all=\"{}\"/>{}", "blue ".repeat(200), &HELLO[3..]);
+        let dressed = format!(
+            "<s><look all=\"{}\"/>{}",
+            "blue ".repeat(200),
+            HELLO.trim_start_matches("<s>")
+        );
         let ours = [("a", "slide", "s1.xml", HELLO)];
         let theirs = [
             ("e", "slide", "s2.xml", OTHER),

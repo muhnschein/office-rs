@@ -39,6 +39,7 @@ pub enum How {
     EngineOnly,
 }
 
+#[derive(Debug)]
 pub struct Saved {
     pub bytes: Vec<u8>,
     pub how: How,

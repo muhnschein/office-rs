@@ -309,7 +309,8 @@ fn an_original_part_that_cannot_be_read_is_unknown() {
 #[test]
 fn a_part_that_says_it_is_shorter_than_it_is_is_refused() {
     let mut original = zip(&word(&para("a")));
-    let (name, size) = (MAIN.as_bytes(), document(&para("a")).len() as u32);
+    let (name, size) = (MAIN.as_bytes(), document(&para("a")).len());
+    let size = u32::try_from(size).unwrap();
     let at = original.windows(name.len()).rposition(|w| w == name).unwrap() - 46;
     assert_eq!(original[at + 24..at + 28], size.to_le_bytes());
     original[at + 24..at + 28].copy_from_slice(&(size - 9).to_le_bytes());

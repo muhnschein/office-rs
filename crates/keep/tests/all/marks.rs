@@ -62,10 +62,11 @@ fn an_empty_run_is_no_twin_of_a_comment_mark() {
 }
 
 fn table(rows: &[&str]) -> String {
-    let rows: String = rows
+    let rows = rows
         .iter()
         .map(|cell| format!("<w:tr><w:tc>{cell}</w:tc></w:tr>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<w:tbl>{rows}</w:tbl>")
 }
 

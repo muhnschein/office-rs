@@ -18,10 +18,11 @@ pub fn slide(shapes: &str) -> String {
 }
 
 pub fn deck(list: &[(&str, &str)]) -> String {
-    let all: String = list
+    let all = list
         .iter()
         .map(|(id, rel)| format!("<p:sldId id=\"{id}\" r:id=\"{rel}\"/>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<p:presentation xmlns:p=\"{P}\" xmlns:r=\"{R}\"><p:sldIdLst>{all}</p:sldIdLst><p:sldSz cx=\"1\" cy=\"2\"/></p:presentation>")
 }
 
@@ -303,10 +304,11 @@ fn renumbered_shapes_keep_their_own_numbers_and_the_new_one_gets_a_free_one() {
 const MASTER: &str = "ppt/slideMasters/slideMaster1.xml";
 
 fn master(layouts: &[(&str, &str)], odd: &str) -> String {
-    let all: String = layouts
+    let all = layouts
         .iter()
         .map(|(id, rel)| format!("<p:sldLayoutId id=\"{id}\" r:id=\"{rel}\"/>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<p:sldMaster xmlns:p=\"{P}\" xmlns:r=\"{R}\"><p:cSld{odd}/><p:sldLayoutIdLst>{all}</p:sldLayoutIdLst></p:sldMaster>")
 }
 
@@ -493,17 +495,16 @@ fn without_second(list: &str) -> String {
         "</p:presentation>",
         &format!("{list}</p:presentation>"),
     );
-    let saved = engine()
-        .cutting(&list[..12], &list[list.len() - 12..])
-        .save(&original, |parts| {
-            put(parts, MAIN, &deck(&[("256", "rId5"), ("258", "rId7")]));
-            let links = [
-                ("rId5", "slide", "slides/slide1.xml"),
-                ("rId7", "slide", "slides/slide3.xml"),
-            ];
-            put(parts, LINKS, &rels(&links));
-            parts.remove("ppt/slides/slide2.xml");
-        });
+    let (start, end) = (list.split_at(12).0, list.split_at(list.len() - 12).1);
+    let saved = engine().cutting(start, end).save(&original, |parts| {
+        put(parts, MAIN, &deck(&[("256", "rId5"), ("258", "rId7")]));
+        let links = [
+            ("rId5", "slide", "slides/slide1.xml"),
+            ("rId7", "slide", "slides/slide3.xml"),
+        ];
+        put(parts, LINKS, &rels(&links));
+        parts.remove("ppt/slides/slide2.xml");
+    });
     text_of(&unzip(&saved.bytes), MAIN).to_owned()
 }
 
@@ -658,9 +659,9 @@ fn slides_that_change_places_under_the_same_names_keep_what_is_theirs() {
     let slides = ["ppt/slides/slide1.xml", "ppt/slides/slide3.xml"];
     let mut original = three();
     let own = |at: &str| format!("<p:extLst><p:own at=\"{at}\"/></p:extLst>");
-    slides
-        .iter()
-        .for_each(|name| swap(&mut original, name, FORGOTTEN, &own(name)));
+    for name in slides {
+        swap(&mut original, name, FORGOTTEN, &own(name));
+    }
     let turned = |parts: &mut Parts| {
         let (first, last) = (parts[slides[0]].clone(), parts[slides[1]].clone());
         parts.insert(slides[0].to_owned(), last);
@@ -765,7 +766,7 @@ fn a_new_effect_names_its_shape_by_the_number_it_had() {
     let shapes = text_of(&got, SLIDE)
         .split("spid=\"")
         .skip(1)
-        .map(|rest| &rest[..2]);
+        .map(|rest| rest.split('"').next().unwrap());
     assert_eq!(shapes.collect::<Vec<_>>(), ["12", "13"]);
     assert_eq!(saved.how, How::Woven);
     assert!(text_of(&got, SLIDE).contains(&spoken("other")));

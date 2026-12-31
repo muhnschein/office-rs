@@ -28,16 +28,21 @@ pub fn sheet(data: &str, after: &str) -> String {
 }
 
 fn strings(all: &[&str]) -> String {
-    let items: String = all.iter().map(|t| format!("<si><t>{t}</t></si>")).collect();
+    let items = all
+        .iter()
+        .map(|t| format!("<si><t>{t}</t></si>"))
+        .collect::<Vec<_>>()
+        .concat();
     let count = all.len();
     format!("<sst xmlns=\"{S}\" count=\"{count}\" uniqueCount=\"{count}\">{items}</sst>")
 }
 
 pub fn workbook(sheets: &[(&str, &str, &str)], after: &str) -> String {
-    let all: String = sheets
+    let all = sheets
         .iter()
         .map(|(name, id, rel)| format!("<sheet name=\"{name}\" sheetId=\"{id}\" r:id=\"{rel}\"/>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<workbook xmlns=\"{S}\" xmlns:r=\"{R}\"><sheets>{all}</sheets>{after}</workbook>")
 }
 
@@ -739,10 +744,11 @@ fn table(id: u32, name: &str) -> String {
 }
 
 fn with_tables(all: &[(&str, &str, u32)]) -> Parts {
-    let uses: String = all
+    let uses = all
         .iter()
         .map(|(rel, ..)| format!("<tablePart r:id=\"{rel}\"/>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let mut parts = book(
         &row(1, &number("A1", 1)),
         &format!("<tableParts>{uses}</tableParts>"),

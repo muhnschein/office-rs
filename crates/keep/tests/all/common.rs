@@ -39,7 +39,7 @@ pub fn unzip(bytes: &[u8]) -> Parts {
 }
 
 pub fn rels(list: &[(&str, &str, &str)]) -> String {
-    let all: String = list
+    let all = list
         .iter()
         .map(|(id, kind, target)| {
             let mode = if target.contains("://") {
@@ -49,7 +49,8 @@ pub fn rels(list: &[(&str, &str, &str)]) -> String {
             };
             format!("<Relationship Id=\"{id}\" Type=\"{R}/{kind}\" Target=\"{target}\"{mode}/>")
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<Relationships xmlns=\"{RELS}\">{all}</Relationships>")
 }
 
@@ -60,13 +61,12 @@ pub fn package(parts: &[(&str, &str)]) -> Parts {
         .collect();
     let overrides: String = parts
         .iter()
-        .filter(|(name, _)| name.ends_with(".xml"))
-        .map(|(name, _)| {
-            let stem = name.rsplit('/').next().unwrap().trim_end_matches(".xml");
-            format!(
+        .filter_map(|(name, _)| {
+            let stem = name.strip_suffix(".xml")?.rsplit('/').next()?;
+            Some(format!(
                 "<Override PartName=\"/{name}\" ContentType=\"test/{}\"/>",
                 stem.trim_end_matches(char::is_numeric)
-            )
+            ))
         })
         .collect();
     let types = format!(
@@ -101,7 +101,7 @@ pub struct Engine {
     unlike: bool,
 }
 
-fn cut(text: String, from: &str, to: &str) -> String {
+fn cut(text: &str, from: &str, to: &str) -> String {
     let mut pieces = text.split(from);
     let mut out = pieces.next().unwrap_or_default().to_owned();
     pieces.for_each(|piece| out.push_str(piece.split_once(to).unwrap().1));
@@ -133,7 +133,7 @@ fn tell_shapes_apart(parts: &mut Parts) {
             if !taken.insert(id) {
                 id = free.next().unwrap();
             }
-            out += &format!("{SHAPE}{id}\"{rest}");
+            out.extend([SHAPE, &id.to_string(), "\"", rest]);
         }
         put(parts, &name, &out);
     }
@@ -179,7 +179,7 @@ impl Engine {
     fn reread(&self, text: &str) -> String {
         let turned = self.turns.iter();
         let turned = turned.fold(text.to_owned(), |t, (from, to)| t.replace(from, to));
-        self.cuts.iter().fold(turned, |t, (from, to)| cut(t, from, to))
+        self.cuts.iter().fold(turned, |t, (from, to)| cut(&t, from, to))
     }
 
     fn add(&self, parts: &mut Parts) {

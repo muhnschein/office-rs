@@ -673,7 +673,6 @@ pub fn splice(src: &str, mut edits: Edits) -> Result<String, Error> {
 }
 
 #[cfg(test)]
-#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 
