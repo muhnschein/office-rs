@@ -11,7 +11,10 @@ Page {
     property alias document: file
     readonly property alias view: body.item
     property string fileName
-    readonly property bool unsaved: file.unsaved || !!(body.item && body.item.pending)
+    readonly property bool halfTyped: !!(body.item && body.item.pending)
+    readonly property bool unsaved: file.unsaved || halfTyped
+    readonly property bool drafting: file.drafting
+    readonly property bool drafted: file.drafted && !halfTyped
     readonly property bool leaving: saver.leaving
     readonly property bool saving: saver.busy
     readonly property bool shown: ready && !leaving
@@ -20,6 +23,8 @@ Page {
     readonly property bool hidden: file.problem === "unreadable" || file.problem === "missing"
     readonly property string trouble: hidden && !App.reaches(path) ? "out-of-reach" : file.problem
     readonly property real leastTextWidth: 144
+    property bool undrafted
+    readonly property bool warningDue: undrafted && unsaved && shown && !saving
     property real textZoom: Theme.fontSizeSmall / 11
 
     function replaced() {
@@ -64,6 +69,12 @@ Page {
         case "lost":
             //% "The changes since you last saved are lost"
             return qsTrId("office-document-lost")
+        case "kept":
+            //% "Kirjo had to close this document"
+            return qsTrId("office-document-kept")
+        case "draft":
+            //% "Your unsaved changes to this file can't be opened"
+            return qsTrId("office-document-draft")
         default:
             //% "This document can't be opened"
             return qsTrId("office-document-damaged")
@@ -108,6 +119,12 @@ Page {
         case "lost":
             //% "The file is as you last saved it. If it can't be opened again, close Kirjo first."
             return qsTrId("office-document-lost-hint")
+        case "kept":
+            //% "Your unsaved changes are kept as they were a moment ago. Close Kirjo, then open the file again."
+            return qsTrId("office-document-kept-hint")
+        case "draft":
+            //% "To open the file as you last saved it, hold it in the list and discard the changes."
+            return qsTrId("office-document-draft-hint")
         case "damaged":
             //% "The file is damaged, or made in a way Kirjo doesn't know"
             return qsTrId("office-document-damaged-hint")
@@ -129,11 +146,27 @@ Page {
     }
 
     function leave() {
+        file.keepDraft()
         remember()
-        if (!body.item || file.unsaved)
+        if (!body.item || file.unsaved && !file.drafting)
             return
         var at = body.item.position()
         file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
+    }
+
+    function takeOver() {
+        if (!halfTyped || !body.item.commit())
+            return false
+        leave()
+        return file.drafting
+    }
+
+    function warn() {
+        if (!warningDue || !Qt.application.active || status !== PageStatus.Active)
+            return
+        undrafted = false
+        //% "Can't keep your changes. Save them now."
+        Notices.show(qsTrId("office-document-undrafted"), Notice.Long)
     }
 
     function recall() {
@@ -155,13 +188,24 @@ Page {
             leave()
         else if (status === PageStatus.Active && body.item && body.item.wake)
             body.item.wake()
+        warn()
+    }
+    onFailedChanged: {
+        if (failed && (status === PageStatus.Deactivating || status === PageStatus.Inactive))
+            Notices.show(problem(file.problem), Notice.Long)
     }
 
     Connections {
         target: Qt.application
         onActiveChanged: {
-            if (!Qt.application.active)
+            if (Qt.application.active)
+                documentPage.warn()
+            else
                 documentPage.leave()
+        }
+        onAboutToQuit: {
+            if (!documentPage.takeOver())
+                file.keepDraft()
         }
     }
 
@@ -169,7 +213,20 @@ Page {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
-        onSaved: if (!problem) documentPage.remember()
+        onSaved: {
+            if (problem)
+                return
+            documentPage.undrafted = false
+            documentPage.remember()
+        }
+        onOutdated: {
+            //% "The file has changed. This is your version."
+            Notices.show(qsTrId("office-document-outdated"), Notice.Long)
+        }
+        onUndrafted: {
+            documentPage.undrafted = true
+            documentPage.warn()
+        }
     }
     Saving {
         id: saver

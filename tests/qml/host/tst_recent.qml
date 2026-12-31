@@ -150,7 +150,7 @@ Window {
             var at = sheet.recall()
             if (at.y !== 9)
                 return false
-            same(Recent.latest.place, "Rows", "name in the list before the new one is saved")
+            same(Recent.latest.place + Recent.latest.page, "1", "place while the new name is not saved")
             sheet.changeSheets(0, "add", "")
             return true
         },
@@ -162,9 +162,9 @@ Window {
             return true
         },
         function() {
-            if (Recent.latest.page !== 1 || sheet.recall().y !== 11)
+            if (Recent.latest.page !== 2)
                 return false
-            same(Recent.latest.place + " " + Recent.latest.pages, "Rows 2", "place of a moved sheet as it is in the file")
+            same(Recent.latest.place + sheet.recall().page + " " + sheet.recall().y, "2 11", "place of a moved sheet")
             sheet.remember(1, 0, 13)
             sheet.changeCell(1, "A1", "1")
             return true
@@ -172,7 +172,14 @@ Window {
         function() {
             if (sheet.working)
                 return false
-            same(Recent.latest.place + " " + sheet.recall().y, "Rows 11", "place kept while a sheet not yet saved is in sight")
+            same(Recent.latest.place + sheet.recall().page + " " + sheet.recall().y, "1 13", "place in a sheet not yet saved")
+            sheet.remember(0, 0, 0)
+            return true
+        },
+        function() {
+            if (Recent.latest.page !== 0)
+                return false
+            same(Recent.latest.place, "Budget", "a sheet with its saved name beside ones not yet saved")
             sheet.undo()
             sheet.undo()
             sheet.undo()

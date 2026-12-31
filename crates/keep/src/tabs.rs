@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use std::collections::HashMap;
 
-use crate::book::Looks;
+use crate::book::{main_part, Looks};
 use crate::package::Package;
 use crate::parts::RELATIONSHIPS;
 use crate::xml::{hash_of, Id, Tree, ROOT};
@@ -36,6 +36,12 @@ fn listed(package: &Package, book: &str) -> Vec<Tab> {
     };
     let list = tree.kid(ROOT, "sheets").into_iter();
     list.flat_map(|list| tree.kids(list)).filter_map(read).collect()
+}
+
+pub fn highest_number(package: &Package) -> u32 {
+    let tabs = main_part(package).map_or_else(Vec::new, |book| listed(package, &book));
+    let numbers = tabs.iter().filter_map(|tab| tab.number.parse().ok());
+    numbers.max().unwrap_or_default()
 }
 
 fn contents(tree: &Tree, looks: &Looks) -> HashMap<u64, usize> {
@@ -137,6 +143,15 @@ mod tests {
         parts.push(("[Content_Types].xml".to_string(), "<Types/>".to_string()));
         let parts: Vec<(&str, &str)> = parts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
         zipped(&parts)
+    }
+
+    #[test]
+    fn the_highest_number_of_a_sheet_is_told() {
+        let highest = |sheets: &[(&str, &str)]| crate::highest_sheet_id(&book(sheets));
+        assert_eq!(highest(&[("One", "3"), ("Two", "12"), ("Three", "9")]), 12);
+        assert_eq!(highest(&[("One", "x"), ("Two", "2")]), 2);
+        assert_eq!(highest(&[]), 0);
+        assert_eq!(crate::highest_sheet_id(b"no package"), 0);
     }
 
     #[test]

@@ -29,6 +29,7 @@ impl Clock {
             limits: Limits::for_memory(0),
             on_start: || {},
             heap_used: || 0,
+            drafting: None,
             heap_taken_here: || 0,
             locale: Locale::default(),
         };
@@ -51,7 +52,7 @@ impl Clock {
                 }
                 News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
                 News::Failed(failure) => panic!("{failure:?}"),
-                News::Saved(_) | News::Counted(_) => panic!("nothing was to be saved or counted"),
+                _ => panic!("unexpected news"),
             }
         }
     }

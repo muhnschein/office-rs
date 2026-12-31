@@ -34,6 +34,7 @@ fn request(path: PathBuf) -> Request {
         limits: Limits::for_memory(0),
         on_start: || {},
         heap_used: || 0,
+        drafting: None,
         heap_taken_here: || 0,
         locale: Locale::default(),
     }
@@ -54,9 +55,7 @@ impl Desk {
         match self.next() {
             News::Shown(view) => view,
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {
-                panic!("expected a view")
-            }
+            _ => panic!("expected a view"),
         }
     }
 
@@ -321,9 +320,7 @@ fn answers_in_order(name: &str, expected: &Result<(), Refusal>) {
                 assert!(number <= shown, "answer {number} before the view with it");
                 answered = number;
             }
-            News::Failed(_) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {
-                panic!("expected views and answers")
-            }
+            _ => panic!("expected views and answers"),
         }
     }
 }
@@ -761,7 +758,7 @@ fn a_crash_while_working_is_told_as_a_damaged_document() {
     let crash = move |event| match event {
         News::Shown(_) => panic!("made up"),
         News::Failed(failure) => tell.send(failure).unwrap(),
-        News::Answered(..) | News::Told(..) | News::Copied(..) | News::Saved(_) | News::Counted(_) => {}
+        _ => {}
     };
     let engine = Engine::open(request(sample("talk.pptx")), crash).unwrap();
     assert_eq!(news.recv_timeout(HANG), Ok(Failure::Damaged));

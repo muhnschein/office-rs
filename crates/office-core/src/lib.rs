@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+pub mod drafts;
 pub mod drawing;
 pub mod fingers;
 pub mod formula;

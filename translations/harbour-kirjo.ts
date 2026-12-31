@@ -273,44 +273,64 @@
         <source>Redo</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-align-left">
-        <source>Left</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-align-center">
-        <source>Center</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-align-right">
-        <source>Right</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-align-justify">
-        <source>Justified</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-cut">
-        <source>Cut</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-paste">
-        <source>Paste</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-style">
-        <source>Style</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-size">
-        <source>Size</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-text-font">
         <source>Font</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-text-font-document">
+        <source>In this document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-others">
+        <source>Other fonts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-font-missing">
+        <source>Not on this phone, shown in another font</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight">
+        <source>Highlight</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-highlight-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-clear">
+        <source>Clear formatting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-paragraph">
+        <source>Paragraph</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-text-align">
         <source>Alignment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-more-table">
+        <source>Table</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-above">
+        <source>Add row above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-below">
+        <source>Add row below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-row-delete">
+        <source>Delete row</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-save">
@@ -329,6 +349,10 @@
         <source>Not saved: the file can&apos;t be written</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-save-memory">
+        <source>Not saved: this document is too large to be saved on this phone</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-save-refused">
         <source>Not saved: something went wrong</source>
         <translation type="unfinished"></translation>
@@ -345,8 +369,92 @@
         <source>Replace</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-lossy-title">
+        <source>Lose parts of the document?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-text">
+        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-lossy-accept">
+        <source>Save anyway</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-replace-cancel">
         <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-undrawn">
+        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size">
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-any">
+        <source>Any size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-size-limits">
+        <source>From 1 to 1638, in halves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-left">
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-center">
+        <source>Center</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-right">
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-align-justify">
+        <source>Justified</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-style">
+        <source>Style</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-share">
+        <source>Share</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-cut">
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-paste">
+        <source>Paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bold">
+        <source>Bold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-italic">
+        <source>Italic</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-underline">
+        <source>Underline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-text-bullets">
+        <source>Bullets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost">
+        <source>The changes since you last saved are lost</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-lost-hint">
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saving">
@@ -559,298 +667,73 @@
         <source>Possibly some formatting, pictures or notes</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-functions-title">
-        <source>Functions</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-functions-none">
-        <source>No functions found</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-pad-letters">
-        <source>abc</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-pad-more">
-        <source>More</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-protected">
-        <source>This cell can&apos;t be changed</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-formula-values">
-        <source>Check the values: %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-formula-mistake">
-        <source>There is a mistake in this formula</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-refused">
-        <source>This change is not possible here</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-more-cells">
-        <source>Cells</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-bold">
-        <source>Bold</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-on">
-        <source>On</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-fill-down">
-        <source>Fill down</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-sort">
-        <source>Sort</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-sort-up">
-        <source>A to Z</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-sort-down">
-        <source>Z to A</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-more-lines">
-        <source>Rows and columns</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-rows-above">
-        <source>Add rows above</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-rows-below">
-        <source>Add rows below</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-delete-rows" numerus="yes">
-        <source>Delete %n rows</source>
-        <translation>
-            <numerusform>Delete %n row</numerusform>
-            <numerusform>Delete %n rows</numerusform>
-        </translation>
-    </message>
-    <message id="office-sheet-column-width">
-        <source>Column width</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-more">
-        <source>More</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-cells" numerus="yes">
-        <source>%n cells</source>
-        <translation>
-            <numerusform>%n cell</numerusform>
-            <numerusform>%n cells</numerusform>
-        </translation>
-    </message>
-    <message id="office-sheet-sum">
-        <source>Sum</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-place">
-        <source>%1 to %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-cut">
-        <source>Cut</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-paste">
-        <source>Paste</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-clear">
-        <source>Clear</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number">
-        <source>Number</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-colour">
-        <source>Fill colour</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-border">
-        <source>Border</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-general">
-        <source>General</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-whole">
-        <source>Whole number</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-decimals">
-        <source>2 decimals</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-thousands">
-        <source>Thousands</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-percent">
-        <source>Percent</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-date">
-        <source>Date</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-text">
-        <source>Text</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-colour-none">
-        <source>No colour</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-border-none">
-        <source>None</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-border-all">
-        <source>All</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-border-outside">
-        <source>Outside</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-number-custom">
-        <source>Custom</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-back">
-        <source>Back</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-width-unit">
-        <source>Characters</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-font-document">
-        <source>In this document</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-font-others">
-        <source>Other fonts</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-font-missing">
-        <source>Not on this phone, shown in another font</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more">
-        <source>More</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more-text">
-        <source>Text</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-highlight">
-        <source>Highlight</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-highlight-none">
-        <source>None</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-clear">
-        <source>Clear formatting</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more-paragraph">
-        <source>Paragraph</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-more-table">
-        <source>Table</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-row-above">
-        <source>Add row above</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-row-below">
-        <source>Add row below</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-row-delete">
-        <source>Delete row</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-size-any">
-        <source>Any size</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-text-size-limits">
-        <source>From 1 to 1638, in halves</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-text-protected">
         <source>This document is protected</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-share">
-        <source>Share</source>
+    <message id="office-home-unsaved">
+        <source>Not saved yet</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-bold">
-        <source>Bold</source>
+    <message id="office-document-kept">
+        <source>Kirjo had to close this document</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-italic">
-        <source>Italic</source>
+    <message id="office-document-draft">
+        <source>Your unsaved changes to this file can&apos;t be opened</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-underline">
-        <source>Underline</source>
+    <message id="office-document-kept-hint">
+        <source>Your unsaved changes are kept as they were a moment ago. Close Kirjo, then open the file again.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-text-bullets">
-        <source>Bullets</source>
+    <message id="office-document-draft-hint">
+        <source>To open the file as you last saved it, hold it in the list and discard the changes.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-save-memory">
-        <source>Not saved: this document is too large to be saved on this phone</source>
+    <message id="office-document-outdated">
+        <source>The file has changed. This is your version.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-lossy-title">
-        <source>Lose parts of the document?</source>
+    <message id="office-share-title">
+        <source>Share without the latest changes?</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-lossy-text">
-        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
+    <message id="office-share-text" numerus="yes">
+        <source>%n of the selected files have changes that are not saved yet. What you share are the files as you last saved them.</source>
+        <translation type="unfinished">
+            <numerusform>%n of the selected files has changes that are not saved yet. What you share is the file as you last saved it.</numerusform>
+            <numerusform>%n of the selected files have changes that are not saved yet. What you share are the files as you last saved them.</numerusform>
+        </translation>
+    </message>
+    <message id="office-discard-title">
+        <source>Discard changes?</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-lossy-accept">
-        <source>Save anyway</source>
+    <message id="office-discard-text" numerus="yes">
+        <source>The unsaved changes in %n files will be gone for good. The files stay as you last saved them.</source>
+        <translation type="unfinished">
+            <numerusform>The unsaved changes in %n file will be gone for good. The file stays as you last saved it.</numerusform>
+            <numerusform>The unsaved changes in %n files will be gone for good. The files stay as you last saved them.</numerusform>
+        </translation>
+    </message>
+    <message id="office-discard-accept">
+        <source>Discard</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-document-undrawn">
-        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
+    <message id="office-home-save-failed" numerus="yes">
+        <source>%n files not saved. Open and save to see why.</source>
+        <translation type="unfinished">
+            <numerusform>%n file not saved. Open and save to see why.</numerusform>
+            <numerusform>%n files not saved. Open and save to see why.</numerusform>
+        </translation>
+    </message>
+    <message id="office-document-undrafted">
+        <source>Can&apos;t keep your changes. Save them now.</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-document-lost">
-        <source>The changes since you last saved are lost</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-document-lost-hint">
-        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
+    <message id="office-home-not-discarded">
+        <source>Couldn&apos;t discard. Is the storage full?</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saved">
@@ -1013,16 +896,99 @@ Hold it for tools.</source>
         <source>Only pptx files can be edited</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-functions-title">
+        <source>Functions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-functions-none">
+        <source>No functions found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-letters">
+        <source>abc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-sheet-other-format">
         <source>Only xlsx files can be edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-protected">
+        <source>This cell can&apos;t be changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-values">
+        <source>Check the values: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-mistake">
+        <source>There is a mistake in this formula</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-freeze-too-large">
         <source>The rows and columns to freeze don&apos;t fit on the screen</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-sheet-refused">
+        <source>This change is not possible here</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-sheets-title">
         <source>Sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-cells">
+        <source>Cells</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-bold">
+        <source>Bold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-on">
+        <source>On</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-fill-down">
+        <source>Fill down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort">
+        <source>Sort</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort-up">
+        <source>A to Z</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort-down">
+        <source>Z to A</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-lines">
+        <source>Rows and columns</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-above">
+        <source>Add rows above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-below">
+        <source>Add rows below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-delete-rows" numerus="yes">
+        <source>Delete %n rows</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message id="office-sheet-column-width">
+        <source>Column width</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-unfreeze">
@@ -1031,6 +997,10 @@ Hold it for tools.</source>
     </message>
     <message id="office-sheet-freeze">
         <source>Freeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more">
+        <source>More</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheets-taken">
@@ -1055,6 +1025,101 @@ Hold it for tools.</source>
     </message>
     <message id="office-sheets-delete">
         <source>Delete</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-cells" numerus="yes">
+        <source>%n cells</source>
+        <translation type="unfinished">
+            <numerusform>%n cell</numerusform>
+            <numerusform>%n cells</numerusform>
+        </translation>
+    </message>
+    <message id="office-sheet-sum">
+        <source>Sum</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-place">
+        <source>%1 to %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-cut">
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-paste">
+        <source>Paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-clear">
+        <source>Clear</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number">
+        <source>Number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-colour">
+        <source>Fill colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border">
+        <source>Border</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-general">
+        <source>General</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-whole">
+        <source>Whole number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-decimals">
+        <source>2 decimals</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-thousands">
+        <source>Thousands</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-percent">
+        <source>Percent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-date">
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-colour-none">
+        <source>No colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-all">
+        <source>All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-outside">
+        <source>Outside</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-custom">
+        <source>Custom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-back">
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-width-unit">
+        <source>Characters</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

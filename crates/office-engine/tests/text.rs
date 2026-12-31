@@ -111,6 +111,7 @@ impl Desk {
             locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
+            drafting: None,
             heap_taken_here: || 0,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
@@ -177,8 +178,7 @@ impl Desk {
                 }
             }
             News::Failed(failure) => panic!("{failure:?}"),
-            News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
-            News::Saved(_) | News::Counted(_) => panic!("nothing was saved or counted"),
+            _ => panic!("unexpected news"),
         }
     }
 

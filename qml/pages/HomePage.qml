@@ -13,6 +13,7 @@ Page {
     property bool discarding
     readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
+    property var opening
     property var remorse
     property var sharing
     property date now: new Date()
@@ -29,19 +30,26 @@ Page {
     }
 
     function work() {
-        if (status !== PageStatus.Active)
+        if (status !== PageStatus.Active || saveQueue.busy || document && document.drafting)
             return
-        if (document && document.unsaved && !discarding) {
+        if (document && !discarding && document.takeOver())
+            return
+        if (document && document.unsaved && !document.drafted && !discarding) {
             ask()
             return
         }
         if (document)
             closeDocument()
-        if (!waiting)
+        var next = waiting || opening
+        if (!next)
             return
-        var next = waiting
-        waiting = undefined
+        if (waiting)
+            waiting = undefined
+        else
+            opening = undefined
         next()
+        if (opening)
+            workLater.restart()
     }
 
     function look() {
@@ -60,6 +68,8 @@ Page {
     function closeDocument() {
         var closed = document
         document = null
+        if (discarding)
+            discardDrafts([closed.path])
         discarding = false
         closed.destroy()
     }
@@ -88,7 +98,8 @@ Page {
     }
 
     function openOnceActive(path, fileName, operation) {
-        onceActive(function() { homePage.open(path, fileName, operation) })
+        opening = function() { homePage.open(path, fileName, operation) }
+        workLater.restart()
     }
 
     function choose(path, fileName) {
@@ -128,7 +139,28 @@ Page {
             notSaved.show()
     }
 
+    function confirm(words, work) {
+        words.cancelText = qsTrId("office-replace-cancel")
+        var url = Qt.resolvedUrl("QuestionDialog.qml")
+        var question = status === PageStatus.Active ? pageStack.push(url, words) : pageStack.replace(url, words)
+        question.accepted.connect(function() { homePage.onceActive(work) })
+    }
+
     function share() {
+        if (Recent.selectedUnsaved === 0) {
+            shareSaved()
+            return
+        }
+        confirm({
+            //% "Share without the latest changes?"
+            title: qsTrId("office-share-title"),
+            //% "%n of the selected files have changes that are not saved yet. What you share are the files as you last saved them."
+            text: qsTrId("office-share-text", Recent.selectedUnsaved),
+            acceptText: qsTrId("office-select-share")
+        }, shareSaved)
+    }
+
+    function shareSaved() {
         sharing = Recent.selectedPaths()
         Recent.check()
     }
@@ -146,8 +178,36 @@ Page {
 
     function showMore() {
         var paths = Recent.selectedPaths()
-        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title })
+        var unsaved = Recent.selectedUnsavedPaths()
+        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title, unsaved: unsaved.length > 0 })
         page.removal.connect(function() { homePage.remove(paths) })
+        page.saving.connect(function() { homePage.save(unsaved) })
+        page.discarding.connect(function() { homePage.discardAll(unsaved) })
+    }
+
+    function save(paths) {
+        Recent.unselect()
+        onceActive(function() { saveQueue.start(paths) })
+    }
+
+    function discardAll(paths) {
+        confirm({
+            //% "Discard changes?"
+            title: qsTrId("office-discard-title"),
+            //% "The unsaved changes in %n files will be gone for good. The files stay as you last saved them."
+            text: qsTrId("office-discard-text", paths.length),
+            //% "Discard"
+            acceptText: qsTrId("office-discard-accept")
+        }, function() {
+            Recent.unselect()
+            homePage.discardDrafts(paths)
+        })
+    }
+
+    function discardDrafts(paths) {
+        if (!Recent.discard(paths))
+            //% "Couldn't discard. Is the storage full?"
+            Notices.show(qsTrId("office-home-not-discarded"), Notice.Long)
     }
 
     function remove(paths) {
@@ -161,7 +221,12 @@ Page {
 
     allowedOrientations: Orientation.All
     onSettledChanged: if (settled) lay()
-    onReadingChanged: if (reading) waiting = undefined
+    onReadingChanged: {
+        if (reading) {
+            waiting = undefined
+            opening = undefined
+        }
+    }
     Component.onCompleted: lay()
     onStatusChanged: {
         workLater.restart()
@@ -179,6 +244,27 @@ Page {
     Connections {
         target: Recent
         onChecked: homePage.shareChecked()
+    }
+
+    Connections {
+        target: homePage.document
+        onDraftingChanged: workLater.restart()
+    }
+
+    SaveQueue {
+        id: saveQueue
+
+        objectName: "saveQueue"
+        onDone: {
+            homePage.look()
+            workLater.restart()
+            if (failed > 0)
+                //% "%n files not saved. Open and save to see why."
+                Notices.show(qsTrId("office-home-save-failed", failed), Notice.Long)
+        }
+    }
+    PageBusyIndicator {
+        running: saveQueue.busy || !!(homePage.waiting || homePage.opening) && !!homePage.document && homePage.document.drafting
     }
 
     Notice {
@@ -232,12 +318,14 @@ Page {
                 width: homePage.width + 2 * gap
                 height: homePage.height
                 latest: headerItem ? headerItem.latest : null
+                unsaved: headerItem ? headerItem.unsaved : null
                 drag: dragSelect
                 now: homePage.now
                 room: panel.visibleSize
                 onChosen: homePage.choose(path, fileName)
                 header: Item {
                     property alias latest: latestFile
+                    property alias unsaved: unsavedFiles
 
                     width: grid.width
                     height: head.height
@@ -258,6 +346,18 @@ Page {
 
                             width: parent.width
                             height: implicitHeight
+                            drag: dragSelect
+                            now: homePage.now
+                            onChosen: homePage.choose(path, fileName)
+                        }
+                        UnsavedFiles {
+                            id: unsavedFiles
+
+                            x: -grid.gap
+                            width: grid.width
+                            headingX: grid.gap
+                            headingWidth: homePage.width
+                            cells: grid
                             drag: dragSelect
                             now: homePage.now
                             onChosen: homePage.choose(path, fileName)
@@ -329,16 +429,25 @@ Page {
                 height: latestFile.height
                 clip: true
                 latest: latestFile
+                unsaved: headerItem ? headerItem.unsaved : null
                 drag: dragSelect
                 now: homePage.now
                 onChosen: homePage.choose(path, fileName)
-                header: Item {
+                header: Column {
+                    property alias unsaved: unsavedFiles
+
                     width: grid.width - grid.gap
-                    height: title.height
 
+                    UnsavedFiles {
+                        id: unsavedFiles
+
+                        width: parent.width
+                        cells: grid
+                        drag: dragSelect
+                        now: homePage.now
+                        onChosen: homePage.choose(path, fileName)
+                    }
                     SectionHeader {
-                        id: title
-
                         objectName: "section"
                         visible: grid.count > 0
                         text: qsTrId("office-home-recent")
@@ -356,6 +465,7 @@ Page {
         readonly property Item view: item ? item.view : null
 
         anchors.fill: parent
+        enabled: !saveQueue.busy
         onLoaded: item.show(row)
     }
 
