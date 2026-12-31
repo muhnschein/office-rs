@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use percent_encoding::percent_decode_str;
 use std::borrow::Cow;
+use std::str::Chars;
 use unicode_normalization::UnicodeNormalization;
 use url::Url;
 
@@ -221,13 +222,22 @@ impl Name {
         }
     }
 
+    fn mailbox(user: &str, host: &str, mut after: Chars) -> Option<Name> {
+        let mut user = user.trim_start_matches('.');
+        while let Some(first) = user.chars().next().filter(|c| !c.is_alphanumeric()) {
+            let closed = after.next() == Some(if first == '{' { '}' } else { first });
+            if !closed && !"'`".contains(first) {
+                break;
+            }
+            user = user.strip_prefix(first)?;
+        }
+        let host = host_of(&format!("http://{host}"))?;
+        (host.contains('.') && !user.is_empty()).then(|| Name::Mail(format!("{user}@{host}")))
+    }
+
     fn of(token: &str, after_scheme: bool, alone: bool) -> Option<Name> {
         let token = token.trim_matches(|c: char| !c.is_alphanumeric());
         let site = |host: &str| host_of(&format!("http://{host}")).map(Name::Site);
-        if let Some((user, host)) = token.rsplit_once('@') {
-            let host = host_of(&format!("http://{host}"))?;
-            return host.contains('.').then(|| Name::Mail(format!("{user}@{host}")));
-        }
         let small = token.to_lowercase();
         if after_scheme && !small.is_empty() || small.starts_with("www.") {
             return site(token);
@@ -296,12 +306,18 @@ fn names_of(word: &str, alone: bool) -> Vec<Name> {
     let mut names = Vec::new();
     let mut after_scheme = false;
     let ends_it = |c: char| !in_a_name(c);
+    let (mut at, mut mailbox_from) = (0, 0);
     for piece in word.split_inclusive(ends_it) {
+        let from = at;
+        at += piece.len();
         let token = piece.trim_end_matches(ends_it);
+        let end = piece.chars().next_back().filter(|c| ends_it(*c));
         if token.is_empty() {
+            if !end.is_some_and(in_a_mailbox) {
+                mailbox_from = at;
+            }
             continue;
         }
-        let end = piece.chars().next_back().filter(|c| ends_it(*c));
         if end == Some(':')
             && ["http", "https"]
                 .iter()
@@ -310,13 +326,26 @@ fn names_of(word: &str, alone: bool) -> Vec<Name> {
             after_scheme = true;
             continue;
         }
-        if let Some(name) = Name::of(token, after_scheme, alone) {
+        if after_scheme {
+            mailbox_from = from;
+        }
+        let mailbox = token.rsplit_once('@').and_then(|(user, host)| {
+            let host = host.trim_end_matches(|c: char| !c.is_alphanumeric());
+            let host_from = from + user.len() + 1;
+            let after = word[host_from + host.len()..].chars();
+            Name::mailbox(&word[mailbox_from..host_from - 1], host, after)
+        });
+        let name = mailbox.or_else(|| Name::of(token, after_scheme, alone));
+        after_scheme = false;
+        if name.is_some() || !end.is_some_and(in_a_mailbox) {
+            mailbox_from = at;
+        }
+        if let Some(name) = name {
             names.push(name);
             if matches!(end, Some('/' | '?' | '#' | ':')) {
                 break;
             }
         }
-        after_scheme = false;
     }
     names
 }
@@ -343,6 +372,10 @@ fn spaced(letters: &[char]) -> String {
 
 fn in_a_name(c: char) -> bool {
     c.is_alphanumeric() || ".-_@+".contains(c)
+}
+
+fn in_a_mailbox(c: char) -> bool {
+    in_a_name(c) || "!#$%&'*/=?^`{|}~".contains(c)
 }
 
 pub fn goes_on_in_a_name(c: char) -> bool {
