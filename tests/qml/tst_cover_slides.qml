@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
+import Sailfish.Silica 1.0
 import "find.js" as Find
 
 CoverBench {
@@ -21,6 +22,23 @@ CoverBench {
             Find.same(lines(), "talk||Slide 2 of 3", "lines for the second slide")
             Find.same(paper().page, 1, "slide on the cover")
             cover.live = false
+            pageStack.push(Qt.resolvedUrl("../../qml/document/SizePage.qml"), { current: "2" }, PageStackAction.Immediate)
+            return true
+        },
+        function() {
+            if (page.choices === undefined && page.current === undefined)
+                return false
+            cover.live = true
+            if (!Find.named(cover, "coverDocument").item || paper().revision === 0)
+                return false
+            Find.same(lines(), "talk||Slide 2 of 3", "lines for slides under a list of sizes")
+            cover.live = false
+            pageStack.pop(undefined, PageStackAction.Immediate)
+            return true
+        },
+        function() {
+            if (!page.view)
+                return false
             page.view.show(2)
             return true
         },

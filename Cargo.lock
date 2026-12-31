@@ -2736,6 +2736,7 @@ dependencies = [
  "craft-xml",
  "deckcraft-engine",
  "deckcraft-fonts",
+ "deckcraft-text",
  "gridcraft-chart",
  "gridcraft-engine",
  "image",

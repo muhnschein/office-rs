@@ -3,7 +3,7 @@ use crate::pictures::Pictures;
 use crate::raster::Raster;
 use craft_math::{math, omml};
 use deckcraft_engine::model::text::{Paragraph, Run, RunKind};
-use deckcraft_engine::model::Presentation;
+use deckcraft_engine::model::{Presentation, ShapeId, Slide};
 use deckcraft_engine::render::{render_slide, RenderOpts};
 use office_core::tiles::Area;
 use std::sync::Arc;
@@ -11,17 +11,68 @@ use std::sync::Arc;
 const MOST_NOTES: usize = 20_000;
 const RIGHT_TO_LEFT: &str = "\u{200f}";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Edited {
+    pub page: usize,
+    pub shape: Option<ShapeId>,
+}
+
+#[derive(Clone)]
+struct Drawn {
+    slide: Arc<Slide>,
+    name: Arc<str>,
+    edited: Option<Edited>,
+    revision: u64,
+}
+
 pub struct SlidesView {
-    slides: Presentation,
+    slides: Arc<Presentation>,
+    edited: Option<Edited>,
+    drawn: Vec<Drawn>,
     _pictures: Option<Arc<Pictures>>,
 }
 
 impl SlidesView {
-    pub fn new(slides: Presentation, pictures: Option<Arc<Pictures>>) -> SlidesView {
+    pub fn new(
+        slides: Arc<Presentation>,
+        edited: Option<Edited>,
+        revision: u64,
+        before: Option<&SlidesView>,
+        pictures: Option<Arc<Pictures>>,
+    ) -> SlidesView {
+        let draw = |(page, slide): (usize, &Arc<Slide>)| {
+            let edited = edited.filter(|edited| edited.page == page);
+            let known = before.and_then(|before| before.drawn.get(page));
+            let known = known.filter(|drawn| Arc::ptr_eq(&drawn.slide, slide) && drawn.edited == edited);
+            known.cloned().unwrap_or_else(|| Drawn {
+                slide: Arc::clone(slide),
+                name: name_of(slide).into(),
+                edited,
+                revision,
+            })
+        };
         SlidesView {
+            drawn: slides.slides.iter().enumerate().map(draw).collect(),
             slides,
+            edited,
             _pictures: pictures,
         }
+    }
+
+    pub fn slides(&self) -> &Arc<Presentation> {
+        &self.slides
+    }
+
+    pub fn page_revision(&self, page: usize) -> u64 {
+        self.drawn.get(page).map_or(0, |drawn| drawn.revision)
+    }
+
+    pub fn page_name(&self, page: usize) -> &str {
+        self.drawn.get(page).map_or("", |drawn| &drawn.name)
+    }
+
+    pub fn is_hidden(&self, page: usize) -> bool {
+        self.slides.slides.get(page).is_some_and(|slide| slide.hidden)
     }
 
     pub fn page_count(&self) -> usize {
@@ -75,7 +126,11 @@ impl SlidesView {
     }
 
     pub fn paint(&self, page: usize, zoom: f64, area: &Area) -> Raster {
+        let edited = self.edited.filter(|edited| edited.page == page);
         let options = RenderOpts {
+            edit: edited.is_some(),
+            editing_text: edited.and_then(|edited| edited.shape),
+            prompt: Some(&|_| String::new()),
             scale: zoom,
             offset: (-area.x, -area.y),
             size: Some((area.width as u32, area.height as u32)),
@@ -88,6 +143,18 @@ impl SlidesView {
             rgba: drawn.pixels,
         }
     }
+}
+
+fn name_of(slide: &Slide) -> String {
+    let title = slide.title();
+    if !title.trim().is_empty() {
+        return title;
+    }
+    let texts = slide.shapes.iter().filter_map(|shape| shape.text.as_ref());
+    let first = texts
+        .flat_map(|text| &text.paragraphs)
+        .find(|words| is_written(words));
+    first.map_or_else(String::new, |words| words.runs.iter().flat_map(shown).collect())
 }
 
 fn is_written(paragraph: &Paragraph) -> bool {
@@ -125,7 +192,7 @@ mod tests {
             slides: vec![slide.into()],
             ..Presentation::default()
         };
-        SlidesView::new(slides, None)
+        SlidesView::new(Arc::new(slides), None, 1, None, None)
     }
 
     #[test]

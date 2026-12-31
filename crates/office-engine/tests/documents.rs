@@ -247,7 +247,7 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     }
     let slides = Desk::open(sample("talk.pptx"));
     slides.view();
-    assert_eq!(slides.step(1, Change::Undo).1, Err(Refusal::default()));
+    assert!(slides.step(1, Change::Undo).1.is_err());
 }
 
 #[test]

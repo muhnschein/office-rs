@@ -8,7 +8,8 @@ mod words;
 mod writer;
 
 pub use passage::Passage;
-pub use step::{Align, Format, Look, Row, Spot, TextStep, Writing};
+pub use shift::moved_in_text;
+pub use step::{Align, Format, Look, Row, Spot, TextSpot, TextStep, Writing};
 pub use target::{Piece, Target, Title};
 pub use writer::Writer;
 
