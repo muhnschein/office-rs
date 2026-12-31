@@ -237,7 +237,7 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     let before = desk.view();
     assert!(!before.fixed);
     let (after, answer) = desk.change(0, "D3", "=SUM(");
-    assert!(!answer.unwrap_err().0.is_empty());
+    assert_ne!(answer.unwrap_err().0.len(), 0);
     assert_eq!(after.revision, before.revision);
     assert!(!after.can_undo);
     assert!(desk.change(0, "no cell", "1").1.is_err());
@@ -455,7 +455,7 @@ fn a_slide_hands_over_its_notes_by_paragraph() {
         assert!(!view.has_notes(without), "{without}");
         assert!(view.notes(without).is_empty(), "{without}");
     }
-    assert!(Desk::open(sample("letter.docx")).view().notes(0).is_empty());
+    assert_eq!(Desk::open(sample("letter.docx")).view().notes(0).len(), 0);
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn a_hidden_slide_is_shown_only_when_asked_for() {
     assert_eq!(view.page_count(), 5);
     assert_eq!(view.show_from(0), [0, 1, 3, 4]);
     assert_eq!(view.show_from(2), [0, 1, 2, 3, 4]);
-    assert!(Desk::open(sample("budget.xlsx")).view().show_from(0).is_empty());
+    assert_eq!(Desk::open(sample("budget.xlsx")).view().show_from(0).len(), 0);
 }
 
 #[test]
@@ -675,8 +675,10 @@ fn a_picture_of_a_talk_shows_the_slide_and_the_next_one_with_room_between() {
     let beyond = talk.picture(9, 0.0, 0.0, 5.0);
     assert!(beyond
         .rgba
-        .chunks_exact(4)
-        .all(|pixel| Some(pixel) == desk.as_ref().map(|c| &c[..])));
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|pixel| Some(*pixel) == desk));
 }
 
 #[test]

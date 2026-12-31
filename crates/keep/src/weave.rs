@@ -1065,7 +1065,7 @@ impl<'t> Weave<'t> {
 
     fn kids(&self, o: Id, b: Option<Id>, n: Id) -> Kids {
         let o: Vec<Id> = self.o.kids(o).collect();
-        let b: Vec<Id> = b.map(|b| self.b.kids(b).collect()).unwrap_or_default();
+        let b: Vec<Id> = b.map_or_default(|b| self.b.kids(b).collect());
         let n: Vec<Id> = self.n.kids(n).collect();
         let (ob, bn) = (self.match_ob(&o, &b), self.match_bn(&b, &n));
         let own = |id: Id| Own {

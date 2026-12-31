@@ -194,7 +194,7 @@ fn a_new_bookmark_gets_one_free_number_for_both_ends() {
         "{text}"
     );
     assert!(text.contains("<w:bookmarkEnd w:id=\"3\"/>"), "{text}");
-    assert!(engine.save(&word(&original), |_| {}).how == How::Untouched);
+    assert_eq!(engine.save(&word(&original), |_| {}).how, How::Untouched);
 }
 
 #[test]

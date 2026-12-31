@@ -268,7 +268,7 @@ fn backspace_takes_a_selection_made_either_way() {
 fn an_empty_event_leaves_the_selection_alone() {
     let mut rig = Rig::selecting("one two", 0, 3);
     rig.write("", "", 0, 0);
-    assert!(rig.late.is_empty());
+    assert_eq!(rig.late.len(), 0);
     rig.agree();
 }
 

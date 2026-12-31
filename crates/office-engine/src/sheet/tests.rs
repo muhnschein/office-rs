@@ -307,8 +307,8 @@ fn a_wrapped_line_in_a_shape_is_centred_without_its_space() {
         let book = view(|book| sheet(book).shapes.push(shape(words, 0.0, anchor)));
         book.paint(0, 2.0, &Tile { column: 0, row: 0 }.area())
     };
-    assert!(picture("aaaaaaa        bbbbbbb") == picture("aaaaaaa\nbbbbbbb"));
-    assert!(picture("aaaaaaa") != picture("aaaaaaa\nbbbbbbb"));
+    assert_eq!(picture("aaaaaaa        bbbbbbb"), picture("aaaaaaa\nbbbbbbb"));
+    assert_ne!(picture("aaaaaaa"), picture("aaaaaaa\nbbbbbbb"));
 }
 
 #[test]

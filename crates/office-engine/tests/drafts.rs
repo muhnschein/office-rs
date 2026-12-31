@@ -244,7 +244,7 @@ fn another_width_is_no_change_to_keep() {
     assert_eq!(place.draft.read().unwrap(), elsewhere);
     desk.step(paste("Leeks"));
     assert!(desk.keep_draft());
-    assert!(place.draft.read().unwrap() != elsewhere);
+    assert_ne!(place.draft.read().unwrap(), elsewhere);
 }
 
 fn saved_after(name: &str, changes: [&Change; 3], keep: bool) -> Vec<u8> {
@@ -477,7 +477,7 @@ fn slides_saved_from_a_draft_have_the_same_content_as_ones_saved_at_once() {
     let at_once = without_numbers(slides_saved_after(false));
     let from_draft = without_numbers(slides_saved_after(true));
     assert!(at_once.iter().any(|part| part.contains("Winter")));
-    assert!(from_draft == at_once);
+    assert_eq!(from_draft, at_once);
 }
 
 fn without_numbers(pptx: Vec<u8>) -> Vec<String> {
@@ -561,7 +561,7 @@ fn an_odt_with_lines_deleted_in_its_draft_keeps_its_markup_in_place() {
         !at_once.contains("Beekeeping") && at_once.contains("text:name=\"Harvest\""),
         "{at_once}"
     );
-    assert!(without_the_first_lines(true) == at_once);
+    assert_eq!(without_the_first_lines(true), at_once);
 }
 
 #[test]

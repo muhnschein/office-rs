@@ -194,7 +194,7 @@ fn a_shape_without_colours_of_its_own_takes_them_from_the_theme() {
         edge[0] == 0 && edge[1] == 0 && (100..230).contains(&edge[2]),
         "{edge:?}"
     );
-    assert!(raster.rgba.chunks_exact(4).any(|pixel| pixel == GREEN));
+    assert!(raster.rgba.as_chunks::<4>().0.contains(&GREEN));
 }
 
 #[test]
@@ -348,7 +348,7 @@ fn words_in_a_shape_keep_their_looks_and_stay_inside() {
         + &run(&format!(r#"sz="800">{}"#, fill("0000FF")), "M");
     let mixed = body(r#"rIns="0""#, &two);
     let count = |more: usize, less: usize| {
-        let pixels = mixed.rgba.chunks_exact(4);
+        let pixels = mixed.rgba.as_chunks::<4>().0.iter();
         pixels.filter(|p| p[more] > p[less].saturating_add(80)).count()
     };
     let (red, blue) = (count(0, 2), count(2, 0));
@@ -357,8 +357,8 @@ fn words_in_a_shape_keep_their_looks_and_stay_inside() {
     assert!(painted(&mixed, (290, 100, 10, 60)) > 0);
     let inset = body(&format!(r#"rIns="{}""#, 60 * EMU), &two);
     assert_eq!(painted(&inset, (241, 100, 59, 60)), 0);
-    assert!(body("", &run(">", "Mm")) == body("", &run(r#"sz="1100">"#, "Mm")));
-    assert!(body("", &run(">", "Mm")) != body("", &run(r#"sz="1200">"#, "Mm")));
+    assert_eq!(body("", &run(">", "Mm")), body("", &run(r#"sz="1100">"#, "Mm")));
+    assert_ne!(body("", &run(">", "Mm")), body("", &run(r#"sz="1200">"#, "Mm")));
     let long = body("", &run(r#"sz="2000">"#, &"word ".repeat(60)));
     assert!(painted(&long, (100, 100, 200, 60)) > 1000);
     assert_eq!(painted(&long, (0, 162, 700, 300)), 0);

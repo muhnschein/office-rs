@@ -347,8 +347,7 @@ impl Drop for Draft {
 
 pub(crate) fn name(path: &Path) -> String {
     path.file_name()
-        .map(OsStr::to_string_lossy)
-        .unwrap_or_default()
+        .map_or_default(OsStr::to_string_lossy)
         .into_owned()
 }
 

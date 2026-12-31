@@ -58,7 +58,7 @@ fn host_qml_tests_pass() {
         })
         .filter(|path| path.contains("/tst_"))
         .collect();
-    assert!(!files.is_empty());
+    assert_ne!(files.len(), 0);
     test_keyboard::register_keyboard();
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
     assert_eq!(office_qt::qml_check(&files), 0);

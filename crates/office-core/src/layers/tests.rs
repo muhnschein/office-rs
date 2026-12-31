@@ -22,7 +22,7 @@ fn wrapped_at(width: f64, y: f64) -> Sight {
 
 fn paint(layers: &mut Layers<&'static str>, name: &'static str) {
     let wanted = layers.wanted(0.0);
-    assert!(!wanted.is_empty());
+    assert_ne!(wanted.len(), 0);
     for tile in layers.missing(&wanted) {
         assert!(layers.put(tile, layers.stamp(), name));
     }
@@ -109,7 +109,7 @@ fn tiles_beside_the_window_are_not_waited_for() {
     let mut layers = painted(2.0);
     layers.show(1, 0, sight(3.0, 0.0, 0.0), false);
     paint(&mut layers, "second");
-    assert!(!layers.missing(&layers.wanted(MARGIN)).is_empty());
+    assert_ne!(layers.missing(&layers.wanted(MARGIN)).len(), 0);
     layers.drop_covered(|_| true);
     assert!(layers.shown().iter().all(|shown| shown.layer == layers.number()));
 }

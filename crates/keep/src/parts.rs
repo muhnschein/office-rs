@@ -128,8 +128,7 @@ impl<'p, 'a> Side<'p, 'a> {
 
     fn words(&self, i: usize) -> (String, String) {
         let tree = self.tree(i);
-        tree.map(|t| (label(&t, ROOT), t.src().to_owned()))
-            .unwrap_or_default()
+        tree.map_or_default(|t| (label(&t, ROOT), t.src().to_owned()))
     }
 
     fn shapes(&self, i: usize) -> HashSet<(String, String)> {
@@ -142,7 +141,7 @@ impl<'p, 'a> Side<'p, 'a> {
             let shapes = (0..tree.len()).filter(|id| tree.local(*id) == "cNvPr");
             shapes.filter_map(|id| own(&tree, id)).collect()
         };
-        tree.map(all).unwrap_or_default()
+        tree.map_or_default(all)
     }
 
     fn place(&self, i: usize) -> (usize, usize) {

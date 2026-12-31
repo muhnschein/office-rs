@@ -506,7 +506,7 @@ mod tests {
             assert_eq!(spot.at.story, *story);
             let there = narrow.point(&spot).unwrap();
             let words = wide.words(0, (x, y), (x, y)).unwrap().text;
-            assert!(!words.is_empty());
+            assert_ne!(words.len(), 0);
             assert_eq!(narrow.words(0, there, there).unwrap().text, words);
             notes += 1;
         }

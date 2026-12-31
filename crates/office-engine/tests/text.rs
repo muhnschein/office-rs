@@ -135,7 +135,7 @@ impl Desk {
             composed: 0,
             folder,
         };
-        assert!(desk.typing.adopt(paragraph_of(&desk.view)).is_empty());
+        assert_eq!(desk.typing.adopt(paragraph_of(&desk.view)).len(), 0);
         desk
     }
 
@@ -216,7 +216,7 @@ impl Desk {
         assert_eq!(self.typing.caret(), i32::try_from(units).unwrap());
         self.settle();
         assert!(!self.typing.take_lost_word());
-        assert!(self.refused.is_empty());
+        assert_eq!(self.refused.len(), 0);
     }
 
     fn key(&mut self, input: Input<Change>) {
@@ -267,7 +267,7 @@ impl Desk {
 
     fn format(&mut self, format: Format) {
         self.run(TextStep::Format(format));
-        assert!(self.refused.is_empty());
+        assert_eq!(self.refused.len(), 0);
     }
 
     fn next_until_saved(&self) -> News {
@@ -334,7 +334,7 @@ fn a_composed_word_is_in_the_page_and_underlined_while_it_is_typed() {
     assert_eq!(underlined, word(&desk.view, "new"));
     assert!((underlined.right() - writing.caret.x).abs() < 0.01);
     desk.key(written("", "new", 0, 0));
-    assert!(desk.view.writing().unwrap().composed.is_empty());
+    assert_eq!(desk.view.writing().unwrap().composed.len(), 0);
     assert_eq!(desk.text(), "one new two");
 }
 
@@ -407,13 +407,13 @@ fn any_other_step_ends_the_composed_word() {
         let mut desk = Desk::at_end_of("one two", "two");
         desk.compose("s");
         desk.run(step);
-        assert!(desk.view.writing().unwrap().composed.is_empty());
-        assert!(desk.refused.is_empty());
+        assert_eq!(desk.view.writing().unwrap().composed.len(), 0);
+        assert_eq!(desk.refused.len(), 0);
     }
     let mut desk = Desk::at_end_of("one two", "two");
     desk.compose("s");
     desk.undo();
-    assert!(desk.view.writing().unwrap().composed.is_empty());
+    assert_eq!(desk.view.writing().unwrap().composed.len(), 0);
 }
 
 #[test]
@@ -667,7 +667,7 @@ fn typed_after_a_late_tap(mut desk: Desk, tapped: &str, inputs: Vec<Input<Change
     desk.settle();
     desk.run(TextStep::Caret(late));
     desk.key(written("", "#", 0, 0));
-    assert!(desk.refused.is_empty());
+    assert_eq!(desk.refused.len(), 0);
     desk.text()
 }
 
@@ -958,7 +958,7 @@ fn erasing_needs_a_selection() {
 fn only_the_marks_between_two_heights_are_given() {
     let lines: Vec<String> = (0..40).map(|line| format!("line{line}")).collect();
     let mut desk = Desk::with_text(&lines.join("\n"));
-    assert!(desk.view.marks(0.0, f64::MAX).is_empty());
+    assert_eq!(desk.view.marks(0.0, f64::MAX).len(), 0);
     desk.select("line0", "line39");
     let all = desk.view.marks(0.0, f64::MAX);
     assert_eq!(all.len(), 40);
@@ -1042,7 +1042,7 @@ fn a_passage_taken_past_its_text_or_note_reaches_as_far_as_that_goes() {
     for (held, end, past) in [(top, true, bottom), (bottom, false, (20.0, 40.0))] {
         desk.run(TextStep::Word(spot(&desk.view, held)));
         let word = desk.view.selected_text();
-        assert!(!word.is_empty());
+        assert_ne!(word, "");
         for grabbed in [false, true] {
             if grabbed {
                 desk.run(TextStep::Grab { end });

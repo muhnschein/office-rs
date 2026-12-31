@@ -201,7 +201,7 @@ fn a_file_that_cannot_be_opened_is_told_by_its_reason() {
     let marks: Vec<usize> = (0..old.len() - 6)
         .filter(|at| old[*at..].starts_with(&EXCEL_97))
         .collect();
-    assert!(!marks.is_empty());
+    assert_ne!(marks.len(), 0);
     for at in marks {
         old[at..at + 6].copy_from_slice(&EXCEL_95);
     }

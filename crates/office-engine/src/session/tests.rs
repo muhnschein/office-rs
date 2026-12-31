@@ -465,5 +465,5 @@ fn an_open_sheet_keeps_no_second_copy_of_its_file() {
     else {
         panic!("a budget is a book");
     };
-    assert!(book.journal.is_empty());
+    assert_eq!(book.journal.len(), 0);
 }

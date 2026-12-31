@@ -46,7 +46,7 @@ User tests RPM on phone; that test judges feel, lag, transitions. Say exactly wh
 - Missing tool (docker, cargo-mutants) → step skipped locally. Say which; CI runs all.
 - Local failure → rerun on untouched `main` before calling it environment.
 - Gate red → fix code, never loosen gate. New validator warning only if unavoidable, listed with reason in `doc/harbour-warnings.md`.
-- New dependency must earn its keep: well maintained, widely used, builds at Rust 1.95, pure Rust preferred, native links only to Harbour's allowed libraries, `cargo deny --locked check` clean (new licence, second version, ignored advisory only with reason in `deny.toml`). Say why in PR.
+- New dependency must earn its keep: well maintained, widely used, builds at Rust 1.101, pure Rust preferred, native links only to Harbour's allowed libraries, `cargo deny --locked check` clean (new licence, second version, ignored advisory only with reason in `deny.toml`). Say why in PR.
 
 ## New tests
 

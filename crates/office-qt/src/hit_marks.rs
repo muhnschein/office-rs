@@ -205,7 +205,7 @@ mod tests {
             ]
         );
         desk::withdraw_found(finder);
-        assert!(marks.areas().is_empty());
+        assert_eq!(marks.areas().len(), 0);
     }
 
     #[test]

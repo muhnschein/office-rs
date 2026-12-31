@@ -434,7 +434,9 @@ mod tests {
         for (command, params) in commands {
             session.execute(command, &params).unwrap();
         }
-        let mut deck = Presentation::clone(session.active().map_or(&Arc::default(), |state| &state.doc));
+        let mut deck = session
+            .active()
+            .map_or_default(|state| Presentation::clone(&state.doc));
         let slide = Arc::make_mut(&mut deck.slides[0]);
         let text_box = slide.shapes.split_off(slide.shapes.len() - 1);
         let space = Xfrm::new(0.0, 0.0, 960.0, 540.0);
@@ -486,7 +488,7 @@ mod tests {
             cell: None,
         };
         let frame = stage.and_then(|stage| stage.frame(text_box));
-        let bar = frame.map(|frame| frame.bar((0, 3))).unwrap_or_default();
+        let bar = frame.map_or_default(|frame| frame.bar((0, 3)));
         assert!(bar.width.abs() < 1e-9);
         assert!(bar.height > 5.0);
     }
@@ -496,7 +498,9 @@ mod tests {
         for (command, params) in [("file.new", json!({})), (command, params)] {
             session.execute(command, &params).unwrap();
         }
-        Presentation::clone(session.active().map_or(&Arc::default(), |state| &state.doc))
+        session
+            .active()
+            .map_or_default(|state| Presentation::clone(&state.doc))
     }
 
     fn last_shape(deck: &mut Presentation) -> &mut Shape {
@@ -552,7 +556,7 @@ mod tests {
     #[test]
     fn locked_words_and_drawn_diagrams_are_found_and_hidden_ones_are_not() {
         assert_eq!(found(&written(|group| group.locked = true), "Harbour").len(), 1);
-        assert!(found(&written(|group| group.hidden = true), "Harbour").is_empty());
+        assert_eq!(found(&written(|group| group.hidden = true), "Harbour").len(), 0);
         let diagram = written(|group| group.diagram = Some(Diagram::default()));
         assert_eq!(found(&diagram, "Harbour").len(), 1);
         assert!(!is_found(&diagram));

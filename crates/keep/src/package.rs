@@ -343,7 +343,7 @@ pub mod tests {
         for (name, text) in parts {
             assert_eq!(write(&mut out, name, text.as_bytes()), Ok(()));
         }
-        out.finish().map(Cursor::into_inner).unwrap_or_default()
+        out.finish().map_or_default(Cursor::into_inner)
     }
 
     pub fn opened(bytes: &[u8]) -> Package<'_> {
