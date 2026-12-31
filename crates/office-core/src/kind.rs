@@ -18,6 +18,14 @@ impl DocumentKind {
         }
     }
 
+    pub fn of_new_files(self) -> Format {
+        match self {
+            DocumentKind::Text => Format::Docx,
+            DocumentKind::Sheet => Format::Xlsx,
+            DocumentKind::Slides => Format::Pptx,
+        }
+    }
+
     pub fn of_file_name(name: &str) -> Option<DocumentKind> {
         Format::of_file_name(name).map(Format::kind)
     }
@@ -134,6 +142,14 @@ mod tests {
                 let name = format!("a.{extension}");
                 assert_eq!(DocumentKind::of_file_name(&name), Some(kind), "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn a_new_file_is_of_its_kind_and_can_be_saved_as_itself() {
+        for kind in DocumentKind::ALL {
+            let format = kind.of_new_files();
+            assert_eq!((format.kind(), format.saved_as()), (kind, Some(format)));
         }
     }
 

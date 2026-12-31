@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::disk::{name, print, OnDisk, SaveProblem};
+use crate::disk::{create, name, print, OnDisk, SaveProblem};
 use crate::engine::Request;
 use crate::session::{format_of, resave, Edited, Failure, Session};
 use keep::{How, Kind};
@@ -7,8 +7,9 @@ use office_core::drafts::{Draft, Loss, Losses};
 use office_core::recent;
 use office_core::{Format, Parts, Room, LEAST_FOR_COMPARING};
 use std::cell::{Cell, RefCell};
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use zip::ZipArchive;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -138,19 +139,8 @@ impl Saver {
 
     pub fn save(&mut self, edited: Edited, grown: u64, accepted: &Accepted) -> Result<(), SaveProblem> {
         self.disk.is_writable()?;
-        let (bytes, lost) = match edited.lost {
-            Some(lost) => (edited.bytes, added(&self.lost_in_draft, &lost)),
-            None => {
-                let kept = quietly(|| self.keep(edited.bytes, grown));
-                let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
-                let lost = losses(&kept, compared);
-                (kept.bytes, lost)
-            }
-        };
-        let asked = beyond(&self.already_lost, &lost);
-        if !beyond(&accepted.losses, &asked).is_empty() {
-            return Err(SaveProblem::Lossy(asked));
-        }
+        let (bytes, lost) = self.joined(edited, grown)?;
+        self.ask_about(&lost, accepted)?;
         if let Some(draft) = &self.draft {
             draft.announce(print(&bytes)).unwrap_or_default();
         }
@@ -161,6 +151,49 @@ impl Saver {
             Err(_) => {}
         }
         written
+    }
+
+    pub fn copy_unchanged(&self, path: &Path) -> Option<Result<(), SaveProblem>> {
+        if self.disk.is_as_read() {
+            return Some(self.disk.copy_to(path));
+        }
+        let holds = self.disk.has_content(&self.original);
+        holds.then(|| create(path, |file| file.write_all(&self.original)))
+    }
+
+    pub fn is_as_read(&self) -> bool {
+        self.disk.is_as_read_at(Path::new(&self.path))
+    }
+
+    pub fn save_copy(
+        &mut self,
+        edited: Edited,
+        grown: u64,
+        path: &Path,
+        accepted: &Accepted,
+    ) -> Result<(), SaveProblem> {
+        let (bytes, lost) = self.joined(edited, grown)?;
+        self.ask_about(&lost, accepted)?;
+        create(path, |file| file.write_all(&bytes))
+    }
+
+    fn joined(&mut self, edited: Edited, grown: u64) -> Result<(Vec<u8>, Vec<Loss>), SaveProblem> {
+        if let Some(lost) = edited.lost {
+            return Ok((edited.bytes, added(&self.lost_in_draft, &lost)));
+        }
+        let kept = quietly(|| self.keep(edited.bytes, grown));
+        let (kept, compared) = kept.ok_or(SaveProblem::Refused)?;
+        let lost = losses(&kept, compared);
+        Ok((kept.bytes, lost))
+    }
+
+    fn ask_about(&self, lost: &[Loss], accepted: &Accepted) -> Result<(), SaveProblem> {
+        let asked = beyond(&self.already_lost, lost);
+        if beyond(&accepted.losses, &asked).is_empty() {
+            Ok(())
+        } else {
+            Err(SaveProblem::Lossy(asked))
+        }
     }
 
     fn keep(&mut self, edited: Vec<u8>, grown: u64) -> (keep::Saved, bool) {
@@ -333,8 +366,7 @@ mod tests {
     use office_core::drafts::{Drafts, Source};
     use office_core::Limits;
     use std::fs::File;
-    use std::io::{Read, Write};
-    use std::path::Path;
+    use std::io::Read;
     use std::time::Duration;
     use zip::write::SimpleFileOptions;
     use zip::ZipWriter;

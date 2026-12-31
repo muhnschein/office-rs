@@ -2,8 +2,8 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Sailfish.Pickers 1.0
-import Sailfish.Share 1.0
 import Kirjo 1.0
+import "../files"
 import "../home"
 
 Page {
@@ -16,6 +16,7 @@ Page {
     property var opening
     property var remorse
     property var sharing
+    property bool passing
     property date now: new Date()
     readonly property bool settled: width !== height && isPortrait === width < height
                                       && Math.min(width, height) === (parent ? parent.width : Screen.width)
@@ -57,10 +58,57 @@ Page {
         Recent.check()
     }
 
-    function open(path, fileName, operation) {
+    function open(path, fileName, operation, fresh) {
         var made = Qt.createComponent(Qt.resolvedUrl("DocumentPage.qml"))
-        document = made.createObject(homePage, { path: path, fileName: fileName })
+        document = made.createObject(homePage, { path: path, fileName: fileName, fresh: fresh === true })
+        document.copied.connect(openCopy)
         pageStack.push(document, {}, operation)
+    }
+
+    function openCopy(path) {
+        passing = true
+        openOnceActive(path, path.split("/").pop())
+        if (document.unsaved)
+            discard(PageStackAction.Immediate)
+        else
+            pageStack.pop(homePage, PageStackAction.Immediate)
+    }
+
+    function askForNew() {
+        var dialog = pageStack.push(Qt.resolvedUrl("NewFileDialog.qml"))
+        dialog.chosen.connect(function(path) {
+            homePage.passing = true
+            Files.create(path, Qt.locale().name)
+        })
+    }
+
+    function openNew(path, problem) {
+        if (problem) {
+            passing = false
+            Notices.show(newProblem(problem), Notice.Long)
+        } else {
+            openOnceActive(path, path.split("/").pop(), PageStackAction.Animated, true)
+        }
+    }
+
+    function newProblem(problem) {
+        switch (problem) {
+        case "read-only":
+            //% "Not created: this folder can't be changed"
+            return qsTrId("office-new-read-only")
+        case "full":
+            //% "Not created: no space left"
+            return qsTrId("office-new-full")
+        case "taken":
+            //% "Not created: this name already exists"
+            return qsTrId("office-new-taken")
+        case "name":
+            //% "Not created: this name can't be used"
+            return qsTrId("office-new-name")
+        default:
+            //% "Not created: something went wrong"
+            return qsTrId("office-new-failed")
+        }
     }
 
     function closeDocument() {
@@ -88,15 +136,15 @@ Page {
             }
         }])
         question.accepted.connect(document.saveAndLeave)
-        question.otherChosen.connect(discard)
+        question.otherChosen.connect(function() { discard() })
     }
 
-    function discard() {
-        discarding = !!pageStack.pop(homePage)
+    function discard(how) {
+        discarding = !!pageStack.pop(homePage, how)
     }
 
-    function openOnceActive(path, fileName, operation) {
-        opening = function() { homePage.open(path, fileName, operation) }
+    function openOnceActive(path, fileName, operation, fresh) {
+        opening = function() { homePage.open(path, fileName, operation, fresh) }
         workLater.restart()
     }
 
@@ -126,10 +174,6 @@ Page {
     function clear() {
         //% "Cleared the list"
         afterRemorse(qsTrId("office-home-cleared"), function() { homePage.report(Recent.clear()) })
-    }
-
-    function urlOf(path) {
-        return "file://" + path.split("/").map(encodeURIComponent).join("/")
     }
 
     function report(done) {
@@ -169,9 +213,8 @@ Page {
         sharing = undefined
         if (!asked || asked.join("\0") !== paths.join("\0") || !Recent.shareable || status !== PageStatus.Active)
             return
-        shareAction.resources = paths.map(urlOf)
         Recent.unselect()
-        shareAction.trigger()
+        shareAction.share(paths)
     }
 
     function showMore() {
@@ -227,6 +270,8 @@ Page {
     }
     Component.onCompleted: lay()
     onStatusChanged: {
+        if (status === PageStatus.Inactive)
+            passing = false
         workLater.restart()
         look()
     }
@@ -242,6 +287,11 @@ Page {
     Connections {
         target: Recent
         onChecked: homePage.shareChecked()
+    }
+
+    Connections {
+        target: Files
+        onCreated: homePage.openNew(path, problem)
     }
 
     Connections {
@@ -262,7 +312,8 @@ Page {
         }
     }
     PageBusyIndicator {
-        running: saveQueue.busy || !!(homePage.waiting || homePage.opening) && !!homePage.document && homePage.document.drafting
+        running: saveQueue.busy || homePage.passing
+                 || !!(homePage.waiting || homePage.opening) && !!homePage.document && homePage.document.drafting
     }
 
     Notice {
@@ -280,10 +331,10 @@ Page {
         onTriggered: homePage.work()
     }
 
-    ShareAction {
+    ShareFiles {
         id: shareAction
 
-        mimeType: "application/*"
+        objectName: "sharing"
     }
 
     Component {
@@ -459,10 +510,12 @@ Page {
     Loader {
         id: layout
 
+        objectName: "layout"
         property int row
         readonly property Item view: item ? item.view : null
 
         anchors.fill: parent
+        visible: !homePage.passing
         enabled: !saveQueue.busy
         onLoaded: item.show(row)
     }

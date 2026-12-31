@@ -10,9 +10,15 @@ Item {
     property Page page
     property string fileName
     property bool leaving
+    property bool sharing
+    property bool copying
+    readonly property bool away: leaving || sharing || copying
     readonly property bool busy: document.saving || outcome !== undefined
     property var outcome
 
+    signal saved()
+    signal copyWanted()
+    signal copied(string path)
     signal finished()
 
     function saveAndLeave() {
@@ -20,8 +26,32 @@ Item {
         document.save()
     }
 
+    function saveAndShare() {
+        sharing = true
+        document.save()
+    }
+
+    function saveCopy(path) {
+        if (document.saving)
+            return
+        copying = true
+        document.saveCopy(path)
+    }
+
+    function stop() {
+        leaving = false
+        sharing = false
+        copying = false
+    }
+
     function words(problem) {
         switch (problem) {
+        case "taken":
+            //% "Not saved: this name already exists"
+            return qsTrId("office-save-taken")
+        case "name":
+            //% "Not saved: this name can't be used"
+            return qsTrId("office-save-name")
         case "read-only":
             //% "Not saved: this file or its folder can't be changed"
             return qsTrId("office-save-read-only")
@@ -47,9 +77,14 @@ Item {
         outcome = undefined
         if (ended && ended.problem)
             tellProblem(ended)
+        else if (ended && ended.copy)
+            copied(ended.copy)
         else if (leaving && !document.unsaved)
             pageStack.pop()
-        else if (leaving && !document.saving)
+        else if (sharing && !document.saving) {
+            sharing = false
+            saved()
+        } else if (leaving && !document.saving)
             leaving = false
         else if (ended && !document.unsaved)
             finished()
@@ -57,11 +92,11 @@ Item {
 
     function tellProblem(ended) {
         if (ended.problem === "changed") {
-            ask("../pages/QuestionDialog.qml", replacing())
+            replace()
         } else if (ended.problem === "lossy") {
-            ask("../pages/LossDialog.qml", { fileName: fileName, lost: ended.lost })
+            lose(ended)
         } else {
-            leaving = false
+            stop()
             if (document.status === "ready")
                 Notices.show(words(ended.problem), Notice.Long)
         }
@@ -76,14 +111,39 @@ Item {
             //% "Replace"
             acceptText: qsTrId("office-replace-accept"),
             //% "Cancel"
-            cancelText: qsTrId("office-replace-cancel")
+            cancelText: qsTrId("office-replace-cancel"),
+            otherText: qsTrId("office-copy-accept")
         }
+    }
+
+    function replace() {
+        var question = ask("../pages/QuestionDialog.qml", replacing())
+        question.accepted.connect(document.saveOver)
+        question.otherChosen.connect(function() {
+            stop()
+            pageStack.pop(page, PageStackAction.Immediate)
+            copyWanted()
+        })
+    }
+
+    function lose(ended) {
+        var question = ask("../pages/LossDialog.qml", {
+            fileName: ended.copy ? ended.copy.split("/").pop() : fileName,
+            lost: ended.lost
+        })
+        question.accepted.connect(function() {
+            if (ended.copy)
+                document.saveCopyOver(ended.copy)
+            else
+                document.saveOver()
+        })
     }
 
     function ask(dialog, properties) {
         properties.saving = true
         var question = pageStack.push(Qt.resolvedUrl(dialog), properties)
-        question.accepted.connect(document.saveOver)
+        question.rejected.connect(stop)
+        return question
     }
 
     //% "Saved"
@@ -93,6 +153,10 @@ Item {
         target: saving.document
         onSaved: {
             saving.outcome = { problem: problem, lost: lost }
+            later.restart()
+        }
+        onCopied: {
+            saving.outcome = { problem: problem, lost: lost, copy: path }
             later.restart()
         }
         onUndrawn: {

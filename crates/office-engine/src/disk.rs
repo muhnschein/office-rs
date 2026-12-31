@@ -25,6 +25,8 @@ pub enum SaveProblem {
     Full,
     Unwritable,
     Refused,
+    Taken,
+    Name,
 }
 
 impl SaveProblem {
@@ -37,6 +39,8 @@ impl SaveProblem {
             SaveProblem::Full => "full",
             SaveProblem::Unwritable => "unwritable",
             SaveProblem::Refused => "refused",
+            SaveProblem::Taken => "taken",
+            SaveProblem::Name => "name",
         }
     }
 }
@@ -75,10 +79,40 @@ impl Stamp {
     }
 }
 
+struct Print(u64);
+
+impl Print {
+    fn new() -> Print {
+        Print(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Write for Print {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = bytes.iter().fold(self.0, |print, byte| {
+            (print ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub(crate) fn print(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |print, byte| {
-        (print ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
+    let mut print = Print::new();
+    print.write_all(bytes).unwrap_or_default();
+    print.0
+}
+
+fn print_of_file(path: &Path) -> io::Result<u64> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let mut print = Print::new();
+    io::copy(&mut File::open(path)?, &mut print)?;
+    Ok(print.0)
 }
 
 pub(crate) struct OnDisk {
@@ -128,15 +162,32 @@ impl OnDisk {
         let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         let folder = folder_of(&self.path)?;
         let permissions = writable(&self.path, folder)?;
-        let draft = Draft::write(folder.join(DRAFT), bytes, permissions)?;
+        let draft = Draft::write(folder.join(DRAFT), permissions, |file| file.write_all(bytes))?;
         if !over_changes && self.is_changed() {
             return Err(SaveProblem::Changed);
         }
-        self.stamp = draft.become_file(&self.path, bytes)?;
-        if let Ok(folder) = File::open(folder) {
-            folder.sync_all().unwrap_or_default();
-        }
+        self.stamp = Stamp::new(&draft.become_file(&self.path)?, bytes);
+        sync(folder);
         Ok(())
+    }
+
+    pub fn copy_to(&self, path: &Path) -> Result<(), SaveProblem> {
+        create(path, |file| {
+            io::copy(&mut File::open(&self.path)?, file)?;
+            Ok(())
+        })
+    }
+
+    pub fn has_content(&self, bytes: &[u8]) -> bool {
+        print(bytes) == self.stamp.print
+    }
+
+    pub fn is_as_read(&self) -> bool {
+        self.is_as_read_at(&self.path)
+    }
+
+    pub fn is_as_read_at(&self, path: &Path) -> bool {
+        print_of_file(path).is_ok_and(|print| print == self.stamp.print)
     }
 
     pub fn is_changed(&self) -> bool {
@@ -147,6 +198,38 @@ impl OnDisk {
                 .map_or(true, |(_, bytes)| print(&bytes) != self.stamp.print),
             Err(error) => error.kind() != ErrorKind::NotFound,
         }
+    }
+}
+
+pub(crate) fn create(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> Result<(), SaveProblem> {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let folder = path.parent().ok_or(SaveProblem::Unwritable)?;
+    check_folder(folder)?;
+    if path.symlink_metadata().is_ok() {
+        return Err(SaveProblem::Taken);
+    }
+    let draft = Draft::write(folder.join(DRAFT), None, fill)?;
+    let place = OpenOptions::new().write(true).create_new(true).open(path);
+    place.map_err(name_problem)?;
+    if let Err(error) = draft.become_file(path) {
+        fs::remove_file(path).unwrap_or_default();
+        return Err(error.into());
+    }
+    sync(folder);
+    Ok(())
+}
+
+fn name_problem(error: io::Error) -> SaveProblem {
+    match error.kind() {
+        ErrorKind::AlreadyExists => SaveProblem::Taken,
+        ErrorKind::InvalidInput | ErrorKind::InvalidFilename => SaveProblem::Name,
+        _ => error.into(),
+    }
+}
+
+fn sync(folder: &Path) {
+    if let Ok(folder) = File::open(folder) {
+        folder.sync_all().unwrap_or_default();
     }
 }
 
@@ -181,9 +264,7 @@ fn folder_of(path: &Path) -> Result<&Path, SaveProblem> {
 }
 
 fn writable(path: &Path, folder: &Path) -> Result<Option<Permissions>, SaveProblem> {
-    if fs::metadata(folder)?.permissions().readonly() {
-        return Err(SaveProblem::ReadOnly);
-    }
+    check_folder(folder)?;
     let about = match fs::metadata(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         about => about?,
@@ -198,6 +279,13 @@ fn writable(path: &Path, folder: &Path) -> Result<Option<Permissions>, SaveProbl
     Ok(Some(about.permissions()))
 }
 
+fn check_folder(folder: &Path) -> Result<(), SaveProblem> {
+    if fs::metadata(folder)?.permissions().readonly() {
+        return Err(SaveProblem::ReadOnly);
+    }
+    Ok(())
+}
+
 struct Draft {
     path: PathBuf,
     file: File,
@@ -205,7 +293,11 @@ struct Draft {
 }
 
 impl Draft {
-    fn write(path: PathBuf, bytes: &[u8], permissions: Option<Permissions>) -> Result<Draft, SaveProblem> {
+    fn write(
+        path: PathBuf,
+        permissions: Option<Permissions>,
+        fill: impl FnOnce(&mut File) -> io::Result<()>,
+    ) -> Result<Draft, SaveProblem> {
         match fs::remove_file(&path) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
             _ => {}
@@ -225,7 +317,7 @@ impl Draft {
             file,
             renamed: false,
         };
-        draft.file.write_all(bytes)?;
+        fill(&mut draft.file)?;
         if let Some(permissions) = permissions {
             draft.file.set_permissions(permissions).unwrap_or_default();
         }
@@ -233,10 +325,11 @@ impl Draft {
         Ok(draft)
     }
 
-    fn become_file(mut self, path: &Path, bytes: &[u8]) -> Result<Stamp, SaveProblem> {
+    fn become_file(mut self, path: &Path) -> io::Result<Metadata> {
+        let about = self.file.metadata()?;
         fs::rename(&self.path, path)?;
         self.renamed = true;
-        Ok(Stamp::new(&self.file.metadata()?, bytes))
+        Ok(about)
     }
 }
 
@@ -277,6 +370,8 @@ mod tests {
             (SaveProblem::Lossy(Vec::new()), "lossy"),
             (SaveProblem::Memory, "memory"),
             (SaveProblem::Refused, "refused"),
+            (SaveProblem::Taken, "taken"),
+            (SaveProblem::Name, "name"),
         ] {
             assert_eq!(problem.name(), name);
         }
@@ -297,5 +392,29 @@ mod tests {
         assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
         assert_eq!(read(path, 10).err(), Some(Failure::TooLarge));
         assert!(read(path, 1 << 20).unwrap().1.len() > 10);
+    }
+
+    #[test]
+    fn a_file_that_appears_while_another_is_written_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.docx");
+        let outcome = create(&path, |file| {
+            fs::write(&path, "theirs")?;
+            file.write_all(b"ours")
+        });
+        assert_eq!(outcome, Err(SaveProblem::Taken));
+        assert_eq!(fs::read(&path).unwrap(), b"theirs");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_whole_is_not_there_at_all() {
+        let folder = tempfile::tempdir().unwrap();
+        let outcome = create(&folder.path().join("a.docx"), |file| {
+            file.write_all(b"half")?;
+            Err(ErrorKind::StorageFull.into())
+        });
+        assert_eq!(outcome, Err(SaveProblem::Full));
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 }
