@@ -23,7 +23,7 @@ EditedSheet {
         }
         Find.same(rent(body), "1000", "rent after the change")
         Find.same(Find.named(body, "save").enabled, true, "Save in the menu after a change")
-        pageStack.navigateBack()
+        leaveWithoutDraft(body)
         return true
     }
 
@@ -69,14 +69,14 @@ EditedSheet {
             return false
         Find.same(current.shown, true, "sheet back in sight after keeping the signature")
         Find.same(rent(body) + " " + body.document.unsaved, "1000 true", "rent and unsaved after keeping the signature")
-        pageStack.navigateBack()
+        leaveWithoutDraft(body)
         return true
     }
 
     function checkListed() {
         if (Recent.latest.presence !== "here" || !Recent.latest.picture)
             return false
-        Find.same(Recent.latest.fileName, "signed.xlsx", "newest file after saving on leaving")
+        Find.same(Recent.latest.fileName + " " + Recent.latest.unsaved, "signed.xlsx false", "newest file after saving on leaving")
         return true
     }
 

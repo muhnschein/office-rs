@@ -13,6 +13,7 @@ Item {
     property int slide: -1
     property string name
     readonly property bool sheet: document.kind === "sheet"
+    readonly property bool unsaved: document.unsaved
     readonly property bool slides: document.kind === "slides"
     readonly property var at: {
         if (slide >= 0 || !view)
@@ -94,14 +95,18 @@ Item {
 
             objectName: "coverSection"
             color: Theme.highlightColor
-            text: cover.sheet && cover.document.pageCount < 2 ? "" : cover.place.name || ""
+            text: {
+                if (cover.unsaved && cover.position)
+                    return cover.position
+                return cover.sheet && cover.document.pageCount < 2 ? "" : cover.place.name || ""
+            }
         }
         CoverLine {
             id: number
 
             objectName: "coverNumber"
             color: Theme.highlightColor
-            text: cover.position
+            text: cover.unsaved ? qsTrId("office-home-unsaved") : cover.position
         }
     }
 }

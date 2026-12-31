@@ -28,6 +28,7 @@ impl Clock {
             locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
+            drafting: None,
             heap_taken_here: || 0,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
@@ -42,7 +43,7 @@ impl Clock {
                 News::Shown(view) => return view,
                 News::Answered(_, outcome) => outcome.unwrap(),
                 News::Failed(failure) => panic!("{failure:?}"),
-                News::Saved(_) | News::Counted(_) => panic!("nothing was to be saved or counted"),
+                _ => panic!("unexpected news"),
             }
         }
     }

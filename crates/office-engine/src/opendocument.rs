@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::saving::Loss;
 use craft_odf::{Limits, Package, NAMESPACES};
 use craft_xml::{Canonical, Event};
+use office_core::drafts::Loss;
 use std::collections::{BTreeMap, BTreeSet};
 use wordcraft_engine::doc::{Block, Blocks, Document, InlineObject, Paragraph, SectionProps};
 use wordcraft_engine::io::{open_bytes, save_bytes};
@@ -38,7 +38,7 @@ impl Written {
         [("parts", self.missing), ("signatures", self.signatures)]
             .into_iter()
             .filter(|(_, count)| *count > 0)
-            .map(|(kind, count)| Loss { kind, count })
+            .map(|(kind, count)| Loss::new(kind, count))
             .collect()
     }
 }
@@ -424,15 +424,11 @@ mod tests {
                 missing,
                 signatures,
             };
-            let losses = written.losses();
-            losses
-                .iter()
-                .map(|loss| (loss.kind, loss.count))
-                .collect::<Vec<_>>()
+            written.losses()
         };
         assert_eq!(losses(0, 0), []);
-        assert_eq!(losses(0, 2), [("signatures", 2)]);
-        assert_eq!(losses(3, 1), [("parts", 3), ("signatures", 1)]);
+        assert_eq!(losses(0, 2), [Loss::new("signatures", 2)]);
+        assert_eq!(losses(3, 1), [Loss::new("parts", 3), Loss::new("signatures", 1)]);
     }
 
     fn rewritten(odt: &[u8], from: &str, to: &str) -> Vec<u8> {

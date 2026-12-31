@@ -105,6 +105,7 @@ impl Desk {
             heap_used: || 0,
             heap_taken_here: || 0,
             locale: Locale::default(),
+            drafting: None,
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
@@ -269,7 +270,7 @@ fn a_signed_deck_stays_as_it_is_until_the_loss_is_accepted() {
         panic!("the signature is asked about: {asked:?}");
     };
     assert_eq!(
-        losses.iter().map(|loss| loss.kind).collect::<Vec<_>>(),
+        losses.iter().map(|loss| loss.kind.as_ref()).collect::<Vec<_>>(),
         ["signatures"]
     );
     assert!(std::fs::read(&desk.path).unwrap() == before && desk.view.unsaved);

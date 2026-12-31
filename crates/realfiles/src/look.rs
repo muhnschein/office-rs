@@ -113,13 +113,14 @@ fn open(path: &Path, limits: Limits, tell: Sender<Event>) -> std::io::Result<Eng
         locale: Locale::default(),
         on_start: heap::limit_document_thread,
         heap_used: heap::used_bytes,
+        drafting: None,
         heap_taken_here: heap::taken_here,
     };
     Engine::open(request, move |news| {
         let outcome = match news {
             News::Shown(view) => Ok(view),
             News::Failed(failure) => Err(failure),
-            News::Answered(..) | News::Saved(_) | News::Counted(_) => return,
+            _ => return,
         };
         tell.send(Event::Opened(outcome)).unwrap_or_default();
     })

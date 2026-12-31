@@ -269,6 +269,10 @@ impl<C> Typing<C> {
         self.moved
     }
 
+    pub fn is_holding_back(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
     pub fn take_lost_word(&mut self) -> bool {
         std::mem::take(&mut self.lost_word)
     }
