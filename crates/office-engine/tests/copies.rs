@@ -7,7 +7,7 @@ use office_engine::{
     News, Request, SaveProblem, TextStep, View,
 };
 use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,7 +15,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
-use zip::ZipArchive;
+use zip::write::SimpleFileOptions;
+use zip::{ZipArchive, ZipWriter};
 
 const HANG: Duration = Duration::from_secs(120);
 
@@ -193,6 +194,16 @@ fn part(path: &Path, name: &str) -> String {
     text
 }
 
+fn sign(path: &Path) {
+    let file = File::options().read(true).write(true).open(path).unwrap();
+    let mut signed = ZipWriter::new_append(file).unwrap();
+    let name = "META-INF/documentsignatures.xml";
+    signed.start_file(name, SimpleFileOptions::default()).unwrap();
+    let signature = "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"/>";
+    write!(signed, "<document-signatures>{signature}</document-signatures>").unwrap();
+    signed.finish().unwrap();
+}
+
 #[test]
 fn a_copy_of_an_unchanged_document_has_the_same_bytes() {
     let names = [
@@ -286,17 +297,43 @@ fn a_copy_that_cannot_be_written_leaves_nothing_behind() {
 
 #[test]
 fn a_file_changed_or_deleted_since_is_copied_as_it_was_opened() {
-    for deleted in [false, true] {
-        let place = Place::with(&["budget.xlsx", "letter.docx"]);
-        let mut desk = place.open("budget.xlsx");
-        if deleted {
-            fs::remove_file(place.path("budget.xlsx")).unwrap();
-        } else {
-            fs::copy(place.path("letter.docx"), place.path("budget.xlsx")).unwrap();
+    let names = [
+        "budget.ods",
+        "budget.xls",
+        "hives.csv",
+        "notes.doc",
+        "notes.odt",
+        "signed.xlsx",
+        "talk.ppt",
+    ];
+    for name in names {
+        for deleted in [false, true] {
+            let place = Place::with(&["letter.docx", name]);
+            if name == "notes.odt" {
+                sign(&place.path(name));
+            }
+            let before = place.bytes(name);
+            let mut desk = place.open(name);
+            if deleted {
+                fs::remove_file(place.path(name)).unwrap();
+            } else {
+                fs::copy(place.path("letter.docx"), place.path(name)).unwrap();
+            }
+            assert_eq!(desk.copy_to(&place.path("copy")), Ok(()), "{name}");
+            assert!(place.bytes("copy") == before, "{name}");
         }
-        assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(()));
-        assert_eq!(place.rent_in("copy.xlsx"), "820");
     }
+}
+
+#[test]
+fn a_file_deleted_after_a_save_is_copied_as_it_was_saved() {
+    let place = Place::with(&["budget.xlsx"]);
+    let mut desk = place.open("budget.xlsx");
+    desk.step(rent("1000"));
+    assert_eq!(desk.save(), Ok(()));
+    fs::remove_file(place.path("budget.xlsx")).unwrap();
+    assert_eq!(desk.copy_to(&place.path("copy.xlsx")), Ok(()));
+    assert_eq!(place.rent_in("copy.xlsx"), "1000");
 }
 
 #[test]
@@ -359,19 +396,6 @@ fn a_copy_that_loses_something_is_written_only_once_that_is_accepted() {
     assert_eq!(place.rent_in("copy.xlsx"), "1000");
     assert!(!place.draft.exists());
     assert_eq!(desk.save(), asked);
-}
-
-#[test]
-fn a_file_that_only_opens_is_copied_as_it_was_read_when_it_is_gone() {
-    let names = ["budget.ods", "budget.xls", "hives.csv", "notes.doc", "talk.ppt"];
-    for name in names {
-        let place = Place::with(&[name]);
-        let before = place.bytes(name);
-        let mut desk = place.open(name);
-        fs::remove_file(place.path(name)).unwrap();
-        assert_eq!(desk.copy_to(&place.path("copy")), Ok(()), "{name}");
-        assert!(place.bytes("copy") == before, "{name}");
-    }
 }
 
 #[test]

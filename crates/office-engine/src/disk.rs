@@ -178,6 +178,10 @@ impl OnDisk {
         })
     }
 
+    pub fn has_content(&self, bytes: &[u8]) -> bool {
+        print(bytes) == self.stamp.print
+    }
+
     pub fn is_as_read(&self) -> bool {
         self.is_as_read_at(&self.path)
     }

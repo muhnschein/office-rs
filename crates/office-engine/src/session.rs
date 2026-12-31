@@ -593,12 +593,9 @@ impl Session {
         accepted: &Accepted,
     ) -> Result<(), SaveProblem> {
         if self.saved.is_of(&self.open) {
-            if let Some(copied) = saver.copy_file(path) {
+            if let Some(copied) = saver.copy_unchanged(path) {
                 return copied;
             }
-        }
-        if !self.is_saved_as_itself() {
-            return saver.copy_original(path);
         }
         let grown = self.open.weight().saturating_sub(self.first_weight);
         if !saver.can_write(self.format, grown) {

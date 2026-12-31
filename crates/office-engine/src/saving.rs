@@ -153,16 +153,16 @@ impl Saver {
         written
     }
 
-    pub fn copy_file(&self, path: &Path) -> Option<Result<(), SaveProblem>> {
-        self.disk.is_as_read().then(|| self.disk.copy_to(path))
+    pub fn copy_unchanged(&self, path: &Path) -> Option<Result<(), SaveProblem>> {
+        if self.disk.is_as_read() {
+            return Some(self.disk.copy_to(path));
+        }
+        let holds = self.disk.has_content(&self.original);
+        holds.then(|| create(path, |file| file.write_all(&self.original)))
     }
 
     pub fn is_as_read(&self) -> bool {
         self.disk.is_as_read_at(Path::new(&self.path))
-    }
-
-    pub fn copy_original(&self, path: &Path) -> Result<(), SaveProblem> {
-        create(path, |file| file.write_all(&self.original))
     }
 
     pub fn save_copy(
