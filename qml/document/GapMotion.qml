@@ -117,6 +117,7 @@ Item {
         if (moving || inSight()) {
             reserved = fullSize
             run(fullSize, Math.max(0, flick.contentY, lowestView()))
+            fitting = true
             return
         }
         var grown = flick.contentY >= at + size ? fullSize - size : 0
@@ -132,6 +133,7 @@ Item {
         id: animation
 
         onStopped: {
+            motion.fitting = false
             if (motion.open || motion.size > 0)
                 return
             motion.reserved = 0
