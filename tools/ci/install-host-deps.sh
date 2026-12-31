@@ -36,11 +36,11 @@ cargo_tool() {
 }
 for tool in "$@"; do
     case $tool in
-        nextest) cargo_tool cargo-nextest 0.9.155 ;;
+        nextest) cargo_tool cargo-nextest 0.9.154 ;;
         coverage) cargo_tool cargo-llvm-cov 0.9.4 ;;
         mutants)
             cargo_tool cargo-mutants 27.1.0
-            cargo_tool cargo-nextest 0.9.155
+            cargo_tool cargo-nextest 0.9.154
             ;;
         *) ;;
     esac
