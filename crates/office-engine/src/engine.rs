@@ -19,6 +19,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use stop::{Wanted, Watch};
 
+#[allow(clippy::mutex_atomic)]
 static OWED: Mutex<usize> = Mutex::new(0);
 static ALL_DONE: Condvar = Condvar::new();
 
@@ -69,14 +70,18 @@ struct Owed {
 
 impl Owed {
     fn new(open: Option<&Wanted>) -> Self {
-        *owed() += 1;
+        let mut count = owed();
+        *count = count.saturating_add(1);
+        drop(count);
         Self { _open: open.cloned() }
     }
 }
 
 impl Drop for Owed {
     fn drop(&mut self) {
-        *owed() -= 1;
+        let mut count = owed();
+        *count = count.saturating_sub(1);
+        drop(count);
         ALL_DONE.notify_all();
     }
 }
@@ -100,6 +105,7 @@ pub fn finish_owed_work(within: Duration) -> bool {
     *waited.unwrap_or_else(PoisonError::into_inner).0 == 0
 }
 
+#[derive(Debug)]
 pub enum News {
     Shown(Arc<View>),
     Failed(Failure),
@@ -114,6 +120,7 @@ pub enum News {
     Counted(Arc<PrintedPages>),
 }
 
+#[derive(Debug)]
 pub struct Engine {
     orders: Sender<Order>,
     sketch: Option<Sender<Hint>>,
@@ -130,17 +137,17 @@ impl Engine {
             let news = hints.clone();
             let (limits, heap_used) = (request.limits, request.heap_used);
             start("sketch", request.on_start, move || {
-                draw(limits, heap_used, &heard, &tell)
+                draw(limits, heap_used, &heard, &tell);
             })?;
             start("document", request.on_start, move || {
                 read(watch, &request, &waiting, &|told| {
-                    drop(news.send(Hint::News(told)))
+                    drop(news.send(Hint::News(told)));
                 });
             })?;
             Some(hints)
         } else {
             start("document", request.on_start, move || {
-                read(watch, &request, &waiting, &tell)
+                read(watch, &request, &waiting, &tell);
             })?;
             None
         };
@@ -300,16 +307,14 @@ impl Untold {
     }
 }
 
-fn newest_width_only(mut orders: Vec<Order>) -> Vec<Order> {
+fn newest_width_only(orders: Vec<Order>) -> Vec<Order> {
     let is_width = |order: &Order| matches!(order.job, Job::Width(_));
     let newest = orders.iter().rposition(is_width);
-    let mut at = 0;
-    orders.retain(|order| {
-        let keep = !is_width(order) || Some(at) == newest;
-        at += 1;
-        keep
-    });
+    let orders = orders.into_iter().enumerate();
     orders
+        .filter(|(at, order)| !is_width(order) || Some(*at) == newest)
+        .map(|(_, order)| order)
+        .collect()
 }
 
 #[cfg(test)]

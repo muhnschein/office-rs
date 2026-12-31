@@ -51,9 +51,13 @@ fn colours(fill: &Fill, theme: &Theme) -> ([u8; 3], [u8; 3]) {
 }
 
 fn mixed(front: [u8; 3], back: [u8; 3], share: u16) -> [u8; 3] {
-    let mix =
-        |i: usize| ((u16::from(front[i]) * share + u16::from(back[i]) * (100 - share) + 50) / 100) as u8;
-    [mix(0), mix(1), mix(2)]
+    let part = |light: u8, share: u16| u16::from(light).saturating_mul(share);
+    let mut mixed = front;
+    for (light, back) in mixed.iter_mut().zip(back) {
+        let both = part(*light, share).saturating_add(part(back, 100_u16.saturating_sub(share)));
+        *light = u8::try_from(both.saturating_add(50) / 100).unwrap_or(u8::MAX);
+    }
+    mixed
 }
 
 fn darkness(pattern: PatternType) -> Option<u16> {
@@ -119,7 +123,7 @@ impl Texture {
         match self {
             Self::Hatch { rows, front, back } => {
                 let dot = pixels.size(1.0);
-                let placed = Affine::translate(pixels.sheet.to_vec2()) * Affine::scale(dot);
+                let placed = Affine::translate(pixels.sheet.to_vec2()).pre_scale(dot);
                 ink.painted(&seen, tiles(*rows, *front, *back), placed);
             }
             Self::Gradient { run, from, to } => {
@@ -145,6 +149,7 @@ fn tiles(rows: [u8; 4], front: [u8; 3], back: [u8; 3]) -> Image {
     }
 }
 
+#[allow(clippy::arithmetic_side_effects)]
 fn gradient(run: Gradient, from: [u8; 3], to: [u8; 3], rect: Rect) -> (peniko::Gradient, Affine) {
     let (from, to) = (opaque(from), opaque(to));
     let (across, down) = (rect.width() / 2.0, rect.height() / 2.0);
@@ -169,7 +174,7 @@ fn gradient(run: Gradient, from: [u8; 3], to: [u8; 3], rect: Rect) -> (peniko::G
                 rect.height() * top.max(1.0 - top),
             );
             let round = peniko::Gradient::new_radial(Point::ORIGIN, 1.0).with_stops([from, to]);
-            let placed = Affine::translate(centre) * Affine::scale_non_uniform(reach.0, reach.1);
+            let placed = Affine::translate(centre).pre_scale_non_uniform(reach.0, reach.1);
             (round, placed)
         }
     }

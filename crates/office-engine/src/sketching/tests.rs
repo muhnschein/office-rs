@@ -45,7 +45,7 @@ fn told_with(heap_used: fn() -> u64, hints: Vec<Hint>) -> Vec<News> {
     }
     drop(send);
     draw(Limits::for_memory(0), heap_used, &heard, &|news| {
-        told.borrow_mut().push(news)
+        told.borrow_mut().push(news);
     });
     told.into_inner()
 }

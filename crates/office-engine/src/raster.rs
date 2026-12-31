@@ -18,19 +18,23 @@ impl Raster {
         Self {
             width,
             height,
-            rgba: colour.repeat(width as usize * height as usize),
+            rgba: colour.repeat((width as usize).saturating_mul(height as usize)),
         }
     }
 
     pub fn put(&mut self, piece: &Self, x: u32, y: u32) {
-        let (left, across) = (x as usize * 4, self.width as usize * 4);
-        let seen = piece.width.min(self.width.saturating_sub(x)) as usize * 4;
+        let seen = piece.width.min(self.width.saturating_sub(x)) as usize;
         if seen == 0 {
             return;
         }
-        let rows = self.rgba.chunks_exact_mut(across).skip(y as usize);
-        for (row, from) in rows.zip(piece.rgba.chunks_exact(piece.width as usize * 4)) {
-            row[left..left + seen].copy_from_slice(&from[..seen]);
+        let place = x as usize..(x as usize).saturating_add(seen);
+        let rows = self.rgba.as_chunks_mut::<4>().0;
+        let rows = rows.chunks_exact_mut(self.width as usize).skip(y as usize);
+        let pieces = piece.rgba.as_chunks::<4>().0;
+        for (row, from) in rows.zip(pieces.chunks_exact(piece.width as usize)) {
+            if let (Some(row), Some(from)) = (row.get_mut(place.clone()), from.get(..seen)) {
+                row.copy_from_slice(from);
+            }
         }
     }
 
@@ -38,8 +42,10 @@ impl Raster {
     pub fn jpeg(&self) -> Option<Vec<u8>> {
         let rgb: Vec<u8> = self
             .rgba
-            .chunks_exact(4)
-            .flat_map(|c| [c[0], c[1], c[2]])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|[red, green, blue, _]| [*red, *green, *blue])
             .collect();
         let mut bytes = Vec::new();
         JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY)
@@ -50,9 +56,11 @@ impl Raster {
 
     #[must_use]
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
-        let at = (y as usize * self.width as usize + x as usize) * 4;
         let inside = x < self.width && y < self.height;
-        self.rgba.get(at..at + 4).filter(|_| inside)?.try_into().ok()
+        let above = (y as usize).checked_mul(self.width as usize)?;
+        let pixels = self.rgba.as_chunks::<4>().0;
+        let pixel = pixels.get(above.checked_add(x as usize)?);
+        pixel.filter(|_| inside).copied()
     }
 
     pub fn take_argb(&mut self) -> Vec<u32> {

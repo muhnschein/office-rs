@@ -46,7 +46,7 @@ impl Buttons {
 
     fn at(&self, cell: CellRef) -> Option<bool> {
         let header = self.headers.iter().find(|header| header.range.contains(cell))?;
-        let column = cell.col - header.range.start.col;
+        let column = cell.col.checked_sub(header.range.start.col)?;
         Some(header.filtered.contains(&column))
     }
 }
@@ -54,7 +54,7 @@ impl Buttons {
 impl Cell {
     pub fn paint_marks(&self, ink: &mut Ink, sheet: &Sheet, buttons: &Buttons) {
         if let Some((button, filtered)) = self.button(buttons).zip(buttons.at(self.at)) {
-            self.paint_button(ink, button, filtered);
+            Self::paint_button(ink, button, filtered);
         }
         if let Some(comment) = sheet.comments.get(&self.at) {
             let colour = if comment.threaded { THREAD } else { NOTE };
@@ -72,7 +72,7 @@ impl Cell {
         buttons.at(self.at).filter(|_| side > 0.0).map(|_| button)
     }
 
-    fn paint_button(&self, ink: &mut Ink, button: Rect, filtered: bool) {
+    fn paint_button(ink: &mut Ink, button: Rect, filtered: bool) {
         let unit = button.width() / BUTTON;
         let rounded = |rect: Rect| rect.to_rounded_rect(2.0 * unit).to_path(0.05);
         ink.fill(&rounded(button), opaque(BUTTON_EDGE));

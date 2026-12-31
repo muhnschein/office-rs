@@ -38,6 +38,7 @@ use ink::{opaque, Ink};
 use kurbo::{Affine, Rect};
 use look::Look;
 use marks::Buttons;
+use office_core::numbers;
 use office_core::tiles::Area;
 use pixels::Pixels;
 use std::borrow::Cow;
@@ -80,17 +81,30 @@ impl Axes {
             axes.column_count = axes.column_count.max(axes.columns.at(rect.x1));
             axes.row_count = axes.row_count.max(axes.rows.at(rect.y1));
         }
-        axes.column_count = (axes.column_count + 1 + SPARE_COLUMNS).clamp(LEAST_COLUMNS, MAX_COLS);
-        axes.row_count = (axes.row_count + 1 + SPARE_ROWS).clamp(LEAST_ROWS, MAX_ROWS);
+        axes.column_count = axes
+            .column_count
+            .saturating_add(1 + SPARE_COLUMNS)
+            .clamp(LEAST_COLUMNS, MAX_COLS);
+        axes.row_count = axes
+            .row_count
+            .saturating_add(1 + SPARE_ROWS)
+            .clamp(LEAST_ROWS, MAX_ROWS);
         axes
+    }
+
+    fn last(&self) -> CellRef {
+        CellRef::new(
+            self.row_count.saturating_sub(1),
+            self.column_count.saturating_sub(1),
+        )
     }
 
     fn rect(&self, range: RangeRef) -> Rect {
         Rect::new(
             self.columns.start(range.start.col),
             self.rows.start(range.start.row),
-            self.columns.start(range.end.col + 1),
-            self.rows.start(range.end.row + 1),
+            self.columns.start(range.end.col.saturating_add(1)),
+            self.rows.start(range.end.row.saturating_add(1)),
         )
     }
 
@@ -101,11 +115,12 @@ impl Axes {
     }
 
     fn seen(&self, area: Rect) -> RangeRef {
+        let last = self.last();
         RangeRef::new(
             CellRef::new(self.rows.at(area.y0), self.columns.at(area.x0)),
             CellRef::new(
-                self.rows.at(area.y1).min(self.row_count - 1),
-                self.columns.at(area.x1).min(self.column_count - 1),
+                self.rows.at(area.y1).min(last.row),
+                self.columns.at(area.x1).min(last.col),
             ),
         )
     }
@@ -150,9 +165,9 @@ fn shared<T, K: Eq + Hash>(kept: &Shared<T, K>, key: K, make: impl FnOnce() -> T
     if let Some(found) = kept.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
         return Arc::clone(found);
     }
-    let made = Arc::new(make());
+    let fresh = Arc::new(make());
     let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
-    Arc::clone(kept.entry(key).or_insert(made))
+    Arc::clone(kept.entry(key).or_insert(fresh))
 }
 
 pub struct BookView {
@@ -237,14 +252,14 @@ impl BookView {
 
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
         self.page(page).map_or_else(Vec::new, |(page, _)| {
-            let last = page.axes.column_count - 1;
+            let last = page.axes.last().col;
             lines(&page.axes.columns, last, from, to, col_to_letters)
         })
     }
 
     pub fn rows(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
         self.page(page).map_or_else(Vec::new, |(page, _)| {
-            let last = page.axes.row_count - 1;
+            let last = page.axes.last().row;
             lines(&page.axes.rows, last, from, to, |row| {
                 (u64::from(row) + 1).to_string()
             })
@@ -265,7 +280,7 @@ impl BookView {
             .iter()
             .find(|merge| merge.contains(hit))
             .copied()
-            .unwrap_or(RangeRef::new(hit, hit));
+            .unwrap_or_else(|| RangeRef::new(hit, hit));
         let at = range.start;
         let rect = axes.rect(range);
         Some(Place {
@@ -278,8 +293,9 @@ impl BookView {
     }
 
     pub fn paint(&self, page: usize, zoom: f64, area: &Area) -> Raster {
-        let view = Affine::translate((-area.x, -area.y)) * Affine::scale(zoom);
-        let mut ink = Ink::new(area.width.ceil() as u32, area.height.ceil() as u32, view);
+        let view = Affine::translate((-area.x, -area.y)).pre_scale(zoom);
+        let side = |length: f64| numbers::pixels(length.ceil());
+        let mut ink = Ink::new(side(area.width), side(area.height), view);
         let seen = Rect::new(
             area.x / zoom,
             area.y / zoom,
@@ -288,7 +304,7 @@ impl BookView {
         );
         ink.rect(seen, opaque([255; 3]));
         if let Some((page, sheet)) = self.page(page) {
-            self.paint_grid(&mut ink, page, sheet, seen);
+            Self::paint_grid(&mut ink, page, sheet, seen);
             self.paint_cells(&mut ink, page, sheet, seen);
             self.paint_objects(&mut ink, page, sheet, seen);
         }
@@ -300,7 +316,7 @@ impl BookView {
         Some((page, self.book.sheet(page.index)?))
     }
 
-    fn paint_grid(&self, ink: &mut Ink, page: &Page, sheet: &Sheet, area: Rect) {
+    fn paint_grid(ink: &mut Ink, page: &Page, sheet: &Sheet, area: Rect) {
         if !sheet.show_gridlines {
             return;
         }
@@ -309,11 +325,11 @@ impl BookView {
         let range = page.axes.seen(area.inflate(1.0 / pixels.zoom, 1.0 / pixels.zoom));
         ink.in_pixels(|ink| {
             for column in page.axes.columns.visible(range.start.col, range.end.col) {
-                let x = pixels.x(page.axes.columns.start(column + 1));
+                let x = pixels.x(page.axes.columns.start(column.saturating_add(1)));
                 ink.rect(Rect::new(x - width, tile.y0, x, tile.y1), opaque(GRID_LINE));
             }
             for row in page.axes.rows.visible(range.start.row, range.end.row) {
-                let y = pixels.y(page.axes.rows.start(row + 1));
+                let y = pixels.y(page.axes.rows.start(row.saturating_add(1)));
                 ink.rect(Rect::new(tile.x0, y - width, tile.x1, y), opaque(GRID_LINE));
             }
         });
@@ -403,7 +419,7 @@ impl BookView {
                             .visible(range.start.col, range.end.col)
                             .filter(empty)
                             .map(|column| {
-                                let x = columns.start(column + 1);
+                                let x = columns.start(column.saturating_add(1));
                                 let right = pixels.x(x);
                                 let pixels = Rect::new(right - grid, rect.y0, right, rect.y1 - grid);
                                 GridLine { x, pixels }
@@ -481,7 +497,7 @@ impl BookView {
             filled.map(|(column, _)| column)
         };
         let slanted = |column: u32| self.slanted(sheet, CellRef::new(row, column));
-        let shown = |column: &u32| columns.start(*column) < columns.start(column + 1);
+        let shown = |column: &u32| columns.start(*column) < columns.start(column.saturating_add(1));
         let before: Vec<u32> = filled(first.saturating_sub(SPILL_REACH), first)
             .filter(|column| *column < first)
             .collect();
@@ -520,16 +536,15 @@ impl BookView {
             let style = self.book.styles.get(sheet.style_id(CellRef::new(at.row, column)));
             style.align.h == HAlign::CenterAcross
         };
-        let end = (at.col + SPILL_REACH).min(page.axes.column_count);
-        let right = (at.col + 1..end).find(taken).unwrap_or(end);
+        let end = at.col.saturating_add(SPILL_REACH).min(page.axes.column_count);
+        let next = at.col.saturating_add(1);
+        let right = (next..end).find(taken).unwrap_or(end);
         let start = at.col.saturating_sub(SPILL_REACH);
         let left = (start..at.col)
             .rev()
             .find(taken)
-            .map_or(start, |column| column + 1);
-        let last = (at.col + 1..right)
-            .find(|column| !across(*column))
-            .unwrap_or(right);
+            .map_or(start, |column| column.saturating_add(1));
+        let last = (next..right).find(|column| !across(*column)).unwrap_or(right);
         Room {
             left: page.axes.columns.start(left),
             right: page.axes.columns.start(right),
@@ -541,7 +556,9 @@ impl BookView {
     fn take_looks(&self, sheet: usize) -> CfCache {
         let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = looks.iter().position(|(index, _)| *index == sheet);
-        kept.map(|at| looks.swap_remove(at).1).unwrap_or_default()
+        let kept = kept.map(|at| looks.swap_remove(at).1);
+        drop(looks);
+        kept.unwrap_or_default()
     }
 
     fn keep_looks(&self, sheet: usize, cache: CfCache) {
@@ -620,7 +637,7 @@ fn lines(index: &LineIndex, last: u32, from: f64, to: f64, name: impl Fn(u32) ->
         .map(|line| Line {
             name: name(line),
             start: index.start(line),
-            size: index.start(line + 1) - index.start(line),
+            size: index.start(line.saturating_add(1)) - index.start(line),
         })
         .collect()
 }

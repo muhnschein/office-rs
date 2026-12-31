@@ -6,9 +6,11 @@ use crate::sheet::edit::sheet_name_problem;
 use crate::sheet::{BookView, Decoded};
 use crate::slides::{OnSlide, SlidePassage, SlidesView};
 use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
+use office_core::numbers::pixels;
 use office_core::recent::{self, Stamp};
 use office_core::search::Query;
 use office_core::tiles::{Area, Tile};
+use std::fmt;
 use std::sync::Arc;
 
 pub const PICTURE: u32 = 1080;
@@ -57,6 +59,7 @@ pub(crate) enum Written {
     Slide(Box<SlidePassage>),
 }
 
+#[allow(clippy::struct_excessive_bools)]
 pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
@@ -69,6 +72,15 @@ pub struct View {
     pub counted: bool,
     pub(crate) content: Arc<Content>,
     pub(crate) writing: Written,
+}
+
+impl fmt::Debug for View {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("View")
+            .field("revision", &self.revision)
+            .field("last_step", &self.last_step)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Content {
@@ -453,10 +465,10 @@ impl View {
             if top >= PICTURE || !zoom.is_finite() {
                 break;
             }
-            let room = Area::new(0.0, 0.0, wide, f64::from(PICTURE - top));
+            let room = Area::new(0.0, 0.0, wide, f64::from(PICTURE.saturating_sub(top)));
             picture.put(&self.paint_area(page, zoom, room), SLIDE_GAP, top);
             top = top
-                .saturating_add((height * zoom).ceil() as u32)
+                .saturating_add(pixels((height * zoom).ceil()))
                 .saturating_add(SLIDE_GAP);
         }
         picture

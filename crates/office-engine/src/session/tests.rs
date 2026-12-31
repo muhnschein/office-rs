@@ -3,7 +3,8 @@ use super::*;
 use crate::region::tests::{finnish, hungarian, known, swedish};
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::display::cell_text;
-use gridcraft_engine::model::{Cell, Formula, NumFmt, Workbook};
+use gridcraft_engine::model::{Cell, Formula, NumFmt, StyleId, Workbook};
+use office_core::numbers::real;
 
 const CELLS: [(f64, &str); 18] = [
     (45999.0, "m/d/yyyy"),
@@ -12,16 +13,16 @@ const CELLS: [(f64, &str); 18] = [
     (46000.0, "d-mmm-yy"),
     (46000.0, "[$-F800]dddd, mmmm dd, yyyy"),
     (46000.75, "m/d/yyyy h:mm"),
-    (46000.760416666664, "dd/mm/yyyy hh:mm"),
+    (46_000.760_416_666_664, "dd/mm/yyyy hh:mm"),
     (0.75, "h:mm"),
-    (0.7604282407407408, "h:mm:ss AM/PM"),
+    (0.760_428_240_740_740_8, "h:mm:ss AM/PM"),
     (1.5, "[h]:mm:ss"),
     (0.0725, "0.00%"),
     (1234.5, "General"),
     (-1234.5, "General"),
     (-0.001, "0.000"),
-    (1234567.25, "#,##0.00"),
-    (-1234567.0, "#,##0"),
+    (1_234_567.25, "#,##0.00"),
+    (-1_234_567.0, "#,##0"),
     (1234.5, "#,##0.00 [$€-407]"),
     (-99.5, "\"$\"#,##0.00"),
 ];
@@ -63,7 +64,7 @@ fn locales() -> [Locale; 6] {
 }
 
 fn at(row: usize) -> CellRef {
-    CellRef::new(row as u32, 0)
+    CellRef::new(u32::try_from(row).unwrap(), 0)
 }
 
 fn file(cells: &[(Value, &str)]) -> Vec<u8> {
@@ -71,7 +72,7 @@ fn file(cells: &[(Value, &str)]) -> Vec<u8> {
     for (row, (value, code)) in cells.iter().enumerate() {
         let style = book
             .styles
-            .derive(Default::default(), |style| style.num_fmt = NumFmt::new(code));
+            .derive(StyleId::default(), |style| style.num_fmt = NumFmt::new(code));
         let cell = Cell {
             value: value.clone(),
             style,
@@ -218,7 +219,7 @@ fn confirming_an_array_keeps_it_an_array() {
     let mut session = open(&bytes, &finnish());
     let before = session.written(&[]).unwrap().bytes;
     for row in 0..3 {
-        assert_eq!(stored(&session, row).0, Value::Number(2.0 * (row + 1) as f64));
+        assert_eq!(stored(&session, row).0, Value::Number(2.0 * real(row + 1)));
         let text = offered(&session, row);
         enter(&mut session, row, &text);
     }

@@ -67,7 +67,7 @@ fn three_sheets(book: &mut Workbook) {
 fn protect(book: &mut Workbook) {
     let open = book
         .styles
-        .derive(Default::default(), |style| style.protection.locked = false);
+        .derive(StyleId::default(), |style| style.protection.locked = false);
     let range = |title: &str, area: &str| EditRange {
         title: title.to_owned(),
         ranges: vec![RangeRef::parse(area).unwrap()],

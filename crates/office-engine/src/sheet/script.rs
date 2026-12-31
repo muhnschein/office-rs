@@ -20,10 +20,10 @@ pub fn stretches(text: &str, backwards: Option<bool>) -> Vec<(Range<usize>, bool
     let mut stretches = Vec::new();
     for paragraph in &bidi.paragraphs {
         let (levels, runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
-        stretches.extend(
-            runs.into_iter()
-                .map(|run| (run.clone(), levels[run.start].is_rtl())),
-        );
+        stretches.extend(runs.into_iter().map(|run| {
+            let turned = levels.get(run.start).is_some_and(Level::is_rtl);
+            (run, turned)
+        }));
     }
     stretches
 }
@@ -35,7 +35,7 @@ mod tests {
     fn shown(text: &str, backwards: Option<bool>) -> Vec<(&str, bool)> {
         stretches(text, backwards)
             .into_iter()
-            .map(|(range, turned)| (&text[range], turned))
+            .map(|(range, turned)| (text.get(range).unwrap(), turned))
             .collect()
     }
 

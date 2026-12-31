@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 use super::*;
 use gridcraft_engine::core::CellError;
-use gridcraft_engine::model::{Alignment, Cell, Fill, Font as Letters, Formula, NumFmt, VAlign, VertAlign};
+use gridcraft_engine::model::{
+    Alignment, Cell, Fill, Font as Letters, Formula, NumFmt, Theme, VAlign, VertAlign,
+};
 
 const COLUMN: f32 = 60.0;
 const ROW: f32 = 60.0;
@@ -75,7 +78,7 @@ fn numbers_show_in_columns_excel_fitted_to_them() {
     };
     for digits in 3..=9 {
         let (low, high) = (10_f64.powi(digits - 1), 10_f64.powi(digits - 1) * 2.0);
-        let width = (digits * 7 + 5) as f32;
+        let width = f32::from(i16::try_from(digits * 7 + 5).unwrap());
         assert!(shown(low, width) != shown(high, width), "{digits} digits");
         assert!(
             shown(low, width - 8.0) == shown(high, width - 8.0),
@@ -93,7 +96,7 @@ fn text_excel_fitted_beside_a_filled_cell_keeps_its_last_letter() {
         bold: false,
         italic: false,
     };
-    let long = ink::Line::set(words, &font, 99).width as f32;
+    let long = numbers::single(ink::Line::set(words, &font, 99).width);
     let end = |width: f32| {
         let book = view(|book| {
             let sheet = bare(book);
@@ -177,7 +180,7 @@ fn turned_headings_read_upwards_or_downwards_as_asked() {
         let (left, top, right, bottom) = bounds(&raster);
         let weight = |of: fn(&(u32, u32)) -> u32| {
             let ink = dark(&raster);
-            2.0 * f64::from(ink.iter().map(of).sum::<u32>()) / ink.len() as f64
+            2.0 * f64::from(ink.iter().map(of).sum::<u32>()) / numbers::real(ink.len())
         };
         let to_the_right = weight(|p| p.0) - f64::from(left + right);
         let down = weight(|p| p.1) - f64::from(top + bottom);
@@ -458,10 +461,10 @@ fn formatting_inside_a_string_kept_in_its_cell_shows() {
     let strings = "<si><t>one</t></si><si><t>two</t></si><si><t>three</t></si>";
     let book = with_parts(strings, |sheet| {
         let cell = |sheet: String, cell: &str, string: &str| {
-            let start = sheet.find(&format!("<c r=\"{cell}\"")).unwrap();
-            let end = start + sheet[start..].find("</c>").unwrap();
+            let (before, rest) = sheet.split_at(sheet.find(&format!("<c r=\"{cell}\"")).unwrap());
+            let (_, after) = rest.split_at(rest.find("</c>").unwrap());
             let typed = format!("<c r=\"{cell}\" t=\"inlineStr\">{string}");
-            format!("{}{typed}{}", &sheet[..start], &sheet[end..])
+            format!("{before}{typed}{after}")
         };
         cell(cell(sheet, "A1", &inline), "A2", plain)
     });
@@ -494,7 +497,7 @@ fn runs_that_do_not_fit_their_text_are_left_out() {
         vec![],
         vec![short(0), short(usize::MAX)],
     ] {
-        let words = row::Words::mixed("ä€", false, &font, &runs, &Default::default());
+        let words = row::Words::mixed("ä€", false, &font, &runs, &Theme::default());
         assert!(words.all().width > 5.0);
     }
 }
@@ -553,7 +556,7 @@ fn centred_text_keeps_a_margin_at_both_edges() {
     };
     let long = ink::Line::set(words, &font, 99).width;
     for part in [1.0, 0.98, 0.96] {
-        let width = (long * part + 5.0).round() as f32;
+        let width = numbers::single((long * part + 5.0).round());
         let book = view(|book| {
             let sheet = bare(book);
             sheet.default_col_width = width;
@@ -587,7 +590,7 @@ fn grid_lines_stop_where_text_runs_over_them() {
             };
             styled(book, "D1", aligned(align));
             let filled = Style {
-                fill: Fill::solid(Color::Rgb(0x00FF00)),
+                fill: Fill::solid(Color::Rgb(0x0000_FF00)),
                 ..Style::default()
             };
             styled(book, "E1", filled);

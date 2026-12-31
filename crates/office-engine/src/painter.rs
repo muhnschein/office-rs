@@ -11,6 +11,7 @@ use stop::{Wanted, Watch};
 
 pub const STACK_BYTES: usize = 32 * 1024 * 1024;
 
+#[derive(Debug)]
 pub struct Drawn {
     pub viewer: u64,
     pub stamp: Stamp,
@@ -18,13 +19,13 @@ pub struct Drawn {
     pub raster: Raster,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Pinned {
     wishes: Wishes<Arc<View>>,
     viewers: BTreeMap<u64, Wanted>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Board {
     pinned: Mutex<Pinned>,
     changed: Condvar,
@@ -48,6 +49,7 @@ impl Board {
     }
 }
 
+#[derive(Debug)]
 pub struct Painter {
     board: Arc<Board>,
 }
@@ -61,7 +63,7 @@ impl Painter {
         let board = Arc::new(Board::default());
         for _ in 0..threads {
             let (board, tell) = (Arc::clone(&board), tell.clone());
-            let work = move || {
+            let work = move || -> ! {
                 on_start();
                 loop {
                     let (task, watch) = board.next();

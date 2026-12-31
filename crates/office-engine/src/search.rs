@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::text::Piece;
 use craft_text::find::{FindOptions, FindPattern};
+use office_core::numbers::real;
 use office_core::search::{Letters, Query, MOST_HITS};
 use office_core::tiles::Area;
 use std::ops::Range;
@@ -66,7 +67,7 @@ impl Found {
         let place = hit.in_note.as_ref()?;
         let pieces = self.notes.get(place.note)?.get(place.paragraph)?;
         let letters: usize = pieces.iter().map(|piece| piece.words.chars().count()).sum();
-        let share = place.letters.start as f64 / letters.max(1) as f64;
+        let share = real(place.letters.start) / real(letters.max(1));
         Some((place.paragraph, share))
     }
 

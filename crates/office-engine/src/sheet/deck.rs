@@ -43,10 +43,11 @@ fn links(part: &str, links: &[(&str, &str, &str)]) -> Part {
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
     );
     for (id, kind, target) in links {
-        let _ = write!(
+        write!(
             xml,
             r#"<Relationship Id="{id}" Type="{RELATIONSHIPS}/{kind}" Target="/{target}"/>"#
-        );
+        )
+        .unwrap_or_default();
     }
     xml.push_str("</Relationships>");
     (part.to_owned(), xml.into_bytes())

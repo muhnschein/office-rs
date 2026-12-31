@@ -51,25 +51,25 @@ impl Saver {
         let format = format_of(&name)?;
         let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
         if let Some(draft) = draft.as_ref().filter(|draft| is_saved(draft, request)) {
-            draft.discard().map_err(|_| Failure::Draft)?;
+            draft.discard().ok().ok_or(Failure::Draft)?;
         }
         let kept = draft.as_ref().filter(|draft| draft.exists()).map(Draft::read);
-        let mut kept = kept.transpose().map_err(|_| Failure::Draft)?;
+        let mut kept = kept.transpose().ok().ok_or(Failure::Draft)?;
         let losses = kept
             .as_mut()
             .map(|kept| std::mem::take(&mut kept.losses))
             .unwrap_or_default();
-        let (disk, original, edited) = match kept {
-            Some(kept) => (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited)),
-            None => {
-                let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
-                (disk, keep::transitional(&bytes).unwrap_or(bytes), None)
-            }
+        let (disk, original, edited) = if let Some(kept) = kept {
+            (OnDisk::of_draft(&kept.source), kept.original, Some(kept.edited))
+        } else {
+            let (disk, bytes) = OnDisk::read(&request.path, request.limits.file_bytes)?;
+            (disk, keep::transitional(&bytes).unwrap_or(bytes), None)
         };
         let before = (request.heap_taken_here)();
         let session = match &edited {
             Some(edited) => Session::from_bytes(&name, edited, request.limits, &request.locale)
-                .map_err(|_| Failure::Draft)?
+                .ok()
+                .ok_or(Failure::Draft)?
                 .with_changes(&original),
             None => Session::from_bytes(&name, &original, request.limits, &request.locale)?,
         };
@@ -80,7 +80,7 @@ impl Saver {
             first: edited
                 .as_ref()
                 .map_or(first, |edited| parts_of(edited).or_larger(first)),
-            kept: u64::try_from((request.heap_taken_here)() - before).unwrap_or(0),
+            kept: u64::try_from((request.heap_taken_here)().saturating_sub(before)).unwrap_or(0),
         };
         let session = session.with_stamp(disk.stamp());
         let saver = Self {
@@ -230,7 +230,7 @@ impl Saver {
             made
         };
         let trees = spare
-            .map(|room| room - copy)
+            .map(|room| room.saturating_sub(copy))
             .or(room)
             .unwrap_or(LEAST_FOR_COMPARING);
         let trees = usize::try_from(trees).unwrap_or(usize::MAX);
@@ -241,9 +241,9 @@ impl Saver {
 
     fn room_beside(&self, edited: &[u8], grown: u64) -> Option<u64> {
         let parts = parts_of(edited).or_larger(self.room.first);
-        let result = 2 * edited.len().max(self.original.len());
+        let result = edited.len().max(self.original.len()).saturating_mul(2);
         let baseline = if self.unedited.is_some() { 0 } else { edited.len() };
-        let copies = (result + baseline) as u64;
+        let copies = result.saturating_add(baseline) as u64;
         self.room.for_comparing(parts, grown, copies, (self.heap_used)())
     }
 }
@@ -277,7 +277,7 @@ fn added(before: &[Loss], since: &[Loss]) -> Vec<Loss> {
     let mut all = before.to_vec();
     for loss in since {
         match all.iter_mut().find(|known| known.kind == loss.kind) {
-            Some(known) => known.count += loss.count,
+            Some(known) => known.count = known.count.saturating_add(loss.count),
             None => all.push(loss.clone()),
         }
     }
@@ -475,10 +475,8 @@ mod tests {
             part.read_to_end(&mut bytes).unwrap();
             if name == "word/document.xml" {
                 let text = String::from_utf8(bytes).unwrap();
-                let end = text.rfind("<w:sectPr").unwrap();
-                bytes = [&text[..end], "<w:p>", &runs, "</w:p>", &text[end..]]
-                    .concat()
-                    .into_bytes();
+                let (before, after) = text.split_at(text.rfind("<w:sectPr").unwrap());
+                bytes = [before, "<w:p>", &runs, "</w:p>", after].concat().into_bytes();
             }
             to.start_file(name, SimpleFileOptions::default()).unwrap();
             to.write_all(&bytes).unwrap();
