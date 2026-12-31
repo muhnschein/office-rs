@@ -245,6 +245,7 @@ impl Document {
 
     fn hear(&mut self, news: News) {
         match news {
+            News::Resumed(steps) => self.resume(steps),
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
@@ -257,6 +258,13 @@ impl Document {
             News::Outdated => self.outdated(),
             News::Counted(pages) => self.count(Some(pages)),
         }
+    }
+
+    fn resume(&self, steps: Vec<Change>) {
+        for change in steps {
+            self.post(change);
+        }
+        self.tell_working();
     }
 
     fn count(&mut self, pages: Option<Arc<PrintedPages>>) {
@@ -551,6 +559,9 @@ impl Document {
             (true, true) => CHANGES_KEPT,
             (true, false) => CHANGES_LOST,
         };
+        if let Some(draft) = self.draft.as_ref().filter(|_| self.isWorking()) {
+            draft.give_up_steps().unwrap_or_default();
+        }
         desk::withdraw(self.number);
         self.engine = None;
         self.note_draft();

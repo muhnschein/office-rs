@@ -5,6 +5,7 @@ mod disk;
 mod drafting;
 mod engine;
 mod fonts;
+mod keeping;
 mod note;
 mod opendocument;
 mod painter;

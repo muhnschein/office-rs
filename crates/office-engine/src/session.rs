@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::columns;
 use crate::disk::SaveProblem;
+use crate::keeping::Dropped;
 use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
@@ -19,6 +20,7 @@ use office_core::kind::is_not_yet_readable;
 use office_core::numbers::single;
 use office_core::recent::Stamp;
 use office_core::{DocumentKind, Format, Limits};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fmt::Display;
 use std::path::Path;
@@ -106,7 +108,7 @@ impl Failure {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Change {
     Cell {
         page: usize,
@@ -132,7 +134,9 @@ pub enum Change {
     },
     Undo,
     Redo,
+    #[serde(skip)]
     Text(TextStep),
+    #[serde(skip)]
     Slide(SlideStep),
 }
 
@@ -148,6 +152,18 @@ impl Change {
             Self::Text(step) => step.alters(),
             Self::Slide(step) => step.alters(),
         }
+    }
+
+    pub(crate) fn keeps_places(&self) -> bool {
+        match self {
+            Change::Cell { .. } | Change::Lend { .. } => true,
+            Change::Area { tool, .. } => edit::keeps_places(tool),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn is_only_a_copy(&self) -> bool {
+        matches!(self, Change::Area { tool, .. } if edit::only_copies(tool))
     }
 
     fn is_typed(&self) -> bool {
@@ -676,6 +692,11 @@ impl Session {
         self.open.run(command)
     }
 
+    #[must_use]
+    pub fn last_step(&self) -> u64 {
+        self.last_step
+    }
+
     pub fn save(&mut self, saver: &mut Saver, accepted: &Accepted) -> Result<(), SaveProblem> {
         let grown = self.open.weight().saturating_sub(self.first_weight);
         if !self.is_saved_as_itself() {
@@ -686,7 +707,7 @@ impl Session {
         }
         let edited = quietly(|| Some((self.written(saver.base()).ok()?, self.open.version().ok()?)));
         let (edited, version) = edited.flatten().ok_or(SaveProblem::Refused)?;
-        saver.save(edited, grown, accepted)?;
+        saver.save(self.last_step, edited, grown, accepted)?;
         self.saved = version;
         self.stamp = Some(saver.stamp());
         self.settle();
@@ -714,13 +735,15 @@ impl Session {
 
     pub fn keep_draft(&mut self, saver: &mut Saver) -> bool {
         if self.saved.is_of(&self.open) {
-            return saver.drop_draft();
+            return saver.drop_draft(self.last_step, Dropped::LikeTheFile);
         }
         let grown = self.open.weight().saturating_sub(self.first_weight);
         let edited = saver
             .can_write(self.format, grown)
             .then(|| quietly(|| self.written(saver.base()).ok()).flatten());
-        edited.flatten().is_some_and(|edited| saver.write_draft(&edited))
+        edited
+            .flatten()
+            .is_some_and(|edited| saver.write_draft(self.last_step, &edited))
     }
 }
 

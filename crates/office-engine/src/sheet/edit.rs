@@ -309,6 +309,10 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
     })
 }
 
+pub fn only_copies(tool: &str) -> bool {
+    matches!(tool, COPY | CUT)
+}
+
 pub fn keeps_places(tool: &str) -> bool {
     matches!(
         tool,
