@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Page {
     id: page
 
-    property string notices: "/usr/share/harbour-kirjo/licenses/crates.txt"
+    property string notices: "/usr/share/harbour-alcedo/licenses/crates.txt"
 
     allowedOrientations: Orientation.All
 

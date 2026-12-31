@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Item {
     id: saving
@@ -160,7 +160,7 @@ Item {
             later.restart()
         }
         onUndrawn: {
-            //% "Too little memory to show everything. Save your changes, then close Kirjo."
+            //% "Too little memory to show everything. Save your changes, then close Alcedo."
             Notices.show(qsTrId("office-document-undrawn"), Notice.Long)
         }
     }

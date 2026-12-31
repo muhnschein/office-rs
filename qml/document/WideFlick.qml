@@ -4,21 +4,19 @@ import Sailfish.Silica 1.0
 
 SilicaFlickable {
     readonly property bool atFirstColumn: contentX <= 0
+    readonly property bool leavesPull: pulled && contentY <= 0
     property real startX
     property real startY
     property real seenY
-    property real pressX
     property bool leftwards
+    property bool pulled
     property int locked: Flickable.HorizontalAndVerticalFlick
 
-    function press(x) {
-        locked = Flickable.HorizontalAndVerticalFlick
-        leftwards = false
-        pressX = x
-    }
-
-    function steer(x) {
-        leftwards = x < pressX
+    function steer(dx, dy) {
+        if (!dragging && dx === 0 && dy === 0)
+            locked = Flickable.HorizontalAndVerticalFlick
+        leftwards = dx < 0
+        pulled = dy > 0 && Math.abs(dx) < dy * 0.45
     }
 
     function lock(x, y) {
@@ -38,7 +36,7 @@ SilicaFlickable {
 
     clip: true
     quickScroll: true
-    flickableDirection: atFirstColumn && !moving && !leftwards ? Flickable.VerticalFlick : locked
+    flickableDirection: !moving && (atFirstColumn && !leftwards || leavesPull) ? Flickable.VerticalFlick : locked
     pixelAligned: true
     onContentXChanged: lock(contentX, contentY)
     onContentYChanged: {
@@ -51,6 +49,7 @@ SilicaFlickable {
     }
     onMovementEnded: {
         leftwards = false
+        pulled = false
         locked = Flickable.HorizontalAndVerticalFlick
     }
 }

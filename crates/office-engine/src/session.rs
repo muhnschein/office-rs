@@ -24,7 +24,7 @@ use std::path::Path;
 use std::sync::Arc;
 use wordcraft_engine::doc::{Block, Document};
 
-const AUTHOR: &str = "Kirjo";
+const AUTHOR: &str = "Alcedo";
 const OTHER_FORMAT: &str = "other format";
 const BYTES_PER_PARAGRAPH: u64 = 2048;
 const BYTES_PER_LETTER: u64 = 3;

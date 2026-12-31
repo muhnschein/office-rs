@@ -2,7 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Sailfish.Pickers 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Column {
     id: fields
@@ -42,7 +42,7 @@ Column {
         case "":
             return ""
         case "passing":
-            //% "Kirjo can only keep files in Documents, in Downloads and on memory cards"
+            //% "Alcedo can only keep files in Documents, in Downloads and on memory cards"
             return qsTrId("office-folder-passing")
         default:
             //% "This folder can't be changed"

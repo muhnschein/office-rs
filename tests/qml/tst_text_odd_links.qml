@@ -34,7 +34,7 @@ GuideWindow {
 
     function hiddenLinkIsRefused() {
         var warning = Find.named(current, "linkWarning")
-        Find.same(words("linkQuestion"), "Kirjo can't open this link", "words for a hidden site")
+        Find.same(words("linkQuestion"), "Alcedo can't open this link", "words for a hidden site")
         Find.same(words("linkTarget"), "", "large site of a hidden link")
         Find.same(words("linkWarning"), "It only looks like www.saha-virtanen.example. The real site comes after the @: larch-offers.example", "hidden site")
         Find.same(isColor(warning.color, Theme.errorColor), true, "colour of a refusal")
@@ -48,7 +48,7 @@ GuideWindow {
 
     function fileLinkIsRefused() {
         Find.same(words("linkDetails"), "file:///C:/Users/Jonas/prices.xlsx", "address of a file")
-        Find.same(words("linkKinds"), "Kirjo only opens web and mail links.", "refusal of a file")
+        Find.same(words("linkKinds"), "Alcedo only opens web and mail links.", "refusal of a file")
         Find.same(words("linkWarning"), "", "warning for a file")
         Find.same(current.canAccept, false, "a file can be opened")
         current.reject()

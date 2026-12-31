@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
-rpm=$(sed -n 's/^Version: *//p' rpm/harbour-kirjo.spec)
+rpm=$(sed -n 's/^Version: *//p' rpm/harbour-alcedo.spec)
 sonar=$(sed -n 's/^sonar.projectVersion=//p' sonar-project.properties)
 if [ -z "$cargo" ] || [ "$cargo" != "$rpm" ] || [ "$cargo" != "$sonar" ]; then
     echo "version-check: Cargo.toml $cargo, spec $rpm, sonar-project.properties $sonar" >&2

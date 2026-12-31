@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Item {
     id: zoomer
@@ -45,6 +45,7 @@ Item {
         objectName: "fingers"
         anchors.fill: parent
         slack: Theme.startDragDistance
+        onLed: if (zoomer.flick.steer) zoomer.flick.steer(dx, dy)
         onBegan: {
             zoomer.active = true
             zoomer.flick.cancelFlick()

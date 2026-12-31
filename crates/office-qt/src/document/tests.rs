@@ -280,6 +280,27 @@ fn a_picture_is_taken_once_the_changes_are_kept() {
 }
 
 #[test]
+fn the_heading_of_a_changed_letter_is_listed_once_a_draft_is_written() {
+    for (kept, listed) in [(true, "What to sow"), (false, "")] {
+        let letter = open_letter();
+        let letter = letter.pinned();
+        let path = letter.borrow().path.to_string();
+        let name = || recent::find(&path).unwrap().name;
+        letter.borrow_mut().remember(0, 0.0, 0.0);
+        letter.borrow().write(Input::Typed("a".to_owned()));
+        letter.borrow_mut().remember(0, 0.0, 300.0);
+        letter.borrow_mut().hear(News::Drafted { kept, asked: false });
+        letter.borrow_mut().keepDraft();
+        letter.borrow_mut().remember(0, 0.0, 300.0);
+        assert_eq!(name(), "");
+        letter.borrow_mut().hear(News::Drafted { kept, asked: true });
+        assert_eq!(name(), listed);
+        letter.borrow_mut().hear(KEPT);
+        assert_eq!(name(), listed);
+    }
+}
+
+#[test]
 fn a_letter_still_opening_has_nothing_to_keep() {
     let letter = open_letter();
     let letter = letter.pinned();

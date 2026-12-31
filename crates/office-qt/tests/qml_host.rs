@@ -25,9 +25,9 @@ fn host_qml_tests_pass() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("XDG_DATA_HOME", data.path());
-    let kirjo = data.path().join("io.github.muhnschein/kirjo");
-    std::fs::create_dir_all(&kirjo).unwrap();
-    std::fs::copy(root.join("tests/qml/recent.json"), kirjo.join("recent.json")).unwrap();
+    let alcedo = data.path().join("io.github.muhnschein/alcedo");
+    std::fs::create_dir_all(&alcedo).unwrap();
+    std::fs::copy(root.join("tests/qml/recent.json"), alcedo.join("recent.json")).unwrap();
     let copy = tempfile::tempdir().unwrap();
     let documents = copy.path().join("tests/documents");
     copy_files(&root.join("tests/documents"), &documents);
@@ -62,7 +62,7 @@ fn host_qml_tests_pass() {
     test_keyboard::register_keyboard();
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
     assert_eq!(office_qt::qml_check(&files), 0);
-    assert_eq!(std::fs::read_to_string(kirjo.join("recent.json")).unwrap(), "[]");
-    let pictures = std::fs::read_dir(kirjo.join("pictures")).unwrap();
+    assert_eq!(std::fs::read_to_string(alcedo.join("recent.json")).unwrap(), "[]");
+    let pictures = std::fs::read_dir(alcedo.join("pictures")).unwrap();
     assert_eq!(pictures.count(), 0);
 }
