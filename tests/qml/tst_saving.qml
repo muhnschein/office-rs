@@ -17,7 +17,8 @@ EditedSheet {
         if (!body.document.unsaved) {
             Find.same(rent(body), "820", "rent before the change")
             Find.same(Find.named(body, "save").enabled, false, "Save in the menu without a change")
-            Find.same(Find.named(body, "grid").boundsBehavior, Flickable.DragOverBounds, "menu can be pulled out of a sheet")
+            Find.same(Find.named(body, "pulley").boundsBehavior, Flickable.DragOverBounds, "menu can be pulled out of a sheet")
+            Find.same(Find.named(body, "grid").boundsBehavior, Flickable.StopAtBounds, "grid leaves the pull to the menu")
             change("1000")
             return false
         }

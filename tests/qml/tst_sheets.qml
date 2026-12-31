@@ -12,7 +12,7 @@ Item {
     property var opened: []
     property Item menu
     property var steps: [
-        listed, added, severalSheets, renaming, checkedNames, renamed, undone, undoneTwice, addedAgain, wentThere, typedOnOther, deletedOther,
+        menuInSight, slidOverThePad, listed, added, severalSheets, renaming, checkedNames, renamed, undone, undoneTwice, addedAgain, wentThere, typedOnOther, deletedOther,
         backAfterUndo, deletedShown, deletedUnseen, deletedFirst, deletedLast, menuItemsLeft, onlySheet
     ]
     readonly property Item upper: opened.length > 0 ? opened[opened.length - 1] : null
@@ -35,6 +35,7 @@ Item {
     readonly property var motion: Find.named(body, "motion")
     readonly property var grid: Find.named(body, "grid")
     readonly property var sheets: Find.named(body, "sheets")
+    readonly property var pulley: Find.named(body, "pulley")
 
     function names() {
         var found = []
@@ -67,6 +68,35 @@ Item {
         Find.same(body.page, page, "sheet shown " + what)
         Find.same(sheets.value, file.pageName(page), "name shown " + what)
         return true
+    }
+
+    function menuInSight() {
+        if (!file.revision)
+            return false
+        width = 960
+        height = 540
+        var last = Find.named(body, "search")
+        var menu = last.parent.parent
+        var end = last.mapToItem(menu, 0, last.height).y
+        Find.same(end > 5 * last.height, true, "all entries above the last one")
+        Find.same(menu.flickable.mapToItem(root, 0, end).y <= height, true, "last entry of the open menu in sight on a turned phone")
+        width = 540
+        height = 960
+        body.type("A5")
+    }
+
+    function slidOverThePad() {
+        var pad = Find.named(body, "pad")
+        if (pad.shown < 1)
+            return false
+        Find.same(pulley.interactive, true, "menu while a cell is open")
+        pad.touch(1, 10, pad.height / 2)
+        pad.drag(1, 10, pad.height - 1)
+        Find.same(pulley.interactive, false, "menu under a finger that slides over the pad")
+        pad.finish(1)
+        Find.same(pulley.interactive, true, "menu once the finger is gone")
+        body.drop()
+        motion.arrive()
     }
 
     function listed() {
