@@ -38,6 +38,13 @@ PullDownMenu {
         onClicked: menu.owner.clear()
     }
     MenuItem {
+        objectName: "newFile"
+        visible: !menu.selecting
+        //% "New file"
+        text: qsTrId("office-home-menu-new")
+        onClicked: menu.owner.askForNew()
+    }
+    MenuItem {
         objectName: "openDocument"
         visible: !menu.selecting
         //% "Open file"

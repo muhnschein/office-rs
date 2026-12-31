@@ -60,6 +60,10 @@ pub fn find(path: &str) -> Option<Spot> {
     with_files(|files| files.find(path).map(|file| file.spot.clone()))
 }
 
+pub fn is_unsaved(path: &str) -> bool {
+    with_files(|files| files.is_unsaved(path))
+}
+
 pub fn draft_place(path: &str) -> Option<Draft> {
     with_files(|files| files.draft_place(path))
 }

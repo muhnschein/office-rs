@@ -487,7 +487,7 @@ Item {
             if (question === body.question)
                 field.result = answer
         }
-        onCopied: ownCopy.take(step, text)
+        onCellsCopied: ownCopy.take(step, text)
         onAnswered: {
             if (step >= body.blockedBy)
                 body.blockedBy = 0

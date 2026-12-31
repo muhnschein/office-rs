@@ -3,6 +3,7 @@ import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Kirjo 1.0
 import "../document"
+import "../files"
 
 Page {
     id: documentPage
@@ -13,12 +14,14 @@ Page {
     property string fileName
     readonly property bool halfTyped: !!(body.item && body.item.pending)
     readonly property bool unsaved: file.unsaved || halfTyped
+    property bool fresh
+    property var sharer: sharing
     readonly property bool drafting: file.drafting
     readonly property bool drafted: file.drafted && !halfTyped
     readonly property bool onlyHalfTyped: halfTyped && (file.drafted || !file.unsaved)
     readonly property bool leaving: saver.leaving
     readonly property bool saving: saver.busy
-    readonly property bool shown: ready && !leaving
+    readonly property bool shown: ready && !saver.away
     readonly property bool ready: file.status === "ready"
     readonly property bool failed: file.status === "failed"
     readonly property bool hidden: file.problem === "unreadable" || file.problem === "missing"
@@ -27,6 +30,8 @@ Page {
     property bool undrafted
     readonly property bool warningDue: undrafted && unsaved && shown && !saving
     property real textZoom: Theme.fontSizeSmall / 11
+
+    signal copied(string path)
 
     function replaced() {
         return file.replaced()
@@ -139,6 +144,61 @@ Page {
             saver.saveAndLeave()
     }
 
+    function begin() {
+        if (!fresh || status !== PageStatus.Active || !body.item)
+            return
+        fresh = false
+        if (file.kind === "text")
+            body.item.write({ x: 0, y: 0 })
+    }
+
+    function share() {
+        if (!file.unsaved) {
+            shareSaved()
+            return
+        }
+        var question = pageStack.push(Qt.resolvedUrl("QuestionDialog.qml"), {
+            //% "Save before sharing?"
+            title: qsTrId("office-share-save-title"),
+            //% "%1 has changes that are not saved yet. Only what is saved can be shared."
+            text: qsTrId("office-share-save-text").arg(fileName),
+            acceptText: qsTrId("office-leave-save"),
+            cancelText: qsTrId("office-replace-cancel"),
+            //% "Share without the changes"
+            otherText: qsTrId("office-share-save-other")
+        })
+        question.accepted.connect(saver.saveAndShare)
+        question.otherChosen.connect(function() {
+            pageStack.pop(documentPage)
+            shareSaved()
+        })
+    }
+
+    function shareSaved() {
+        file.checkFile()
+    }
+
+    function shareChecked(asRead) {
+        if (asRead)
+            sharer.share([path])
+        else
+            //% "Not shared: file changed or deleted"
+            Notices.show(qsTrId("office-share-gone"), Notice.Long)
+    }
+
+    function saveCopy() {
+        var dialog = pageStack.push(Qt.resolvedUrl("CopyDialog.qml"), { path: path, unsaved: file.unsaved })
+        dialog.chosen.connect(saver.saveCopy)
+    }
+
+    function openCopy(path) {
+        if (body.item) {
+            var at = body.item.position()
+            file.rememberIn(path, at.page, at.x, at.y)
+        }
+        copied(path)
+    }
+
     function remember() {
         if (!body.item)
             return
@@ -200,6 +260,7 @@ Page {
             leave()
         else if (status === PageStatus.Active && body.item && body.item.wake)
             body.item.wake()
+        begin()
         warn()
     }
     onFailedChanged: {
@@ -222,6 +283,7 @@ Page {
         id: file
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
+        onChecked: documentPage.shareChecked(asRead)
         onSaved: {
             if (problem)
                 return
@@ -244,6 +306,14 @@ Page {
         document: file
         page: documentPage
         fileName: documentPage.fileName
+        onSaved: documentPage.shareSaved()
+        onCopyWanted: documentPage.saveCopy()
+        onCopied: documentPage.openCopy(path)
+    }
+    ShareFiles {
+        id: sharing
+
+        objectName: "sharing"
     }
 
     SilicaFlickable {
@@ -261,7 +331,7 @@ Page {
         }
         BusyLabel {
             objectName: "leaving"
-            running: saver.leaving && file.saving
+            running: saver.away && file.saving
             //% "Saving document"
             text: qsTrId("office-document-saving")
         }
@@ -312,6 +382,9 @@ Page {
         active: documentPage.ready
         visible: documentPage.shown
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
-        onLoaded: documentPage.recall()
+        onLoaded: {
+            documentPage.recall()
+            documentPage.begin()
+        }
     }
 }

@@ -30,7 +30,7 @@ QtObject {
                 root.same(changeArea(0, "B3:C3", "copy", ""), 1, "number of the step")
             }
         }
-        onCopied: {
+        onCellsCopied: {
             root.same(step + " " + text.replace(/[ \u00a0]/g, ""), "1 820,00€\t820,00€\n", "copied fields")
             changeArea(0, "B3:C3", "clear", "")
         }

@@ -265,7 +265,7 @@ fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
         assert!(desk.engine.send(Job::Step(2, copy)));
         let told: Vec<News> = (0..3).map(|_| desk.next()).collect();
         assert!(
-            told.iter().any(|news| matches!(news, News::Copied(2, _))),
+            told.iter().any(|news| matches!(news, News::CellsCopied(2, _))),
             "{name}"
         );
         assert!(
@@ -818,7 +818,7 @@ fn copied_text_holds_the_results_of_what_was_typed_before() {
     let mut heard = Vec::new();
     while !matches!(heard.last(), Some((4, None))) {
         match desk.next() {
-            News::Copied(step, text) => heard.push((step, Some(text))),
+            News::CellsCopied(step, text) => heard.push((step, Some(text))),
             News::Answered(step, _) => heard.push((step, None)),
             _ => {}
         }
