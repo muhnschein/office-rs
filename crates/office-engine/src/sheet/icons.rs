@@ -4,7 +4,8 @@ use super::ink::{opaque, Ink};
 use super::row::PIXELS_PER_POINT;
 use gridcraft_engine::cf::icon_count;
 use gridcraft_engine::model::{HAlign, VAlign};
-use kurbo::{Affine, BezPath, Circle, Point, Rect, Shape};
+use kurbo::{Affine, BezPath, Circle, PathEl, Point, Rect, Shape};
+use office_core::numbers::real;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 const SIDE: f64 = 16.0;
@@ -20,9 +21,8 @@ const PALE: [u8; 3] = [0xD0; 3];
 const BLACK: [u8; 3] = [0x40; 3];
 const BLUE: [u8; 3] = [0x3B, 0x7A, 0xC0];
 const WHITE: [u8; 3] = [0xFF; 3];
-const TRAFFIC: [[u8; 3]; 3] = [RED, YELLOW, GREEN];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Icon {
     pub set: String,
     pub index: usize,
@@ -36,8 +36,9 @@ struct Part {
 impl Icon {
     fn parts(&self) -> Vec<Part> {
         let count = icon_count(&self.set);
-        let index = self.index.min(count - 1);
-        let traffic = TRAFFIC[index.min(2)];
+        let index = self.index.min(count.saturating_sub(1));
+        let of = |first: &[[u8; 3]], last: [u8; 3]| first.get(index).copied().unwrap_or(last);
+        let traffic = of(&[RED, YELLOW], GREEN);
         match self.set.as_str() {
             "3Arrows" | "4Arrows" | "5Arrows" => vec![arrow(index, count, ramp(index, count))],
             "3ArrowsGray" | "4ArrowsGray" | "5ArrowsGray" => vec![arrow(index, count, GREY)],
@@ -52,9 +53,9 @@ impl Icon {
             "3Symbols2" => symbol(index, 1.0, traffic),
             "3Stars" => star(index),
             "3Triangles" => vec![triangle(index)],
-            "4TrafficLights" => vec![disc(7.0, [BLACK, RED, YELLOW, GREEN][index])],
-            "4RedToBlack" => vec![disc(7.0, [BLACK, GREY, PINK, RED][index])],
-            "4Rating" => columns(index + 1),
+            "4TrafficLights" => vec![disc(7.0, of(&[BLACK, RED, YELLOW], GREEN))],
+            "4RedToBlack" => vec![disc(7.0, of(&[BLACK, GREY, PINK], RED))],
+            "4Rating" => columns(index.saturating_add(1)),
             "5Rating" => columns(index),
             "5Quarters" => quarters(index),
             "5Boxes" => boxes(index),
@@ -63,7 +64,7 @@ impl Icon {
     }
 
     pub fn paint(&self, ink: &mut Ink, room: Rect) {
-        let place = Affine::translate((room.x0, room.y0)) * Affine::scale(room.width() / SIDE);
+        let place = Affine::translate((room.x0, room.y0)).pre_scale(room.width() / SIDE);
         ink.within(place, |ink| {
             for part in self.parts() {
                 ink.fill(&part.path, opaque(part.colour));
@@ -75,7 +76,7 @@ impl Icon {
 fn ramp(index: usize, count: usize) -> [u8; 3] {
     match index {
         0 => RED,
-        _ if index + 1 == count => GREEN,
+        _ if index.saturating_add(1) == count => GREEN,
         _ => YELLOW,
     }
 }
@@ -115,16 +116,17 @@ fn arrow(index: usize, count: usize, colour: [u8; 3]) -> Part {
         (1.5, 8.0),
     ];
     let steps = match (count, index) {
-        (4, 0) => 4,
+        (3 | 4, 0) => 4,
         (4, 1) => 3,
         (4, 2) => 1,
-        (5, _) => 4 - index.min(4),
-        (3, 0) => 4,
+        (5, _) => 4_usize.saturating_sub(index),
         (3, 1) => 2,
         _ => 0,
     };
-    let turn = Affine::rotate_about(steps as f64 * PI / 4.0, Point::new(8.0, 8.0));
-    part(turn * polygon(&up), colour)
+    let turn = Affine::rotate_about(real(steps) * PI / 4.0, Point::new(8.0, 8.0));
+    let mut path = polygon(&up);
+    path.apply_affine(turn);
+    part(path, colour)
 }
 
 fn flag(colour: [u8; 3]) -> Vec<Part> {
@@ -168,7 +170,10 @@ fn symbol(index: usize, size: f64, colour: [u8; 3]) -> Vec<Part> {
     let centre = Point::new(8.0, 8.0);
     paths
         .into_iter()
-        .map(|path| part(Affine::scale_about(size, centre) * path, colour))
+        .map(|mut path| {
+            path.apply_affine(Affine::scale_about(size, centre));
+            part(path, colour)
+        })
         .collect()
 }
 
@@ -179,7 +184,7 @@ fn star_path(radius: f64) -> BezPath {
         } else {
             radius * 0.42
         };
-        let turn = i as f64 * PI / 5.0 - FRAC_PI_2;
+        let turn = real(i) * PI / 5.0 - FRAC_PI_2;
         (8.0 + reach * turn.cos(), 8.6 + reach * turn.sin())
     };
     let points: Vec<(f64, f64)> = (0..10).map(point).collect();
@@ -195,7 +200,7 @@ fn star(index: usize) -> Vec<Part> {
         let right: Vec<(f64, f64)> = star
             .elements()
             .iter()
-            .filter_map(|element| element.end_point())
+            .filter_map(PathEl::end_point)
             .map(|point| (point.x.max(8.0), point.y))
             .collect();
         parts.push(part(polygon(&right), WHITE));
@@ -214,7 +219,7 @@ fn triangle(index: usize) -> Part {
 fn columns(filled: usize) -> Vec<Part> {
     (0..4)
         .map(|i| {
-            let (x, top) = (1.0 + i as f64 * 3.7, 11.0 - i as f64 * 3.0);
+            let (x, top) = (1.0 + real(i) * 3.7, 11.0 - real(i) * 3.0);
             let colour = if i < filled { BLUE } else { PALE };
             part(Rect::new(x, top, x + 2.9, 15.0), colour)
         })
@@ -224,8 +229,8 @@ fn columns(filled: usize) -> Vec<Part> {
 fn quarters(filled: usize) -> Vec<Part> {
     let mut parts = vec![disc(7.0, BLACK)];
     if filled < 4 {
-        let sweep = (4 - filled) as f64 * FRAC_PI_2;
-        let from = filled as f64 * FRAC_PI_2 - FRAC_PI_2;
+        let sweep = real(4_usize.saturating_sub(filled)) * FRAC_PI_2;
+        let from = real(filled) * FRAC_PI_2 - FRAC_PI_2;
         let rest = Circle::new((8.0, 8.0), 5.8).segment(0.0, from, sweep);
         parts.push(part(rest, WHITE));
     }

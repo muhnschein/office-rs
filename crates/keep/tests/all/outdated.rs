@@ -71,10 +71,10 @@ fn an_edit_takes_the_old_preview_titles_and_links_along() {
 fn numbered_anew(parts: &Parts) -> Parts {
     let mut out = parts.clone();
     let mut links = text_of(parts, ROOT).split(" Id=\"");
-    let mut new = links.next().unwrap().to_string();
+    let mut new = links.next().unwrap().to_owned();
     for (at, link) in links.enumerate() {
         let (_, rest) = link.split_once('"').unwrap();
-        new += &format!(" Id=\"r{at}\"{rest}");
+        new.extend([" Id=\"r", &at.to_string(), "\"", rest]);
     }
     put(&mut out, ROOT, &new);
     out
@@ -86,7 +86,7 @@ fn links_of_the_file_itself_may_get_other_numbers_without_the_preview() {
     let reopen = |bytes: &[u8]| Some(zip(&numbered_anew(&unzip(bytes))));
     let mut edited = numbered_anew(&original);
     publish(&mut edited);
-    let saved = keep::save(&zip(&original), zip(&edited), usize::MAX, &reopen);
+    let saved = keep::save(&zip(&original), &zip(&edited), usize::MAX, &reopen);
     assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
     assert_clean(&saved.bytes, &app(""));
 }
@@ -123,7 +123,7 @@ fn the_engines_own_save_brings_no_old_preview_either() {
     let original = original(&app(TITLES));
     let mut edited = original.clone();
     publish(&mut edited);
-    let saved = keep::save(&zip(&original), zip(&edited), usize::MAX, &|_| None);
+    let saved = keep::save(&zip(&original), &zip(&edited), usize::MAX, &|_| None);
     assert_eq!(saved.how, How::EngineOnly);
     assert_clean(&saved.bytes, &app(""));
 }
@@ -141,10 +141,11 @@ const STRINGS: &str = "xl/sharedStrings.xml";
 const RICH: &str = "<r><t>Pri</t></r><rPh sb=\"0\" eb=\"1\"><t>sound</t></rPh><r><t>vate</t></r>";
 
 fn listed(entries: &[&str], prefix: &str) -> String {
-    let all: String = entries
+    let all = entries
         .iter()
         .map(|entry| format!("<{prefix}si>{entry}</{prefix}si>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let own = prefix.trim_end_matches(':');
     let colon = if own.is_empty() { "" } else { ":" };
     format!("<{prefix}sst xmlns{colon}{own}=\"{S}\">{all}</{prefix}sst>")

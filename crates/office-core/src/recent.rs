@@ -35,15 +35,17 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    pub fn of(about: &Metadata) -> Stamp {
+    #[must_use]
+    pub fn of(about: &Metadata) -> Self {
         let since = |time: SystemTime| time.duration_since(SystemTime::UNIX_EPOCH).ok();
         let changed = about.modified().ok().and_then(since).unwrap_or_default();
-        Stamp {
+        Self {
             bytes: about.len(),
             changed: u64::try_from(changed.as_nanos()).unwrap_or(u64::MAX),
         }
     }
 
+    #[must_use]
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
@@ -63,6 +65,7 @@ pub struct RecentFile {
 }
 
 impl RecentFile {
+    #[must_use]
     pub fn presence(&self, found: &Found) -> Presence {
         match (self.stamp, found.stamp) {
             (Some(then), Some(now)) if then != now => Presence::Changed,
@@ -87,7 +90,7 @@ pub struct Found {
 }
 
 impl Found {
-    pub fn at(path: &Path) -> Found {
+    pub fn at(path: &Path) -> Self {
         let about = fs::metadata(path);
         let presence = match &about {
             Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
@@ -96,37 +99,40 @@ impl Found {
             _ => Presence::Here,
         };
         let stamp = about.ok().as_ref().map(Stamp::of);
-        Found { presence, stamp }
+        Self { presence, stamp }
     }
 }
 
 impl Presence {
-    pub fn of(path: &Path) -> Presence {
+    #[must_use]
+    pub fn of(path: &Path) -> Self {
         Found::at(path).presence
     }
 
-    fn of_missing(path: &Path, cards: &Path) -> Presence {
+    fn of_missing(path: &Path, cards: &Path) -> Self {
         let Ok(inside) = path.strip_prefix(cards) else {
-            return Presence::Gone;
+            return Self::Gone;
         };
         let card: PathBuf = inside.components().take(2).collect();
         if cards.join(card).is_dir() {
-            Presence::Gone
+            Self::Gone
         } else {
-            Presence::CardOut
+            Self::CardOut
         }
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Presence::Here => "here",
-            Presence::Changed => "changed",
-            Presence::Gone => "gone",
-            Presence::CardOut => "card-out",
+            Self::Here => "here",
+            Self::Changed => "changed",
+            Self::Gone => "gone",
+            Self::CardOut => "card-out",
         }
     }
 }
 
+#[must_use]
 pub fn data_folder(data_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     data_home
         .filter(|folder| folder.is_absolute())
@@ -143,14 +149,14 @@ pub struct RecentFiles {
 }
 
 impl RecentFiles {
-    pub fn load(folder: Option<PathBuf>) -> RecentFiles {
+    pub fn load(folder: Option<PathBuf>) -> Self {
         let bytes = folder.as_ref().map(|folder| fs::read(folder.join(FILE)));
         let unreadable = matches!(&bytes, Some(Err(error)) if error.kind() != ErrorKind::NotFound);
         let (drafts, unsaved) = Drafts::load(folder.as_deref());
         let bytes = bytes.and_then(Result::ok).unwrap_or_default();
         let mut files = parse(&bytes, |path| drafts.has(path));
         add_missing(&mut files, unsaved);
-        let recent = RecentFiles {
+        let recent = Self {
             folder,
             files,
             unreadable,
@@ -160,10 +166,12 @@ impl RecentFiles {
         recent
     }
 
+    #[must_use]
     pub fn files(&self) -> &[RecentFile] {
         &self.files
     }
 
+    #[must_use]
     pub fn find(&self, path: &str) -> Option<&RecentFile> {
         self.files.iter().find(|file| file.path == path)
     }
@@ -180,6 +188,7 @@ impl RecentFiles {
         self.save();
     }
 
+    #[must_use]
     pub fn is_unsaved(&self, path: &str) -> bool {
         self.drafts.has(path)
     }
@@ -206,6 +215,7 @@ impl RecentFiles {
         }
     }
 
+    #[allow(clippy::print_stderr)]
     pub fn discard_draft(&mut self, path: &str) -> bool {
         let mut before = self.files.clone();
         if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
@@ -244,6 +254,7 @@ impl RecentFiles {
         written.is_ok()
     }
 
+    #[must_use]
     pub fn picture(&self, file: &RecentFile) -> Option<PathBuf> {
         let pictures = self.pictures().filter(|_| file.picture > 0)?;
         Some(pictures.join(picture_name(file.picture)))
@@ -276,6 +287,7 @@ impl RecentFiles {
         saved
     }
 
+    #[allow(clippy::print_stderr)]
     fn save(&self) -> bool {
         let Some(folder) = self.folder.as_ref().filter(|_| !self.unreadable) else {
             return true;
@@ -292,6 +304,7 @@ impl RecentFiles {
         done.is_ok()
     }
 
+    #[allow(clippy::print_stderr)]
     fn sweep(&self) {
         let found = self.pictures().and_then(|pictures| fs::read_dir(pictures).ok());
         let kept: Vec<PathBuf> = self.files.iter().filter_map(|file| self.picture(file)).collect();
@@ -310,7 +323,8 @@ pub enum Difference {
 }
 
 impl Difference {
-    pub fn between(old: &[RecentFile], new: &[RecentFile]) -> Difference {
+    #[must_use]
+    pub fn between(old: &[RecentFile], new: &[RecentFile]) -> Self {
         let mut left = new.iter().peekable();
         let mut removed = Vec::new();
         for (at, file) in old.iter().enumerate() {
@@ -319,9 +333,9 @@ impl Difference {
             }
         }
         if left.next().is_some() {
-            return Difference::Other;
+            return Self::Other;
         }
-        Difference::Removed(removed)
+        Self::Removed(removed)
     }
 }
 
@@ -329,6 +343,7 @@ fn picture_name(number: u64) -> String {
     format!("{number}.jpg")
 }
 
+#[allow(clippy::print_stderr)]
 fn write(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
     let new = folder.join(format!("{name}.new"));
@@ -375,14 +390,16 @@ pub fn parse(bytes: &[u8], is_unsaved: impl Fn(&str) -> bool) -> Vec<RecentFile>
 }
 
 fn entries(bytes: &[u8]) -> Vec<Value> {
-    let ends = (0..bytes.len()).rev().filter(|at| bytes[*at] == b'}');
-    let cut = |end: usize| serde_json::from_slice(&[&bytes[..=end], b"]"].concat()).ok();
+    let places = bytes.iter().enumerate().rev();
+    let ends = places.filter(|(_, byte)| **byte == b'}').map(|(at, _)| at);
+    let cut = |end: usize| serde_json::from_slice(&[bytes.get(..=end)?, b"]"].concat()).ok();
     serde_json::from_slice(bytes)
         .ok()
         .or_else(|| ends.take(CUTS).find_map(cut))
         .unwrap_or_default()
 }
 
+#[must_use]
 pub fn to_json(files: &[RecentFile]) -> String {
     serde_json::to_string(files).unwrap_or_default()
 }
@@ -390,7 +407,7 @@ pub fn to_json(files: &[RecentFile]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drafts::Source;
+    use crate::drafts::{Losses, Source};
     use std::os::unix::fs::PermissionsExt;
 
     fn file(path: &str, seen: u64) -> RecentFile {
@@ -449,7 +466,7 @@ mod tests {
     #[test]
     fn forgotten_files_leave_the_disk_too() {
         let folder = tempfile::tempdir().unwrap();
-        let on_disk = || std::fs::read_to_string(folder.path().join(FILE)).unwrap();
+        let on_disk = || fs::read_to_string(folder.path().join(FILE)).unwrap();
         let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
         for name in ["/a", "/b", "/c"] {
             recent.remember(file(name, 1));
@@ -460,7 +477,7 @@ mod tests {
         recent.clear();
         assert_eq!(recent.files(), []);
         assert_eq!(on_disk(), "[]");
-        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 
     #[test]
@@ -468,7 +485,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let folder = data_folder(None, Some(home.path().to_owned())).unwrap();
         RecentFiles::load(Some(folder.clone())).remember(file("/a", 1));
-        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&folder), 0o700);
         assert_eq!(mode(&folder.join(FILE)), 0o600);
     }
@@ -477,7 +494,7 @@ mod tests {
     fn a_list_that_can_not_be_saved_still_works() {
         let folder = tempfile::tempdir().unwrap();
         let taken = folder.path().join("taken");
-        std::fs::write(&taken, "").unwrap();
+        fs::write(&taken, "").unwrap();
         let mut recent = RecentFiles::load(Some(taken));
         recent.remember(file("/a", 1));
         assert_eq!(paths(recent.files()), ["/a"]);
@@ -487,23 +504,23 @@ mod tests {
     fn a_list_that_can_not_be_read_is_left_alone_with_its_pictures() {
         let folder = tempfile::tempdir().unwrap();
         let list = folder.path().join(FILE);
-        std::fs::create_dir(&list).unwrap();
-        std::fs::create_dir(folder.path().join(PICTURES)).unwrap();
-        std::fs::write(folder.path().join(PICTURES).join("5.jpg"), "picture").unwrap();
+        fs::create_dir(&list).unwrap();
+        fs::create_dir(folder.path().join(PICTURES)).unwrap();
+        fs::write(folder.path().join(PICTURES).join("5.jpg"), "picture").unwrap();
         let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
         recent.remember(file("/a", 1));
         assert_eq!(paths(recent.files()), ["/a"]);
-        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
         assert!(!recent.clear());
         assert_eq!(paths(recent.files()), ["/a"]);
         assert!(!recent.put_picture("/a", 6, b"picture"));
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
-        std::fs::remove_dir(&list).unwrap();
+        fs::remove_dir(&list).unwrap();
         assert!(recent.clear());
         assert_eq!(on_disk(folder.path()), [""; 0]);
         recent.remember(file("/b", 1));
-        assert!(std::fs::read_to_string(&list).unwrap().contains("/b"));
+        assert!(fs::read_to_string(&list).unwrap().contains("/b"));
     }
 
     #[test]
@@ -525,7 +542,7 @@ mod tests {
             (2, text.len() - 2),
             (2, text.rfind("}.docx").unwrap() + 3),
         ] {
-            std::fs::write(&list, &text[..last]).unwrap();
+            fs::write(&list, &text.as_bytes()[..last]).unwrap();
             let again = RecentFiles::load(Some(folder.path().to_owned()));
             assert_eq!(again.files(), &recent.files()[..kept], "{last}");
             assert_eq!(on_disk(folder.path()).len(), kept, "{last}");
@@ -540,13 +557,13 @@ mod tests {
         assert!(recent.put_picture("/a", 5, b"picture"));
         recent.remember(file("/b", 2));
         let blocker = folder.path().join("recent.json.new");
-        std::fs::create_dir(&blocker).unwrap();
+        fs::create_dir(&blocker).unwrap();
         assert!(!recent.forget(&["/a".to_owned()]));
         assert_eq!(paths(recent.files()), ["/b", "/a"]);
         let again = RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!(again.files(), recent.files());
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
-        std::fs::remove_dir(&blocker).unwrap();
+        fs::remove_dir(&blocker).unwrap();
         assert!(recent.forget(&["/a".to_owned()]));
         let again = RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!(paths(again.files()), ["/b"]);
@@ -557,14 +574,14 @@ mod tests {
     fn a_file_replaced_since_it_was_opened_is_told_from_the_same_one() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.docx");
-        std::fs::write(&path, "public").unwrap();
+        fs::write(&path, "public").unwrap();
         let day = |days: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86400 * days);
         let touch = |days| {
             let file = OpenOptions::new().write(true).open(&path).unwrap();
             file.set_modified(day(days)).unwrap();
         };
         touch(9);
-        let stamp = Some(Stamp::of(&std::fs::metadata(&path).unwrap()));
+        let stamp = Some(Stamp::of(&fs::metadata(&path).unwrap()));
         let opened = RecentFile {
             stamp,
             ..file("/a.docx", 1)
@@ -573,10 +590,10 @@ mod tests {
         touch(10);
         assert_eq!(opened.presence(&Found::at(&path)), Presence::Changed);
         assert_eq!(file("/a.docx", 1).presence(&Found::at(&path)), Presence::Here);
-        std::fs::write(&path, "private").unwrap();
+        fs::write(&path, "private").unwrap();
         touch(9);
         assert_eq!(opened.presence(&Found::at(&path)), Presence::Changed);
-        std::fs::remove_file(&path).unwrap();
+        fs::remove_file(&path).unwrap();
         assert_eq!(opened.presence(&Found::at(&path)), Presence::Gone);
     }
 
@@ -652,7 +669,7 @@ mod tests {
     #[test]
     fn a_missing_file_is_told_from_a_missing_card() {
         let cards = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(cards.path().join("user/in")).unwrap();
+        fs::create_dir_all(cards.path().join("user/in")).unwrap();
         let missing = |path: &str| Presence::of_missing(&cards.path().join(path), cards.path());
         assert_eq!(missing("user/in/a.docx"), Presence::Gone);
         assert_eq!(missing("user/in/deep/a.docx"), Presence::Gone);
@@ -667,7 +684,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.docx");
         assert_eq!(Presence::of(&path), Presence::Gone);
-        std::fs::write(&path, "").unwrap();
+        fs::write(&path, "").unwrap();
         assert_eq!(Presence::of(&path), Presence::Here);
         assert_eq!(Presence::of(&path.join("b.docx")), Presence::Gone);
         let card = Path::new("/run/media/nobody/no-such-card/a.docx");
@@ -701,7 +718,7 @@ mod tests {
     }
 
     fn on_disk(folder: &Path) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(folder.join(PICTURES)) else {
+        let Ok(entries) = fs::read_dir(folder.join(PICTURES)) else {
             return Vec::new();
         };
         let mut names: Vec<String> = entries
@@ -724,9 +741,9 @@ mod tests {
         let again = RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!((again.files()[0].seen, again.files()[0].picture), (3, 8));
         let picture = again.picture(&again.files()[0]).unwrap();
-        assert_eq!(std::fs::read(&picture).unwrap(), b"second");
+        assert_eq!(fs::read(&picture).unwrap(), b"second");
         assert_eq!(on_disk(folder.path()), ["8.jpg"]);
-        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode(&picture), mode(picture.parent().unwrap())), (0o600, 0o700));
     }
 
@@ -757,10 +774,10 @@ mod tests {
         let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
         recent.remember(file("/a", 1));
         assert!(recent.put_picture("/a", 5, b"picture"));
-        std::fs::write(folder.path().join(PICTURES).join("6.jpg.new"), "half").unwrap();
+        fs::write(folder.path().join(PICTURES).join("6.jpg.new"), "half").unwrap();
         RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
-        std::fs::remove_file(folder.path().join(FILE)).unwrap();
+        fs::remove_file(folder.path().join(FILE)).unwrap();
         RecentFiles::load(Some(folder.path().to_owned()));
         assert_eq!(on_disk(folder.path()), [""; 0]);
     }
@@ -772,7 +789,7 @@ mod tests {
             ..Source::default()
         };
         draft
-            .write(&source, b"original", b"edited", &Default::default())
+            .write(&source, b"original", b"edited", &Losses::default())
             .unwrap();
         recent.note_draft(path, &draft);
     }
@@ -846,20 +863,15 @@ mod tests {
         assert!(recent.put_picture("/a", 5, b"picture"));
         recent.name_place("/a", "New heading".to_owned());
         let drafts = folder.path().join("drafts");
-        let draft = std::fs::read_dir(&drafts)
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+        let draft = fs::read_dir(&drafts).unwrap().next().unwrap().unwrap().path();
         let too_long_to_rename = drafts.join("9".repeat(252));
-        std::fs::rename(&draft, &too_long_to_rename).unwrap();
+        fs::rename(&draft, &too_long_to_rename).unwrap();
         let mut recent = load();
         assert!(!recent.discard_draft("/a"));
         assert!(recent.is_unsaved("/a"));
         assert_eq!(recent.files()[0].picture, 0);
         assert_eq!(load().files()[0].spot.name, "New heading");
-        std::fs::rename(&too_long_to_rename, &draft).unwrap();
+        fs::rename(&too_long_to_rename, &draft).unwrap();
         assert!(load().discard_draft("/a"));
     }
 
@@ -873,14 +885,14 @@ mod tests {
         assert!(recent.put_picture("/a", 5, b"picture"));
         recent.name_place("/a", "Private heading".to_owned());
         let blocker = folder.path().join("recent.json.new");
-        std::fs::create_dir(&blocker).unwrap();
+        fs::create_dir(&blocker).unwrap();
         assert!(!recent.discard_draft("/a"));
         assert!(recent.is_unsaved("/a"));
         assert_eq!(recent.files(), load().files());
         assert_eq!(recent.files()[0].picture, 5);
         assert_eq!(on_disk(folder.path()), ["5.jpg"]);
 
-        std::fs::remove_dir(&blocker).unwrap();
+        fs::remove_dir(&blocker).unwrap();
         assert!(recent.discard_draft("/a"));
         assert!(!load().is_unsaved("/a"));
         assert_eq!(load().files()[0].spot.name, "");
@@ -892,12 +904,12 @@ mod tests {
         let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
         recent.remember(file("/a", 1));
         assert!(recent.put_picture("/a", 5, b"picture"));
-        std::fs::create_dir(folder.path().join(PICTURES).join("6.jpg")).unwrap();
+        fs::create_dir(folder.path().join(PICTURES).join("6.jpg")).unwrap();
         assert!(!recent.put_picture("/a", 6, b"blocked"));
         assert_eq!(on_disk(folder.path()), ["5.jpg", "6.jpg"]);
-        std::fs::remove_dir(folder.path().join(PICTURES).join("6.jpg")).unwrap();
+        fs::remove_dir(folder.path().join(PICTURES).join("6.jpg")).unwrap();
         let blocker = folder.path().join("recent.json.new");
-        std::fs::create_dir(&blocker).unwrap();
+        fs::create_dir(&blocker).unwrap();
         assert!(recent.put_picture("/a", 7, b"newer"));
         assert_eq!(on_disk(folder.path()), ["5.jpg", "7.jpg"]);
         let again = RecentFiles::load(Some(folder.path().to_owned()));

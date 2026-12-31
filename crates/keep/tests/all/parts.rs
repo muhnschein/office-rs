@@ -30,7 +30,7 @@ fn styles(more: &str) -> String {
 }
 
 fn main_of(parts: &Parts) -> String {
-    text_of(parts, MAIN).to_string()
+    text_of(parts, MAIN).to_owned()
 }
 
 #[test]
@@ -310,7 +310,7 @@ fn an_edit_in_one_header_leaves_the_other_alone() {
                 "word/header4.xml",
                 ">first<",
                 " xml:space=\"preserve\">1st<",
-            )
+            );
         },
     );
 }
@@ -373,7 +373,7 @@ fn the_engines_own_extra_styles_may_be_missing_but_never_one_in_use() {
     let links = [("rId1", "styles", "styles.xml")];
     let original = with_rels(PARA, &links, &[("word/styles.xml", &styles(""))]);
     let first = zip(&original);
-    let mut shown = original.clone();
+    let mut shown = original;
     swap(
         &mut shown,
         "word/styles.xml",
@@ -386,22 +386,23 @@ fn the_engines_own_extra_styles_may_be_missing_but_never_one_in_use() {
         zip(&new)
     };
     let reopen = |bytes: &[u8]| {
-        let mut parts = unzip(bytes);
-        if bytes == first {
-            parts = shown.clone();
-        }
+        let parts = if bytes == first {
+            shown.clone()
+        } else {
+            unzip(bytes)
+        };
         Some(zip(&parts))
     };
     let saved = keep::save(
         &first,
-        edited("<w:t xml:space=\"preserve\">b</w:t>"),
+        &edited("<w:t xml:space=\"preserve\">b</w:t>"),
         usize::MAX,
         &reopen,
     );
     assert_eq!(saved.how, How::Woven);
     assert!(!text_of(&unzip(&saved.bytes), "word/styles.xml").contains("Extra"));
     let hidden = edited("<w:t xml:space=\"preserve\">b</w:t><w:odd w:val=\"Extra\"/>");
-    let saved = keep::save(&first, hidden, usize::MAX, &reopen);
+    let saved = keep::save(&first, &hidden, usize::MAX, &reopen);
     assert_eq!(saved.how, How::EngineOnly);
 }
 
@@ -463,7 +464,7 @@ fn a_copied_paragraph_is_no_second_paragraph_of_the_same_id() {
     let edit = |parts: &mut Parts| swap(parts, MAIN, "<w:sectPr/>", &format!("{shown}<w:sectPr/>"));
     let copy = old.replace(" w:paraId=\"00AA\"", " ");
     weaves(&engine, &word(&format!("{old}{PARA}")), edit, |parts| {
-        swap(parts, MAIN, "<w:sectPr/>", &format!("{copy}<w:sectPr/>"))
+        swap(parts, MAIN, "<w:sectPr/>", &format!("{copy}<w:sectPr/>"));
     });
 }
 
@@ -479,7 +480,7 @@ fn a_new_part_with_links_is_typed_where_only_single_names_were() {
         let header = "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId1\"/></w:sectPr>";
         swap(parts, MAIN, "<w:sectPr/>", header);
     });
-    let types = text_of(&unzip(&saved.bytes), "[Content_Types].xml").to_string();
+    let types = text_of(&unzip(&saved.bytes), "[Content_Types].xml").to_owned();
     assert!(types.contains("<Default Extension=\"rels\""), "{types}");
 }
 
@@ -502,9 +503,9 @@ fn an_unused_part_that_gives_way_to_a_new_one_is_named() {
         let used = text_of(&parts, MAIN).contains("numId");
         Some(zip(&if used { parts } else { engine.resave(&parts) }))
     };
-    let saved = keep::save(&zip(&original), zip(&edited), usize::MAX, &reopen);
+    let saved = keep::save(&zip(&original), &zip(&edited), usize::MAX, &reopen);
     assert_eq!(text_of(&unzip(&saved.bytes), LIST), numbering(&[1]));
-    assert_eq!(lost(&saved), vec![(keep::Kind::Formatting, 1)]);
+    assert_eq!(lost(&saved), vec![(Kind::Formatting, 1)]);
 }
 
 #[test]
@@ -622,7 +623,7 @@ fn a_part_the_engine_drops_is_filled_anew_when_it_can_only_be_there_once() {
     assert_eq!(text_of(&got, NOTES), "<new/>");
     assert_eq!(text_of(&got, RELS), text_of(&original, RELS));
     assert_eq!(got.keys().collect::<Vec<_>>(), wanted.keys().collect::<Vec<_>>());
-    assert_eq!(lost(&saved), vec![(keep::Kind::Formatting, 1)]);
+    assert_eq!(lost(&saved), vec![(Kind::Formatting, 1)]);
 }
 
 #[test]

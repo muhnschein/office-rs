@@ -75,8 +75,8 @@ struct Layer<T> {
 }
 
 impl<T> Layer<T> {
-    fn numbered(number: u32) -> Layer<T> {
-        Layer {
+    fn numbered(number: u32) -> Self {
+        Self {
             number,
             tiles: TileStore::default(),
             still: None,
@@ -121,7 +121,7 @@ pub struct Layers<T> {
 
 impl<T> Default for Layers<T> {
     fn default() -> Self {
-        Layers {
+        Self {
             front: Layer::numbered(0),
             old: Vec::new(),
             sight: Sight::default(),
@@ -131,10 +131,12 @@ impl<T> Default for Layers<T> {
 }
 
 impl<T> Layers<T> {
+    #[must_use]
     pub fn stamp(&self) -> Stamp {
         self.front.tiles.stamp()
     }
 
+    #[must_use]
     pub fn number(&self) -> u32 {
         self.front.number
     }
@@ -142,11 +144,12 @@ impl<T> Layers<T> {
     pub fn show(&mut self, revision: u64, page: usize, sight: Sight, zooming: bool) {
         let before = self.stamp();
         let zoom = zoom_to_draw(before.zoom, sight.zoom, zooming);
-        let wrapped_anew = sight.page.0 != self.sight.page.0;
+        let now = Stamp { revision, page, zoom };
+        let wrapped_anew = sight.page.0.total_cmp(&self.sight.page.0).is_ne();
         if page != before.page {
             self.clear();
             self.wrapped_in = revision;
-        } else if wrapped_anew || zoom != before.zoom {
+        } else if wrapped_anew || !now.same_place(&before) {
             self.set_aside();
         }
         if wrapped_anew {
@@ -155,7 +158,7 @@ impl<T> Layers<T> {
                 layer.hold_still(&self.sight, &sight);
             }
         }
-        self.front.tiles.show(Stamp { revision, page, zoom });
+        self.front.tiles.show(now);
         self.sight = sight;
         self.old.retain(|layer| layer.is_near(&sight));
         for layer in &mut self.old {
@@ -175,10 +178,12 @@ impl<T> Layers<T> {
         }
     }
 
+    #[must_use]
     pub fn wanted(&self, margin: f64) -> Vec<Tile> {
         self.wanted_around(margin, margin)
     }
 
+    #[must_use]
     pub fn wanted_around(&self, across: f64, down: f64) -> Vec<Tile> {
         self.front.scene(&self.sight).wanted_around(across, down)
     }
@@ -187,6 +192,7 @@ impl<T> Layers<T> {
         self.front.tiles.keep(wanted);
     }
 
+    #[must_use]
     pub fn missing(&self, wanted: &[Tile]) -> Vec<Tile> {
         self.front.tiles.missing(wanted)
     }
@@ -215,11 +221,13 @@ impl<T> Layers<T> {
         self.missing(&seen).is_empty() && self.covers(&seen, ready)
     }
 
+    #[must_use]
     pub fn whole(&self) -> Option<u64> {
         let waits = self.old.iter().any(|layer| layer.still.is_some());
         (!waits).then_some(self.stamp().revision)
     }
 
+    #[must_use]
     pub fn held(&self) -> Vec<(u32, Tile)> {
         self.old
             .iter()
@@ -228,6 +236,7 @@ impl<T> Layers<T> {
             .collect()
     }
 
+    #[must_use]
     pub fn shown(&self) -> Vec<Shown> {
         let front = self.whole().map(|_| &self.front);
         let mut shown = Vec::new();
@@ -238,7 +247,7 @@ impl<T> Layers<T> {
             shown.extend(held.map(|piece| Shown {
                 layer: layer.number,
                 piece,
-                stretched: scene.scale != 1.0,
+                stretched: scene.scale.total_cmp(&1.0).is_ne(),
             }));
         }
         shown

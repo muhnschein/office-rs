@@ -14,7 +14,7 @@ impl TextView {
             if search.is_over() {
                 return;
             }
-            let end = Pos::new(at.story, at.path.clone(), at.off + OBJ.len_utf8());
+            let end = Pos::new(at.story, at.path.clone(), at.off.saturating_add(OBJ.len_utf8()));
             let areas = self.areas(0, &at, &end);
             if !areas.is_empty() {
                 search.add_note(0, &areas, self.note_text(note));

@@ -8,7 +8,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const FIRST: Tile = Tile { column: 0, row: 0 };
 const SECOND: Tile = Tile { column: 1, row: 0 };
 const NOW: Stamp = Stamp {
@@ -24,12 +24,12 @@ struct Studio {
 }
 
 impl Studio {
-    fn new() -> Studio {
+    fn new() -> Self {
         let bytes = include_bytes!("../../../tests/documents/budget.xlsx");
         let view = Arc::new(view_of("budget.xlsx", bytes, Limits::for_memory(0)).unwrap());
         let (tell, drawn) = channel();
         let painter = Painter::start(1, || {}, move |tile| tell.send(tile).unwrap_or_default()).unwrap();
-        Studio { painter, drawn, view }
+        Self { painter, drawn, view }
     }
 
     fn wish(&self, viewer: u64, tiles: &[Tile]) {
@@ -66,5 +66,5 @@ fn a_tile_is_drawn_again_only_once_it_was_delivered_or_its_viewer_forgotten() {
     studio.wish(1, &[FIRST, SECOND]);
     assert_eq!(studio.next().tile, FIRST);
     assert_eq!(studio.next().tile, SECOND);
-    assert!(studio.drawn.try_recv().is_err());
+    assert_eq!(studio.drawn.try_iter().count(), 0);
 }

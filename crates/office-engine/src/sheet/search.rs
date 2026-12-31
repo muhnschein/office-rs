@@ -50,7 +50,7 @@ impl BookView {
 
 fn area_of(axes: &Axes, merges: &[RangeRef], at: CellRef) -> Option<Area> {
     let merge = merges.iter().find(|merge| merge.contains(at));
-    let range = merge.copied().unwrap_or(RangeRef::new(at, at));
+    let range = merge.copied().unwrap_or_else(|| RangeRef::new(at, at));
     let rect = axes.rect(range);
     let is_shown = range.start == at && rect.width() > 0.0 && rect.height() > 0.0;
     is_shown.then(|| Area::new(rect.x0, rect.y0, rect.width(), rect.height()))

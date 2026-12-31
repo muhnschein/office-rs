@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
 mod finding;
 pub use finding::styled;
 mod saving;
@@ -38,6 +37,7 @@ thread_local! {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Document {
     base: qt_base_class!(trait QObject),
     path: qt_property!(QString; WRITE setPath NOTIFY changed),
@@ -183,6 +183,7 @@ impl Document {
         }
     }
 
+    #[allow(clippy::float_cmp)]
     fn setLayoutWidth(&mut self, width: f64) {
         if width == self.layoutWidth {
             return;
@@ -244,6 +245,7 @@ impl Document {
 
     fn hear(&mut self, news: News) {
         match news {
+            News::Resumed(steps) => self.resume(steps),
             News::Shown(view) => self.show(view),
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
@@ -256,6 +258,13 @@ impl Document {
             News::Outdated => self.outdated(),
             News::Counted(pages) => self.count(Some(pages)),
         }
+    }
+
+    fn resume(&self, steps: Vec<Change>) {
+        for change in steps {
+            self.post(change);
+        }
+        self.tell_working();
     }
 
     fn count(&mut self, pages: Option<Arc<PrintedPages>>) {
@@ -318,7 +327,7 @@ impl Document {
     }
 
     fn ask(&self, question: Question) -> i32 {
-        let number = self.asked.get() + 1;
+        let number = self.asked.get().saturating_add(1);
         let taken = self
             .engine
             .as_ref()
@@ -410,7 +419,7 @@ impl Document {
     }
 
     fn post(&self, change: Change) -> i32 {
-        let step = self.sent.get() + 1;
+        let step = self.sent.get().saturating_add(1);
         let taken = self
             .engine
             .as_ref()
@@ -550,6 +559,9 @@ impl Document {
             (true, true) => CHANGES_KEPT,
             (true, false) => CHANGES_LOST,
         };
+        if let Some(draft) = self.draft.as_ref().filter(|_| self.isWorking()) {
+            draft.give_up_steps().unwrap_or_default();
+        }
         desk::withdraw(self.number);
         self.engine = None;
         self.note_draft();
@@ -593,7 +605,7 @@ impl Document {
     }
 
     fn pageId(&self, page: i32) -> QString {
-        let id = self.on_page(page, |view, page| view.page_id(page));
+        let id = self.on_page(page, View::page_id);
         id.map_or_else(String::new, |id| id.to_string()).into()
     }
 
@@ -607,12 +619,10 @@ impl Document {
     }
 
     fn frozen(&self, page: i32) -> QVariantMap {
-        self.on_page(page, |view, page| view.frozen(page)).map_or_else(
-            QVariantMap::default,
-            |(width, height)| {
+        self.on_page(page, View::frozen)
+            .map_or_else(QVariantMap::default, |(width, height)| {
                 QVariantMap::from([("width", QVariant::from(width)), ("height", height.into())])
-            },
-        )
+            })
     }
 
     fn columns(&self, page: i32, from: f64, to: f64) -> QVariantList {
@@ -759,11 +769,11 @@ impl Document {
     }
 
     fn hasNotes(&self, page: i32) -> bool {
-        self.on_page(page, |view, page| view.has_notes(page))
+        self.on_page(page, View::has_notes)
     }
 
     fn isHidden(&self, page: i32) -> bool {
-        self.on_page(page, |view, page| view.is_hidden(page))
+        self.on_page(page, View::is_hidden)
     }
 
     fn notes(&self, page: i32) -> QVariantList {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::engine::{News, Question};
+use crate::keeping::Keeper;
 use crate::note::Note;
 use crate::session::Change;
 use crate::sheet::sketch::{Drawn, Sketch};
@@ -13,6 +14,7 @@ use std::sync::Arc;
 pub(crate) enum Hint {
     Step(u64, Change),
     Ask(u64, Question),
+    NoteSteps,
     News(News),
 }
 
@@ -20,6 +22,7 @@ struct Desk<'a, T> {
     sketch: Sketch,
     limits: Limits,
     heap_used: fn() -> u64,
+    keeper: Keeper,
     shown: Option<Arc<Content>>,
     revision: u64,
     stamp: Option<Stamp>,
@@ -28,11 +31,18 @@ struct Desk<'a, T> {
     tell: &'a T,
 }
 
-pub(crate) fn draw(limits: Limits, heap_used: fn() -> u64, heard: &Receiver<Hint>, tell: &impl Fn(News)) {
+pub(crate) fn draw(
+    limits: Limits,
+    heap_used: fn() -> u64,
+    keeper: Keeper,
+    heard: &Receiver<Hint>,
+    tell: &impl Fn(News),
+) {
     let mut desk = Desk {
         sketch: Sketch::new(limits.cell_characters),
         limits,
         heap_used,
+        keeper,
         shown: None,
         revision: 0,
         stamp: None,
@@ -48,22 +58,21 @@ pub(crate) fn draw(limits: Limits, heap_used: fn() -> u64, heard: &Receiver<Hint
     }
 }
 
-fn newest_result_only(mut hints: Vec<Hint>) -> Vec<Hint> {
+fn newest_result_only(hints: Vec<Hint>) -> Vec<Hint> {
     let asks = |hint: &Hint| matches!(hint, Hint::Ask(..));
     let newest = hints.iter().rposition(asks);
-    let mut at = 0;
-    hints.retain(|hint| {
-        let keep = !asks(hint) || Some(at) == newest;
-        at += 1;
-        keep
-    });
+    let hints = hints.into_iter().enumerate();
     hints
+        .filter(|(at, hint)| !asks(hint) || Some(*at) == newest)
+        .map(|(_, hint)| hint)
+        .collect()
 }
 
 impl<T: Fn(News)> Desk<'_, T> {
     fn take(&mut self, hint: Hint) {
         match hint {
             Hint::Step(number, change) => {
+                self.keeper.hear(number, &change);
                 if let Some(drawn) = self.guarded(|sketch| sketch.step(number, change)) {
                     self.show_drawn(drawn);
                 }
@@ -73,6 +82,7 @@ impl<T: Fn(News)> Desk<'_, T> {
                 let answer = self.guarded(|sketch| sketch.scratch().result(page, &cell, &input));
                 (self.tell)(News::Told(number, answer));
             }
+            Hint::NoteSteps => self.keeper.note_steps(),
             Hint::News(News::Shown(view)) => {
                 (self.stamp, self.note, self.fixed) = (view.stamp, view.note, view.fixed);
                 let book = view.book().filter(|_| self.has_room());
@@ -123,7 +133,7 @@ impl<T: Fn(News)> Desk<'_, T> {
             .as_ref()
             .is_some_and(|shown| Arc::ptr_eq(shown, &content))
         {
-            self.revision += 1;
+            self.revision = self.revision.saturating_add(1);
         }
         self.shown = Some(Arc::clone(&content));
         (self.tell)(News::Shown(Arc::new(View {

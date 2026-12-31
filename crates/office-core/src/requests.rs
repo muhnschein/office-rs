@@ -8,8 +8,8 @@ pub struct Requests<T> {
 }
 
 impl<T> Default for Requests<T> {
-    fn default() -> Requests<T> {
-        Requests {
+    fn default() -> Self {
+        Self {
             waiting: Vec::new(),
             busy: false,
             wanted: None,

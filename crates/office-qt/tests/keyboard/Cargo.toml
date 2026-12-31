@@ -8,15 +8,6 @@ license.workspace = true
 publish.workspace = true
 build = "build.rs"
 
-[lints.rust]
-unsafe_code = "allow"
-
-[lints.clippy]
-all = { level = "deny", priority = -1 }
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-
 [dependencies]
 qmetaobject = { version = "0.2.10", default-features = false }
 qttypes = { version = "0.2", default-features = false }
@@ -24,3 +15,6 @@ cpp = "0.5"
 
 [build-dependencies]
 cpp_build = "0.5"
+
+[lints]
+workspace = true

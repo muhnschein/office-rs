@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use crate::package::{Changes, Package};
+use crate::package::{extension, Changes, Package};
 use crate::Error;
 
 const STRICT: &str = "http://purl.oclc.org/ooxml/";
@@ -21,7 +21,7 @@ fn usual(path: &str) -> String {
         .find_map(|(old, new)| Some(format!("{}{new}", rest.strip_suffix(old)?)));
     format!(
         "{USUAL}{family}/2006/{}",
-        renamed.unwrap_or_else(|| rest.to_string())
+        renamed.unwrap_or_else(|| rest.to_owned())
     )
 }
 
@@ -29,9 +29,10 @@ fn loosened(text: &str) -> String {
     let mut pieces = text.split(STRICT);
     let mut out = pieces.next().unwrap_or("").replace(" conformance=\"strict\"", "");
     for piece in pieces {
-        let end = piece.find(['"', '\'', '<', ' ']).unwrap_or(piece.len());
-        out.push_str(&usual(&piece[..end]));
-        out.push_str(&piece[end..].replace(" conformance=\"strict\"", ""));
+        let end = piece.find(['"', '\'', '<', ' ']);
+        let (path, rest) = end.map_or((piece, ""), |end| piece.split_at(end));
+        out.push_str(&usual(path));
+        out.push_str(&rest.replace(" conformance=\"strict\"", ""));
     }
     out
 }
@@ -52,7 +53,7 @@ fn loosen_within(bytes: &[u8], most: usize) -> Result<Option<Vec<u8>>, Error> {
     let mut changes = Changes::default();
     let texts = || {
         let all = package.names();
-        all.filter(|p| p.ends_with(".xml") || p.ends_with(".rels"))
+        all.filter(|p| matches!(extension(p), "xml" | "rels"))
     };
     let sizes = texts().filter_map(|part| package.print(part));
     if sizes.fold(0, |all: u64, (_, size)| all.saturating_add(size)) > most as u64 {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![no_main]
+use std::hint::black_box;
 use std::io::{Cursor, Write};
 
 use keep::How;
@@ -17,7 +18,7 @@ const KINDS: [(&str, &str, &str); 3] = [
 ];
 
 fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> {
-    let (folder, main_name, second) = KINDS[usize::from(kind) % KINDS.len()];
+    let (folder, main_name, second) = KINDS.iter().cycle().nth(usize::from(kind))?;
     let link = |id: u8, kind: &str, target: &str| {
         format!("<Relationship Id=\"rId{id}\" Type=\"o/{kind}\" Target=\"{target}\"/>")
     };
@@ -34,8 +35,8 @@ fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> 
     };
     let main = next();
     let parts = [
-        ("[Content_Types].xml".to_string(), TYPES.to_vec()),
-        ("_rels/.rels".to_string(), list(&root, b"")),
+        ("[Content_Types].xml".to_owned(), TYPES.to_vec()),
+        ("_rels/.rels".to_owned(), list(&root, b"")),
         (format!("{folder}/{main_name}.xml"), main.to_vec()),
         (format!("{folder}/second.xml"), next().to_vec()),
         (format!("{folder}/styles.xml"), next().to_vec()),
@@ -56,8 +57,8 @@ fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> 
 }
 
 fuzz_target!(|data: &[u8]| {
-    let _ = keep::transitional(data);
-    let _ = keep::save(data, data.to_vec(), usize::MAX, &|bytes| Some(bytes.to_vec()));
+    black_box(keep::transitional(data));
+    black_box(keep::save(data, data, usize::MAX, &|bytes| Some(bytes.to_vec())));
     let Some((kind, rest)) = data.split_first() else {
         return;
     };
@@ -74,7 +75,7 @@ fuzz_target!(|data: &[u8]| {
             bytes.to_vec()
         })
     };
-    let saved = keep::save(&original, edited, usize::MAX, &reopen);
+    let saved = keep::save(&original, &edited, usize::MAX, &reopen);
     if saved.how == How::Untouched {
         assert_eq!(saved.bytes, original);
         assert!(saved.lost.is_empty());

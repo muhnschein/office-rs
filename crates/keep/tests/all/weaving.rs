@@ -30,7 +30,7 @@ fn a_text_box_keeps_its_wrapping_but_not_the_old_picture_of_it() {
         &boxed("out", ""),
     );
     let saved = reopened.save(&original, |parts| swap(parts, MAIN, ">in<", ">out<"));
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert!(text.contains(" w:odd=\"1\"/>"), "{text}");
     assert!(text.contains("<mc:Choice Requires=\"w\"><w:drawing>"), "{text}");
     assert!(text.contains(">out<"), "{text}");
@@ -70,7 +70,7 @@ fn a_newer_attribute_is_declared_once_and_ignorable() {
         swap(parts, MAIN, "<w:y/>", "<w:y w14:n=\"2\"/>");
     };
     let saved = engine.save(&original, edit);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert_eq!(text.matches("xmlns:w14=").count(), 1, "{text}");
     assert!(text.contains(" mc:Ignorable=\"w9 w14\""), "{text}");
     assert!(text.contains("xmlns:w9=\"nine\""), "{text}");
@@ -95,7 +95,7 @@ fn a_prefix_that_means_something_else_is_bound_where_it_is_used() {
         );
     };
     let saved = engine.save(&original, edit);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert!(
         text.contains("<x:y/>") && text.contains("<w:p xmlns:x=\"new\"><w:pPr>"),
         "{text}"
@@ -190,7 +190,7 @@ fn a_moved_table_goes_with_all_the_engine_forgets_about_it() {
         swap(parts, MAIN, "<w:sectPr/>", &format!("{shown}<w:sectPr/>"));
     };
     let saved = engine.save(&word(&format!("{table}{more}")), edit);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert!(text.contains(&format!("{more}{table}<w:sectPr/>")), "{text}");
 }
 
@@ -204,7 +204,7 @@ fn a_table_put_into_a_cell_keeps_its_inner_rows() {
     let shown = format!("<w:tbl><w:tblPr/>{plain}</w:tbl>");
     let edit = |parts: &mut Parts| swap(parts, MAIN, &shown, &outer(&shown));
     let saved = engine.save(&word(&format!("{table}{PLAIN}")), edit);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert_eq!(saved.how, How::Woven);
     assert!(text.contains(&table), "{text}");
 }
@@ -224,7 +224,7 @@ fn numbers_written_another_way_still_count_as_the_same() {
         swap(parts, MAIN, "<w:sectPr/>", &format!("{told}<w:sectPr/>"));
     };
     let saved = engine.save(&word(&format!("{old}{more}")), edit);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert!(text.contains(&format!("{more}{old}<w:sectPr/>")), "{text}");
 }
 

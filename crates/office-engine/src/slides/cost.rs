@@ -16,11 +16,18 @@ pub fn cost(old: &Presentation, newer: &Presentation) -> usize {
         .slides
         .iter()
         .filter(|slide| !kept.contains(&Arc::as_ptr(slide)));
-    undo_cost(old, newer) + gone.map(|slide| slide_cost(slide)).sum::<usize>()
+    let gone = gone.map(|slide| slide_cost(slide)).sum();
+    undo_cost(old, newer).saturating_add(gone)
 }
 
 fn slide_cost(slide: &Slide) -> usize {
-    size_of::<Slide>() + text_cost(&slide.notes) + shapes_cost(&slide.shapes, 0)
+    [
+        size_of::<Slide>(),
+        text_cost(&slide.notes),
+        shapes_cost(&slide.shapes, 0),
+    ]
+    .iter()
+    .sum()
 }
 
 fn shapes_cost(shapes: &[Shape], depth: usize) -> usize {
@@ -29,54 +36,64 @@ fn shapes_cost(shapes: &[Shape], depth: usize) -> usize {
 
 fn shape_cost(shape: &Shape, depth: usize) -> usize {
     let inside = match &shape.kind {
-        ShapeKind::Group { children, .. } if depth < DEEPEST_GROUP => shapes_cost(children, depth + 1),
+        ShapeKind::Group { children, .. } if depth < DEEPEST_GROUP => {
+            shapes_cost(children, depth.saturating_add(1))
+        }
         ShapeKind::Table(table) => table_cost(table),
         ShapeKind::Chart(chart) => chart_cost(chart),
         ShapeKind::Ink { strokes } => strokes.iter().map(stroke_cost).sum(),
         ShapeKind::Opaque { xml, .. } => xml.len(),
         _ => 0,
     };
-    size_of::<Shape>() + shape.text.as_ref().map_or(0, text_cost) + inside
+    let text = shape.text.as_ref().map_or(0, text_cost);
+    [size_of::<Shape>(), text, inside].iter().sum()
 }
 
 fn stroke_cost(stroke: &InkStroke) -> usize {
-    size_of::<InkStroke>() + size_of_val(stroke.points.as_slice())
+    size_of::<InkStroke>().saturating_add(size_of_val(stroke.points.as_slice()))
 }
 
 fn table_cost(table: &Table) -> usize {
     let cells = table.rows.iter().flat_map(|row| &row.cells);
-    cells.map(|cell| size_of::<Cell>() + text_cost(&cell.text)).sum()
+    cells
+        .map(|cell| size_of::<Cell>().saturating_add(text_cost(&cell.text)))
+        .sum()
 }
 
 fn chart_cost(chart: &Chart) -> usize {
-    let parts = chart
-        .kept
-        .parts
-        .iter()
-        .map(|part| part.bytes.len())
-        .sum::<usize>();
+    let raw = chart.raw.as_ref().map_or(0, String::len);
+    let parts = chart.kept.parts.iter().map(|part| part.bytes.len()).sum();
     let labels = chart
         .categories
         .iter()
-        .map(|label| size_of::<String>() + label.len());
-    let series = chart.series.iter().map(series_cost).sum::<usize>();
-    size_of::<Chart>() + chart.raw.as_ref().map_or(0, String::len) + parts + labels.sum::<usize>() + series
+        .map(|label| size_of::<String>().saturating_add(label.len()))
+        .sum();
+    let series = chart.series.iter().map(series_cost).sum();
+    [size_of::<Chart>(), raw, parts, labels, series].iter().sum()
 }
 
 fn series_cost(series: &Series) -> usize {
     let numbers = [&series.values, &series.x_values, &series.sizes];
-    let numbers = numbers.iter().map(|numbers| size_of_val(numbers.as_slice()));
-    size_of::<Series>() + numbers.sum::<usize>() + size_of_val(series.point_fills.as_slice())
+    let numbers = numbers
+        .iter()
+        .map(|numbers| size_of_val(numbers.as_slice()))
+        .sum();
+    let fills = size_of_val(series.point_fills.as_slice());
+    [size_of::<Series>(), numbers, fills].iter().sum()
 }
 
 fn text_cost(text: &TextBody) -> usize {
-    let paragraphs = text.paragraphs.iter().map(paragraph_cost).sum::<usize>();
-    size_of_val(text.list_style.levels.as_slice()) + paragraphs
+    let paragraphs = text.paragraphs.iter().map(paragraph_cost).sum();
+    size_of_val(text.list_style.levels.as_slice()).saturating_add(paragraphs)
 }
 
 fn paragraph_cost(paragraph: &Paragraph) -> usize {
-    let runs = paragraph.runs.iter().map(|run| size_of::<Run>() + run.text.len());
-    size_of::<Paragraph>() + runs.sum::<usize>()
+    let runs = paragraph
+        .runs
+        .iter()
+        .map(|run| size_of::<Run>().saturating_add(run.text.len()))
+        .sum();
+    size_of::<Paragraph>().saturating_add(runs)
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 use crate::text::headings::{headings, Heading};
 use crate::text::words::Words;
 use crate::text::{Mark, TextView};
+use office_core::numbers::single;
 use office_core::tiles::Area;
 use office_core::Link;
 use std::collections::HashMap;
@@ -16,13 +17,13 @@ const LONGEST_PLACE_NAME: usize = 80;
 const LINKS_IN_NOTE: usize = 500;
 const LINK_REACH: f64 = 0.3;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Piece {
     pub words: String,
     pub link: Option<Link>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Link(Link),
     Note {
@@ -79,7 +80,7 @@ impl TextView {
     }
 
     fn linked_object(&self, page: usize, at: (f64, f64)) -> Option<(Target, Mark)> {
-        let object = self.layout.object_at(page, at.0 as f32, at.1 as f32, 0.0)?;
+        let object = self.layout.object_at(page, single(at.0), single(at.1), 0.0)?;
         let links = links_in(self.document.para_at(&object.pos())?);
         let (_, address) = links.into_iter().find(|(range, _)| range.contains(&object.off))?;
         Some((
@@ -97,7 +98,7 @@ impl TextView {
             .skip_while(|(off, _)| *off < shown.start)
             .take_while(|(off, _)| *off < shown.end)
             .filter(|(_, object)| matches!(object, InlineObject::NoteRef { .. }))
-            .map(|(off, _)| (off..off + OBJ.len_utf8(), None, reach));
+            .map(|(off, _)| (off..off.saturating_add(OBJ.len_utf8()), None, reach));
         let links = links_in(paragraph)
             .into_iter()
             .filter(|(range, _)| range.start < shown.end && range.end > shown.start)
@@ -189,7 +190,7 @@ impl TextView {
         };
         let off = mark.at.off;
         if matches!(paragraph.object_at(off), Some(InlineObject::NoteRef { .. })) {
-            return self.areas(0, &mark.at, &moved(&mark.at, off + OBJ.len_utf8()));
+            return self.areas(0, &mark.at, &moved(&mark.at, off.saturating_add(OBJ.len_utf8())));
         }
         let level = self.document.styles.resolve_para(&paragraph.props).outline_level;
         if level.is_some() {
@@ -271,7 +272,7 @@ fn links_in(paragraph: &Paragraph) -> Vec<(Range<usize>, String)> {
         from = range.end.max(from);
         while let Some((off, object)) = objects.next_if(|(off, _)| *off < from) {
             if let (None, Some(address)) = (named, reference(object)) {
-                links.push((off..off + OBJ.len_utf8(), address));
+                links.push((off..off.saturating_add(OBJ.len_utf8()), address));
             }
         }
     }
@@ -286,16 +287,21 @@ fn pieces(words: &Words, paragraph: &Paragraph, room: &mut Room) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = Vec::new();
     let mut links = links_in(paragraph);
     links.truncate(room.links);
-    room.links -= links.len();
+    room.links = room.links.saturating_sub(links.len());
     let mut put = |range: Range<usize>, address: Option<String>| {
-        let mut text = words.between(&range, room.letters);
-        if pieces.is_empty() {
-            text = text.trim_start().to_owned();
-        }
-        room.letters -= text.chars().count();
+        let found = words.between(&range, room.letters);
+        let text = if pieces.is_empty() {
+            found.trim_start()
+        } else {
+            &found
+        };
+        room.letters = room.letters.saturating_sub(text.chars().count());
         if !text.is_empty() {
             let link = address.map(|address| read(words, &range, &address));
-            pieces.push(Piece { words: text, link });
+            pieces.push(Piece {
+                words: text.to_owned(),
+                link,
+            });
         }
     };
     let mut from = 0;

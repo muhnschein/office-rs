@@ -14,16 +14,16 @@ struct Chart {
 }
 
 fn read(tree: &Tree) -> Option<Chart> {
-    let (mut out, mut series) = (Chart::default(), 0);
+    let (mut out, mut series) = (Chart::default(), 0_usize);
     for id in 0..tree.len() {
         let above = tree.parent(id);
         match tree.local(id) {
-            "ser" => series += 1,
+            "ser" => series = series.saturating_add(1),
             "title" => out.titles.push(words(tree, id)),
             "order" => out.orders.push(tree.get(id, "val")?.parse().ok()?),
             "f" | "sqref" if tree.is_leaf(id) && tree.leaf_text(id).contains('!') => {
                 let role = above.and_then(|up| tree.parent(up)).unwrap_or(ROOT);
-                out.places.push((series, tree.local(role).to_string()));
+                out.places.push((series, tree.local(role).to_owned()));
                 out.links.push(id);
             }
             name if name.ends_with("Chart") => {
@@ -64,7 +64,7 @@ pub fn followed(o: &Tree, n: &Tree) -> Option<Edits> {
     let moved = both.filter(|(i, j)| o.leaf_text(*i) != n.leaf_text(*j));
     Some(
         moved
-            .map(|(i, j)| (o.inside(i), n.src()[n.inside(j)].to_string()))
+            .map(|(i, j)| (o.inside(i), n.piece(n.inside(j)).to_owned()))
             .collect(),
     )
 }
@@ -100,7 +100,7 @@ mod tests {
     fn moved(old: &str, new: &str) -> Option<String> {
         let tree = |inside: &str| {
             let source = format!("<chartSpace>{inside}</chartSpace>");
-            Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!("{inside}"))
+            Tree::parse(source.into_bytes()).unwrap_or_else(|_| panic!("{inside}"))
         };
         let (old, new) = (tree(old), tree(new));
         let edits = followed(&old, &new)?;
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn only_charts_follow() {
-        let tree = |source: &str| Tree::parse(source.into()).unwrap_or_else(|_| unreachable!());
+        let tree = |source: &str| Tree::parse(source.into()).unwrap_or_else(|_| panic!("{source}"));
         assert!(followed(&tree("<chartSpace/>"), &tree("<chartSpace/>")).is_some());
         assert!(followed(&tree("<chartSpace/>"), &tree("<other/>")).is_none());
         assert!(followed(&tree("<other/>"), &tree("<other/>")).is_none());

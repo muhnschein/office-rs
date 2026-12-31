@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,18 +81,18 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(text: &str, caret: usize) -> Rig {
-        Rig::selecting(text, caret, caret)
+    fn new(text: &str, caret: usize) -> Self {
+        Self::selecting(text, caret, caret)
     }
 
-    fn selecting(text: &str, anchor: usize, caret: usize) -> Rig {
-        let mut rig = Rig {
+    fn selecting(text: &str, anchor: usize, caret: usize) -> Self {
+        let mut rig = Self {
             page: Page {
                 text: text.chars().collect(),
                 caret,
                 anchor,
             },
-            ..Rig::default()
+            ..Self::default()
         };
         rig.answer();
         rig
@@ -139,8 +140,10 @@ impl Rig {
     }
 
     fn compose(&mut self, word: &str) {
-        for (at, letter) in word.char_indices() {
-            self.write(&word[..at + letter.len_utf8()], "", 0, 0);
+        let mut composed = String::new();
+        for letter in word.chars() {
+            composed.push(letter);
+            self.write(&composed, "", 0, 0);
         }
     }
 
@@ -244,8 +247,8 @@ fn typing_replaces_a_selection_made_either_way() {
     for (anchor, caret) in [(4, 7), (7, 4)] {
         let mut rig = Rig::selecting("one two three", anchor, caret);
         assert_eq!(
-            (rig.typing.anchor(), rig.typing.caret()),
-            (anchor as i32, caret as i32)
+            [rig.typing.anchor(), rig.typing.caret()].map(usize::try_from),
+            [Ok(anchor), Ok(caret)]
         );
         rig.compose("six");
         assert_eq!(rig.page_text(), "one six three");
@@ -277,12 +280,10 @@ fn the_keyboard_can_move_the_caret_and_end_a_selection() {
             caret: Some(place),
             ..Written::default()
         }));
-        assert_eq!(rig.late, [Step::Edit(Edit::Place(place as usize))]);
+        let place = usize::try_from(place).unwrap();
+        assert_eq!(rig.late, [Step::Edit(Edit::Place(place))]);
         rig.page_text();
-        assert_eq!(
-            (rig.page.anchor, rig.page.caret),
-            (place as usize, place as usize)
-        );
+        assert_eq!((rig.page.anchor, rig.page.caret), (place, place));
     }
 }
 
@@ -451,6 +452,10 @@ impl Dice {
         (self.0 >> 33) as usize % sides
     }
 
+    fn number(&mut self, sides: usize) -> i32 {
+        i32::try_from(self.roll(sides)).unwrap()
+    }
+
     fn input(&mut self, length: usize) -> Input<Go> {
         let words = ["", "a", "né", "👍", "ab c"];
         match self.roll(9) {
@@ -462,9 +467,9 @@ impl Dice {
             _ => Input::Written(Written {
                 composed: words[self.roll(5)].to_owned(),
                 finished: words[self.roll(5)].to_owned(),
-                from: self.roll(5) as i32 - 3,
-                length: self.roll(3) as i32,
-                caret: (self.roll(6) == 0).then(|| self.roll(8) as i32),
+                from: self.number(5) - 3,
+                length: self.number(3),
+                caret: (self.roll(6) == 0).then(|| self.number(8)),
             }),
         }
     }

@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+use office_core::numbers::{real, whole};
 use office_core::Limits;
 use office_engine::{add_fonts, Engine, Job, Locale, News, Request, View};
 use std::path::Path;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 
 fn word_height(view: &View, word: &str) -> f64 {
     let (width, height) = view.page_size(0);
-    let steps = |to: f64, by: f64| (1..(to / by) as usize).map(move |step| step as f64 * by);
+    let steps = |to: f64, by: f64| (1..whole(to / by)).map(move |step| real(step) * by);
     let lower = steps(height, 7.0).filter(|y| *y > height / 2.0);
     let mut points = lower.flat_map(|y| steps(width, 7.0).map(move |x| (x, y)));
     let found = points.find_map(|at| view.place(0, at, at).filter(|place| place.text == word));

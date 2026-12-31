@@ -22,7 +22,7 @@ pub struct Pen {
 }
 
 impl Pen {
-    pub fn of(style: BorderStyle, pixels: &Pixels) -> Pen {
+    pub fn of(style: BorderStyle, pixels: &Pixels) -> Self {
         let (units, dashes) = shape(style);
         let width = pixels.size(units);
         let unit = pixels.size(1.0);
@@ -40,7 +40,7 @@ impl Pen {
             }
             _ => vec![strand(0.0, width, 0, 0.0)],
         };
-        Pen {
+        Self {
             width,
             strands,
             dashes,

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::arithmetic_side_effects)]
 use super::ink::Font;
 use super::*;
 use craft_opc::{zip_entries, Limits, Package};
-use gridcraft_engine::model::{BorderLine, BorderStyle, Color, HAlign, ShapeFormat, ShapeKind, Style};
+use gridcraft_engine::model::{
+    BorderLine, BorderStyle, Color, EquationCache, HAlign, ShapeFormat, ShapeKind, Style,
+};
 use office_core::tiles::{Tile, TILE};
 
 mod borders;
@@ -66,7 +69,7 @@ fn shape(text: &str, rotation: f32, anchor: Anchor) -> Shape {
         text: text.to_owned(),
         format: ShapeFormat::default(),
         rotation,
-        math: Default::default(),
+        math: EquationCache::default(),
     }
 }
 
@@ -296,7 +299,7 @@ fn a_wrapped_line_in_a_shape_is_centred_without_its_space() {
         italic: false,
     };
     let anchor = Anchor {
-        width: ink::Line::set("aaaaaaa        bbbbbbb", &font, 99).width as f32 + 6.0,
+        width: numbers::single(ink::Line::set("aaaaaaa        bbbbbbb", &font, 99).width) + 6.0,
         height: 60.0,
         ..Anchor::default()
     };

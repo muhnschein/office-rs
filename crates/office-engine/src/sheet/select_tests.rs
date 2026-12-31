@@ -5,7 +5,7 @@ use super::BookView;
 use crate::session::view_of;
 use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::io;
-use gridcraft_engine::model::{LineInfo, Sheet, Workbook};
+use gridcraft_engine::model::{LineInfo, Sheet, StyleId, Workbook};
 use office_core::Limits;
 use std::sync::Arc;
 
@@ -104,7 +104,7 @@ fn a_whole_column_stays_one_column_under_a_merged_title() {
     let view = view(|sheet| merge(sheet, &["A1:F1"]));
     let block = view.block(0, "B:B", "B:B").unwrap();
     assert_eq!((block.name.as_str(), block.first.as_str()), ("B:B", "B1"));
-    assert_eq!(block.area.height, view.page_size(0).1);
+    assert!((block.area.height - view.page_size(0).1).abs() < 1e-9);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn a_sum_takes_the_look_of_its_first_number() {
     let percent = |style: &mut gridcraft_engine::model::Style| {
         style.num_fmt = gridcraft_engine::model::NumFmt::new("0.0%");
     };
-    let style = book.styles.derive(Default::default(), percent);
+    let style = book.styles.derive(StyleId::default(), percent);
     let sheet = book.sheet_mut(0).unwrap();
     numbers(sheet, &[0.25, 0.5]);
     sheet.set_style(CellRef::new(0, 0), style);
@@ -210,5 +210,5 @@ fn the_decimal_mark_is_the_region_s() {
     assert_eq!(BookView::new(Arc::clone(book(&session)), 0).decimal(), '.');
     session.set_system_region(crate::region::tests::known("de_DE").region());
     assert_eq!(BookView::new(Arc::clone(book(&session)), 0).decimal(), ',');
-    assert!(io::save_bytes(book(&session), "a.xlsx").is_ok());
+    io::save_bytes(book(&session), "a.xlsx").unwrap();
 }

@@ -62,10 +62,11 @@ fn an_empty_run_is_no_twin_of_a_comment_mark() {
 }
 
 fn table(rows: &[&str]) -> String {
-    let rows: String = rows
+    let rows = rows
         .iter()
         .map(|cell| format!("<w:tr><w:tc>{cell}</w:tc></w:tr>"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("<w:tbl>{rows}</w:tbl>")
 }
 
@@ -76,7 +77,7 @@ fn copied_row(engine: &Engine, cell: &str) -> String {
         swap(parts, MAIN, "</w:tbl>", &new);
     });
     assert_eq!(saved.how, How::Woven);
-    text_of(&unzip(&saved.bytes), MAIN).to_string()
+    text_of(&unzip(&saved.bytes), MAIN).to_owned()
 }
 
 #[test]

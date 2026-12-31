@@ -19,6 +19,7 @@ impl QSingletonInit for Formula {
     fn init(&mut self) {}
 }
 
+#[allow(clippy::unused_self)]
 impl Formula {
     fn problem(&self, text: QString) -> QString {
         formula_problem(&text.to_string()).unwrap_or_default().into()

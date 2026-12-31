@@ -20,7 +20,7 @@ pub struct TextSpot {
 }
 
 impl PartialEq for TextSpot {
-    fn eq(&self, other: &TextSpot) -> bool {
+    fn eq(&self, other: &Self) -> bool {
         self.at == other.at && self.caret == other.caret && Arc::ptr_eq(&self.seen, &other.seen)
     }
 }
@@ -83,19 +83,20 @@ pub enum TextStep {
 impl TextStep {
     pub(crate) fn alters(&self) -> bool {
         match self {
-            TextStep::Edit(edit) => !matches!(edit, Edit::Place(_)),
-            TextStep::Paste(_) | TextStep::Cut(_) | TextStep::Format(_) => true,
-            TextStep::Caret(_)
-            | TextStep::Word(_)
-            | TextStep::Stretch(_)
-            | TextStep::Grab { .. }
-            | TextStep::Drag(_)
-            | TextStep::Drop
-            | TextStep::Copy(_) => false,
+            Self::Edit(edit) => !matches!(edit, Edit::Place(_)),
+            Self::Paste(_) | Self::Cut(_) | Self::Format(_) => true,
+            Self::Caret(_)
+            | Self::Word(_)
+            | Self::Stretch(_)
+            | Self::Grab { .. }
+            | Self::Drag(_)
+            | Self::Drop
+            | Self::Copy(_) => false,
         }
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
     pub bold: bool,

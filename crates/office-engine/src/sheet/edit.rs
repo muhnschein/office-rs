@@ -32,8 +32,9 @@ const SORT_UP: &str = "sortUp";
 const SORT_DOWN: &str = "sortDown";
 
 pub fn sheet_index(book: &Workbook, page: usize) -> Option<usize> {
-    let visible = |index: &usize| book.sheets[*index].visibility == Visibility::Visible;
-    (0..book.sheets.len()).filter(visible).nth(page)
+    let sheets = book.sheets.iter().enumerate();
+    let mut visible = sheets.filter(|(_, sheet)| sheet.visibility == Visibility::Visible);
+    visible.nth(page).map(|(index, _)| index)
 }
 
 pub fn book(session: &Session) -> Result<&Arc<Workbook>, String> {
@@ -74,8 +75,9 @@ pub fn use_tool(
         .zip(given)
         .map_or_else(|| json!({}), |(option, given)| json!({option: given}));
     if matches!(tool, SORT_UP | SORT_DOWN) {
-        if let Some(lines) = lines_around(book(session)?, page, area) {
-            with["range"] = lines.a1().into();
+        let lines = lines_around(book(session)?, page, area);
+        if let Some((with, lines)) = with.as_object_mut().zip(lines) {
+            with.insert("range".to_owned(), lines.a1().into());
         }
     }
     on_area(session, page, area, command, with).map(drop)
@@ -161,7 +163,7 @@ fn given(
         _ if value.is_empty() => return Ok(None),
         PASTE_OWN if session.clipboard.is_some() => return Ok(None),
         PASTE | PASTE_OWN => without_region(book(session)?, page, area, value)?.into(),
-        COLUMN_WIDTH => value.parse::<f64>().map_err(|_| NO_WIDTH)?.into(),
+        COLUMN_WIDTH => value.parse::<f64>().ok().ok_or(NO_WIDTH)?.into(),
         _ => value.into(),
     }))
 }
@@ -170,8 +172,9 @@ fn rows_below(book: &Workbook, page: usize, area: &str) -> Result<String, String
     let sheet = sheet_index(book, page).and_then(|index| book.sheet(index));
     let sheet = sheet.ok_or(NO_SHEET)?;
     let range = whole_merges(sheet, RangeRef::parse(area).ok_or(NO_CELL)?);
-    let last = range.end.row + 1;
-    Ok(format!("{}:{}", last + 1, last + range.height()))
+    let last = range.end.row.saturating_add(1);
+    let (from, to) = (last.saturating_add(1), last.saturating_add(range.height()));
+    Ok(format!("{from}:{to}"))
 }
 
 fn corner_to_freeze(cell: &str) -> Result<String, String> {
@@ -191,13 +194,11 @@ fn without_region(book: &Workbook, page: usize, area: &str, text: &str) -> Resul
             Some(at) => made += &typed_into(field, book, sheet, at),
             _ => made += field,
         }
-        let mark = after.len()
-            - after
-                .strip_prefix("\r\n")
-                .or(after.get(1..))
-                .unwrap_or_default()
-                .len();
-        let (mark, following) = after.split_at(mark);
+        let following = after
+            .strip_prefix("\r\n")
+            .or_else(|| after.strip_prefix(BETWEEN_CELLS))
+            .unwrap_or_default();
+        let mark = after.strip_suffix(following).unwrap_or(after);
         made += mark;
         rest = following;
         (down, right) = if mark == "\t" {
@@ -308,6 +309,10 @@ fn command(tool: &str) -> Option<(&'static str, Option<&'static str>)> {
     })
 }
 
+pub fn only_copies(tool: &str) -> bool {
+    matches!(tool, COPY | CUT)
+}
+
 pub fn keeps_places(tool: &str) -> bool {
     matches!(
         tool,
@@ -342,7 +347,7 @@ pub fn formula_problem(input: &str) -> Option<String> {
             let wrong = built_in::lookup(name).filter(|function| !function.accepts(given.len()));
             problem = problem
                 .take()
-                .or(wrong.map(|function| function.signature.to_owned()));
+                .or_else(|| wrong.map(|function| function.signature.to_owned()));
         }
     });
     problem
@@ -358,6 +363,7 @@ fn signed_problem(input: &str) -> Option<String> {
     is_sum.then(|| mistake.to_string())
 }
 
+#[must_use]
 pub fn functions() -> Vec<(String, String)> {
     let text = |function: &Json, key: &str| function[key].as_str().map(str::to_owned);
     let list = function_list();

@@ -31,7 +31,7 @@ fn moved(ours: &str, theirs: &str, new: &str) -> (keep::Saved, String) {
         swap(parts, MAIN, &format!("{FIRST}{}", held("", theirs)), &after);
     };
     let saved = engine.save(&original, edit);
-    let main = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let main = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     (saved, main)
 }
 
@@ -41,7 +41,7 @@ fn a_drawing_moved_with_a_changed_paragraph_stays_the_original() {
     let placed = |at: &str| theirs.replace("<docPr", &format!("{at}<docPr"));
     for (ours, theirs) in [
         (both(&theirs), theirs.clone()),
-        ("<w:pict><w:t>a</w:t></w:pict>".to_string(), theirs.clone()),
+        ("<w:pict><w:t>a</w:t></w:pict>".to_owned(), theirs.clone()),
         (
             both(&placed(
                 "<pctPosHOffset>7</pctPosHOffset><pctPosVOffset>8</pctPosVOffset>",
@@ -97,7 +97,7 @@ fn a_copied_drawing_gets_its_own_number_beside_a_changed_frame() {
         let ids: Vec<&str> = text_of(&got, MAIN)
             .split("docPr id=")
             .skip(1)
-            .map(|s| &s[..3])
+            .map(|s| s.split('"').nth(1).unwrap())
             .collect();
         assert_eq!((saved.how, ids.len()), (How::Woven, 2));
         assert_ne!(ids[0], ids[1]);
@@ -119,7 +119,11 @@ fn drawings_the_engine_sees_no_difference_between_keep_their_own_originals() {
         let saved = engine.save(&original, |parts| swap(parts, MAIN, &before, &after));
         let got = unzip(&saved.bytes);
         let main = text_of(&got, MAIN);
-        let odds: Vec<&str> = main.split(" odd=").skip(1).map(|s| &s[1..2]).collect();
+        let odds: Vec<&str> = main
+            .split(" odd=")
+            .skip(1)
+            .map(|s| s.split('"').nth(1).unwrap())
+            .collect();
         assert_eq!(odds, ["1", "2"], "{main}");
         assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));
     }
@@ -134,7 +138,7 @@ fn a_new_paragraph_takes_no_forgotten_look_from_the_one_after_it() {
     let new = said(BOLD, "new");
     let last = said(BOLD, "last");
     let saved = engine.save(&original, |parts| {
-        swap(parts, MAIN, &last, &format!("{new}{last}"))
+        swap(parts, MAIN, &last, &format!("{new}{last}"));
     });
     let wanted = document(&format!("{}{new}{odd}", said(BOLD, "first")));
     assert_eq!(text_of(&unzip(&saved.bytes), MAIN), wanted);
@@ -154,7 +158,7 @@ fn new_text_takes_no_forgotten_look_from_deep_inside_its_paragraph() {
         swap(parts, MAIN, &format!("<w:p>{plain}"), &format!("{new}{plain}"));
     };
     let saved = engine.save(&word(&format!("<w:p>{odd}")), edit);
-    let main = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let main = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     let new = new.replace("<w:t>", "<w:t xml:space=\"preserve\">");
     assert_eq!(main, document(&format!("{new}{odd}")));
     assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));

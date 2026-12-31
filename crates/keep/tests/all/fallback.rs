@@ -16,7 +16,7 @@ fn para(text: &str) -> String {
 #[test]
 fn a_file_no_package_can_be_read_from_is_the_engines_alone() {
     let edited = zip(&word(&para("a")));
-    let saved = keep::save(b"encrypted", edited.clone(), usize::MAX, &|_| None);
+    let saved = keep::save(b"encrypted", &edited, usize::MAX, &|_| None);
     assert_eq!(saved.how, How::EngineOnly);
     assert_eq!(saved.bytes, edited);
     assert_eq!(lost(&saved), vec![(Kind::Unknown, 1)]);
@@ -39,7 +39,7 @@ fn an_engine_that_reads_the_result_differently_gets_its_own_save() {
     )];
     let more = [
         (MAIN, document(&para("a"))),
-        ("word/theme1.xml", "<t/>".to_string()),
+        ("word/theme1.xml", "<t/>".to_owned()),
     ];
     let all: Vec<(&str, &str)> = theme.iter().chain(&more).map(|(n, t)| (*n, t.as_str())).collect();
     let original = with_main(MAIN, &all);
@@ -49,7 +49,7 @@ fn an_engine_that_reads_the_result_differently_gets_its_own_save() {
     let other = zip(&word(&para("something else")));
     let known = [first.clone(), edited.clone()];
     let reopen = |bytes: &[u8]| known.iter().find(|k| *k == bytes).or(Some(&other)).cloned();
-    let saved = keep::save(&first, edited.clone(), usize::MAX, &reopen);
+    let saved = keep::save(&first, &edited, usize::MAX, &reopen);
     assert_eq!(saved.how, How::EngineOnly);
     assert_eq!(saved.bytes, edited);
     assert_eq!(lost(&saved), vec![(Kind::Formatting, 1)]);
@@ -62,7 +62,7 @@ fn an_engine_that_cannot_read_the_result_gets_its_own_save() {
     swap(&mut edited, MAIN, ">a<", ">b<");
     let first = zip(&original);
     let reopen = |bytes: &[u8]| (bytes == first).then(|| first.clone());
-    let saved = keep::save(&first, zip(&edited), usize::MAX, &reopen);
+    let saved = keep::save(&first, &zip(&edited), usize::MAX, &reopen);
     assert_eq!(saved.how, How::EngineOnly);
 }
 
@@ -102,7 +102,7 @@ fn a_refused_weave_falls_back_step_by_step() {
                 wanted.clone()
             })
         };
-        let saved = keep::save(&first, wanted.clone(), usize::MAX, &reopen);
+        let saved = keep::save(&first, &wanted, usize::MAX, &reopen);
         assert_eq!(saved.how, how);
         let formatting = lost(&saved).contains(&(Kind::Formatting, 1));
         assert_eq!(formatting, how == How::PartsReplaced);
@@ -138,7 +138,7 @@ fn the_engines_own_save_names_what_it_drops() {
     let kept = zip(&word(&para("a b")));
     let first = zip(&original);
     let reopen = |bytes: &[u8]| (bytes == first).then(|| kept.clone());
-    let saved = keep::save(&first, left, usize::MAX, &reopen);
+    let saved = keep::save(&first, &left, usize::MAX, &reopen);
     assert_eq!(saved.how, How::EngineOnly);
     let wanted = vec![
         (Kind::Text, 3),
@@ -204,7 +204,7 @@ fn a_strict_file_becomes_a_usual_one() {
         format!("{R}/officeDocument"),
         format!("{R}/extended-properties"),
         format!("{R}/custom-properties"),
-        "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail".to_string(),
+        "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail".to_owned(),
     ] {
         assert!(links.contains(&format!("Type=\"{kind}\"")), "{links}");
     }
@@ -273,7 +273,7 @@ fn too_little_room_gives_the_engines_own_save_and_says_so() {
     swap(&mut edited, MAIN, "one", "two");
     let reopen = |bytes: &[u8]| Some(bytes.to_vec());
     let how = |room: usize| {
-        let saved = keep::save(&original, zip(&edited), room, &reopen);
+        let saved = keep::save(&original, &zip(&edited), room, &reopen);
         (
             saved.how,
             saved.lost.iter().any(|loss| loss.kind == Kind::Unknown),
@@ -291,7 +291,7 @@ fn an_original_part_that_cannot_be_read_is_unknown() {
             parts,
             "word/_rels/document.xml.rels",
             &rels(&[("rId1", "x", "odd.xml")]),
-        )
+        );
     };
     let mut original = word(&para("a"));
     links(&mut original);
@@ -302,19 +302,20 @@ fn an_original_part_that_cannot_be_read_is_unknown() {
     swap(&mut edited, MAIN, ">a<", ">b<");
     let first = zip(&original);
     let reopen = |bytes: &[u8]| (bytes == first).then(|| zip(&kept));
-    let saved = keep::save(&first, zip(&edited), usize::MAX, &reopen);
+    let saved = keep::save(&first, &zip(&edited), usize::MAX, &reopen);
     assert_eq!(lost(&saved), vec![(Kind::Unknown, 1), (Kind::Formatting, 1)]);
 }
 
 #[test]
 fn a_part_that_says_it_is_shorter_than_it_is_is_refused() {
     let mut original = zip(&word(&para("a")));
-    let (name, size) = (MAIN.as_bytes(), document(&para("a")).len() as u32);
+    let (name, size) = (MAIN.as_bytes(), document(&para("a")).len());
+    let size = u32::try_from(size).unwrap();
     let at = original.windows(name.len()).rposition(|w| w == name).unwrap() - 46;
     assert_eq!(original[at + 24..at + 28], size.to_le_bytes());
     original[at + 24..at + 28].copy_from_slice(&(size - 9).to_le_bytes());
     let reopen = |bytes: &[u8]| Some(bytes.to_vec());
-    let saved = keep::save(&original, zip(&word(&para("b"))), usize::MAX, &reopen);
+    let saved = keep::save(&original, &zip(&word(&para("b"))), usize::MAX, &reopen);
     assert_eq!(saved.how, How::EngineOnly);
 }
 
@@ -339,7 +340,7 @@ fn untouched_parts_are_copied_byte_for_byte() {
     let mut edited = parts.clone();
     swap(&mut edited, MAIN, ">a<", ">b<");
     let reopen = |bytes: &[u8]| Some(zip(&unzip(bytes)));
-    let saved = keep::save(&original, zip(&edited), usize::MAX, &reopen);
+    let saved = keep::save(&original, &zip(&edited), usize::MAX, &reopen);
     let mut got = ZipArchive::new(Cursor::new(&saved.bytes)).unwrap();
     let theme = got.by_name("word/theme.xml").unwrap();
     assert_eq!(theme.compression(), CompressionMethod::Stored);

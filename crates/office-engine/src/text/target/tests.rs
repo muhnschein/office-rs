@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects)]
 use super::*;
+use office_core::numbers::whole;
 use std::io::Write;
+use wordcraft_engine::doc::props::CharProps;
 use wordcraft_engine::doc::Document;
 use wordcraft_engine::Session;
 use wordcraft_layout::ViewMode;
@@ -68,7 +70,8 @@ pub fn written(body: &str, notes: &str, links: &[&str]) -> TextView {
     let lists: String = (1..)
         .zip(lists)
         .map(|(id, levels)| format!(r#"<w:abstractNum w:abstractNumId="{id}">{levels}</w:abstractNum>"#))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let numbers = r#"<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>"#;
     let styles = r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
         <w:style w:type="paragraph" w:styleId="H"><w:name w:val="heading 1"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr><w:outlineLvl w:val="0"/></w:pPr></w:style>
@@ -263,7 +266,7 @@ fn a_note_mark_can_be_missed_by_a_little_and_shows_its_text() {
     assert_eq!(note(&view, middle(&marks[0])), Some(first));
     let (x, y) = middle(&marks[1]);
     let half = marks[1].height / 2.0;
-    let farthest = (half + REACH - 1.0) as i32;
+    let farthest = i32::try_from(whole(half + REACH - 1.0)).unwrap();
     for down in -farthest..=farthest {
         let found = note(&view, (x, y + f64::from(down)));
         assert_eq!(found.unwrap_or_default().0, "2", "{down}");
@@ -312,7 +315,7 @@ fn headings_are_listed_with_numbers_and_places() {
     );
     for title in &titles {
         let words = title.text.split_once(' ').unwrap().1;
-        assert_eq!(title.y, words_top(&view, words), "{words}");
+        assert!((title.y - words_top(&view, words)).abs() < 1e-9, "{words}");
     }
 }
 
@@ -333,7 +336,7 @@ fn a_bookmark_leads_to_its_heading_and_knows_the_one_above() {
     let view = guide();
     let costs = view.bookmark("costs").unwrap();
     let titles = view.titles();
-    assert_eq!(view.shown_at(&costs)[0].y, titles[5].y);
+    assert!((view.shown_at(&costs)[0].y - titles[5].y).abs() < 1e-9);
     assert_eq!(view.title_above(&costs), "3 Costs");
     assert_eq!(view.bookmark("Gone"), None);
     let top = view.bookmark("_top").unwrap();
@@ -373,7 +376,7 @@ fn a_reference_to_a_bookmark_is_a_link_only_when_it_asks_to_be() {
     let mut document = Document::from_text("See ");
     let end = document.end_of(StoryRef::Body);
     document
-        .insert_object(&end, field("REF Costs \\h"), &Default::default())
+        .insert_object(&end, field("REF Costs \\h"), &CharProps::default())
         .unwrap();
     let view = view_of(document, 360.0);
     let caret = view.layout.caret(&end).unwrap();
@@ -550,7 +553,8 @@ fn a_bookmark_in_an_empty_paragraph_still_has_a_place() {
     let view = written(&body, "", &[]);
     let places = ["_top", "a", "A"].map(|name| view.shown_at(&view.bookmark(name).unwrap()));
     let ys: Vec<f64> = places.iter().map(|areas| areas[0].y).collect();
-    assert!(ys[0] == ys[1] && ys[1] < ys[2], "{ys:?}");
+    assert!((ys[0] - ys[1]).abs() < 1e-9);
+    assert!(ys[1] < ys[2], "{ys:?}");
     assert!(places.iter().all(|areas| areas[0].height > 5.0));
 }
 
@@ -635,7 +639,10 @@ fn a_long_word_that_fits_beside_the_other_column_stays_whole_and_as_large() {
         let view = written(&table(props, &[run(word), sentence.clone()]), "", &[]);
         let areas = lines_of(&view, word);
         assert_eq!(areas.len(), 1, "{props}");
-        assert_eq!(areas[0].height, lines_of(&plain, word)[0].height, "{props}");
+        assert!(
+            (areas[0].height - lines_of(&plain, word)[0].height).abs() < 1e-9,
+            "{props}"
+        );
     }
 }
 
@@ -644,7 +651,7 @@ fn a_fixed_table_whose_words_fit_keeps_its_columns() {
     let fixed = r#"<w:tblLayout w:type="fixed"/>"#;
     let cells = |first: &str| [run(first), run("second")];
     let second = |first: &str| lines_of(&written(&table(fixed, &cells(first)), "", &[]), "second")[0].x;
-    assert_eq!(second("a"), second("somewhat longer words"));
+    assert!((second("a") - second("somewhat longer words")).abs() < 1e-9);
 }
 
 #[test]
@@ -670,7 +677,7 @@ fn words_written_from_right_to_left_shrink_with_their_table() {
     let rtl = styled_run(r#"<w:rtl/><w:szCs w:val="40"/>"#, word);
     let height = |body: String| lines_of(&written(&body, "", &[]), word)[0].height;
     let alone = height(paragraph(&rtl));
-    let many = height(table("", &vec![rtl.clone(); 9]));
+    let many = height(table("", &vec![rtl; 9]));
     assert!(many < alone * 0.9, "{many} {alone}");
 }
 

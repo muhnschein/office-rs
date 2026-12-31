@@ -67,7 +67,7 @@ fn three_sheets(book: &mut Workbook) {
 fn protect(book: &mut Workbook) {
     let open = book
         .styles
-        .derive(Default::default(), |style| style.protection.locked = false);
+        .derive(StyleId::default(), |style| style.protection.locked = false);
     let range = |title: &str, area: &str| EditRange {
         title: title.to_owned(),
         ranges: vec![RangeRef::parse(area).unwrap()],
@@ -285,14 +285,17 @@ fn a_width_goes_to_every_column_of_the_area() {
     };
     let before = widths(&session);
     tool(&mut session, "B2:C3", "columnWidth", "20");
-    assert_eq!(widths(&session), [before[0], 145.0, 145.0, before[3]]);
+    assert_eq!(
+        widths(&session).map(f32::to_bits),
+        [before[0], 145.0, 145.0, before[3]].map(f32::to_bits)
+    );
     session.execute("edit.undo", json!({})).unwrap();
-    assert_eq!(widths(&session), before);
+    assert_eq!(widths(&session).map(f32::to_bits), before.map(f32::to_bits));
     for wrong in ["", "wide", "256", "-1", "NaN"] {
         let refused = use_tool(&mut session, 0, "B2", "columnWidth", wrong);
         assert!(refused.is_err(), "{wrong}");
     }
-    assert_eq!(widths(&session), before);
+    assert_eq!(widths(&session).map(f32::to_bits), before.map(f32::to_bits));
 }
 
 #[test]

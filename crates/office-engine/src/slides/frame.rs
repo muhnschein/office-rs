@@ -77,7 +77,7 @@ fn blank_name(kind: PhType) -> &'static str {
 }
 
 impl<'a> Stage<'a> {
-    pub fn of(deck: &'a Presentation, page: usize) -> Option<Stage<'a>> {
+    pub fn of(deck: &'a Presentation, page: usize) -> Option<Self> {
         let slide: &'a Slide = deck.slides.get(page)?;
         let ctx = Ctx::for_slide(deck, slide)?;
         let mut all = Vec::new();
@@ -116,6 +116,7 @@ impl<'a> Stage<'a> {
         self.frame_of(placed, text_box.cell)
     }
 
+    #[allow(clippy::arithmetic_side_effects)]
     pub fn hit(&self, at: (f64, f64)) -> Option<(TextBox, Place)> {
         let at = Point::new(at.0, at.1);
         let front_first = || self.all.iter().rev();
@@ -205,9 +206,9 @@ impl<'a> Stage<'a> {
 
     fn letters(&self, paragraph: &Paragraph) -> Letters {
         let mut letters = Letters::default();
-        let mut start = 0;
+        let mut start = 0_usize;
         for run in &paragraph.runs {
-            let end = start + run.char_len();
+            let end = start.saturating_add(run.char_len());
             let drawn = match &run.kind {
                 RunKind::Field { field } => self.fields.field_in(field, run.props.lang.as_deref()),
                 _ => None,
@@ -215,8 +216,8 @@ impl<'a> Stage<'a> {
             if let Some(drawn) = drawn {
                 drawn.chars().for_each(|letter| letters.push(letter, start..end));
             } else {
-                for (at, letter) in run.content().chars().enumerate() {
-                    letters.push(letter, start + at..start + at + 1);
+                for (at, letter) in (start..).zip(run.content().chars()) {
+                    letters.push(letter, at..at.saturating_add(1));
                 }
             }
             start = end;
@@ -281,6 +282,7 @@ struct Above {
     locked: bool,
 }
 
+#[allow(clippy::arithmetic_side_effects)]
 fn place<'a>(ctx: &Ctx, shapes: &'a [Shape], above: &Above, all: &mut Vec<Placed<'a>>) {
     for shape in shapes.iter().filter(|shape| !shape.hidden) {
         let locked = above.locked || shape.locked || shape.diagram.is_some();
@@ -293,7 +295,7 @@ fn place<'a>(ctx: &Ctx, shapes: &'a [Shape], above: &Above, all: &mut Vec<Placed
             if above.depth < DEEPEST_GROUP {
                 let inside = Above {
                     to_slide: above.to_slide * group_child_affine(&size, space),
-                    depth: above.depth + 1,
+                    depth: above.depth.saturating_add(1),
                     locked,
                 };
                 place(ctx, children, &inside, all);
@@ -340,6 +342,7 @@ impl Placed<'_> {
         )
     }
 
+    #[allow(clippy::arithmetic_side_effects)]
     fn text_box_at(&self, ctx: &Ctx, at: Point) -> Option<TextBox> {
         let shape = self.shape.id;
         let at = self.to_slide.inverse() * at;
@@ -364,7 +367,7 @@ impl Placed<'_> {
         if !self.grouped || !usable(across) || !usable(down) {
             return (self.width, self.height, self.to_slide);
         }
-        let unscaled = self.to_slide * Affine::scale_non_uniform(1.0 / across, 1.0 / down);
+        let unscaled = self.to_slide.pre_scale_non_uniform(1.0 / across, 1.0 / down);
         (self.width * across, self.height * down, unscaled)
     }
 }
@@ -374,11 +377,13 @@ fn cells(ctx: &Ctx, table: &Table) -> Vec<(usize, usize, Rect)> {
 }
 
 impl Frame {
+    #[allow(clippy::arithmetic_side_effects)]
     pub fn place_at(&self, at: (f64, f64)) -> Place {
         let found = self.layout.hit(self.to_slide.inverse() * Point::new(at.0, at.1));
         self.fields.stored((found.para, found.ch))
     }
 
+    #[allow(clippy::arithmetic_side_effects)]
     pub fn bar(&self, place: Place) -> Area {
         let (para, ch) = self.fields.drawn(place);
         let drawn = self.layout.caret_drawn(Pos { para, ch }, Affinity::Downstream);
@@ -413,10 +418,11 @@ fn area_of(rect: Rect) -> Area {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
     use deckcraft_engine::model::text::Run;
-    use deckcraft_engine::model::Xfrm;
+    use deckcraft_engine::model::{Diagram, Xfrm};
     use deckcraft_engine::Session;
     use serde_json::json;
     use std::sync::Arc;
@@ -426,7 +432,7 @@ mod tests {
         let text_box = json!({"rect": [100, 100, 300, 60], "text": "Harbour"});
         let commands = [("file.new", json!({})), ("insert.textBox", text_box)];
         for (command, params) in commands {
-            assert!(session.execute(command, &params).is_ok());
+            session.execute(command, &params).unwrap();
         }
         let mut deck = Presentation::clone(session.active().map_or(&Arc::default(), |state| &state.doc));
         let slide = Arc::make_mut(&mut deck.slides[0]);
@@ -480,15 +486,15 @@ mod tests {
             cell: None,
         };
         let frame = stage.and_then(|stage| stage.frame(text_box));
-        let bar = frame.map_or(Area::default(), |frame| frame.bar((0, 3)));
-        assert_eq!(bar.width, 0.0);
+        let bar = frame.map(|frame| frame.bar((0, 3))).unwrap_or_default();
+        assert!(bar.width.abs() < 1e-9);
         assert!(bar.height > 5.0);
     }
 
     fn deck_with(command: &str, params: serde_json::Value) -> Presentation {
         let mut session = Session::new();
         for (command, params) in [("file.new", json!({})), (command, params)] {
-            assert!(session.execute(command, &params).is_ok());
+            session.execute(command, &params).unwrap();
         }
         Presentation::clone(session.active().map_or(&Arc::default(), |state| &state.doc))
     }
@@ -547,7 +553,7 @@ mod tests {
     fn locked_words_and_drawn_diagrams_are_found_and_hidden_ones_are_not() {
         assert_eq!(found(&written(|group| group.locked = true), "Harbour").len(), 1);
         assert!(found(&written(|group| group.hidden = true), "Harbour").is_empty());
-        let diagram = written(|group| group.diagram = Some(Default::default()));
+        let diagram = written(|group| group.diagram = Some(Diagram::default()));
         assert_eq!(found(&diagram, "Harbour").len(), 1);
         assert!(!is_found(&diagram));
     }

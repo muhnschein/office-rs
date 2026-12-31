@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::panic_in_result_fn)]
 use office_core::recent::Stamp;
 use office_core::typing::Edit;
 use office_core::Limits;
@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 
 type Outcome = Result<(), SaveProblem>;
 
@@ -55,15 +55,15 @@ fn view_of(news: News) -> Arc<View> {
 }
 
 impl Desk {
-    fn open(path: PathBuf) -> Desk {
-        Desk::open_with(path, || 0)
+    fn open(path: PathBuf) -> Self {
+        Self::open_with(path, || 0)
     }
 
-    fn open_with(path: PathBuf, heap_used: fn() -> u64) -> Desk {
-        Desk::open_counting(path, heap_used, || 0)
+    fn open_with(path: PathBuf, heap_used: fn() -> u64) -> Self {
+        Self::open_counting(path, heap_used, || 0)
     }
 
-    fn open_counting(path: PathBuf, heap_used: fn() -> u64, heap_taken_here: fn() -> i64) -> Desk {
+    fn open_counting(path: PathBuf, heap_used: fn() -> u64, heap_taken_here: fn() -> i64) -> Self {
         let (tell, news) = channel();
         let request = Request {
             path,
@@ -77,7 +77,7 @@ impl Desk {
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let shown = view_of(news.recv_timeout(HANG).unwrap());
-        Desk { engine, news, shown }
+        Self { engine, news, shown }
     }
 
     fn step(&mut self, change: Change) {
@@ -99,9 +99,9 @@ impl Desk {
     fn save_with(&mut self, accepted: Accepted) -> Outcome {
         assert!(self.engine.send(Job::Save(accepted)));
         loop {
-            match self.news.recv_timeout(HANG).unwrap() {
-                News::Shown(view) => self.shown = view,
-                News::Saved(outcome) => return outcome,
+            match self.news.recv_timeout(HANG) {
+                Ok(News::Shown(view)) => self.shown = view,
+                Ok(News::Saved(outcome)) => return outcome,
                 _ => panic!("expected the save to end"),
             }
         }
@@ -346,7 +346,7 @@ fn a_change_that_keeps_the_length_is_noticed_and_a_new_date_alone_is_none() {
     let path = folder.path().join("budget.xlsx");
     let mut desk = Desk::open(path.clone());
     desk.set_rent("1000");
-    let later = SystemTime::now() + Duration::from_secs(60);
+    let later = SystemTime::now() + Duration::from_mins(1);
     let touch = || {
         let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(later).unwrap();
@@ -766,7 +766,7 @@ static HEAP_TAKEN: AtomicI64 = AtomicI64::new(0);
 fn memory_freed_by_another_document_does_not_hide_what_this_one_took() {
     let folder = folder_with(&["letter.docx"]);
     let used = || HEAP_LEFT_BY_OTHERS.fetch_min(100 * MIB, Ordering::Relaxed);
-    let taken = || HEAP_TAKEN.fetch_add(50 * MIB as i64, Ordering::Relaxed);
+    let taken = || HEAP_TAKEN.fetch_add(50 * MIB.cast_signed(), Ordering::Relaxed);
     let mut desk = Desk::open_counting(folder.path().join("letter.docx"), used, taken);
     write_at_the_top(&mut desk, "Our ");
     used();

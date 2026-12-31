@@ -22,7 +22,7 @@ struct Span<'a> {
 }
 
 impl<'a> Span<'a> {
-    fn new(end: usize, font: &'a model::Font, theme: &Theme) -> Span<'a> {
+    fn new(end: usize, font: &'a model::Font, theme: &Theme) -> Self {
         let size = f64::from(font.size) * PIXELS_PER_POINT;
         let (part, raise) = match font.vert {
             VertAlign::Baseline => (1.0, 0.0),
@@ -53,7 +53,7 @@ pub struct Words<'a> {
 }
 
 impl<'a> Words<'a> {
-    pub fn plain(text: &'a str, backwards: bool, font: &'a model::Font, theme: &Theme) -> Words<'a> {
+    pub fn plain(text: &'a str, backwards: bool, font: &'a model::Font, theme: &Theme) -> Self {
         Words {
             text,
             backwards,
@@ -67,11 +67,11 @@ impl<'a> Words<'a> {
         font: &'a model::Font,
         runs: &'a [TextRun],
         theme: &Theme,
-    ) -> Words<'a> {
+    ) -> Self {
         let mut spans: Vec<Span> = Vec::new();
-        let mut end = 0;
+        let mut end = 0_usize;
         for run in runs.iter().filter(|run| run.bytes > 0) {
-            end = text.len().min(end + run.bytes);
+            end = text.len().min(end.saturating_add(run.bytes));
             if !text.is_char_boundary(end) {
                 return Words::plain(text, backwards, font, theme);
             }
@@ -90,7 +90,7 @@ impl<'a> Words<'a> {
         }
     }
 
-    pub fn coloured(mut self, colour: Option<[u8; 3]>) -> Words<'a> {
+    pub fn coloured(mut self, colour: Option<[u8; 3]>) -> Self {
         if let Some(colour) = colour {
             for span in &mut self.spans {
                 span.colour = colour;
@@ -100,14 +100,14 @@ impl<'a> Words<'a> {
     }
 
     pub fn with<'b>(&'b self, text: &'b str) -> Words<'b> {
-        let first = &self.spans[0];
+        let first = self.spans.first().map(|first| Span {
+            end: text.len(),
+            ..*first
+        });
         Words {
             text,
             backwards: self.backwards,
-            spans: vec![Span {
-                end: text.len(),
-                ..*first
-            }],
+            spans: first.into_iter().collect(),
         }
     }
 
@@ -117,14 +117,17 @@ impl<'a> Words<'a> {
 
     pub fn row(&self, range: Range<usize>) -> Row {
         let mut row = Row::default();
-        for (stretch, backwards) in stretches(&self.text[range.clone()], Some(self.backwards)) {
-            let stretch = range.start + stretch.start..range.start + stretch.end;
-            let mut parts = self.parts(stretch);
+        let text = self.text.get(range.clone()).unwrap_or_default();
+        let place = |at: usize| range.start.saturating_add(at);
+        for (stretch, backwards) in stretches(text, Some(self.backwards)) {
+            let mut parts = self.parts(place(stretch.start)..place(stretch.end));
             if backwards {
                 parts.reverse();
             }
             for (part, span) in parts {
-                row.push(Line::stretch(&self.text[part], &span.font, backwards), span);
+                if let Some(text) = self.text.get(part) {
+                    row.push(Line::stretch(text, &span.font, backwards), span);
+                }
             }
         }
         row
@@ -180,7 +183,7 @@ impl Row {
         });
     }
 
-    pub fn join(&mut self, other: Row, x: f64) {
+    pub fn join(&mut self, other: Self, x: f64) {
         self.up = self.up.max(other.up);
         self.down = self.down.max(other.down);
         self.width = x + other.width;

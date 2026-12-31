@@ -12,7 +12,7 @@ const HATCH_SIDE: u16 = 4;
 const FADED: u16 = 85;
 const BELOW_ZERO: [u8; 3] = [0xFF, 0, 0];
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Texture {
     Hatch {
         rows: [u8; 4],
@@ -51,9 +51,13 @@ fn colours(fill: &Fill, theme: &Theme) -> ([u8; 3], [u8; 3]) {
 }
 
 fn mixed(front: [u8; 3], back: [u8; 3], share: u16) -> [u8; 3] {
-    let mix =
-        |i: usize| ((u16::from(front[i]) * share + u16::from(back[i]) * (100 - share) + 50) / 100) as u8;
-    [mix(0), mix(1), mix(2)]
+    let part = |light: u8, share: u16| u16::from(light).saturating_mul(share);
+    let mut mixed = front;
+    for (light, back) in mixed.iter_mut().zip(back) {
+        let both = part(*light, share).saturating_add(part(back, 100_u16.saturating_sub(share)));
+        *light = u8::try_from(both.saturating_add(50) / 100).unwrap_or(u8::MAX);
+    }
+    mixed
 }
 
 fn darkness(pattern: PatternType) -> Option<u16> {
@@ -99,16 +103,16 @@ fn hatch(pattern: PatternType) -> Option<[u8; 4]> {
 }
 
 impl Texture {
-    pub fn of(fill: &Fill, theme: &Theme) -> Option<Texture> {
+    pub fn of(fill: &Fill, theme: &Theme) -> Option<Self> {
         let (front, back) = colours(fill, theme);
         if let PatternType::Gradient(run) = fill.pattern {
-            return Some(Texture::Gradient {
+            return Some(Self::Gradient {
                 run,
                 from: front,
                 to: back,
             });
         }
-        hatch(fill.pattern).map(|rows| Texture::Hatch { rows, front, back })
+        hatch(fill.pattern).map(|rows| Self::Hatch { rows, front, back })
     }
 
     pub fn paint(&self, ink: &mut Ink, pixels: &Pixels, rect: Rect) {
@@ -117,12 +121,12 @@ impl Texture {
             return;
         }
         match self {
-            Texture::Hatch { rows, front, back } => {
+            Self::Hatch { rows, front, back } => {
                 let dot = pixels.size(1.0);
-                let placed = Affine::translate(pixels.sheet.to_vec2()) * Affine::scale(dot);
+                let placed = Affine::translate(pixels.sheet.to_vec2()).pre_scale(dot);
                 ink.painted(&seen, tiles(*rows, *front, *back), placed);
             }
-            Texture::Gradient { run, from, to } => {
+            Self::Gradient { run, from, to } => {
                 let (gradient, placed) = gradient(*run, *from, *to, rect);
                 ink.painted(&seen, gradient, placed);
             }
@@ -145,6 +149,7 @@ fn tiles(rows: [u8; 4], front: [u8; 3], back: [u8; 3]) -> Image {
     }
 }
 
+#[allow(clippy::arithmetic_side_effects)]
 fn gradient(run: Gradient, from: [u8; 3], to: [u8; 3], rect: Rect) -> (peniko::Gradient, Affine) {
     let (from, to) = (opaque(from), opaque(to));
     let (across, down) = (rect.width() / 2.0, rect.height() / 2.0);
@@ -169,14 +174,14 @@ fn gradient(run: Gradient, from: [u8; 3], to: [u8; 3], rect: Rect) -> (peniko::G
                 rect.height() * top.max(1.0 - top),
             );
             let round = peniko::Gradient::new_radial(Point::ORIGIN, 1.0).with_stops([from, to]);
-            let placed = Affine::translate(centre) * Affine::scale_non_uniform(reach.0, reach.1);
+            let placed = Affine::translate(centre).pre_scale_non_uniform(reach.0, reach.1);
             (round, placed)
         }
     }
 }
 
 impl Bar {
-    pub fn of(look: &CfLook) -> Option<Bar> {
+    pub fn of(look: &CfLook) -> Option<Self> {
         let (part, colour, fades) = look.bar?;
         let place = |part: f32| {
             let part = f64::from(part);
@@ -187,7 +192,7 @@ impl Bar {
             }
         };
         let (from, to) = look.bar_axis.unwrap_or((0.0, part));
-        Some(Bar {
+        Some(Self {
             from: place(from),
             to: place(to),
             colour: if to < from { BELOW_ZERO } else { colour },

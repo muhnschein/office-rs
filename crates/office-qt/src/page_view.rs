@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
+#![allow(unsafe_code)]
 use crate::desk;
 use crate::document::whole;
 use crate::paper::Paper;
@@ -24,6 +24,7 @@ struct Picture {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct PageView {
     base: qt_base_class!(trait QQuickItem),
     document: qt_property!(i32; WRITE setDocument),
@@ -116,7 +117,7 @@ impl PageView {
     }
 
     fn rest(&mut self) {
-        self.rests += 1;
+        self.rests = self.rests.wrapping_add(1);
         self.told_filled = false;
         if let Some(painter) = desk::painter() {
             painter.forget(self.viewer);
@@ -139,7 +140,7 @@ impl PageView {
 
     fn redraw(&self) {
         if !self.resting {
-            (self as &dyn QQuickItem).update();
+            <dyn QQuickItem>::update(self);
         }
     }
 
@@ -150,7 +151,7 @@ impl PageView {
     }
 
     fn sight(&self, page: (f64, f64)) -> Sight {
-        let bounds = (self as &dyn QQuickItem).bounding_rect();
+        let bounds = <dyn QQuickItem>::bounding_rect(self);
         Sight {
             page,
             zoom: self.zoom,
@@ -212,16 +213,15 @@ impl PageView {
 
     fn load(&mut self, paper: &mut Paper, wanted: &[Tile]) {
         let (item, layer) = (self.get_cpp_object(), self.layers.number());
-        let mut left = MOST_NEW_TILES;
+        let mut free = 0..MOST_NEW_TILES;
         for tile in wanted {
             let Some(picture) = self.layers.get_mut(*tile).filter(|picture| picture.is_some()) else {
                 continue;
             };
-            if left == 0 {
+            if free.next().is_none() {
                 self.redraw();
                 return;
             }
-            left -= 1;
             if let Some(Picture { size, pixels }) = picture.take() {
                 paper.put(item, (layer, *tile), size, &pixels);
             }
@@ -233,6 +233,7 @@ impl QQuickItem for PageView {
     fn component_complete(&mut self) {
         self.viewer = desk::next_number().unsigned_abs().into();
         let item = self.get_cpp_object();
+        // SAFETY: Qt completes a live item, and `item` is it.
         unsafe {
             cpp::cpp!([item as "QQuickItem *"] { item->setFlag(QQuickItem::ItemHasContents); });
         }
@@ -263,10 +264,12 @@ impl QQuickItem for PageView {
         if node.is_null() {
             self.layers.clear();
         }
+        // SAFETY: Qt hands back the node of the last call for this item, or null.
         let mut paper = unsafe { Paper::on(node) };
         if !self.resting {
             self.lay_tiles(&mut paper);
         }
+        // SAFETY: `into_raw` gives a live node that nothing else owns.
         unsafe { SGNode::from_raw(paper.into_raw()) }
     }
 }
@@ -299,13 +302,10 @@ pub fn deliver(drawn: Drawn, pixels: Vec<u32>) {
 mod tests {
     use super::*;
 
-    fn span(view: &PageView) -> (u32, u32) {
+    fn span(view: &PageView) -> (usize, usize) {
         let wanted = view.wanted();
         let count = |of: fn(&Tile) -> u32| wanted.iter().map(of).collect::<std::collections::BTreeSet<_>>();
-        (
-            count(|tile| tile.column).len() as u32,
-            count(|tile| tile.row).len() as u32,
-        )
+        (count(|tile| tile.column).len(), count(|tile| tile.row).len())
     }
 
     #[test]

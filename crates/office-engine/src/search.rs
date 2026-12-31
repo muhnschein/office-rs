@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::text::Piece;
 use craft_text::find::{FindOptions, FindPattern};
+use office_core::numbers::real;
 use office_core::search::{Letters, Query, MOST_HITS};
 use office_core::tiles::Area;
 use std::ops::Range;
@@ -14,7 +15,7 @@ pub struct Hit {
     pub in_note: Option<InNote>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InNote {
     pub note: usize,
     pub paragraph: usize,
@@ -36,11 +37,13 @@ impl Hit {
 }
 
 impl Found {
+    #[must_use]
     pub fn first_from(&self, page: usize, at: (f64, f64)) -> usize {
         let is_after = |hit: &Hit| hit.page > page || hit.page == page && hit.ends_after(at);
         self.hits.iter().position(is_after).unwrap_or(0)
     }
 
+    #[must_use]
     pub fn areas(&self, page: usize, within: &Area, but: usize) -> Vec<Area> {
         let current = self.hits.get(but).filter(|hit| hit.page == page);
         let current = current.map_or(&[][..], |hit| &hit.areas);
@@ -59,14 +62,16 @@ impl Found {
         joined
     }
 
+    #[must_use]
     pub fn way_into_note(&self, hit: &Hit) -> Option<(usize, f64)> {
         let place = hit.in_note.as_ref()?;
         let pieces = self.notes.get(place.note)?.get(place.paragraph)?;
         let letters: usize = pieces.iter().map(|piece| piece.words.chars().count()).sum();
-        let share = place.letters.start as f64 / letters.max(1) as f64;
+        let share = real(place.letters.start) / real(letters.max(1));
         Some((place.paragraph, share))
     }
 
+    #[must_use]
     pub fn note_of(&self, at: usize) -> Option<(&NoteText, Vec<(&InNote, bool)>)> {
         let here = self.hits.get(at)?.in_note.as_ref()?;
         let same = self.hits.iter().enumerate().filter_map(|(other, hit)| {
@@ -90,7 +95,7 @@ pub(crate) struct Search {
 }
 
 impl Search {
-    pub fn of(query: &Query) -> Search {
+    pub fn of(query: &Query) -> Self {
         let word = Letters::of(&query.word);
         let options = FindOptions {
             match_case: query.match_case,
@@ -99,7 +104,7 @@ impl Search {
             ..FindOptions::default()
         };
         let pattern = FindPattern::compile(word.text(), &options).ok();
-        Search {
+        Self {
             pattern: pattern.filter(|_| !query.is_empty()),
             letters: word.len(),
             whole: query.whole,

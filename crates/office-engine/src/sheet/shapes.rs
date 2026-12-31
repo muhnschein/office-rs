@@ -5,6 +5,7 @@ use super::row::PIXELS_PER_POINT;
 use super::wrap::wrap;
 use gridcraft_engine::model::{Color, Shape, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Workbook};
 use kurbo::{Affine, BezPath, Ellipse, Rect, Shape as _};
+use office_core::numbers::single;
 
 const FONT: &str = "Calibri";
 const FONT_POINTS: f32 = 11.0;
@@ -34,7 +35,7 @@ fn shape_path(kind: ShapeKind, rect: Rect) -> Option<BezPath> {
         ShapeKind::Ellipse => Some(Ellipse::from_rect(rect).to_path(SMOOTH)),
         ShapeKind::Triangle => {
             let points = [(rect.center().x, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)];
-            let points = points.map(|(x, y)| [x as f32, y as f32]);
+            let points = points.map(|(x, y)| [single(x), single(y)]);
             Some(polygon(&points, true))
         }
         ShapeKind::Line | ShapeKind::Arrow => {

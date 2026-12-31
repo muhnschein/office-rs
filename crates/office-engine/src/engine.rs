@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::disk::SaveProblem;
 use crate::drafting::{Drafter, Drafting};
+use crate::keeping::{Dropped, Keeper};
 use crate::painter::STACK_BYTES;
 use crate::printed::PrintedPages;
 use crate::region::Locale;
@@ -19,6 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use stop::{Wanted, Watch};
 
+#[allow(clippy::mutex_atomic)]
 static OWED: Mutex<usize> = Mutex::new(0);
 static ALL_DONE: Condvar = Condvar::new();
 
@@ -45,7 +47,7 @@ pub enum Job {
     CountPages,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
     pub page: usize,
     pub cell: String,
@@ -54,7 +56,7 @@ pub struct Question {
 
 impl Job {
     fn must_finish(&self) -> bool {
-        matches!(self, Job::Save(_) | Job::SaveCopy(..) | Job::KeepDraft)
+        matches!(self, Self::Save(_) | Self::SaveCopy(..) | Self::KeepDraft)
     }
 }
 
@@ -68,15 +70,19 @@ struct Owed {
 }
 
 impl Owed {
-    fn new(open: Option<&Wanted>) -> Owed {
-        *owed() += 1;
-        Owed { _open: open.cloned() }
+    fn new(open: Option<&Wanted>) -> Self {
+        let mut count = owed();
+        *count = count.saturating_add(1);
+        drop(count);
+        Self { _open: open.cloned() }
     }
 }
 
 impl Drop for Owed {
     fn drop(&mut self) {
-        *owed() -= 1;
+        let mut count = owed();
+        *count = count.saturating_sub(1);
+        drop(count);
         ALL_DONE.notify_all();
     }
 }
@@ -100,7 +106,9 @@ pub fn finish_owed_work(within: Duration) -> bool {
     *waited.unwrap_or_else(PoisonError::into_inner).0 == 0
 }
 
+#[derive(Debug)]
 pub enum News {
+    Resumed(Vec<Change>),
     Shown(Arc<View>),
     Failed(Failure),
     Answered(u64, Result<(), Refusal>),
@@ -114,6 +122,7 @@ pub enum News {
     Counted(Arc<PrintedPages>),
 }
 
+#[derive(Debug)]
 pub struct Engine {
     orders: Sender<Order>,
     sketch: Option<Sender<Hint>>,
@@ -121,40 +130,49 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn open(request: Request, tell: impl Fn(News) + Send + 'static) -> std::io::Result<Engine> {
+    pub fn open(request: Request, tell: impl Fn(News) + Send + 'static) -> io::Result<Self> {
         let (orders, waiting) = channel();
         let open = Wanted::default();
         let watch = open.watch();
+        let keeper = Keeper::default();
         let sketch = if is_changeable_sheet(&request.path) {
             let (hints, heard) = channel();
             let news = hints.clone();
             let (limits, heap_used) = (request.limits, request.heap_used);
+            let of_the_sketch = keeper.clone();
             start("sketch", request.on_start, move || {
-                draw(limits, heap_used, &heard, &tell)
+                draw(limits, heap_used, of_the_sketch, &heard, &tell);
             })?;
             start("document", request.on_start, move || {
-                read(watch, &request, &waiting, &|told| {
-                    drop(news.send(Hint::News(told)))
+                read(watch, &request, keeper, &waiting, &|told| {
+                    drop(news.send(Hint::News(told)));
                 });
             })?;
             Some(hints)
         } else {
             start("document", request.on_start, move || {
-                read(watch, &request, &waiting, &tell)
+                read(watch, &request, keeper, &waiting, &tell);
             })?;
             None
         };
-        Ok(Engine { orders, sketch, open })
+        Ok(Self { orders, sketch, open })
     }
 
+    #[allow(clippy::must_use_candidate)]
     pub fn send(&self, job: Job) -> bool {
-        if let (Some(sketch), Job::Step(number, change)) = (&self.sketch, &job) {
-            drop(sketch.send(Hint::Step(*number, change.clone())));
+        let hint = match &job {
+            Job::Step(number, change) => Some(Hint::Step(*number, change.clone())),
+            Job::KeepDraft => Some(Hint::NoteSteps),
+            _ => None,
+        };
+        if let (Some(sketch), Some(hint)) = (&self.sketch, hint) {
+            sketch.send(hint).unwrap_or_default();
         }
         let owed = job.must_finish().then(|| Owed::new(Some(&self.open)));
         self.orders.send(Order { job, owed }).is_ok()
     }
 
+    #[must_use]
     pub fn ask(&self, number: u64, question: Question) -> bool {
         let asked = Hint::Ask(number, question);
         self.sketch
@@ -168,7 +186,7 @@ fn is_changeable_sheet(path: &Path) -> bool {
         .is_some_and(|format| format.kind() == DocumentKind::Sheet && format.saved_as() == Some(format))
 }
 
-fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> io::Result<()> {
     let work = move || {
         on_start();
         work();
@@ -177,17 +195,25 @@ fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> st
     thread.stack_size(STACK_BYTES).spawn(work).map(drop)
 }
 
-fn read(watch: Watch, request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) {
-    let work = || watch.run(|| work(request, waiting, tell));
+fn read(watch: Watch, request: &Request, keeper: Keeper, waiting: &Receiver<Order>, tell: &impl Fn(News)) {
+    let work = || watch.run(|| work(request, keeper, waiting, tell));
     let outcome = catch_unwind(AssertUnwindSafe(work)).unwrap_or(Some(Err(Failure::Damaged)));
     if let Some(Err(failure)) = outcome {
         tell(News::Failed(failure));
     }
 }
 
-fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> Result<(), Failure> {
-    let (mut session, mut saver) = Saver::open(request)?;
+fn work(
+    request: &Request,
+    keeper: Keeper,
+    waiting: &Receiver<Order>,
+    tell: &impl Fn(News),
+) -> Result<(), Failure> {
+    let (mut session, mut saver, steps) = Saver::open(request, keeper)?;
     session.set_width(request.width);
+    if !steps.is_empty() {
+        tell(News::Resumed(steps));
+    }
     tell(News::Shown(Arc::new(session.view()?)));
     if saver.is_outdated() {
         tell(News::Outdated);
@@ -230,7 +256,8 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.tell(&mut session, tell)?;
                     let outcome = session.save(&mut saver, &accepted);
                     if outcome.is_ok() {
-                        drafter.saved(&session, saver.drop_draft());
+                        let dropped = saver.drop_draft(session.last_step(), Dropped::LikeTheFile);
+                        drafter.saved(&session, dropped);
                     }
                     untold.stale = outcome.is_ok();
                     untold.tell(&mut session, tell)?;
@@ -240,7 +267,8 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.tell(&mut session, tell)?;
                     let outcome = session.save_copy(&mut saver, &path, &accepted);
                     if outcome.is_ok() {
-                        drafter.saved(&session, saver.drop_draft());
+                        let dropped = saver.drop_draft(session.last_step(), Dropped::KeptInACopy);
+                        drafter.saved(&session, dropped);
                     }
                     tell(News::Copied(path, outcome));
                 }
@@ -298,16 +326,14 @@ impl Untold {
     }
 }
 
-fn newest_width_only(mut orders: Vec<Order>) -> Vec<Order> {
+fn newest_width_only(orders: Vec<Order>) -> Vec<Order> {
     let is_width = |order: &Order| matches!(order.job, Job::Width(_));
     let newest = orders.iter().rposition(is_width);
-    let mut at = 0;
-    orders.retain(|order| {
-        let keep = !is_width(order) || Some(at) == newest;
-        at += 1;
-        keep
-    });
+    let orders = orders.into_iter().enumerate();
     orders
+        .filter(|(at, order)| !is_width(order) || Some(*at) == newest)
+        .map(|(_, order)| order)
+        .collect()
 }
 
 #[cfg(test)]

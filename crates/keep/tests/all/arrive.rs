@@ -166,7 +166,7 @@ fn a_split_between_two_bookmark_ends_keeps_both() {
         .turning("w:id=\"1\"", "w:id=\"2\"")
         .turning("w:id=\"0\"", "w:id=\"1\"");
     let looks = format!("{}{}", run("", "Text fr"), run("<w:rPr><w:i/></w:rPr>", "ame"));
-    let settings = "<w:pPr><w:jc w:val=\"center\"/></w:pPr>".to_string();
+    let settings = "<w:pPr><w:jc w:val=\"center\"/></w:pPr>".to_owned();
     for runs in [run("", "Text frame"), run("", "Text frome"), looks] {
         let new = format!(
             "{}<w:p>{}</w:p>",
@@ -174,7 +174,7 @@ fn a_split_between_two_bookmark_ends_keeps_both() {
             settings.clone() + &end(1)
         );
         let saved = engine.save(&word(&original), |parts| {
-            swap(parts, "word/document.xml", &old, &new)
+            swap(parts, "word/document.xml", &old, &new);
         });
         let got = unzip(&saved.bytes);
         let got = text_of(&got, "word/document.xml");

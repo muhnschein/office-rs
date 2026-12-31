@@ -5,6 +5,7 @@ use craft_math::{math, omml};
 use deckcraft_engine::model::text::{Paragraph, Run, RunKind};
 use deckcraft_engine::model::{Presentation, ShapeId, Slide};
 use deckcraft_engine::render::{render_slide, RenderOpts};
+use office_core::numbers::pixels;
 use office_core::tiles::Area;
 use std::sync::Arc;
 
@@ -37,9 +38,9 @@ impl SlidesView {
         slides: Arc<Presentation>,
         edited: Option<Edited>,
         revision: u64,
-        before: Option<&SlidesView>,
+        before: Option<&Self>,
         pictures: Option<Arc<Pictures>>,
-    ) -> SlidesView {
+    ) -> Self {
         let draw = |(page, slide): (usize, &Arc<Slide>)| {
             let edited = edited.filter(|edited| edited.page == page);
             let known = before.and_then(|before| before.drawn.get(page));
@@ -51,7 +52,7 @@ impl SlidesView {
                 revision,
             })
         };
-        SlidesView {
+        Self {
             drawn: slides.slides.iter().enumerate().map(draw).collect(),
             slides,
             edited,
@@ -99,7 +100,7 @@ impl SlidesView {
                 break;
             }
             let text: String = paragraph.runs.iter().flat_map(shown).take(left).collect();
-            left -= text.chars().count();
+            left = left.saturating_sub(text.chars().count());
             let mark = if paragraph.props.rtl == Some(true) {
                 RIGHT_TO_LEFT
             } else {
@@ -133,7 +134,7 @@ impl SlidesView {
             prompt: Some(&|_| String::new()),
             scale: zoom,
             offset: (-area.x, -area.y),
-            size: Some((area.width as u32, area.height as u32)),
+            size: Some((pixels(area.width), pixels(area.height))),
             ..RenderOpts::default()
         };
         let drawn = render_slide(&self.slides, page, &options);

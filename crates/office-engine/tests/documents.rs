@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects)]
 use deckcraft_engine::model::ShapeKind;
+use office_core::numbers::pixels;
 use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
@@ -13,7 +14,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const WHITE: [u8; 4] = [255; 4];
 
 struct Desk {
@@ -41,10 +42,10 @@ fn request(path: PathBuf) -> Request {
 }
 
 impl Desk {
-    fn open(path: PathBuf) -> Desk {
+    fn open(path: PathBuf) -> Self {
         let (tell, news) = channel();
         let engine = Engine::open(request(path), move |event| tell.send(event).unwrap_or_default()).unwrap();
-        Desk { engine, news }
+        Self { engine, news }
     }
 
     fn next(&self) -> News {
@@ -104,12 +105,12 @@ fn cell(view: &View, page: usize, name: &str) -> Place {
         line.start + line.size / 2.0
     };
     let x = find(view.columns(page, 0.0, width), letters);
-    let y = find(view.rows(page, 0.0, height), &name[letters.len()..]);
+    let y = find(view.rows(page, 0.0, height), name.strip_prefix(letters).unwrap());
     view.place(page, (x, y), (x, y)).unwrap()
 }
 
 fn colour_at(view: &View, page: usize, zoom: f64, x: f64, y: f64) -> [u8; 4] {
-    let (x, y) = ((x * zoom) as u32, (y * zoom) as u32);
+    let (x, y) = (pixels(x * zoom), pixels(y * zoom));
     let tile = Tile {
         column: x / TILE,
         row: y / TILE,
@@ -137,18 +138,18 @@ fn a_letter_becomes_one_page_as_wide_as_asked() {
         (wide.page_count(), wide.first_page(), wide.page_name(0)),
         (1, 0, "")
     );
-    assert_eq!(wide.page_size(0).0, 400.0);
+    assert!((wide.page_size(0).0 - 400.0).abs() < 1e-9);
     assert!(wide.columns(0, 0.0, 400.0).is_empty() && wide.rows(0, 0.0, 400.0).is_empty());
     for width in [500.0, 250.0] {
         assert!(desk.engine.send(Job::Width(width)));
     }
     let mut narrow = desk.view();
-    while narrow.page_size(0).0 != 250.0 {
+    while (narrow.page_size(0).0 - 250.0).abs() > 1e-9 {
         narrow = desk.view();
     }
     assert!(narrow.revision > wide.revision);
     assert!(narrow.page_size(0).1 > wide.page_size(0).1);
-    assert_eq!(wide.page_size(0).0, 400.0);
+    assert!((wide.page_size(0).0 - 400.0).abs() < 1e-9);
 }
 
 #[test]
@@ -204,9 +205,9 @@ fn a_workbook_lists_its_visible_sheets() {
     let columns = view.columns(0, 0.0, title.areas[0].width - 1.0);
     let names: Vec<&str> = columns.iter().map(|line| line.name.as_str()).collect();
     assert_eq!(names, ["A", "B", "C", "D"]);
-    assert_eq!(columns[1].start, columns[0].size);
+    assert!((columns[1].start - columns[0].size).abs() < 1e-9);
     let last = view.rows(1, 0.0, f64::MAX).pop().unwrap();
-    assert_eq!(last.start + last.size, view.page_size(1).1);
+    assert!((last.start + last.size - view.page_size(1).1).abs() < 1e-9);
     assert!(last.name.parse::<u32>().unwrap() > 501, "{}", last.name);
     assert_eq!(view.place(0, (0.0, 0.0), (-1.0, 5.0)), None);
     assert_eq!(view.place(0, (0.0, 0.0), (5.0, f64::MAX)), None);
@@ -420,7 +421,7 @@ fn a_sound_in_a_slide_is_kept_when_saving() {
             .iter()
             .find_map(|shape| match &shape.kind {
                 ShapeKind::Media(sound) if !sound.video => {
-                    slides.media(sound.media).map(|item| item.data.clone())
+                    slides.media(sound.media).map(|item| Arc::clone(&item.data))
                 }
                 _ => None,
             })
@@ -489,7 +490,7 @@ fn neighbouring_tiles_fit_together() {
         assert_eq!((first.width, first.height), (TILE, TILE), "{name}");
         assert!(inked(&view, 0, zoom, Tile { column: 0, row: 0 }) > 1000, "{name}");
         let (width, height) = view.page_size(0);
-        let columns = (width * zoom).ceil() as u32;
+        let columns = pixels((width * zoom).ceil());
         let last = Tile {
             column: (columns - 1) / TILE,
             row: 0,
@@ -501,7 +502,7 @@ fn neighbouring_tiles_fit_together() {
         );
         let beyond = Tile {
             column: 0,
-            row: (height * zoom) as u32 / TILE + 1,
+            row: pixels(height * zoom) / TILE + 1,
         };
         assert_eq!(
             view.paint(0, zoom, beyond),
@@ -521,7 +522,7 @@ fn text_that_spills_is_drawn_whole_across_tiles() {
     let view = Desk::open(sample("budget.xlsx")).view();
     let remark = cell(&view, 0, "A10").areas[0];
     let zoom = f64::from(TILE) / (remark.right() + 40.0);
-    let row = (remark.y * zoom) as u32 / TILE;
+    let row = pixels(remark.y * zoom) / TILE;
     let raster = view.paint(0, zoom, Tile { column: 1, row });
     let dark = (0..raster.height).any(|y| (0..TILE / 4).any(|x| raster.pixel(x, y).unwrap()[0] < 60));
     assert!(dark);
@@ -534,7 +535,7 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     let words =
         |view: &View, from: (f64, f64), to: (f64, f64)| view.place(0, from, to).map(|place| place.text);
     let height = wide.page_size(0).1;
-    let spots: Vec<_> = (0..height as u32).step_by(23).map(f64::from).collect();
+    let spots: Vec<_> = (0..pixels(height)).step_by(23).map(f64::from).collect();
     for y in &spots {
         let (page, x, found) = wide.find(&wide.reading(0, 0.0, *y)).unwrap();
         assert_eq!((page, x), (0, 0.0));
@@ -562,7 +563,7 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
 fn a_place_is_named_after_the_heading_in_view() {
     let view = Desk::open(sample("letter.docx")).view();
     let height = view.page_size(0).1;
-    let mut names: Vec<String> = (0..height as u32)
+    let mut names: Vec<String> = (0..pixels(height))
         .map(|y| view.title_in_view(y.into()).unwrap_or_default())
         .collect();
     names.dedup();
@@ -578,24 +579,21 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
     let height = view.page_size(0).1;
     let last = view.reading(0, 0.0, height);
     let line = |spot: Spot| view.find(&Spot { y: 0.0, ..spot }).unwrap().2;
-    let last_line = line(Spot {
-        letter: 0,
-        ..last.clone()
-    });
+    let last_line = line(Spot { letter: 0, ..last });
     assert!(last_line > height * 0.8);
-    let lost = Spot {
+    let gone = Spot {
         paragraph: vec![100_000, 3, 1, 0],
         y: 12.0,
         ..Spot::default()
     };
-    assert_eq!(view.find(&lost), Some((0, 0.0, last_line)));
+    assert_eq!(view.find(&gone), Some((0, 0.0, last_line)));
     let middle = view.reading(0, 0.0, 100.0);
     let inside = Spot {
         paragraph: [middle.paragraph.clone(), vec![7, 7, 7]].concat(),
         ..Spot::default()
     };
     let paragraph = Spot { letter: 0, ..middle };
-    assert_eq!(line(inside), line(paragraph.clone()));
+    assert!((line(inside) - line(paragraph.clone())).abs() < 1e-9);
     let next = Spot {
         paragraph: vec![paragraph.paragraph[0] + 1],
         ..paragraph.clone()
@@ -605,7 +603,7 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
         ..paragraph.clone()
     });
     assert!(line(paragraph) <= past_its_end && past_its_end < line(next));
-    assert_eq!(view.find(&Spot { page: 1, ..lost }), Some((0, 0.0, 0.0)));
+    assert_eq!(view.find(&Spot { page: 1, ..gone }), Some((0, 0.0, 0.0)));
 }
 
 #[test]
@@ -621,7 +619,7 @@ fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
     let renamed = Spot {
         page: 0,
         name: "Costs".to_owned(),
-        ..spot.clone()
+        ..spot
     };
     assert_eq!(sheet.find(&renamed), Some((0, 20.0, 40.0)));
     let nowhere = sheet.reading(0, f64::NAN, f64::INFINITY);
@@ -638,7 +636,11 @@ fn a_picture_shows_the_page_from_the_place_it_was_left() {
     let sheet = Desk::open(sample("budget.xlsx")).view();
     let area = cell(&sheet, 0, "B3").areas[0];
     let zoom = f64::from(PICTURE) / 200.0;
-    let at = |x: f64, y: f64| sheet.picture(0, area.x, area.y, 200.0).pixel(x as u32, y as u32);
+    let at = |x: f64, y: f64| {
+        sheet
+            .picture(0, area.x, area.y, 200.0)
+            .pixel(pixels(x), pixels(y))
+    };
     let inside = ((area.width - 1.5) * zoom, 2.0 * zoom);
     assert_eq!(at(inside.0, inside.1), Some([0xFF, 0xC7, 0xCE, 255]));
     assert_eq!(at(inside.0, inside.1 + area.height * zoom), Some(WHITE));
@@ -662,11 +664,11 @@ fn a_picture_of_a_talk_shows_the_slide_and_the_next_one_with_room_between() {
     let picture = talk.picture(1, 0.0, 70.0, 5.0);
     let desk = picture.pixel(0, 0);
     let zoom = f64::from(PICTURE - 80) / width;
-    let next = 80 + (height * zoom).ceil() as u32;
+    let next = 80 + pixels((height * zoom).ceil());
     assert_ne!(desk, Some(WHITE));
     assert_eq!(picture.pixel(45, 45), Some(WHITE));
     assert_eq!(picture.pixel(PICTURE / 2, next - 20), desk);
-    let on_next = |x: f64, y: f64| picture.pixel(40 + (x * zoom) as u32, next + (y * zoom) as u32);
+    let on_next = |x: f64, y: f64| picture.pixel(40 + pixels(x * zoom), next + pixels(y * zoom));
     assert_eq!(on_next(200.0, 200.0), Some([0xF2, 0xB1, 0x34, 255]));
     let last = talk.picture(2, 0.0, 0.0, 5.0);
     assert_eq!(last.pixel(PICTURE / 2, PICTURE - 1), desk);
@@ -790,7 +792,7 @@ fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
             scrambled[at] ^= 0x55;
             for bytes in [&whole[..at], &scrambled[..]] {
                 if let Ok(view) = view_of(name, bytes, Limits::for_memory(0)) {
-                    view.paint(0, 0.5, Tile { column: 0, row: 0 });
+                    drop(view.paint(0, 0.5, Tile { column: 0, row: 0 }));
                 }
             }
         }

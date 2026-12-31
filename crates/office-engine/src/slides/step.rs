@@ -2,7 +2,7 @@
 use crate::slides::frame::Blank;
 use office_core::tiles::Area;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SlideStep {
     New,
     Duplicate,
@@ -16,7 +16,7 @@ pub enum SlideStep {
 
 impl SlideStep {
     pub(crate) fn alters(&self) -> bool {
-        !matches!(self, SlideStep::Type | SlideStep::Leave)
+        !matches!(self, Self::Type | Self::Leave)
     }
 }
 

@@ -15,7 +15,7 @@ pub struct Look {
 }
 
 impl Look {
-    pub fn of(book: &Workbook, index: usize, sheet: &Sheet, at: CellRef, cache: &mut CfCache) -> Look {
+    pub fn of(book: &Workbook, index: usize, sheet: &Sheet, at: CellRef, cache: &mut CfCache) -> Self {
         let mut style = match sheet.table_at(at) {
             Some(table) => {
                 let edges = cache.table_edges(sheet, table);
@@ -28,7 +28,7 @@ impl Look {
             overlay(&mut style, extra);
         }
         let texture = Texture::of(&style.fill, &book.theme).filter(|_| conditional.scale_fill.is_none());
-        Look {
+        Self {
             fill: conditional
                 .scale_fill
                 .or_else(|| super::fills::colour(&style.fill, &book.theme)),
