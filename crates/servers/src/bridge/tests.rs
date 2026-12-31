@@ -2,13 +2,18 @@
 use super::*;
 use netvfs_bridge_proto::fake::{Failure, FakeBridge};
 use std::io::Write;
+use tokio::time::advance;
 
 const HOME: &str = "account:1";
 
 async fn talk_with(fake: &FakeBridge, dir: &tempfile::TempDir) -> Talk {
+    fake.add_account(1, "nextcloud", "Home", "cloud.example").await;
+    talk_again(fake, dir).await
+}
+
+async fn talk_again(fake: &FakeBridge, dir: &tempfile::TempDir) -> Talk {
     let socket = dir.path().join("bridge.sock");
     let _listener = fake.listen(&socket).unwrap();
-    fake.add_account(1, "nextcloud", "Home", "cloud.example").await;
     Talk::start(&socket, "test", dir.path()).await.unwrap().0
 }
 
@@ -89,6 +94,91 @@ async fn a_bridge_that_no_longer_answers_holds_nobody_up_for_ever() {
     talk.clear_away(&place).await;
     let twice = 2 * STOPPING_TAKES_AT_MOST.as_secs();
     assert_eq!(started.elapsed().as_secs(), twice);
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_the_bridge_goes_away_the_save_is_unclear_and_works_with_the_next_one() {
+    let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
+    let mut talk = talk_with(&fake, &dir).await;
+    let (place, stop, mine) = (Place::new(HOME, b"doc"), Stop::default(), holding(b"mine"));
+    fake.put_file(HOME, b"doc", b"old");
+    let mut known = Known::from(talk.version(&place, &stop).await.unwrap());
+    fake.set_chunk_size(1);
+    fake.set_latency(Duration::from_secs(1));
+    let mut progress = |_, _| {
+        let fake = fake.clone();
+        tokio::spawn(async move {
+            fake.disconnect_clients().await;
+        });
+    };
+    let saved = talk.save(&place, &mine, &mut known, &stop, &mut progress).await;
+    assert_eq!(saved, Err(NotSaved::Unclear(Trouble::Unreachable)));
+    assert_eq!(fake.calls_of("Upload").len(), 1);
+    assert_eq!(fake.file(HOME, b"doc").unwrap(), b"old");
+    assert_eq!(talk.version(&place, &stop).await, Err(Trouble::Unreachable));
+
+    fake.set_latency(Duration::ZERO);
+    let mut talk = talk_again(&fake, &dir).await;
+    let saved = talk.save(&place, &mine, &mut known, &stop, &mut |_, _| ()).await;
+    assert_eq!(saved, Ok(()));
+    assert_eq!(fake.file(HOME, b"doc").unwrap(), b"mine");
+}
+
+async fn stopped_in<T>(
+    fake: &FakeBridge,
+    (given_up, method): (Option<&str>, &str),
+    stop: &Stop,
+    work: impl Future<Output = T>,
+) -> (T, u64) {
+    fake.clear_calls();
+    let stopping = async {
+        if let Some(method) = given_up {
+            over(|| fake.calls_of(method).is_empty()).await;
+            advance(ANSWER_TAKES_AT_MOST).await;
+        }
+        over(|| fake.calls_of(method).is_empty()).await;
+        stop.now();
+        Instant::now()
+    };
+    let (answer, since) = tokio::join!(work, stopping);
+    (answer, since.elapsed().as_secs())
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_stop_no_request_is_waited_for_much_longer() {
+    let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
+    let mut talk = talk_with(&fake, &dir).await;
+    fake.set_latency(Duration::from_secs(100_000));
+    let (part, place) = (Place::new(HOME, b"part"), Place::new(HOME, b"doc"));
+    let (file, options) = (holding(b"ours"), OptsBuilder::new().build());
+    let sent = (Version::default(), print_of(&file).unwrap());
+    let shortly = STOPPING_TAKES_AT_MOST.as_secs();
+
+    let stop = Stop::default();
+    let progress = &mut |_, _| ();
+    let work = talk.upload(&place, &file, &options, &stop, progress);
+    let (uploaded, waited) = stopped_in(&fake, (None, "Upload"), &stop, work).await;
+    let given_up = uploaded.err().unwrap();
+    assert!(given_up.may_have_landed);
+    assert_eq!((Trouble::from(given_up), waited), (Trouble::Stopped, shortly));
+
+    let stop = Stop::default();
+    let work = talk.download(&place, &file, 4, 4, &stop, progress);
+    let downloaded = stopped_in(&fake, (None, "Download"), &stop, work).await;
+    assert_eq!(downloaded, (Err(Trouble::Stopped), shortly));
+
+    let stop = Stop::default();
+    let work = talk.put_in_place(&part, &place, sent.clone(), &stop);
+    let renamed = stopped_in(&fake, (None, "Rename"), &stop, work).await;
+    assert_eq!(renamed, (Err(NotSaved::Unclear(Trouble::Stopped)), shortly));
+
+    let stop = Stop::default();
+    let work = talk.put_in_place(&part, &place, sent, &stop);
+    let looked_for = stopped_in(&fake, (Some("Rename"), "Stat"), &stop, work).await;
+    assert_eq!(
+        looked_for,
+        (Err(NotSaved::Unclear(Trouble::Unreachable)), shortly)
+    );
 }
 
 fn holding(data: &[u8]) -> File {

@@ -479,36 +479,6 @@ fn an_unclear_save_is_told_from_the_work_of_others_whenever_it_lands() {
 }
 
 #[test]
-fn when_the_bridge_goes_away_the_save_is_unclear_and_works_with_the_next_one() {
-    let world = World::new();
-    world.put("doc", b"old");
-    let mut bridge = world.bridge();
-    let mut known = world.opened(&mut bridge, "doc");
-    world.fake.set_chunk_size(1);
-    let mine = vec![b'm'; MANY_STEPS];
-    let mut is_first = true;
-    let mut progress = |_, _| {
-        if std::mem::take(&mut is_first) {
-            let fake = world.fake.clone();
-            world
-                .runtime
-                .spawn(async move { fake.disconnect_clients().await });
-        }
-    };
-    let (place, from) = (at("doc"), holding(&mine));
-    let saved = bridge.save(&place, &from, &mut known, &Stop::default(), &mut progress);
-    assert_eq!(saved, Err(NotSaved::Unclear(Trouble::Unreachable)));
-    assert_eq!(world.times("Upload"), 1);
-    assert_eq!(world.there("doc"), Some(b"old".to_vec()));
-    assert_eq!(bridge.servers(), Err(Trouble::Unreachable));
-
-    world.fake.set_chunk_size(MANY_STEPS);
-    let mut bridge = world.bridge();
-    assert_eq!(save(&mut bridge, "doc", &mine, &mut known), Ok(()));
-    assert_eq!(world.there("doc"), Some(mine));
-}
-
-#[test]
 fn work_that_is_stopped_ends_and_changes_nothing() {
     let world = World::new();
     world.put("doc", &vec![b'o'; MANY_STEPS]);

@@ -237,13 +237,15 @@ impl Talk {
         (version, print): (Version, Print),
         stop: &Stop,
     ) -> Result<Version, NotSaved> {
-        let Err(trouble) = self.rename(part, place).await else {
-            return Ok(version);
+        let trouble = match stop.lets_finish(self.rename(part, place)).await {
+            Some(Ok(())) => return Ok(version),
+            Some(Err(trouble)) => trouble,
+            None => return Err(NotSaved::Unclear(Trouble::Stopped)),
         };
-        match self.version(part, &Stop::default()).await {
-            Ok(_) => return Err(NotSaved::Trouble(trouble)),
-            Err(Trouble::Missing) => {}
-            Err(_) => return Err(NotSaved::Unclear(trouble)),
+        match stop.lets_finish(self.version(part, &Stop::default())).await {
+            Some(Ok(_)) => return Err(NotSaved::Trouble(trouble)),
+            Some(Err(Trouble::Missing)) => {}
+            _ => return Err(NotSaved::Unclear(trouble)),
         }
         match self.print_there(place, print.size, stop).await {
             Ok((there, found)) if found == print => Ok(there),

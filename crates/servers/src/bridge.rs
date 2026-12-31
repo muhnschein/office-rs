@@ -21,7 +21,7 @@ use std::time::Duration;
 use tokio::net::UnixStream;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::watch;
-use tokio::time::{timeout, timeout_at, Instant};
+use tokio::time::{sleep, timeout, timeout_at, Instant};
 
 #[cfg(test)]
 mod tests;
@@ -55,6 +55,15 @@ impl Stop {
         if hears.wait_for(|stop| *stop).await.is_err() {
             future::pending::<()>().await;
         }
+    }
+
+    pub(crate) async fn lets_finish<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let given_up = async {
+            self.wanted().await;
+            sleep(STOPPING_TAKES_AT_MOST).await;
+            None
+        };
+        future::or(async { Some(work.await) }, given_up).await
     }
 }
 
@@ -150,6 +159,13 @@ pub(crate) struct Unfinished {
 }
 
 impl Unfinished {
+    fn stopped(may_have_landed: bool) -> Unfinished {
+        Unfinished {
+            error: BridgeError::remote(ErrorName::Canceled, ""),
+            may_have_landed,
+        }
+    }
+
     pub fn detail(&self) -> Option<&str> {
         match &self.error {
             BridgeError::Remote { detail, .. } => detail.as_deref(),
@@ -347,15 +363,14 @@ impl Talk {
         progress: Progress<'_>,
     ) -> Result<Extra, Unfinished> {
         if stop.is_wanted() {
-            return Err(Unfinished {
-                error: BridgeError::remote(ErrorName::Canceled, ""),
-                may_have_landed: false,
-            });
+            return Err(Unfinished::stopped(false));
         }
         self.early.clear();
         let proxy = self.proxy();
         let call = proxy.upload(&place.server, &place.path, Fd::from(from.as_fd()), options);
-        let job = self.call(call).await.map_err(|error| Unfinished {
+        let called = stop.lets_finish(self.call(call)).await;
+        let called = called.ok_or_else(|| Unfinished::stopped(true))?;
+        let job = called.map_err(|error| Unfinished {
             may_have_landed: matches!(error, BridgeError::Disconnected(_)),
             error,
         })?;
@@ -426,7 +441,8 @@ impl Talk {
         let options = OptsBuilder::new().int("size", size_to_ask(size, most)).build();
         let proxy = self.proxy();
         let call = proxy.download(&place.server, &place.path, Fd::from(into.as_fd()), &options);
-        let job = self.call(call).await?;
+        let called = stop.lets_finish(self.call(call)).await;
+        let job = called.ok_or(Trouble::Stopped)??;
         let finished = self.finish(job, stop, progress).await;
         finished.map_err(|unfinished| match unfinished.into() {
             Trouble::Full => Trouble::PhoneDisk,

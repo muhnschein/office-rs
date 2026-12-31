@@ -260,7 +260,7 @@ Known gaps, text and slides:
 `crates/servers`: opens and saves files on servers through user's own netvfs (`org.netvfs.Bridge1`, D-Bus over socket in app's data folder). Not joined with app yet.
 
 - App never sees passwords, never goes online, takes only id and name of a server: bridge does the rest, app hands it open files. No netvfs → `Trouble::NoNetvfs`, app works as without it.
-- One `Bridge` per piece of work, dropped after it: bridge ends itself 30 s after its last client. Calls block: never from interface thread. Bridge that stops answering → given up after 2 minutes; after `Stop`, 10 s.
+- One `Bridge` per piece of work, dropped after it: bridge ends itself 30 s after its last client. Calls block: never from interface thread. Request without answer → given up after 2 minutes; after `Stop`, 10 s.
 - `fetch`: version before and after must be equal, else fetched anew, three times at most. So `Known` belongs to very bytes on screen.
 - `save` goes only over the version in `Known`; bridge compares (feature `replace-if-unchanged`). Someone else's change or deletion → `Changed`, `Deleted`, nothing written. Nextcloud compares and replaces in one step; elsewhere a change in last few requests before the end is lost. Change that leaves etag, date and size as they were is not seen.
 - `OnlyAsCopy`: server can't replace in one step or tells no version, file is a link, or bridge too old. Plain write into the file never happens: cut halfway, it damages the file.
