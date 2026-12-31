@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
+import Sailfish.Silica 1.0
 import "find.js" as Find
 
 CoverBench {
@@ -10,10 +11,10 @@ CoverBench {
             return true
         },
         function() {
-            if (!shown() || page.document.printedPages === 0)
+            if (!shown())
                 return false
             Find.same(Find.named(cover, "coverHome").visible, false, "kingfisher behind a document")
-            Find.same(lines(), "letter||Page 1 of " + page.document.printedPages, "lines for a text")
+            Find.same(lines(), "letter|", "lines for a text")
             Find.same(Math.round(paper().fullWidth), cover.width, "width of a text")
             Find.same(paper().viewY, 0, "start of a text")
             page.document.layoutWidth = 300
@@ -30,23 +31,23 @@ CoverBench {
         function() {
             if (!shown())
                 return false
-            var pages = page.document.printedPages
-            Find.same(pages > 1, true, "more than one page")
-            Find.same(lines(), "letter|What to sow|Page " + pages + " of " + pages, "lines at the end of a text")
-            var last = Find.named(cover, "coverNumber")
-            Find.same(last.mapToItem(cover, 0, last.height).y <= cover.height, true, "last of three lines inside the cover")
+            Find.same(lines(), "letter|", "lines at the end of a text")
+            var sign = Find.named(cover, "coverSign")
+            Find.same(sign.name + sign.width, "text-large" + Theme.iconSizeMedium, "sign on the cover")
+            var title = Find.named(cover, "coverTitle")
+            Find.same(sign.mapToItem(cover, 0, sign.height).y <= title.mapToItem(cover, 0, 0).y, true, "sign above the name")
+            Find.same(title.mapToItem(cover, 0, title.height).y <= cover.height, true, "name inside the cover")
             Find.same(paper().height > cover.height / 2, true, "page fills more than half of the cover")
             Find.same(paper().viewY, paper().fullHeight - paper().height, "end of a text")
             page.document.paste(new Array(200).join("Beans\n"))
             return true
         },
         function() {
-            var pages = page.document.printedPages
-            if (!page.document.unsaved || pages === 0 || pages === 4)
+            if (!page.document.unsaved)
                 return false
-            var at = page.view.position()
-            var number = page.document.whereabouts(at.page, at.x, at.y).printed + 1
-            Find.same(lines(), "letter|Page " + number + " of " + pages + "|Not saved yet", "lines for a changed text, its pages counted again")
+            Find.same(lines(), "letter|Not saved yet", "lines for a changed text")
+            var last = Find.named(cover, "coverUnsaved")
+            Find.same(last.mapToItem(cover, 0, last.height).y <= cover.height, true, "last line inside the cover")
             page.document.undo()
             return true
         },
@@ -59,21 +60,21 @@ CoverBench {
         function() {
             if (!shown())
                 return false
-            Find.same(lines(), "budget|Budget|", "lines for a sheet")
+            Find.same(lines(), "budget|", "lines for a sheet")
             leave(1, 0, 0)
             return true
         },
         function() {
             if (!shown())
                 return false
-            Find.same(lines(), "budget|Rows|", "lines for the second sheet")
+            Find.same(lines(), "budget|", "lines for the second sheet")
             page.document.changeCell(1, "A1", "7")
             return true
         },
         function() {
             if (!page.document.unsaved || page.document.working)
                 return false
-            Find.same(lines(), "budget|Rows|Not saved yet", "lines for a changed sheet")
+            Find.same(lines(), "budget|Not saved yet", "lines for a changed sheet")
             page.document.undo()
             return true
         },
@@ -86,7 +87,7 @@ CoverBench {
         function() {
             if (!shown())
                 return false
-            Find.same(lines(), "clock||", "lines for the only sheet")
+            Find.same(lines(), "clock|", "lines for the only sheet")
             cover.live = false
             Find.same(Find.named(cover, "coverDocument").item, null, "page kept on a cover that went out of sight")
             cover.live = true

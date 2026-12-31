@@ -28,12 +28,12 @@ Item {
     }
 
     function checkState() {
-        var value = Find.named(Find.named(more, "bold"), "value")
-        Find.same(value.text, "", "state of plain cells")
+        var bold = Find.named(more, "bold")
+        Find.same(bold.checked, false, "switch for plain cells")
         more.bold = true
-        value = Find.named(Find.named(more, "bold"), "value")
-        Find.same(value.text, "On", "state of bold cells")
-        Find.same(value.color.toString(), Theme.highlightColor.toString(), "colour of the state")
+        Find.same(bold.checked, true, "switch for bold cells")
+        press(bold, "bold=pop")
+        Find.same(bold.checked, true, "switch before the cells answered")
     }
 
     function checkCount() {

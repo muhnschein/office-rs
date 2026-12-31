@@ -8,8 +8,9 @@ use office_core::typing::Paragraph;
 use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 use wordcraft_engine::cmd::format::cached_state;
-use wordcraft_engine::doc::props::{Align as Aligned, ParaProps};
+use wordcraft_engine::doc::props::{Align as Aligned, CharProps, ParaProps};
 use wordcraft_engine::doc::section::NumFormat;
+use wordcraft_engine::doc::styles::{Style, StyleSheet};
 use wordcraft_engine::doc::Pos;
 use wordcraft_engine::Session;
 
@@ -136,6 +137,18 @@ pub fn look(session: &Session) -> Look {
         size: state.get("size").and_then(Value::as_f64).map_or(0.0, single),
         font: name("font"),
         ..paragraphs_look(session)
+    }
+}
+
+pub fn style_look(sheet: &StyleSheet, style: &Style) -> Look {
+    let shown = sheet.resolve_char(Some(&style.id), &CharProps::default());
+    Look {
+        style: style.name.clone(),
+        font: shown.font,
+        size: shown.size,
+        bold: shown.bold,
+        italic: shown.italic,
+        ..Look::default()
     }
 }
 

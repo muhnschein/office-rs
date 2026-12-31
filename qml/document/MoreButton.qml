@@ -8,14 +8,12 @@ BackgroundItem {
     objectName: "more"
     height: Theme.itemSizeSmall
     Accessible.role: Accessible.Button
-    Accessible.name: word.text
+    //% "More"
+    Accessible.name: qsTrId("office-text-more")
 
-    Label {
-        id: word
-
+    Sign {
         anchors.centerIn: parent
-        color: more.highlighted ? Theme.highlightColor : Theme.primaryColor
-        //% "More"
-        text: qsTrId("office-text-more")
+        source: "../icons/more.svg"
+        highlighted: more.highlighted
     }
 }

@@ -44,10 +44,6 @@
         <source>Copy</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-document-sheet">
-        <source>Sheet</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-document-slides" numerus="yes">
         <source>%n slides</source>
         <translation>
@@ -870,10 +866,6 @@
         <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
-    <message id="office-cover-page">
-        <source>Page %1 of %2</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message id="office-document-note-values-only">
         <source>Only values are shown, without formulas and formatting</source>
         <translation type="unfinished"></translation>
@@ -1035,7 +1027,8 @@ Hold it for tools.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-pad-letters">
-        <source>abc</source>
+        <source>ABC</source>
+        <oldsource>abc</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-pad-more">
@@ -1076,10 +1069,6 @@ Hold it for tools.</source>
     </message>
     <message id="office-sheet-bold">
         <source>Bold</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message id="office-sheet-on">
-        <source>On</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-sheet-fill-down">
@@ -1410,6 +1399,10 @@ Hold it for tools.</source>
     </message>
     <message id="office-link-kinds">
         <source>Alcedo only opens web and mail links.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-recent-card">
+        <source>Memory card</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

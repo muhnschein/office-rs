@@ -37,7 +37,7 @@ Item {
     function scrolled() {
         if (body.revision === 0 || !settled || head.opacity < 1)
             return false
-        Find.same(Find.named(head, "sheets").height > 0, true, "list of sheets in the header")
+        Find.same(Find.named(head, "tabs").visible, true, "names of the sheets in the header")
         grid.contentY = 200
         seenAt = rowAt()
         roomBefore = panes.roomDown

@@ -34,7 +34,7 @@ Item {
     readonly property var file: body.document
     readonly property var motion: Find.named(body, "motion")
     readonly property var grid: Find.named(body, "grid")
-    readonly property var sheets: Find.named(body, "sheets")
+    readonly property var sheets: Find.named(body, "tabs")
     readonly property var pulley: Find.named(body, "pulley")
 
     function names() {
@@ -66,7 +66,7 @@ Item {
             return false
         Find.same(root.names(), names, "sheets " + what)
         Find.same(body.page, page, "sheet shown " + what)
-        Find.same(sheets.value, file.pageName(page), "name shown " + what)
+        Find.same(sheets.names[sheets.currentIndex], file.pageName(page), "name shown " + what)
         return true
     }
 
@@ -237,8 +237,9 @@ Item {
     function deletedOther() {
         if (!shown("Budget,Sheet1,Rows", 1, "after bringing a sheet back"))
             return false
-        sheets.menu._contentColumn.children[2].clicked()
-        Find.same(body.page, 2, "sheet chosen in the box")
+        sheets.forceLayout()
+        Find.named(sheets, "tab2").clicked(null)
+        Find.same(body.page, 2, "sheet chosen on its tab")
         choose(2, "delete")
     }
 
@@ -280,7 +281,7 @@ Item {
     function menuItemsLeft() {
         if (!shown("Sheet1", 0, "after deleting all but one"))
             return false
-        Find.same(sheets.visible, false, "box to choose the only sheet")
+        Find.same(sheets.visible, false, "tabs for the only sheet")
         menu = openList()[0].openMenu()
     }
 

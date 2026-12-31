@@ -35,12 +35,16 @@ ApplicationWindow {
         return page.ready && page.view && Find.named(cover, "coverDocument").item && paper().revision > 0
     }
 
+    function papers() {
+        return Find.all(cover, "coverPaper")
+    }
+
     function paper() {
-        return Find.named(cover, "coverPaper")
+        return papers()[0]
     }
 
     function lines() {
-        return ["coverTitle", "coverSection", "coverNumber"].map(function(name) { return Find.named(cover, name).text }).join("|")
+        return ["coverTitle", "coverUnsaved"].map(function(name) { return Find.named(cover, name).text }).join("|")
     }
 
     initialPage: Component { Page { objectName: "first" } }

@@ -8,17 +8,18 @@ Item {
     property QtObject document
     property bool editing
     property alias sharing: textActions.sharing
+    property bool wide
 
     signal write()
     signal search(string words)
 
     function chooseMore(home) {
-        var page = pageStack.push(Qt.resolvedUrl("MorePage.qml"), { document: document, alignment: textActions.alignment() })
+        var page = pageStack.push(Qt.resolvedUrl("MorePage.qml"), { document: document, alignments: textActions.alignments })
         page.asked.connect(function(what) { textActions.choose(what, home) })
         page.chosen.connect(function(name, value) { textActions.apply(name, value, home) })
     }
 
-    implicitHeight: (editing ? 3 : 1) * Theme.itemSizeSmall
+    implicitHeight: (editing && !wide ? 3 : 1) * Theme.itemSizeSmall
 
     TextActions {
         id: textActions
@@ -53,14 +54,19 @@ Item {
             onClicked: textActions.share()
         }
     }
-    Column {
+    Grid {
+        id: writingTools
+
+        readonly property real part: tools.width / 13.5
+
         objectName: "writingTools"
+        columns: tools.wide ? 3 : 1
         visible: tools.editing
 
         Row {
             SignButton {
                 objectName: "cut"
-                width: tools.width / 3
+                width: tools.wide ? writingTools.part : tools.width / 3
                 sign: "../icons/cut.svg"
                 //% "Cut"
                 name: qsTrId("office-text-cut")
@@ -69,7 +75,7 @@ Item {
             }
             SignButton {
                 objectName: "copy"
-                width: tools.width / 3
+                width: tools.wide ? writingTools.part : tools.width / 3
                 sign: "../icons/copy.svg"
                 name: qsTrId("office-document-copy")
                 enabled: !!tools.document && tools.document.selecting
@@ -77,7 +83,7 @@ Item {
             }
             SignButton {
                 objectName: "paste"
-                width: tools.width / 3
+                width: tools.wide ? writingTools.part : tools.width / 3
                 sign: "../icons/paste.svg"
                 //% "Paste"
                 name: qsTrId("office-text-paste")
@@ -87,21 +93,21 @@ Item {
         }
         Row {
             FormatButton {
-                width: tools.width / 5
+                width: tools.wide ? writingTools.part : tools.width / 5
                 actions: textActions
                 format: "bold"
                 //% "Bold"
                 name: qsTrId("office-text-bold")
             }
             FormatButton {
-                width: tools.width / 5
+                width: tools.wide ? writingTools.part : tools.width / 5
                 actions: textActions
                 format: "italic"
                 //% "Italic"
                 name: qsTrId("office-text-italic")
             }
             FormatButton {
-                width: tools.width / 5
+                width: tools.wide ? writingTools.part : tools.width / 5
                 actions: textActions
                 format: "underline"
                 //% "Underline"
@@ -109,14 +115,14 @@ Item {
             }
             SignButton {
                 objectName: "color"
-                width: tools.width / 5
+                width: tools.wide ? writingTools.part : tools.width / 5
                 sign: "../icons/color.svg"
                 //% "Text color"
                 name: qsTrId("office-text-color")
                 onClicked: textActions.choose("color", pageStack.currentPage)
             }
             FormatButton {
-                width: tools.width / 5
+                width: tools.wide ? writingTools.part : tools.width / 5
                 actions: textActions
                 format: "bullets"
                 //% "Bullets"
@@ -127,23 +133,23 @@ Item {
             Repeater {
                 model: [
                     //% "Style"
-                    { name: "style", label: qsTrId("office-text-style") },
+                    { name: "style", parts: 1.7, label: qsTrId("office-text-style") },
                     //% "Size"
-                    { name: "size", label: qsTrId("office-text-size") },
+                    { name: "size", parts: 1, label: qsTrId("office-text-size") },
                     //% "Font"
-                    { name: "font", label: qsTrId("office-text-font") }
+                    { name: "font", parts: 1.8, label: qsTrId("office-text-font") }
                 ]
 
                 ToolChoice {
                     objectName: modelData.name
-                    width: tools.width / 4
+                    width: tools.wide ? writingTools.part * modelData.parts : tools.width / 4
                     label: modelData.label
                     value: String(textActions.look[modelData.name] || "")
                     onClicked: textActions.choose(modelData.name, pageStack.currentPage)
                 }
             }
             MoreButton {
-                width: tools.width / 4
+                width: tools.wide ? writingTools.part : tools.width / 4
                 onClicked: tools.chooseMore(pageStack.currentPage)
             }
         }

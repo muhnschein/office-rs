@@ -469,7 +469,6 @@ Item {
             y: header.topMargin + (header.titleHeight - height) / 2
             visible: shown && !header.folded
             document: body.document
-            writing: body.writing
             onUsed: body.seeking = true
         }
         WideFlick {
@@ -540,7 +539,7 @@ Item {
                         zooming: pinch.active
                         viewX: flick.contentX
                         viewY: y
-                        opacity: body.held < 0 || body.held === slide.number ? 1 : 0.45
+                        opacity: body.held < 0 || body.held === slide.number || spotlight.shown ? 1 : 0.45
 
                         Behavior on opacity {
                             enabled: !flick.moving
@@ -656,6 +655,8 @@ Item {
                     }
                 }
                 Areas {
+                    id: marks
+
                     objectName: "marks"
                     list: body.selecting && body.document.start && body.document.end
                           ? body.document.marks(0, body.document.pageHeight(body.held)) : []
@@ -702,6 +703,7 @@ Item {
                     property bool wanted
 
                     objectName: "caretHandle"
+                    centred: false
                     ringed: true
                     visible: held || body.inText && !body.selecting && (wanted || !body.writing)
                     space: sheet
@@ -766,6 +768,7 @@ Item {
 
                 objectName: "gap"
                 cutsPaper: false
+                covers: !body.toolsFit
                 x: flick.contentX
                 y: body.toolsAt
                 width: flick.width
@@ -775,6 +778,7 @@ Item {
                 SlideTools {
                     objectName: "tools"
                     width: parent.width
+                    wide: body.turned
                     document: body.document
                     onPencil: body.typeHere()
                     onWrite: body.type()
@@ -788,6 +792,17 @@ Item {
 
             VerticalScrollDecorator { }
             HorizontalScrollDecorator { }
+        }
+        Spotlight {
+            id: spotlight
+
+            objectName: "spotlight"
+            shown: body.front && body.held >= 0 && motion.open && motion.inSight() && !startHandle.held && !endHandle.held && !caretHandle.held
+            flick: flick
+            menu: gap
+            areas: (body.held < 0 ? [] : body.selecting ? marks.list : [body.on.frame || Qt.rect(0, 0, body.slideWidth / body.zoom, body.slideHeight / body.zoom)]).map(function(area) {
+                return Qt.rect(area.x * body.zoom, body.top(body.held) + area.y * body.zoom, area.width * body.zoom, area.height * body.zoom)
+            })
         }
         SlideHint {
             id: hint

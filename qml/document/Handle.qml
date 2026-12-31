@@ -19,6 +19,13 @@ MouseArea {
     property real startY
     property bool dragged
     property bool ringed
+    property real room: Theme.itemSizeSmall
+    property bool centred: true
+    readonly property real size: Math.round(Theme.iconSizeSmall / 4) * 2
+    readonly property real overlap: centred ? Math.max(Theme.paddingMedium, (length + size) / 2) : Theme.paddingMedium
+    readonly property real edge: above ? height - overlap : overlap
+    readonly property real middle: !centred ? edge : above ? edge + length / 2 : edge - length / 2
+    readonly property real length: area ? area.height * zoom : 0
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
     signal taken(real px, real py)
@@ -31,13 +38,12 @@ MouseArea {
         return Qt.point(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
     }
     function isKnob(x, y) {
-        var fromLine = above ? height - y : y
         return Math.abs(x - width / 2) <= Theme.paddingLarge + Theme.paddingSmall
-                && fromLine <= Theme.paddingLarge + 2 * Theme.paddingMedium
+                && Math.abs(y - middle) <= Theme.paddingLarge + 2 * Theme.paddingMedium
     }
     function take(x, y) {
         grabX = x - width / 2 + (above ? -inset : inset)
-        grabY = above ? y - height : y
+        grabY = y - edge
         startX = x
         startY = y
         dragged = false
@@ -66,9 +72,9 @@ MouseArea {
     }
 
     x: area ? area.x * zoom - width / 2 : 0
-    y: area ? motion.toView(area.y * zoom) + (above ? -height : area.height * zoom) : 0
+    y: area ? motion.toView(area.y * zoom) + (above ? 0 : length) - edge : 0
     width: Theme.itemSizeSmall
-    height: Theme.itemSizeSmall
+    height: room + overlap
     preventStealing: true
     onPressed: take(mouse.x, mouse.y)
     onPositionChanged: move(mouse.x, mouse.y)
@@ -79,23 +85,16 @@ MouseArea {
     onClicked: click(mouse.x, mouse.y)
 
     Rectangle {
-        y: handle.above ? handle.height - height : 0
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.max(2, Theme.paddingSmall / 4)
-        height: Theme.paddingMedium
-        color: handle.ink
-    }
-    Rectangle {
-        y: handle.above ? handle.height - Theme.paddingMedium - height : Theme.paddingMedium
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Theme.paddingLarge
-        height: width
-        radius: width / 2
-        color: handle.ink
+        objectName: "dot"
+        x: Math.round((handle.width - width) / 2)
+        y: Math.round(handle.held ? handle.edge - (handle.above ? 0 : handle.length) : handle.middle - handle.size / 2)
+        width: handle.held ? 2 : handle.size
+        height: handle.held ? handle.length : width
+        radius: handle.held ? 0 : width / 2
+        color: handle.held && handle.ringed ? Theme.highlightBackgroundColor : handle.ink
         border {
-            width: handle.ringed ? Math.max(2, Theme.paddingSmall / 4) : 0
+            width: handle.ringed && !handle.held ? Math.max(2, Theme.paddingSmall / 4) : 0
             color: Theme.highlightBackgroundColor
         }
-        scale: handle.held ? 1.5 : 1
     }
 }

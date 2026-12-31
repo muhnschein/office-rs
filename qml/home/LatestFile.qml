@@ -10,6 +10,8 @@ BackgroundItem {
     property var file: Recent.latest
     property date now: new Date()
     property Item drag
+    property bool half
+    readonly property real side: Math.round(width / 3 - Theme.paddingMedium)
     readonly property bool present: Recent.count > 0
     readonly property bool selected: file.selected === true
 
@@ -21,63 +23,77 @@ BackgroundItem {
 
     objectName: "latest"
     visible: present
-    implicitHeight: Math.round(width * 0.36) + band.height
+    implicitHeight: Math.max(side, texts.height)
     onClicked: chosen(file.path, file.fileName)
     onPressAndHold: drag.begin(latest, 0, mouse.x, mouse.y)
     onPositionChanged: drag.move(latest, mouse.x, mouse.y)
     onReleased: drag.letGo(latest)
     onCanceled: drag.letGo(latest)
 
-    FilePicture {
+    BarBackground {
+        id: band
+
+        anchors.bottom: parent.bottom
+        visible: latest.half
         width: parent.width
-        height: parent.height - band.height
+        height: visible ? texts.height + 2 * Theme.paddingLarge : 0
+    }
+    FilePicture {
+        id: picture
+
+        y: latest.half ? 0 : Math.round((parent.height - height) / 2)
+        width: latest.half ? parent.width : latest.side
+        height: latest.half ? band.y : latest.side
+        shaded: !latest.half
         source: latest.file.picture || ""
         kind: latest.file.kind || ""
         dimmed: FileText.isMissing(latest.file)
         highlighted: latest.highlighted || latest.selected
     }
-    BarBackground {
-        id: band
+    Column {
+        id: texts
 
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: texts.height + 2 * Theme.paddingLarge
+        x: latest.half ? Theme.horizontalPageMargin : latest.side + Theme.paddingLarge
+        y: latest.half ? band.y + Theme.paddingLarge : Math.round((parent.height - height) / 2)
+        width: parent.width - x - Theme.horizontalPageMargin
 
-        Column {
-            id: texts
-
-            x: Theme.horizontalPageMargin
-            width: parent.width - 2 * x
-            anchors.verticalCenter: parent.verticalCenter
-
-            Label {
-                objectName: "name"
-                width: parent.width
-                truncationMode: TruncationMode.Fade
-                textFormat: Text.PlainText
-                font.pixelSize: Theme.fontSizeLarge
-                font.family: Theme.fontFamilyHeading
-                highlighted: latest.highlighted || latest.selected
-                text: latest.file.fileName || ""
-            }
-            Label {
-                objectName: "description"
-                width: parent.width
-                truncationMode: TruncationMode.Fade
-                textFormat: Text.PlainText
-                font.pixelSize: Theme.fontSizeSmall
-                highlighted: latest.highlighted || latest.selected
-                text: latest.line(place.elidedText)
-            }
-            Label {
-                objectName: "unsavedLine"
-                visible: latest.file.unsaved === true
-                width: parent.width
-                truncationMode: TruncationMode.Fade
-                font.pixelSize: Theme.fontSizeSmall
-                color: Theme.highlightColor
-                text: qsTrId("office-home-unsaved")
-            }
+        Label {
+            objectName: "name"
+            width: parent.width
+            truncationMode: TruncationMode.Fade
+            textFormat: Text.PlainText
+            font.pixelSize: Theme.fontSizeLarge
+            font.family: Theme.fontFamilyHeading
+            highlighted: latest.highlighted || latest.selected
+            text: latest.file.fileName || ""
+        }
+        Label {
+            objectName: "description"
+            width: parent.width
+            truncationMode: TruncationMode.Fade
+            textFormat: Text.PlainText
+            font.pixelSize: Theme.fontSizeSmall
+            highlighted: latest.highlighted || latest.selected
+            text: latest.line(place.elidedText)
+        }
+        Label {
+            objectName: "folder"
+            visible: text !== ""
+            width: parent.width
+            truncationMode: TruncationMode.Fade
+            textFormat: Text.PlainText
+            font.pixelSize: Theme.fontSizeExtraSmall
+            color: latest.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
+            text: FileText.folder(latest.file.path || "")
+        }
+        Label {
+            objectName: "unsavedLine"
+            visible: latest.file.unsaved === true
+            width: parent.width
+            truncationMode: TruncationMode.Fade
+            font.pixelSize: Theme.fontSizeSmall
+            color: Theme.highlightColor
+            text: qsTrId("office-home-unsaved")
         }
     }
     TextMetrics {
@@ -96,7 +112,7 @@ BackgroundItem {
         text: latest.file.place || ""
     }
     SelectionFrame {
-        anchors.fill: parent
+        anchors.fill: latest.half ? parent : picture
         visible: latest.selected
     }
 }

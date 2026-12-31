@@ -35,11 +35,11 @@ Page {
                 SectionHeader {
                     text: qsTrId("office-text-more-text")
                 }
-                SignRow {
+                SignSwitch {
                     objectName: "underline"
                     sign: "../icons/underline.svg"
                     text: qsTrId("office-text-underline")
-                    highlighted: down || page.look.underline === true
+                    checked: page.look.underline === true
                     onClicked: page.formatted("underline")
                 }
                 SignRow {

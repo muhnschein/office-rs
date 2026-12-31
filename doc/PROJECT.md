@@ -109,10 +109,15 @@ Text:
 - Word being composed is in the engine's text already, underlined in page.
 - Selection's tools open in gap below last selected line; keyboard and gap never together. Gap = right at line's lower end, else tips of next line show. Handles: move only once finger moved `startDragDistance`, so touch or pinch starting there leaves tools open; finger's offset kept, line above finger; drag to edge scrolls, once finger itself moved that way and only while it is down. Passage stays in the text it began in (`View.reach`): past a note's edge it reaches as far as that text goes.
 - Reading until a tap in text; again once keyboard was swiped away. Held word then offers Copy, Search, Share only. Hold while writing keeps all tools. Hold on empty line = tap. Tap on caret's handle = all tools at caret (Paste, format of next letters, empty table row), caret stays in sight without keyboard; second tap = keyboard again. Handle's touch area is larger than its knob: tap beside knob goes to text below.
+- Look of tools = Silica's context menu: flat ground, lines as high as `itemSizeSmall`, three of them, one on a turned phone (`wide`).
+- `Spotlight.qml` dims everything but tools and what is held, `paddingLarge` around it; one shader over whole page, so nothing is painted again. Gone while a handle is dragged.
+- `Handle.qml` = marker of Silica's text fields: dot in the middle of the line, a line as high as the text while dragged. Knob of a bare caret stays below it, or it hides the place. Touch area reaches away from words, so both ends of a short word can be taken.
+- `EditStrip`: one arrow for Undo; Redo beside it only when there is something to redo. Nothing changed yet → neither.
 - Tools without words carry name for screen readers. Rarer ones on page "More"; any choice there goes straight back to text, gap still open.
 - Own signs: `qml/icons`, 32 units wide, outline 1 unit, so as thick as Sailfish's at medium size (needs Qt's SVG plugin, in RPM's `Requires`). Theme's sign where one fits; its clipboard already means Copy, so Paste has its own.
 - Font list: document's font first, then Word's usual ones and all of phone. Not installed → says so; engine draws with nearest one.
 - Protected document: engine refuses change (`answered`) → keyboard closes, one notice per tap or hold.
+- Style list shows each name in its own font, weight and size, kept between small and extra large (`passage::style_look`).
 - Style = whole paragraph, also with part of it held. Engine alone would give held words linked character style.
 - App comes back from Home → `KeyTarget` gets active focus again → keyboard shown, as Jolla's Notes.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
@@ -125,7 +130,8 @@ Sheets:
 - All news of a sheet pass sketch thread; it numbers `revision`, puts steps not yet in real view back on top. Panic there, or half of heap limit in use → empty sketch that answers nothing until next real view; waiting steps are kept.
 - Rows moved, sort, paste, undo, redo can't be sketched: page takes no taps until answered (`blockedBy`), busy sign after 0.6 s.
 - Steps not taken together: ten quick entries in a slow sheet = ten recalculations, save waits for them.
-- Tap = type, hold = select. Typing: `FormulaField` in gap below row, own `NumberPad` (beside sheet in landscape), Sailfish keyboard behind "abc". Selecting: `SheetTools` in gap, rarer ones on `SheetMorePage`.
+- Tap = type, hold = select. Typing: `FormulaField` stands right on own `NumberPad` or on Sailfish keyboard (behind "ABC"), sheet stays whole above it; gap has size 0 then, so `GapMotion` still keeps cell in sight. An app can't open Sailfish keyboard on its digits, hence own pad; keys lie as on that keyboard, 10 across on a turned phone (`NumberPad.lines`). Selecting: `SheetTools` in gap, rarer ones on `SheetMorePage`.
+- More than one sheet → `SheetTabs` under title, gone while a cell is open or held. ListView forgets its current item when names change: `lightPage()` sets it again.
 - Formulas typed and shown American way (dot, comma between values); plain numbers, dates in phone's region. Tapped cell goes into formula when caret stands where a value may (`office_core::formula::point`), replaces reference under caret. Other sheets' cells: only by typing.
 - `commit()` takes typed text over, or refuses and names mistake. Save, undo, other cell, other sheet all go through it. Text not taken over yet counts as unsaved.
 - Copied text (`News::CellsCopied`) comes from document thread, so results in it are right even in a slow sheet; written in phone's region, because paste reads it that way. Page remembers it: same text back from clipboard → `pasteOwn`, engine pastes its own copy with formulas and formats. Something newer on clipboard → late text dropped (`OwnCopy.qml`). App in background can't see clipboard change, so text waits there until app is back. Over 2 million cells: text ends after 2000 rows, 1000 columns.
@@ -136,7 +142,7 @@ Sheets:
 
 Slides:
 
-- Tap = full screen. Hold = slide is held: word under finger selected, tools open in gap below slide's number, other slides dimmed. Slide held beside its text → tools for slide only. Typing starts from pencil; then tap moves caret, also into another box. New slide → typing starts by itself in its title, one moment after page is back in front: until then PageStack takes focus back, and keyboard with it. Tap beside text, on another slide, or while gap is open → nothing held. `Document.slide` = held slide: page, frame of text box, empty boxes, own background.
+- Tap = full screen. Hold = slide is held: word under finger selected, tools open in gap below slide's number, all else dimmed. Slide held beside its text → tools for slide only. Typing starts from pencil; then tap moves caret, also into another box. New slide → typing starts by itself in its title, one moment after page is back in front: until then PageStack takes focus back, and keyboard with it. Tap beside text, on another slide, or while gap is open → nothing held. `Document.slide` = held slide: page, frame of text box, empty boxes, own background.
 - Number of slide items depends on screen, never on window height or slide count: any change of a Repeater's number builds all anew, white for a moment.
 - Gap = whole number of slides (`motion.cut`), so rotation and pinch need nothing. Gap open exactly while a slide is held and nobody types. Slide and tools taller than window (turned phone, zoomed) → tools stand at window's bottom edge, over the slide, until scrolled to their place. Phone turned while a word is held → word scrolls back into sight above tools.
 - Hint "Tap a slide for full screen. Hold it for tools.": first three decks, or until a slide was tapped or held. Scrolling hides it for this deck. Count lives in dconf, `/apps/harbour-alcedo/hints/slides` (Silica's `FirstTimeUseCounter`).
@@ -161,15 +167,10 @@ Slides:
 
 ## Cover
 
-- `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else kingfisher and app name (`qml/icons/alcedo.svg`, one colour, tinted by ambience).
+- `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, file name, sign of its kind; for slides the one in view and those after it. No page number, no section. Else kingfisher and app name (`qml/icons/alcedo.svg`, one colour, tinted by ambience).
 - Page is drawn only while cover is in sight (`status`), and given up after: no work and no tiles in the foreground.
 - Loader deletes the cover's page later than Silica deletes a closed document: `clear()` takes the document away first, else its bindings read a dead object.
-- Unsaved changes → last line says so; page number moves up, section gives way to it.
-- Room for three lines of text is always kept, so the picture never changes size when the page number arrives.
-- Our text view is one long page, so page number needs a second layout, as printed (`office-engine/src/printed.rs`). Done on engine thread when cover shows, kept until text changes (`View.counted`), then counted again if cover still shows. Until it is there: no number. Sheets have none. Takes about as long and as much memory as opening: left out when heap has no room for as much again as is in use, and a crash in it costs only the number.
-- A repeated header row of a table has the same place on every page: a page starts at its first line that no page before it had.
-- Blank page before a chapter that must start on an odd page counts, but no place in the text is on it.
-- `printedPages` has its own signal: on `changed` the text view would take it for a new layout and move.
+- Unsaved changes → last line says "Not saved yet".
 
 ## Recent files
 
@@ -178,7 +179,7 @@ Slides:
 - `RecentFiles` (`office-core`) keeps newest 50, and all with a draft, in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/alcedo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
 - Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once; when that fails, entries stay in sight and page says so.
 - Page picture and heading per file; discarded words must not stay in the list. So with unsaved changes both are taken only once the draft that goes with them is written: "Discard changes" drops both, list first: if it can't be written, draft stays too and page says so. Sheets: only names already in the saved file are listed, so those stay. `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
-- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; `unsaved` = other files with a draft, above the grid; model rows = the rest, shown as grid. Also holds the selection. File opened → grid starts anew at its top, also when the file before stays unsaved and only leaves the rows; file removed → place stays.
+- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, its page left, name, folder and state beside it; `unsaved` = other files with a draft, above the grid; model rows = the rest, shown as grid. Also holds the selection. File opened → grid starts anew at its top, also when the file before stays unsaved and only leaves the rows; file removed → place stays.
 - Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, then those with a draft, then grid rows. Bar shows only what works for all selected files: no "Share" with a missing one.
 - Touches of the grid go to one area behind all tiles, fixed to the view. A tile can't take them: `GridView` culls it once scrolled out, and Qt 5.6 delivers no touch to a culled item, so a drag that scrolls would never end.
 - `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Save renews the stamp, in the view and in the entry.

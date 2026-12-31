@@ -15,14 +15,14 @@ Item {
     property string open
     //% "%1 to %2"
     readonly property string place: last === "" || last === first ? first : qsTrId("office-sheet-place").arg(first).arg(last)
-    readonly property bool wide: width > Screen.width
+    property bool wide
     readonly property int columns: ({ number: wide ? 4 : 2, colour: 1, border: 3 })[open] || 1
     readonly property var choices: sets[open] || []
-    readonly property real titleHeight: fixed ? 0 : Theme.itemSizeExtraSmall
-    readonly property real choiceHeight: Theme.itemSizeExtraSmall
+    readonly property real titleHeight: fixed || wide && open === "" ? 0 : Theme.itemSizeExtraSmall
+    readonly property real choiceHeight: Theme.itemSizeSmall
     readonly property real setHeight: ({ colour: swatchRow.height, columnWidth: slider.height })[open] || 0
     readonly property real fullHeight: titleHeight + (open === ""
-                                                      ? actionRow.height + (fixed ? 0 : openers.height)
+                                                      ? wide && !fixed ? Math.max(actionRow.height, openers.height) : actionRow.height + (fixed ? 0 : openers.height)
                                                       : setHeight + Math.ceil(choices.length / columns) * choiceHeight)
     readonly property var actions: [
         //% "Cut"
@@ -145,7 +145,7 @@ Item {
         id: actionRow
 
         y: tools.titleHeight
-        x: Theme.paddingMedium
+        x: tools.fixed ? tools.width - width - Theme.paddingMedium : Theme.paddingMedium
         visible: tools.open === ""
 
         Repeater {
@@ -153,7 +153,7 @@ Item {
 
             SignButton {
                 objectName: modelData.name
-                width: (tools.width - 2 * actionRow.x) / tools.actions.length
+                width: tools.fixed ? Theme.itemSizeMedium : (tools.wide ? tools.width * 0.55 : tools.width - 2 * Theme.paddingMedium) / tools.actions.length
                 enabled: modelData.name === "paste" ? tools.pasting
                                                     : tools.filled || modelData.name !== "copy" && modelData.name !== "cut"
                 name: modelData.text
@@ -165,8 +165,9 @@ Item {
     Item {
         id: openers
 
-        y: actionRow.y + actionRow.height
-        width: parent.width
+        x: tools.wide ? actionRow.x + actionRow.width : 0
+        y: actionRow.y + (tools.wide ? 0 : actionRow.height)
+        width: parent.width - x
         height: Math.max(Theme.itemSizeSmall, numberTexts.height)
         visible: tools.open === "" && !tools.fixed
 
@@ -221,24 +222,14 @@ Item {
                 text: tools.titles.border
             }
         }
-        BackgroundItem {
+        MoreButton {
             id: moreOpener
 
             objectName: "open-more"
             anchors.right: parent.right
-            width: moreText.implicitWidth + Theme.paddingLarge + Theme.horizontalPageMargin
+            width: Theme.itemSizeMedium + Theme.horizontalPageMargin
             height: parent.height
             onClicked: tools.more()
-
-            Label {
-                id: moreText
-
-                x: Theme.paddingLarge
-                anchors.verticalCenter: parent.verticalCenter
-                color: parent.highlighted ? Theme.highlightColor : Theme.primaryColor
-                //% "More"
-                text: qsTrId("office-sheet-more")
-            }
         }
     }
 
@@ -257,7 +248,7 @@ Item {
             BackgroundItem {
                 objectName: modelData
                 width: (tools.width - 2 * Theme.paddingMedium) / swatches.count
-                height: Theme.itemSizeExtraSmall
+                height: tools.choiceHeight
                 onClicked: tools.choose("colour", modelData)
 
                 Rectangle {

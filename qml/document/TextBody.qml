@@ -6,9 +6,11 @@ import Alcedo 1.0
 Item {
     id: body
 
+    property bool front: true
     property Document document: Document { }
     property Finder finder: Finder { }
     property string title
+    property bool wide
     readonly property int heldMark: 0
     property real leastPageWidth
     property int revision
@@ -611,7 +613,6 @@ Item {
             y: header.topMargin + (header.titleHeight - height) / 2
             visible: shown && !header.folded
             document: body.document
-            writing: body.writing
             onUsed: {
                 if (body.tale)
                     body.forget()
@@ -755,6 +756,7 @@ Item {
 
                         objectName: "tools"
                         width: parent.width
+                        wide: body.wide
                         height: body.shownTale ? 0 : implicitHeight
                         visible: !body.shownTale
                         document: body.document
@@ -780,7 +782,8 @@ Item {
                     property bool wanted
 
                     objectName: "caretHandle"
-                    height: motion.open ? gap.paperAbove : Theme.itemSizeSmall
+                    centred: false
+                    room: motion.open ? gap.paperAbove : Theme.itemSizeSmall
                     visible: held || body.caretTools || wanted && body.writing && !body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting
@@ -823,7 +826,7 @@ Item {
                     id: endHandle
 
                     objectName: "endHandle"
-                    height: motion.open ? gap.paperAbove : Theme.itemSizeSmall
+                    room: motion.open ? gap.paperAbove : Theme.itemSizeSmall
                     visible: held || body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting
@@ -840,6 +843,15 @@ Item {
             }
 
             VerticalScrollDecorator { }
+        }
+        Spotlight {
+            objectName: "spotlight"
+            shown: body.front && motion.open && motion.inSight() && !body.waiting && !startHandle.held && !endHandle.held && !caretHandle.held
+            flick: flick
+            menu: gap
+            areas: (body.shownTale ? body.taleAreas : body.selecting ? body.marks : keys.area ? [keys.area] : []).map(function(area) {
+                return Qt.rect(area.x * body.zoom, motion.toView(area.y * body.zoom), area.width * body.zoom, area.height * body.zoom)
+            })
         }
         PinchZoom {
             id: pinch

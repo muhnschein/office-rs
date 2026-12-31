@@ -57,6 +57,20 @@ function presence(file) {
     return file.presence === "changed" && file.unsaved ? "here" : file.presence
 }
 
+function folders(path) {
+    var names = path.split("/").slice(1, -1)
+    if (path.indexOf(StandardPaths.home + "/") === 0)
+        return names.slice(StandardPaths.home.split("/").length - 1)
+    if (path.indexOf("/run/media/") === 0)
+        //% "Memory card"
+        return [qsTrId("office-recent-card")].concat(names.slice(4))
+    return names
+}
+
+function folder(path) {
+    return folders(path).join(" \u203a ")
+}
+
 function shortLine(file, now) {
     switch (presence(file)) {
     case "gone":
@@ -69,7 +83,7 @@ function shortLine(file, now) {
         //% "Changed"
         return qsTrId("office-recent-short-changed")
     default:
-        return shortTime(file.seen, now)
+        return folders(file.path).pop() || shortTime(file.seen, now)
     }
 }
 

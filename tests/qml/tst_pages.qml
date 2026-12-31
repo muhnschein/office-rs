@@ -22,8 +22,8 @@ Item {
         property string given
 
         visible: true
-        document: QtObject { property var look: ({ highlight: "#ffff00", table: true }) }
-        alignment: "Right"
+        document: QtObject { property var look: ({ highlight: "#ffff00", table: true, align: "right" }) }
+        alignments: [{ id: "left", name: "Left" }, { id: "right", name: "Right" }]
         onAsked: question = name
         onChosen: given = name + " " + value
     }
@@ -34,6 +34,19 @@ Item {
 
         current: "10.5"
         onChosen: given = size
+    }
+    ChoicePage {
+        id: styles
+
+        width: 540
+        height: 960
+        visible: true
+        choices: [
+            { id: "Normal", name: "Normal", look: { font: "Cambria", size: 10, bold: false, italic: false } },
+            { id: "Title", name: "Title", look: { font: "Calibri", size: 26, bold: true, italic: false } },
+            { id: "Quote", name: "Quote", look: { font: "Cambria", size: 9, bold: false, italic: true } },
+            { id: "3", name: "Third slide" }
+        ]
     }
     FontPage {
         id: fonts
@@ -54,7 +67,7 @@ Item {
         var highlight = Find.named(more, "highlight")
         Find.same(Find.named(highlight, "value").text, "", "word beside a highlight colour")
         Find.same(String(Find.named(highlight, "swatch").color), "#ffff00", "shown highlight colour")
-        Find.same(Find.named(Find.named(more, "align"), "value").text, "Right", "shown alignment")
+        Find.same(Find.named(more, "align").value, "Right", "shown alignment")
         highlight.clicked(null)
         Find.same(more.question, "highlight", "page asked for")
         var given = ["clear", "above", "below", "delete"].map(function(name) {
@@ -63,6 +76,8 @@ Item {
             row.clicked(null)
             return more.given
         })
+        Find.named(more, "align").menu._contentColumn.children[0].clicked()
+        Find.same(more.given, "align left", "picked alignment")
         Find.same(given.join(","), "clear ,row above,row below,row delete", "what the rows do")
         more.document.look = { highlight: "", table: false }
         Find.same(Find.named(highlight, "value").text, "None", "word for no highlight")
@@ -72,6 +87,18 @@ Item {
     function checkSizes() {
         var sizesRead = ["1", "10,5", "10.5", "11.", "1638", "0.5", "1638.5", "10.25", "", ".", "-3"].map(sizes.size)
         Find.same(sizesRead.join(" "), "1 10.5 10.5 11 1638      ", "sizes read from the field")
+    }
+
+    function checkStyles() {
+        var list = Find.named(styles, "choices")
+        var looks = styles.choices.map(function(choice, place) {
+            list.currentIndex = place
+            var font = list.currentItem.font
+            return [font.family, font.pixelSize, font.bold, font.italic].join(" ")
+        })
+        var quote = Math.max(Theme.fontSizeSmall, Math.round(Theme.fontSizeMedium * 0.9))
+        Find.same(looks.join(), ["Cambria " + Theme.fontSizeMedium + " false false", "Calibri " + Theme.fontSizeExtraLarge + " true false",
+            "Cambria " + quote + " false true", Theme.fontFamily + " " + Theme.fontSizeMedium + " false false"].join(), "looks of the names")
     }
 
     function checkFonts() {
@@ -145,7 +172,8 @@ Item {
         onTriggered: {
             checkMore()
             checkSizes()
-            checkFonts()
+            checkStyles()
+        checkFonts()
             checkColors()
             checkWords()
             root.reachedEnd = true

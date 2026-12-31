@@ -198,12 +198,15 @@ impl TextView {
         })
     }
 
-    pub fn styles(&self) -> Vec<(String, String)> {
+    pub fn styles(&self) -> Vec<(String, Look)> {
         let mut styles = self.document.styles.gallery();
         styles.retain(|style| style.kind == StyleKind::Paragraph);
         styles.sort_by_key(|style| style.id != "Normal");
-        let named = |style: &Style| (style.id.clone(), style.name.clone());
-        styles.into_iter().take(STYLES).map(named).collect()
+        let shown = |style: &Style| {
+            let look = passage::style_look(&self.document.styles, style);
+            (style.id.clone(), look)
+        };
+        styles.into_iter().take(STYLES).map(shown).collect()
     }
 
     fn text_between(&self, start: &Pos, end: &Pos) -> String {

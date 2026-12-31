@@ -6,6 +6,7 @@ import Alcedo 1.0
 Item {
     id: body
 
+    property bool front: true
     property Document document: Document { }
     property Finder finder: Finder { }
     property string title
@@ -46,14 +47,12 @@ Item {
     readonly property bool dragging: handled || pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
     readonly property real barHeight: Theme.itemSizeSmall
-    readonly property real headRoom: header.folded ? 0 : mode === "" ? header.height + (several ? listRoom : 0) : turned && typing ? 0 : barHeight
+    readonly property real headRoom: header.folded ? 0 : mode === "" ? header.height + (several ? tabs.height : 0) : turned && typing ? 0 : barHeight
     readonly property bool pending: typing && field.editing && field.text !== original
     readonly property bool fixed: revision > 0 && document.isFixed()
     readonly property bool several: document.pageCount > 1
 
     property real headHeight: headRoom
-    property real listHeight
-    property real listRoom
     property var shown: ({})
     property bool atHit
     property bool searching
@@ -344,9 +343,15 @@ Item {
         motion.reset()
         atHit = false
         page = sheet
-        sheets.currentIndex = sheet
         grid.contentX = 0
         grid.contentY = 0
+    }
+
+    function sheetNames() {
+        var names = []
+        for (var sheet = 0; sheet < document.pageCount; ++sheet)
+            names.push(document.pageName(sheet))
+        return names
     }
 
     function showNew() {
@@ -436,13 +441,15 @@ Item {
             grid.contentX = Math.ceil(right - grid.width)
     }
 
-    function corner(area) {
-        return area ? Qt.rect(area.x + area.width, area.y, 0, area.height) : undefined
+    function sideOf(block, atEnd) {
+        var area = block.area
+        var cell = area ? areaOf(atEnd ? block.last : block.first, revision) : undefined
+        return cell ? Qt.rect(area.x + (atEnd ? area.width : 0), cell.y, 0, cell.height) : undefined
     }
 
-    function pointedArea(references, revision) {
+    function pointedBlock(references, revision) {
         var here = references.filter(function(part) { return part.start === pointed })[0]
-        return typing && pointedCell !== "" && here ? areaOf(here.name, revision) : undefined
+        return typing && pointedCell !== "" && here && revision > 0 ? document.block(page, here.name, here.name) : ({})
     }
 
     function insetIn(area) {
@@ -596,30 +603,18 @@ Item {
                 note: body.document.note
                 sideBySide: body.turned && !strip.shown
                 yields: body.searching && body.mode === ""
-                space: body.height - (body.several ? body.listHeight : 0) - letters.height
+                space: body.height - (body.several ? tabs.height : 0) - letters.height
             }
-            ComboBox {
-                id: sheets
+            SheetTabs {
+                id: tabs
 
-                objectName: "sheets"
+                objectName: "tabs"
                 visible: body.several
-                //% "Sheet"
-                label: qsTrId("office-document-sheet")
-                value: body.revision > 0 ? body.document.pageName(body.page) : ""
+                width: parent.width
                 enabled: !body.blocked
-                onPressed: currentIndex = body.page
-                onHeightChanged: if (height > 0) body.listRoom = height
-                onContentHeightChanged: if (contentHeight > 0) body.listHeight = contentHeight
-                menu: ContextMenu {
-                    Repeater {
-                        model: body.document.pageCount
-
-                        MenuItem {
-                            text: body.revision > 0 ? body.document.pageName(index) : ""
-                            onClicked: body.show(index)
-                        }
-                    }
-                }
+                names: body.revision > 0 ? body.sheetNames() : []
+                page: body.page
+                onChosen: body.show(sheet)
             }
         }
         Item {
@@ -664,7 +659,6 @@ Item {
             y: body.mode === "" ? header.topMargin + (header.titleHeight - height) / 2 : (bar.height - height) / 2
             visible: shown && body.headRoom > 0
             document: body.document
-            writing: body.mode !== "" && !body.fixed
             blocked: body.blocked
             pending: body.pending
             ready: body.commit
@@ -755,7 +749,7 @@ Item {
             stirred: (touch.pressed || grid.dragging) && !pinch.active
             leastZoom: pinch.least
             roomAcross: body.width - numbers.width
-            roomDown: header.space - header.height + (header.folded && body.several ? body.listHeight : 0)
+            roomDown: header.space - header.height + (header.folded && body.several ? tabs.height : 0)
         }
 
         SheetMarks {
@@ -788,9 +782,9 @@ Item {
             objectName: "grid"
             anchors {
                 left: numbers.right
-                right: pad.beside ? pad.left : parent.right
+                right: parent.right
                 top: letters.bottom
-                bottom: body.selecting ? summary.top : pad.beside ? parent.bottom : pad.top
+                bottom: body.selecting ? summary.top : desk.top
             }
             interactive: !pinch.active
             contentWidth: paper.fullWidth
@@ -863,6 +857,8 @@ Item {
                     }
                 }
                 Gap {
+                    id: gap
+
                     objectName: "gap"
                     x: grid.contentX
                     y: motion.at
@@ -871,27 +867,7 @@ Item {
                     visible: height > 0
                     place: body.fixed ? tools.place : ""
                     content: body.fixed ? body.heldText(tools.first, tools.last, body.revision) : ""
-                    onFullHeightChanged: motion.fullSize = fullHeight
-                    Component.onCompleted: motion.fullSize = fullHeight
 
-                    FormulaField {
-                        id: field
-
-                        objectName: "field"
-                        width: parent.width
-                        height: tools.visible ? 0 : implicitHeight
-                        visible: !tools.visible
-                        place: body.cell
-                        decimal: pad.decimal
-                        references: body.references
-                        onEdited: {
-                            problem = ""
-                            body.read()
-                        }
-                        onAccepted: body.accept()
-                        onCancelled: body.cancel()
-                        onKeyboardGone: field.letters = false
-                    }
                     SheetTools {
                         id: tools
 
@@ -899,6 +875,7 @@ Item {
 
                         objectName: "tools"
                         width: parent.width
+                        wide: body.turned
                         height: visible ? fullHeight : 0
                         visible: wanted
                         first: body.shown.first || ""
@@ -921,8 +898,8 @@ Item {
                     space: space
                     motion: motion
                     zoom: body.zoom
-                    inset: body.insetIn(area)
-                    area: body.block.area
+                    inset: body.insetIn(body.block.area)
+                    area: body.sideOf(body.block, false)
                     onTaken: body.grab(false)
                     onMovedTo: grid.stretch(Qt.point(px, py), finger)
                 }
@@ -935,25 +912,37 @@ Item {
                     motion: motion
                     zoom: body.zoom
                     inset: body.insetIn(body.block.area)
-                    area: body.corner(body.block.area)
+                    area: body.sideOf(body.block, true)
                     onTaken: body.grab(true)
                     onMovedTo: grid.stretch(Qt.point(px, py), finger)
                 }
                 Handle {
                     id: pointHandle
 
+                    readonly property var pointed: body.pointedBlock(body.references, body.revision)
+
                     objectName: "pointHandle"
                     visible: !!area
                     space: space
                     motion: motion
                     zoom: body.zoom
-                    inset: body.insetIn(body.pointedArea(body.references, body.revision))
-                    area: body.corner(body.pointedArea(body.references, body.revision))
+                    inset: body.insetIn(pointed.area)
+                    area: body.sideOf(pointed, true)
                     onMovedTo: grid.stretch(Qt.point(px, py), finger)
                 }
             }
         }
 
+        Spotlight {
+            objectName: "spotlight"
+            shown: body.front && tools.visible && motion.open && motion.inSight() && !startHandle.held && !endHandle.held
+            flick: grid
+            menu: gap
+            areas: {
+                var area = body.selecting ? body.block.area : undefined
+                return area ? [Qt.rect(area.x * body.zoom, motion.toView(area.y * body.zoom), area.width * body.zoom, area.height * body.zoom)] : []
+            }
+        }
         SheetSummary {
             id: summary
 
@@ -962,12 +951,46 @@ Item {
             visible: body.selecting
             cells: body.shown.cells || 0
         }
+        Rectangle {
+            id: desk
+
+            property real shown: body.typing ? 1 : 0
+            readonly property real fullHeight: field.implicitHeight
+
+            objectName: "desk"
+            anchors.bottom: pad.top
+            width: parent.width
+            height: fullHeight * shown
+            visible: height > 0
+            clip: shown < 1
+            color: pad.ground
+
+            Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+
+            MouseArea { anchors.fill: parent }
+            FormulaField {
+                id: field
+
+                objectName: "field"
+                width: parent.width
+                place: body.cell
+                decimal: pad.decimal
+                references: body.references
+                onEdited: {
+                    problem = ""
+                    body.read()
+                }
+                onAccepted: body.accept()
+                onCancelled: body.cancel()
+                onKeyboardGone: field.letters = false
+            }
+        }
         NumberPad {
             id: pad
 
             objectName: "pad"
             open: body.typing && !field.letters && pageStack.panelSize === 0
-            beside: body.turned
+            turned: body.turned
             roomWidth: body.width
             roomHeight: body.height
             decimal: body.revision > 0 ? body.document.decimalMark() : "."
@@ -1013,8 +1036,9 @@ Item {
         flick: grid
         zoom: body.zoom
         paperHeight: paper.fullHeight
+        fullSize: body.typing ? 0 : gap.fullHeight
         lift: body.headRoom - body.headHeight
         room: body.height - body.headRoom - letters.height
-                    - (body.selecting ? summary.height : pad.open && !pad.beside ? pad.fullSize : 0)
+                    - (body.selecting ? summary.height : body.typing ? desk.fullHeight + (pad.open ? pad.fullSize : 0) : 0)
     }
 }

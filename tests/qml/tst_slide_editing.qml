@@ -204,7 +204,7 @@ ApplicationWindow {
         Find.same(file.selectedText(), "Built", "held word")
         gapUnder(1, "after a hold")
         Find.same(motion.size, motion.fullSize, "height of the open gap")
-        near(motion.fullSize, 3 * Theme.itemSizeSmall + Theme.paddingSmall, "height of the tools")
+        near(motion.fullSize, 3 * Theme.itemSizeSmall, "height of the tools")
         near(body.top(2), 2 * body.step + motion.size, "place of the next slide")
         near(body.top(1), body.step, "place of the held slide")
         var frame = named("frame")
@@ -242,9 +242,11 @@ ApplicationWindow {
     }
 
     function othersDimmed() {
-        if (Find.named(row(2), "slide").opacity > 0.46)
+        if (named("spotlight").opacity < 1)
             return false
-        Find.same(Find.named(row(1), "slide").opacity, 1, "held slide in full colour")
+        Find.same(Find.named(row(2), "slide").opacity + " " + Find.named(row(1), "slide").opacity, "1 1", "slides dimmed once, not twice")
+        Find.same(named("spotlight").lit.length, 1, "bright places for one held word")
+        near(named("spotlight").lit[0].y, body.step + file.marks(0, file.pageHeight(1))[0].y * body.zoom, "bright place of the held word")
         stepBefore = file.lastStep - 1
         return true
     }

@@ -35,8 +35,7 @@ ApplicationWindow {
         { until: laidOutAgain, check: gapFollowsNarrowPage },
         { until: colorPageShown, check: pickAutomatic },
         { until: backOnPage, check: openMore },
-        { until: moreShown, check: askForAlignment },
-        { until: alignmentsShown, check: pickRight },
+        { until: moreShown, check: pickRight },
         { until: rightPicked, check: cutWord },
         { until: answered, check: wordIsCut },
         { until: answered, check: cutIsUndone },
@@ -65,10 +64,6 @@ ApplicationWindow {
         { until: gapOpen, check: dragHandleWithTools },
         { until: gapShutAfterTap, check: writingAfterDrag }
     ]
-
-    function brightness(name) {
-        return Find.named(Find.named(body, name), "name").opacity
-    }
 
     function answered() {
         return file.lastStep > stepBefore && !file.moving && !motion.moving
@@ -166,16 +161,14 @@ ApplicationWindow {
         var header = Find.named(body, "header")
         var strip = Find.named(body, "strip")
         Find.same(Find.named(body, "flick").y, header.height, "top of the text below the title")
-        Find.same(strip.y >= 0 && strip.y + strip.height <= header.height, true, "undo beside the title")
-        Find.same(header.leftMargin, strip.x + strip.width, "room for the title beside undo")
+        Find.same(header.leftMargin, Theme.horizontalPageMargin, "room for the title without undo")
         var handle = Find.named(body, "caretHandle")
         var keys = Find.named(body, "keys")
         Find.same(keys.focus, true, "keyboard's focus after a tap")
         Find.same(handle.wanted, true, "caret handle after a tap")
         Find.same(keys.x, file.caret.x * body.zoom, "caret's place across")
         Find.same(keys.y, file.caret.y * body.zoom, "caret's place down")
-        Find.same(Find.named(body, "strip").shown, true, "undo strip while writing")
-        Find.same(brightness("undo"), Theme.opacityLow, "brightness of undo before any change")
+        Find.same(strip.shown + " " + strip.visible, "false false", "undo before any change")
         Find.same(motion.open, false, "gap after a tap")
         keys.typed()
         Find.same(handle.wanted, false, "caret handle while typing")
@@ -290,20 +283,10 @@ ApplicationWindow {
         return current !== page && !!Find.named(current, "clear") && !pageStack.busy
     }
 
-    function askForAlignment() {
-        Find.same(Find.named(Find.named(current, "align"), "value").text, "Left", "alignment on the page with more")
-        Find.same(Find.named(current, "above").visible, false, "rows of a table outside a table")
-        Find.named(current, "align").clicked(null)
-    }
-
-    function alignmentsShown() {
-        return !!current.choices && !pageStack.busy
-    }
-
     function pickRight() {
-        var list = Find.named(current, "choices")
-        list.currentIndex = 2
-        send(function() { list.currentItem.clicked(null) })
+        Find.same(Find.named(current, "align").value, "Left", "alignment on the page with more")
+        Find.same(Find.named(current, "above").visible, false, "rows of a table outside a table")
+        send(function() { Find.named(current, "align").menu._contentColumn.children[2].clicked() })
     }
 
     function rightPicked() {
@@ -332,7 +315,10 @@ ApplicationWindow {
     function cutIsUndone() {
         Find.same(file.canRedo, true, "redo after an undo")
         Find.same(Find.named(body, "redo").enabled, true, "redo button after an undo")
-        Find.same(brightness("redo"), 1, "brightness of redo after an undo")
+        var header = Find.named(body, "header")
+        var strip = Find.named(body, "strip")
+        Find.same(strip.y >= 0 && strip.y + strip.height <= header.height, true, "redo beside the title")
+        Find.same(header.leftMargin, strip.x + strip.width, "room for the title beside redo")
         send(function() { body.tap(40 * body.zoom, motion.toView(40 * body.zoom)) })
         holdWord()
     }

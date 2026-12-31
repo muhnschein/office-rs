@@ -120,7 +120,6 @@ impl<T: Fn(News)> Desk<'_, T> {
             can_undo: true,
             can_redo: false,
             unsaved: true,
-            counted: false,
             writing: Written::Nowhere,
             content: Arc::new(Content::Book(Box::new(drawn.book))),
         });
@@ -142,7 +141,6 @@ impl<T: Fn(News)> Desk<'_, T> {
             can_undo: view.can_undo,
             can_redo: view.can_redo,
             unsaved: view.unsaved,
-            counted: view.counted,
             stamp: view.stamp,
             note: view.note,
             fixed: view.fixed,

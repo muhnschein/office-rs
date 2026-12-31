@@ -76,7 +76,7 @@ Item {
     }
 
     function checkBudget(page, body) {
-        if (!Find.named(body, "sheets").height)
+        if (!Find.named(body, "tabs").visible)
             return false
         Find.same(body.headHeight, body.headRoom, "room above a sheet that was just opened")
         comesBack(body, 1, 0, 300, "place on the second sheet")
@@ -136,7 +136,7 @@ Item {
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
         Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")
-        Find.named(body, "sheets").menu._contentColumn.children[1].clicked()
+        Find.named(body, "tab1").clicked(null)
         Find.same(motion.moving, false, "gap moving after another sheet was chosen")
         Find.same(motion.reserved, 0, "room for the gap on another sheet")
         Find.same(grid.contentY, 0, "scroll position on another sheet")

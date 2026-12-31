@@ -14,15 +14,8 @@ Page {
         {
             //% "Cells"
             title: qsTrId("office-sheet-more-cells"),
+            formats: true,
             entries: [
-                {
-                    name: "bold",
-                    //% "Bold"
-                    text: qsTrId("office-sheet-bold"),
-                    //% "On"
-                    value: page.bold ? qsTrId("office-sheet-on") : "",
-                    sign: "bold"
-                },
                 {
                     name: "fillDown",
                     //% "Fill down"
@@ -116,6 +109,15 @@ Page {
                     SectionHeader {
                         text: modelData.title
                     }
+                    SignSwitch {
+                        objectName: "bold"
+                        visible: modelData.formats === true
+                        checked: page.bold
+                        sign: "../icons/bold.svg"
+                        //% "Bold"
+                        text: qsTrId("office-sheet-bold")
+                        onClicked: page.pick("bold", "")
+                    }
                     Repeater {
                         model: modelData.entries
 
@@ -143,31 +145,16 @@ Page {
                                 source: "../icons/" + modelData.sign + ".svg"
                             }
                             Label {
-                                id: name
-
                                 objectName: "name"
                                 anchors {
                                     left: icon.right
                                     leftMargin: Theme.paddingLarge
                                     verticalCenter: parent.verticalCenter
                                 }
-                                width: Math.min(implicitWidth, parent.width - x - value.width - Theme.paddingLarge
-                                                               - Theme.horizontalPageMargin)
+                                width: Math.min(implicitWidth, parent.width - x - Theme.horizontalPageMargin)
                                 truncationMode: TruncationMode.Fade
                                 color: row.highlighted ? Theme.highlightColor : Theme.primaryColor
                                 text: modelData.text
-                            }
-                            Label {
-                                id: value
-
-                                objectName: "value"
-                                anchors {
-                                    left: name.right
-                                    leftMargin: Theme.paddingLarge
-                                    verticalCenter: parent.verticalCenter
-                                }
-                                color: Theme.highlightColor
-                                text: modelData.value || ""
                             }
 
                             Component {

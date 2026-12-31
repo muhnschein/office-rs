@@ -19,24 +19,35 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        visible: !picture.shown
+        visible: picture.shaded || !picture.shown
         color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity / 3)
     }
-    Rectangle {
-        anchors.fill: parent
-        visible: picture.shown
-        opacity: image.opacity
-        color: "white"
-    }
-    Image {
-        id: image
+    Item {
+        id: paper
 
-        objectName: "picture"
-        width: parent.width
-        height: width
-        sourceSize: Qt.size(picture.side, picture.side)
-        opacity: picture.dimmed ? Theme.opacityLow : 1
-        source: picture.loaded
+        anchors.fill: parent
+
+        Rectangle {
+            anchors.fill: parent
+            visible: picture.shown
+            opacity: image.opacity
+            color: "white"
+        }
+        Image {
+            id: image
+
+            objectName: "picture"
+            width: parent.width
+            height: width
+            sourceSize: Qt.size(picture.side, picture.side)
+            opacity: picture.dimmed ? Theme.opacityLow : 1
+            source: picture.loaded
+        }
+    }
+    Shade {
+        objectName: "shade"
+        sheet: paper
+        enabled: picture.shaded && picture.shown
     }
     Image {
         visible: false
@@ -48,10 +59,6 @@ Item {
                 picture.loaded = status === Image.Ready ? picture.source : ""
         }
     }
-    Shade {
-        anchors.fill: parent
-        visible: picture.shaded && picture.shown
-    }
     Sign {
         objectName: "smallSign"
         anchors {
@@ -62,7 +69,6 @@ Item {
         visible: picture.shaded && picture.shown
         name: picture.kind ? picture.kind + "-small" : ""
         size: Math.round(Theme.iconSizeSmall * 2 / 3)
-        color: "white"
         highlighted: picture.highlighted
     }
     Sign {

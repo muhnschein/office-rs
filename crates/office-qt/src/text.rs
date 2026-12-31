@@ -54,9 +54,10 @@ pub fn look(look: &Look) -> QVariantMap {
     ])
 }
 
-pub fn styles(styles: Vec<(String, String)>) -> QVariantList {
-    let style = |(id, name): (String, String)| -> QVariant {
-        QVariantMap::from([("id", string(&id)), ("name", string(&name))]).into()
+pub fn styles(styles: Vec<(String, Look)>) -> QVariantList {
+    let style = |(id, shown): (String, Look)| -> QVariant {
+        let name = string(&shown.style);
+        QVariantMap::from([("id", string(&id)), ("name", name), ("look", look(&shown).into())]).into()
     };
     styles.into_iter().map(style).collect()
 }

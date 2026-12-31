@@ -32,7 +32,7 @@ Item {
         typing, pointing, asking, answered, mistakes, nextCell, lastCell, columnInSight, selecting, tallSelection,
         dragging, pulling, colouring, making, widening, narrowed, refused, inserting, busy, undoing, leaving,
         copying, cutting, pasting, sorting, deletingRows, summing, summed, stretching, scrolling,
-        letGo, stretchingUp, widenPointed, sortedColumn, listed, narrower, besideThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept,
+        letGo, stretchingUp, widenPointed, sortedColumn, listed, narrower, lettersAsked, aboveTheLetters, aboveThePad, copyingTwo, pastingOwn, pastingUnanswered, pastedOwn, plainText, plainTextKept,
         tallRow, tallRowShown, pinching, toolsBack, working, workDone, otherSheet, rowsSheet, locked
     ]
     readonly property var page: loader.item
@@ -112,7 +112,7 @@ Item {
         Find.same(body.typing + " " + field.place, "true B3", "cell to type in")
         Find.same(pad.open, true, "pad after a tap")
         Find.same(body.headRoom, bar.height, "room for undo while typing")
-        Find.same(strip.shown && strip.y >= 0 && strip.y + strip.height <= bar.height, true, "undo in the bar")
+        Find.same(strip.shown, false, "undo before any change")
         Find.same(field.text, "820", "what the cell holds")
         Find.same(page.unsaved + " " + Find.named(body, "save").enabled, "false false", "something to save before typing")
         pad.key("1")
@@ -590,11 +590,11 @@ Item {
     }
 
     function moveTo(handle, px, py) {
-        finger.mouseMove(Find.named(body, "touch"), px + handle.grabX, py + handle.height / 2 + Theme.paddingMedium, -1, Qt.LeftButton)
+        finger.mouseMove(Find.named(body, "touch"), px + handle.grabX, py + handle.grabY + Theme.paddingMedium, -1, Qt.LeftButton)
     }
 
     function moveStraight(handle, x, name) {
-        var beside = (handle.above ? -1 : 1) * (handle.height / 2 + Theme.paddingMedium)
+        var beside = handle.grabY + (handle.above ? -1 : 1) * Theme.paddingMedium
         finger.mouseMove(Find.named(body, "touch"), x, middle(name).y + beside, -1, Qt.LeftButton)
     }
 
@@ -605,16 +605,23 @@ Item {
 
     function stretching() {
         var grid = Find.named(body, "grid")
-        page.visible = true
-        grid.contentX = 0
-        hold("B3")
-        motion.arrive()
+        if (body.block.name !== "B3") {
+            page.visible = true
+            grid.contentX = 0
+            hold("B3")
+            motion.arrive()
+        }
+        if (body.headHeight !== body.headRoom)
+            return false
         var handle = Find.named(body, "endHandle")
         var middleOf = handle.x + handle.width / 2
         press(handle)
         Find.same(motion.open, true, "gap under a finger that rests on a handle")
+        body.front = true
+        Find.same(Find.named(body, "spotlight").shown, true, "everything but the cells dimmed behind the tools")
         pullOff(handle)
         Find.same(motion.open, false, "gap while a handle is dragged")
+        Find.same(Find.named(body, "spotlight").shown, false, "dimmed sheet while a handle is dragged")
         Find.same(page.backNavigation, false, "way back while a handle is held")
         motion.arrive()
         moveStraight(handle, middleOf, "B5")
@@ -721,18 +728,39 @@ Item {
     }
 
     function narrower() {
+        motion.arrive()
         Find.named(body, "grid").contentX = 0
+        Find.named(body, "grid").contentY = 0
         body.turned = true
         body.type("C3")
     }
 
-    function besideThePad() {
-        var grid = Find.named(body, "grid")
-        if (pad.width < pad.fullSize)
+    function lettersAsked() {
+        if (pad.shown < 1)
             return false
-        Find.same(grid.width < 0.5 * body.width, true, "sheet beside the pad")
-        var right = (body.cellArea.x + body.cellArea.width) * body.zoom
-        Find.same(right <= grid.contentX + grid.width + 1, true, "typed cell in sight beside the pad")
+        pad.letters()
+    }
+
+    function aboveTheLetters() {
+        var desk = Find.named(body, "desk")
+        if (pad.shown > 0 || desk.shown < 1)
+            return false
+        Find.same(body.typing && field.letters, true, "keyboard of the phone in place of the pad")
+        near(desk.y + desk.height, body.height, "formula right on the keyboard")
+        field.letters = false
+    }
+
+    function aboveThePad() {
+        var grid = Find.named(body, "grid")
+        var desk = Find.named(body, "desk")
+        if (pad.height < pad.fullSize || desk.height < desk.fullHeight || body.headHeight !== body.headRoom || motion.moving)
+            return false
+        near(grid.width + Find.named(body, "numbers").width, body.width, "sheet as wide as the turned phone")
+        near(desk.y + desk.height, pad.y, "formula right on the pad")
+        near(grid.mapToItem(desk, 0, grid.height).y, 0, "sheet right above the formula")
+        Find.same(motion.size, 0, "gap in the sheet while typing")
+        var place = body.cellArea.y * body.zoom
+        Find.same(place >= grid.contentY && place + body.cellArea.height * body.zoom <= grid.contentY + grid.height, true, "typed cell in sight above the formula")
         var sign = Find.named(body, "busy")
         var letters = Find.named(body, "letters")
         var numbers = Find.named(body, "numbers")

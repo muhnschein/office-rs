@@ -8,6 +8,7 @@ Item {
     property QtObject document
     readonly property var slide: document && document.slide ? document.slide : ({})
     readonly property bool inText: !!slide.frame
+    property bool wide
 
     signal pencil()
     signal write()
@@ -66,7 +67,7 @@ Item {
         page.changed.connect(function(name) { tools.change(name, "", home) })
     }
 
-    height: 3 * Theme.itemSizeSmall
+    height: (wide ? 1 : 3) * Theme.itemSizeSmall
 
     TextActions {
         id: textActions
@@ -74,11 +75,17 @@ Item {
         document: tools.document
         onWrite: tools.write()
     }
-    Column {
+    Grid {
+        id: buttons
+
+        readonly property real part: tools.width / 15
+
+        columns: tools.wide ? 3 : 1
+
         Row {
             SignButton {
                 objectName: "type"
-                width: tools.width / 4
+                width: tools.wide ? buttons.part : tools.width / 4
                 sign: "../icons/type.svg"
                 //% "Type"
                 name: qsTrId("office-slide-type")
@@ -87,7 +94,7 @@ Item {
             }
             SignButton {
                 objectName: "cut"
-                width: tools.width / 4
+                width: tools.wide ? buttons.part : tools.width / 4
                 sign: "../icons/cut.svg"
                 name: qsTrId("office-text-cut")
                 enabled: tools.inText && tools.document.selecting
@@ -95,7 +102,7 @@ Item {
             }
             SignButton {
                 objectName: "copy"
-                width: tools.width / 4
+                width: tools.wide ? buttons.part : tools.width / 4
                 sign: "../icons/copy.svg"
                 name: qsTrId("office-document-copy")
                 enabled: tools.inText && tools.document.selecting
@@ -103,7 +110,7 @@ Item {
             }
             SignButton {
                 objectName: "paste"
-                width: tools.width / 4
+                width: tools.wide ? buttons.part : tools.width / 4
                 sign: "../icons/paste.svg"
                 name: qsTrId("office-text-paste")
                 enabled: tools.inText && (Clipboard.hasText || textActions.copied)
@@ -112,14 +119,14 @@ Item {
         }
         Row {
             FormatButton {
-                width: tools.width / 5
+                width: tools.wide ? buttons.part : tools.width / 5
                 enabled: tools.inText
                 actions: textActions
                 format: "bold"
                 name: qsTrId("office-text-bold")
             }
             FormatButton {
-                width: tools.width / 5
+                width: tools.wide ? buttons.part : tools.width / 5
                 enabled: tools.inText
                 actions: textActions
                 format: "italic"
@@ -127,14 +134,14 @@ Item {
             }
             SignButton {
                 objectName: "color"
-                width: tools.width / 5
+                width: tools.wide ? buttons.part : tools.width / 5
                 enabled: tools.inText
                 sign: "../icons/color.svg"
                 name: qsTrId("office-text-color")
                 onClicked: textActions.choose("color", pageStack.currentPage)
             }
             FormatButton {
-                width: tools.width / 5
+                width: tools.wide ? buttons.part : tools.width / 5
                 enabled: tools.inText
                 actions: textActions
                 format: "bullets"
@@ -142,7 +149,7 @@ Item {
             }
             SignButton {
                 objectName: "align"
-                width: tools.width / 5
+                width: tools.wide ? buttons.part : tools.width / 5
                 enabled: tools.inText
                 sign: "../icons/align.svg"
                 name: qsTrId("office-text-align")
@@ -152,7 +159,7 @@ Item {
         Row {
             ToolChoice {
                 objectName: "size"
-                width: tools.width / 5
+                width: tools.wide ? buttons.part : tools.width / 5
                 enabled: tools.inText
                 label: qsTrId("office-text-size")
                 value: tools.inText ? String(textActions.look.size || "") : ""
@@ -160,7 +167,7 @@ Item {
             }
             ToolChoice {
                 objectName: "font"
-                width: tools.width * 0.3
+                width: tools.wide ? buttons.part * 1.8 : tools.width * 0.3
                 enabled: tools.inText
                 label: qsTrId("office-text-font")
                 value: tools.inText ? textActions.look.font || "" : ""
@@ -168,7 +175,7 @@ Item {
             }
             ToolChoice {
                 objectName: "background"
-                width: tools.width * 0.3
+                width: tools.wide ? buttons.part * 2.2 : tools.width * 0.3
                 //% "Background"
                 label: qsTrId("office-slide-background")
                 value: swatch.length > 0 ? "" : tools.backgroundName(tools.slide.backgroundKind)
@@ -176,7 +183,7 @@ Item {
                 onClicked: tools.chooseBackground(pageStack.currentPage)
             }
             MoreButton {
-                width: tools.width / 5
+                width: tools.wide ? buttons.part : tools.width / 5
                 onClicked: tools.chooseMore(pageStack.currentPage)
             }
         }

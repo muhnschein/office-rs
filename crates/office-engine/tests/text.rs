@@ -910,14 +910,15 @@ fn bullets_come_and_go_and_are_told() {
 fn a_style_from_the_list_can_be_given_to_a_paragraph() {
     let mut desk = Desk::open(sample("letter.docx"));
     let styles = desk.view.styles();
-    let names: Vec<&str> = styles.iter().map(|(_, name)| name.as_str()).collect();
+    let names: Vec<&str> = styles.iter().map(|(_, look)| look.style.as_str()).collect();
     assert!(names.len() < 40 && names[0] == "Normal", "{names:?}");
     assert!(
         names.contains(&look(&desk.view).style.as_str()),
         "{names:?} {:?}",
         look(&desk.view)
     );
-    let (id, name) = styles.iter().find(|(id, _)| id == "Heading2").unwrap().clone();
+    let (id, shown) = styles.iter().find(|(id, _)| id == "Heading2").unwrap().clone();
+    let name = shown.style;
     desk.tap_after("Radishes");
     assert_ne!(look(&desk.view).style, name);
     desk.format(Format::Style(id));
@@ -926,6 +927,17 @@ fn a_style_from_the_list_can_be_given_to_a_paragraph() {
     assert_eq!(look(&desk.view).style, "");
     desk.run(TextStep::Format(Format::Style("no such style".to_owned())));
     assert_eq!(desk.refused, [desk.sent]);
+}
+
+#[test]
+fn the_list_of_styles_tells_how_each_one_looks() {
+    let desk = Desk::open(sample("letter.docx"));
+    let styles = desk.view.styles();
+    let look = |wanted: &str| styles.iter().find(|(id, _)| id == wanted).unwrap().1.clone();
+    let (normal, heading) = (look("Normal"), look("Heading1"));
+    assert_eq!((normal.bold, normal.size > 0.0), (false, true), "{normal:?}");
+    assert!(heading.bold && heading.size > normal.size, "{heading:?}");
+    assert!(!heading.font.is_empty(), "{heading:?}");
 }
 
 #[test]
@@ -1250,7 +1262,8 @@ fn rows_are_added_and_deleted_only_in_a_table() {
 fn a_style_given_to_some_words_changes_their_whole_paragraph() {
     let mut desk = Desk::open(sample("letter.docx"));
     let styles = desk.view.styles();
-    let (id, name) = styles.iter().find(|(id, _)| id == "Heading2").unwrap().clone();
+    let (id, shown) = styles.iter().find(|(id, _)| id == "Heading2").unwrap().clone();
+    let name = shown.style;
     desk.select("Radishes", "between");
     let (words, before) = (desk.view.selected_text(), look(&desk.view).clone());
     desk.format(Format::Style(id));

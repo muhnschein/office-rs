@@ -12,6 +12,14 @@ function named(item, name) {
     return null
 }
 
+function all(item, name) {
+    var found = []
+    var children = item.children || []
+    for (var i = 0; i < children.length; ++i)
+        found = found.concat(children[i].objectName === name ? [children[i]] : [], all(children[i], name))
+    return found
+}
+
 function same(found, wanted, what) {
     if (found !== wanted)
         console.error("FAILED: " + what + ": \"" + found + "\", not \"" + wanted + "\"")

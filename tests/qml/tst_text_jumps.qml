@@ -153,7 +153,7 @@ GuideWindow {
     function toolsFitTheirGap() {
         var tools = Find.named(body, "tools")
         Find.same(body.shownTale, null, "note once a word is held")
-        Find.same(Find.named(body, "gap").toolsHeight, tools.implicitHeight + Theme.paddingSmall, "height of the word tools after a note")
+        Find.same(Find.named(body, "gap").toolsHeight, tools.implicitHeight, "height of the word tools after a note")
         body.goToTitle(3)
     }
 

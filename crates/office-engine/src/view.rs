@@ -5,7 +5,7 @@ use crate::search::{Found, Search};
 use crate::sheet::edit::sheet_name_problem;
 use crate::sheet::{BookView, Decoded};
 use crate::slides::{OnSlide, SlidePassage, SlidesView};
-use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
+use crate::text::{Look, Mark, Passage, Spot, Target, TextView, Title, Writing};
 use office_core::numbers::pixels;
 use office_core::recent::{self, Stamp};
 use office_core::search::Query;
@@ -69,7 +69,6 @@ pub struct View {
     pub can_undo: bool,
     pub can_redo: bool,
     pub unsaved: bool,
-    pub counted: bool,
     pub(crate) content: Arc<Content>,
     pub(crate) writing: Written,
 }
@@ -371,7 +370,7 @@ impl View {
     }
 
     #[must_use]
-    pub fn styles(&self) -> Vec<(String, String)> {
+    pub fn styles(&self) -> Vec<(String, Look)> {
         match self.content.as_ref() {
             Content::Text(text) => text.styles(),
             Content::Book(_) | Content::Slides(_) => Vec::new(),

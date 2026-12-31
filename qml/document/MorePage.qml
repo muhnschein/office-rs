@@ -6,7 +6,7 @@ Page {
     id: page
 
     property QtObject document
-    property string alignment
+    property var alignments: []
     readonly property var look: document && document.look ? document.look : ({})
     readonly property bool table: look.table === true
 
@@ -51,13 +51,33 @@ Page {
                 //% "Paragraph"
                 text: qsTrId("office-text-more-paragraph")
             }
-            SignRow {
+            ComboBox {
+                id: align
+
                 objectName: "align"
-                sign: "../icons/align.svg"
+                leftMargin: sign.x + sign.width + Theme.paddingLarge
                 //% "Alignment"
-                text: qsTrId("office-text-align")
-                value: page.alignment
-                onClicked: page.asked("align")
+                label: qsTrId("office-text-align")
+                currentIndex: page.alignments.map(function(one) { return one.id }).indexOf(page.look.align)
+                menu: ContextMenu {
+                    Repeater {
+                        model: page.alignments
+
+                        MenuItem {
+                            text: modelData.name
+                            onClicked: page.chosen("align", modelData.id)
+                        }
+                    }
+                }
+
+                Sign {
+                    id: sign
+
+                    x: Theme.horizontalPageMargin
+                    y: (Theme.itemSizeSmall - height) / 2
+                    highlighted: align.highlighted
+                    source: "../icons/align.svg"
+                }
             }
             SectionHeader {
                 visible: page.table
