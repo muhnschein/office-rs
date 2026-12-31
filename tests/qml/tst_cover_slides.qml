@@ -51,6 +51,23 @@ CoverBench {
                 return false
             Find.same(Find.named(cover, "coverHome").visible, false, "kingfisher behind a slide on the full screen")
             Find.same(papers().map(function(paper) { return paper.page }).join(), "2", "slides on the cover behind the full screen")
+            cover.live = false
+            open("notes.pptx")
+            return true
+        },
+        function() {
+            if (!page.view)
+                return false
+            page.view.show(1)
+            return true
+        },
+        function() {
+            if (page.slides === undefined)
+                return false
+            cover.live = true
+            if (!Find.named(cover, "coverDocument").item || paper().revision === 0)
+                return false
+            Find.same(papers().map(function(paper) { return paper.page }).join(), "1,3", "a hidden slide stays off the cover during a show")
             close()
             return true
         },

@@ -17,7 +17,7 @@ CoverBackground {
             drawing.setSource(Qt.resolvedUrl("CoverDocument.qml"), {
                 document: open.document,
                 view: open.view,
-                slide: front.slides === undefined ? -1 : front.current,
+                show: front.slides === undefined ? [] : front.slides.slice(front.slides.indexOf(front.current)),
                 name: open.fileName
             })
     }

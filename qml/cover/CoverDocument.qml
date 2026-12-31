@@ -10,14 +10,14 @@ Item {
 
     property Document document: Document { }
     property Item view
-    property int slide: -1
+    property var show: []
     property string name
     readonly property bool sheet: document.kind === "sheet"
     readonly property bool unsaved: document.unsaved
     readonly property bool slides: document.kind === "slides"
     readonly property var at: {
-        if (slide >= 0 || !view)
-            return { page: Math.max(0, slide), x: 0, y: 0 }
+        if (show.length > 0 || !view)
+            return { page: show[0] || 0, x: 0, y: 0 }
         return view.position()
     }
     readonly property real zoom: sheet ? view.zoom * width / Math.min(Screen.width, Screen.height)
@@ -37,7 +37,7 @@ Item {
             anchors.fill: parent
 
             Repeater {
-                model: cover.slides ? Math.min(cover.document.pageCount - cover.at.page, Math.ceil(picture.height / Math.max(1, cover.step))) : 1
+                model: cover.slides ? Math.min(cover.show.length || cover.document.pageCount - cover.at.page, Math.ceil(picture.height / Math.max(1, cover.step))) : 1
 
                 Paper {
                     objectName: "coverPaper"
@@ -45,7 +45,7 @@ Item {
                     width: parent.width
                     height: Math.min(parent.height, fullHeight)
                     document: cover.document
-                    page: cover.at.page + index
+                    page: cover.show.length > 0 ? cover.show[index] : cover.at.page + index
                     zoom: cover.zoom
                     viewX: cover.at.x * zoom
                     viewY: cover.slides ? 0 : Math.max(0, Math.min(fullHeight - height, cover.at.y * zoom))

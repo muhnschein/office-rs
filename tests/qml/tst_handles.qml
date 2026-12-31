@@ -33,6 +33,17 @@ Item {
         start.area = Qt.rect(100, 150, 0, 30)
     }
 
+    function checkShortPress() {
+        start.area = Qt.rect(195, 150, 0, 30)
+        finger.mousePress(start, start.width / 2, start.middle, Qt.LeftButton, Qt.NoModifier, -1)
+        Find.same(start.pressed + " " + end.pressed, "true false", "press on the first dot of a short word")
+        finger.mouseRelease(start, 0, 0, Qt.LeftButton, Qt.NoModifier, -1)
+        finger.mousePress(end, end.width / 2, end.middle, Qt.LeftButton, Qt.NoModifier, -1)
+        Find.same(start.pressed + " " + end.pressed, "false true", "press on the last dot of a short word")
+        finger.mouseRelease(end, 0, 0, Qt.LeftButton, Qt.NoModifier, -1)
+        start.area = Qt.rect(100, 150, 0, 30)
+    }
+
     function checkTaps() {
         [start, end, caret].forEach(function(handle) {
             finger.mouseClick(handle, handle.width / 2, handle.middle, Qt.LeftButton, Qt.NoModifier, -1)
@@ -71,6 +82,7 @@ Item {
             finger.mouseRelease(start, 0, 0, Qt.LeftButton, Qt.NoModifier, -1)
             if (!arrived)
                 return
+            root.checkShortPress()
             root.heard = []
             root.checkTaps()
             root.checkLine(start)

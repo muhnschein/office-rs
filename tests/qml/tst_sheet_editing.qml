@@ -734,6 +734,19 @@ Item {
         Find.named(body, "grid").contentX = 0
         Find.named(body, "grid").contentY = 0
         body.turned = true
+        body.select("B3")
+        motion.arrive()
+        var gap = Find.named(body, "gap")
+        var handle = Find.named(body, "endHandle")
+        var across = handle.x + handle.width / 2 - gap.x
+        finger.mousePress(gap, across, gap.paperAbove + 2, Qt.LeftButton, Qt.NoModifier, -1)
+        Find.same(gap.height > gap.paperAbove + 2 && !handle.pressed, true, "sign under the last cell free of its dot")
+        finger.mouseRelease(gap, across, -200, Qt.LeftButton, Qt.NoModifier, -1)
+        finger.mousePress(gap, across, gap.paperAbove - 2, Qt.LeftButton, Qt.NoModifier, -1)
+        Find.same(handle.pressed, true, "dot of the last cell just above the signs")
+        finger.mouseRelease(gap, across, gap.paperAbove - 2, Qt.LeftButton, Qt.NoModifier, -1)
+        body.drop()
+        motion.arrive()
         body.type("C3")
     }
 
