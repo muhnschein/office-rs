@@ -102,25 +102,51 @@ async fn a_new_file_whose_last_answer_got_lost_is_known_by_its_content() {
     let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
     let mut talk = talk_with(&fake, &dir).await;
     let (part, place) = (Place::new(HOME, b"part"), Place::new(HOME, b"doc"));
+    let stop = Stop::default();
     let print = print_of(&holding(b"ours")).unwrap();
     let sent = (Version::default(), print);
     let unclear = Err(NotSaved::Unclear(Trouble::Missing));
-    let gone = talk.put_in_place(&part, &place, sent.clone()).await;
+    let gone = talk.put_in_place(&part, &place, sent.clone(), &stop).await;
     assert_eq!(gone, unclear);
 
     fake.put_file(HOME, b"doc", b"ours");
     let version = talk.version(&place, &Stop::default()).await.unwrap();
-    let found = talk.put_in_place(&part, &place, sent.clone()).await;
+    let found = talk.put_in_place(&part, &place, sent.clone(), &stop).await;
     assert_eq!(found, Ok(version.clone()));
 
     fake.put_file(HOME, b"doc", b"peer");
     fake.set_mtime(HOME, b"doc", version.modified_ms);
-    let theirs = talk.put_in_place(&part, &place, (version, print)).await;
+    let theirs = talk.put_in_place(&part, &place, (version, print), &stop).await;
     assert_eq!(theirs, unclear);
 
     fake.fail(Failure::new("Stat", "ConnectionLost", "cut"));
-    let unknown = talk.put_in_place(&part, &place, sent).await;
+    let unknown = talk.put_in_place(&part, &place, sent, &stop).await;
     assert_eq!(unknown, unclear);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn looking_for_a_new_file_whose_last_answer_got_lost_can_be_stopped() {
+    let (fake, dir) = (FakeBridge::new(), tempfile::tempdir().unwrap());
+    let mut talk = talk_with(&fake, &dir).await;
+    let (part, place) = (Place::new(HOME, b"part"), Place::new(HOME, b"doc"));
+    let ours = vec![b'o'; 100_000];
+    let sent = (Version::default(), print_of(&holding(&ours)).unwrap());
+    fake.put_file(HOME, b"doc", &ours);
+    fake.set_chunk_size(1);
+    let stop = Stop::default();
+    let stopping = async {
+        over(|| fake.running_jobs() == 0).await;
+        stop.now();
+    };
+    let placing = talk.put_in_place(&part, &place, sent.clone(), &stop);
+    let (placed, ()) = tokio::join!(placing, stopping);
+    assert_eq!(placed, Err(NotSaved::Unclear(Trouble::Missing)));
+    assert_eq!(fake.jobs_canceled(), 1);
+
+    fake.put_file(HOME, b"part", &ours);
+    fake.fail_next("Rename", "PermissionDenied", "no");
+    let refused = talk.put_in_place(&part, &place, sent, &stop).await;
+    assert_eq!(refused, Err(NotSaved::Trouble(Trouble::NotAllowed)));
 }
 
 #[tokio::test]
@@ -133,13 +159,11 @@ async fn a_new_file_replaced_at_once_with_the_same_size_and_date_is_not_ours() {
         etag: b"ours".to_vec(),
         ..talk.version(&part, &Stop::default()).await.unwrap()
     };
-    let print = print_of(&holding(b"ours")).unwrap();
-    let placed = talk.put_in_place(&part, &place, (sent, print)).await;
+    let (stop, print) = (Stop::default(), print_of(&holding(b"ours")).unwrap());
+    let placed = talk.put_in_place(&part, &place, (sent, print), &stop).await;
     let mut known = Known::from(placed.unwrap());
     let from = holding(b"new");
-    let saved = talk
-        .save(&place, &from, &mut known, &Stop::default(), &mut |_, _| ())
-        .await;
+    let saved = talk.save(&place, &from, &mut known, &stop, &mut |_, _| ()).await;
     assert_eq!(saved, Err(NotSaved::Changed));
     assert_eq!(fake.file(HOME, b"doc").unwrap(), b"peer");
 }

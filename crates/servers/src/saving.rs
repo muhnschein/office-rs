@@ -210,7 +210,7 @@ impl Talk {
             Err(unfinished) => Err(unfinished.into()),
         };
         let placed = match sent {
-            Ok(version) => self.put_in_place(&part, place, (version, print)).await,
+            Ok(version) => self.put_in_place(&part, place, (version, print), stop).await,
             Err(trouble) => Err(NotSaved::Trouble(trouble)),
         };
         if placed.is_err() {
@@ -235,17 +235,17 @@ impl Talk {
         part: &Place,
         place: &Place,
         (version, print): (Version, Print),
+        stop: &Stop,
     ) -> Result<Version, NotSaved> {
         let Err(trouble) = self.rename(part, place).await else {
             return Ok(version);
         };
-        let stop = Stop::default();
-        match self.version(part, &stop).await {
+        match self.version(part, &Stop::default()).await {
             Ok(_) => return Err(NotSaved::Trouble(trouble)),
             Err(Trouble::Missing) => {}
             Err(_) => return Err(NotSaved::Unclear(trouble)),
         }
-        match self.print_there(place, print.size, &stop).await {
+        match self.print_there(place, print.size, stop).await {
             Ok((there, found)) if found == print => Ok(there),
             _ => Err(NotSaved::Unclear(trouble)),
         }
