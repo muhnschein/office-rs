@@ -14,7 +14,7 @@ Item {
         height: Math.round(width * 1274 / 1090)
         sourceSize.width: width
         sourceSize.height: height
-        source: "../icons/kirjo.svg"
+        source: "../icons/alcedo.svg"
         color: Theme.highlightColor
         opacity: Theme.opacityHigh
     }
@@ -25,7 +25,7 @@ Item {
             margins: Theme.paddingLarge
         }
         color: Theme.highlightColor
-        //% "Kirjo"
+        //% "Alcedo"
         text: qsTrId("office-app-name")
     }
 }

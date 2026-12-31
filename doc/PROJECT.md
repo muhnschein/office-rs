@@ -1,4 +1,4 @@
-# Kirjo
+# Alcedo
 
 *Office suite for Sailfish OS, aimed at Jolla's Harbour store.*
 
@@ -71,8 +71,8 @@ Sheets don't show yet: right-to-left order of columns (Hebrew, Arabic text in su
 - Desktop file: `MimeType` = exactly the kinds we open (test in `kind.rs`); `X-DBusActivatable=true` = Lipstick calls our service instead of starting the program; `ExecDBus` = Sailjail writes the D-Bus service file, so that call also starts the app. Files on the command line are not read.
 - `-prestart` in `ExecDBus`: started by a call → window stays hidden until call says what to show, else empty start page flashes before the document. Started from command line → shown at once.
 - `X-Maemo-*`: `xdg-open` and `Qt.openUrlExternally` in other apps go through libcontentaction, which knows neither `X-DBusActivatable` nor our `Open`; with these keys it calls `openFiles` of same service. Lipstick prefers them too: file and icon tap both arrive as `openFiles`, icon with an empty list (seen on 5.2.0.22). `Open` and `Activate` stay for callers that follow the standard.
-- `qml/AppService.qml` owns `io.github.muhnschein.kirjo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it; test in `reach.rs`).
-- Share sheet of other apps: `X-Share-Methods=files`, offered for the same kinds (same test); `ShareProvider` in the window takes the file, then same way as `Open`. It must be on the bus before the name is, else a share that starts Kirjo finds nobody: so `AppService` is created last.
+- `qml/AppService.qml` owns `io.github.muhnschein.alcedo` (name = `OrganizationName.ApplicationName`, else sandbox refuses it; test in `reach.rs`).
+- Share sheet of other apps: `X-Share-Methods=files`, offered for the same kinds (same test); `ShareProvider` in the window takes the file, then same way as `Open`. It must be on the bus before the name is, else a share that starts Alcedo finds nobody: so `AppService` is created last.
 - Window goes back to start page without animation, start page opens the file: one place that opens files, for picker and other apps. File that is open already only comes to the front, place kept; one that failed, or whose size or time changed since it was read, is opened again. Several files at once: first one.
 - Page stack busy → file waits until it is not; a later file replaces a waiting one.
 - Open document has unsaved changes → file waits until their draft is written, then opens. Draft can't be written → same question as on leaving; file waits for the answer. Save, Discard → file opens. Back to the document → file is forgotten, else it would open whenever the document is left. Save under way → file waits until it ended, else "Discard" would come after the write. Changes lost for want of memory meanwhile → file is forgotten, page says what happened.
@@ -138,7 +138,7 @@ Slides:
 - Tap = full screen. Hold = slide is held: word under finger selected, tools open in gap below slide's number, other slides dimmed. Slide held beside its text → tools for slide only. Typing starts from pencil; then tap moves caret, also into another box. New slide → typing starts by itself in its title, one moment after page is back in front: until then PageStack takes focus back, and keyboard with it. Tap beside text, on another slide, or while gap is open → nothing held. `Document.slide` = held slide: page, frame of text box, empty boxes, own background.
 - Number of slide items depends on screen, never on window height or slide count: any change of a Repeater's number builds all anew, white for a moment.
 - Gap = whole number of slides (`motion.cut`), so rotation and pinch need nothing. Gap open exactly while a slide is held and nobody types. Slide and tools taller than window (turned phone, zoomed) → tools stand at window's bottom edge, over the slide, until scrolled to their place. Phone turned while a word is held → word scrolls back into sight above tools.
-- Hint "Tap a slide for full screen. Hold it for tools.": first three decks, or until a slide was tapped or held. Scrolling hides it for this deck. Count lives in dconf, `/apps/harbour-kirjo/hints/slides` (Silica's `FirstTimeUseCounter`).
+- Hint "Tap a slide for full screen. Hold it for tools.": first three decks, or until a slide was tapped or held. Scrolling hides it for this deck. Count lives in dconf, `/apps/harbour-alcedo/hints/slides` (Silica's `FirstTimeUseCounter`).
 - Our code asks deckcraft-text itself for lines of one text box (`slides/frame.rs`): engine's hit test knows no groups. Same text box, same field values as drawing (slide number, date), or caret stands beside letters; stored and drawn length of a field differ (`slides/fields.rs`).
 - Not editable: slide number, date of slide; locked and hidden shapes; charts, SmartArt (drawn from its fallback shapes, engine would lose the change). Text in groups and table cells is. Field in a selection goes in or out whole.
 - Bold, colour, size picked at a bare caret: engine has nowhere to keep that, so `slides/worn.rs` does, until next tap; letters typed after get it, in same undo step.
@@ -153,14 +153,14 @@ Slides:
 
 - `Files` (QML singleton) + `office_core::names`: which names work, next free one, making blank file on thread of its own. Checked while typing; checked again by `create_new` when made, so nothing is ever replaced. Name whose file is gone but whose draft still waits counts as taken: else old draft would open on top of new file.
 - Folder in memory only (`statfs` says tmpfs) → refused: sandbox puts empty home around whitelisted folders and drops it when app closes. Seen on phone, 5.2: home tmpfs, Documents and Downloads ext4.
-- Written like a save: whole into `.kirjo-saving`, synced, then name reserved and renamed over. App waits for it on closing, as for a save (5 s at most).
+- Written like a save: whole into `.alcedo-saving`, synced, then name reserved and renamed over. App waits for it on closing, as for a save (5 s at most).
 - "Create" writes file at once, into Documents unless other folder picked. Blank file = engine's own model written by engine: docx, xlsx, pptx. No templates.
 - Paper (A4, Letter; texts and sheets) and language (texts and slides) from phone's region. Font Calibri in all three (Office has it, we ship look-alike); engines would name Inter, which neither has.
 - New text opens with keyboard up (`DocumentPage.fresh`). From then on file like any other.
 
 ## Cover
 
-- `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else kingfisher and app name (`qml/icons/kirjo.svg`, one colour, tinted by ambience).
+- `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else kingfisher and app name (`qml/icons/alcedo.svg`, one colour, tinted by ambience).
 - Page is drawn only while cover is in sight (`status`), and given up after: no work and no tiles in the foreground.
 - Loader deletes the cover's page later than Silica deletes a closed document: `clear()` takes the document away first, else its bindings read a dead object.
 - Unsaved changes → last line says so; page number moves up, section gives way to it.
@@ -174,7 +174,7 @@ Slides:
 
 - `Document.remember(page, x, y)` puts the file on top of the list with its place; called when it opens, when its page is left, when app goes to background. File that doesn't open is not listed.
 - Place in text = paragraph and letter in the middle of the top line (a big first letter at the margin spans many lines), so it holds at another width. Sheets, slides: page number plus distance in page units. Sheet is looked up by name first: tabs may have been added or hidden. While changes are unsaved, a sheet's name is noted only if the file or the list has it already; otherwise number alone, and list says "Continue reading". File got shorter since → last line before it, or last sheet or slide. Same mechanism (`keep`, `kept`) holds the place when phone turns. Place is noted when the turn starts: page then changes height and width one after the other, and Flickable may cut the scroll place in between. Same place is used for every further turn until reader scrolls, else each turn would lose up to a line. Scroll = any move that isn't the position cut short at the end. Open gap that was in sight is brought back into sight only if turning pushed it out whole; one out of sight never pulls the page. At the very top nothing but "top" is kept, so the title stays in sight.
-- `RecentFiles` (`office-core`) keeps newest 50, and all with a draft, in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
+- `RecentFiles` (`office-core`) keeps newest 50, and all with a draft, in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/alcedo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
 - Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once; when that fails, entries stay in sight and page says so.
 - Page picture and heading per file; discarded words must not stay in the list. So with unsaved changes both are taken only once the draft that goes with them is written: "Discard changes" drops both. Sheets: only names already in the saved file are listed, so those stay. `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
 - `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; `unsaved` = other files with a draft, above the grid; model rows = the rest, shown as grid. Also holds the selection. File opened → grid starts anew at its top, also when the file before stays unsaved and only leaves the rows; file removed → place stays.
@@ -226,10 +226,10 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 
 - Sailfish OS 5.2+, aarch64, Qt 5.6, Silica.
 - Harbour validator is authority; CI runs it on every RPM. Rules design leans on:
-  - Files only under `/usr/bin/harbour-kirjo`, `/usr/share/harbour-kirjo/`, desktop file, icons.
+  - Files only under `/usr/bin/harbour-alcedo`, `/usr/share/harbour-alcedo/`, desktop file, icons.
   - Links only libraries on Harbour's list; `tools/ci/check-rpm.sh` names those in use. No RPATH. Rest static Rust.
-  - QML imports only from Harbour's allowed list; own module `Kirjo`.
-  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-kirjo/build.rs` exports it.
+  - QML imports only from Harbour's allowed list; own module `Alcedo`.
+  - `X-Nemo-Application-Type=silica-qt5`: booster loads binary, looks up `main` in dynamic symbols; `crates/harbour-alcedo/build.rs` exports it.
   - TLS segment aligned to 128: libhybris uses first thread-local slots of an executable.
 
 ## Saving
@@ -245,7 +245,7 @@ Text more than about 370,000 points down (thousands of pages): line crossing a t
 - Newer colour rules (`x14`) follow old rule they extend. Ones without old rule, and sparklines, whose cells moved go and are reported.
 - Only docx, xlsx, pptx (and their macro and template forms). Other kinds go around `keep`.
 - `Document.save()` = one job on engine thread (`Saver`), in order with steps: later keys wait, count as unsaved. Nothing writes into the file unasked; see Drafts.
-- Writing (`disk.rs`): whole new file `.kirjo-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
+- Writing (`disk.rs`): whole new file `.alcedo-saving` in same folder, synced, renamed over old one. Crash or full storage leaves old file whole; next save in that folder removes leftover. Mode bits kept where file system has them; owner, extended attributes, hard links not. Link followed, not replaced.
 - File differs from what was read or last written (inode, date, length; then content) → `changed`, nothing written; `saveOver()` replaces it. File gone → written anew. Something else changing file between check and rename goes unnoticed.
 - Save would lose something file on disk still has → `lossy` with list of losses, nothing written, page lists them and asks. Yes covers that list only: more or other losses → asked again. After a save, what it lost counts as known, so next save asks only about more. Compared by kind and count, not which one; `formatting` and `unknown` count once. File changed outside → nothing counts as known. What can't be named (`EngineOnly`, kind `Unknown`) = own line in list; no room to compare → only that line, signatures and macros, since person's own deletions would count as losses. File closed to writing → `read-only`, no question. `saveOver()` accepts whatever was asked since last `save()`, so `lossy` and `changed` can follow each other.
 - Problems by name: `changed`, `lossy`, `read-only`, `full`, `unwritable`, `refused`, `memory`.

@@ -1,6 +1,6 @@
 [package]
 name = "office-core"
-description = "What Kirjo knows about documents, without Qt"
+description = "What Alcedo knows about documents, without Qt"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

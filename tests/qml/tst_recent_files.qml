@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "../../qml/home"
 import "../../qml/home/FileText.js" as FileText
 import "find.js" as Find
@@ -24,7 +24,7 @@ ApplicationWindow {
             Find.same(text(tile(0), "description"), "Card not inserted", "line of a file on a card")
             Find.same(text(tile(1), "name"), "Spring.meeting.pptx", "name of the last file")
             Find.same(Find.named(tile(0), "largeSign").visible, true, "sign of a file without a picture")
-            Find.same(title(), "Kirjo", "title")
+            Find.same(title(), "Alcedo", "title")
             Find.same(latest().mapToItem(current, 0, 0).x + " " + latest().width, "0 " + current.width, "edges of the latest file")
             Find.same(Find.named(tile(0), "picture").mapToItem(current, 0, 0).x, 0, "start of the first picture in a row")
             Find.same(Find.helper(current, "sharing").urlOf("/a b/100 % #1?.docx"), "file:///a%20b/100%20%25%20%231%3F.docx", "address of a shared file")
@@ -120,7 +120,7 @@ ApplicationWindow {
             tap(1)
             current.share()
             tap(0)
-            Find.same(title(), "Kirjo", "title with nothing selected")
+            Find.same(title(), "Alcedo", "title with nothing selected")
             hold(0)
             drag().letGo(touch())
             latest().clicked(null)

@@ -7,7 +7,7 @@ use std::os::raw::{c_char, c_int};
 use std::path::Path;
 use std::time::Duration;
 
-const FONTS: &str = "/usr/share/harbour-kirjo/fonts";
+const FONTS: &str = "/usr/share/harbour-alcedo/fonts";
 const LONGEST_GOODBYE: Duration = Duration::from_secs(5);
 
 cpp! {{

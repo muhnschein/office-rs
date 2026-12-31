@@ -45,8 +45,8 @@ Item {
     DBusInterface {
         id: app
 
-        service: "io.github.muhnschein.kirjo"
-        path: "/io/github/muhnschein/kirjo"
+        service: "io.github.muhnschein.alcedo"
+        path: "/io/github/muhnschein/alcedo"
         iface: "org.freedesktop.Application"
     }
 

@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 pub const MOST_FILES: usize = 50;
 const CUTS: usize = 200;
-const FOLDER: &str = "io.github.muhnschein/kirjo";
+const FOLDER: &str = "io.github.muhnschein/alcedo";
 const FILE: &str = "recent.json";
 const PICTURES: &str = "pictures";
 const CARDS: &str = "/run/media";
@@ -622,19 +622,19 @@ mod tests {
     #[test]
     fn the_list_lies_in_the_apps_own_data_folder() {
         let some = |path: &str| Some(PathBuf::from(path));
-        let default = some("/home/u/.local/share/io.github.muhnschein/kirjo");
+        let default = some("/home/u/.local/share/io.github.muhnschein/alcedo");
         assert_eq!(data_folder(None, some("/home/u")), default);
         assert_eq!(data_folder(some("data"), some("/home/u")), default);
         assert_eq!(
             data_folder(some("/data"), some("/home/u")),
-            some("/data/io.github.muhnschein/kirjo")
+            some("/data/io.github.muhnschein/alcedo")
         );
         assert_eq!(data_folder(None, None), None);
     }
 
     #[test]
     fn the_data_folder_is_the_one_the_sandbox_opens() {
-        let desktop = include_str!("../../../harbour-kirjo.desktop");
+        let desktop = include_str!("../../../harbour-alcedo.desktop");
         let value = |key: &str| desktop.lines().find_map(|line| line.strip_prefix(key)).unwrap();
         let folder = format!("{}/{}", value("OrganizationName="), value("ApplicationName="));
         assert_eq!(folder, FOLDER);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "find.js" as Find
 
 EditedSheet {
@@ -41,7 +41,7 @@ EditedSheet {
     function readLosses() {
         if (current.lost === undefined)
             return false
-        Find.same(Find.named(current, "explanation").text, "Kirjo can't keep everything in signed.xlsx. The saved file would no longer have:", "words about losses")
+        Find.same(Find.named(current, "explanation").text, "Alcedo can't keep everything in signed.xlsx. The saved file would no longer have:", "words about losses")
         Find.same(Find.named(current, "header").title, "Lose parts of the document?", "question about losses")
         Find.same(Find.named(current, "header").acceptText + ", " + Find.named(current, "header").cancelText, "Save anyway, Cancel", "answers to the question about losses")
         Find.same(current.words(current.lost[0].kind, current.lost[0].count), "1 digital signature", "loss asked about")
