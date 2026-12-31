@@ -207,6 +207,7 @@ impl RecentFiles {
         }
     }
 
+    #[allow(clippy::print_stderr)]
     pub fn discard_draft(&mut self, path: &str) -> bool {
         if self.drafts.discard(path).is_err() {
             eprintln!("a draft could not be removed");
@@ -266,6 +267,7 @@ impl RecentFiles {
         saved
     }
 
+    #[allow(clippy::print_stderr)]
     fn save(&self) -> bool {
         let Some(folder) = self.folder.as_ref().filter(|_| !self.unreadable) else {
             return true;
@@ -282,6 +284,7 @@ impl RecentFiles {
         done.is_ok()
     }
 
+    #[allow(clippy::print_stderr)]
     fn sweep(&self) {
         let found = self.pictures().and_then(|pictures| fs::read_dir(pictures).ok());
         let kept: Vec<PathBuf> = self.files.iter().filter_map(|file| self.picture(file)).collect();
@@ -320,6 +323,7 @@ fn picture_name(number: u64) -> String {
     format!("{number}.jpg")
 }
 
+#[allow(clippy::print_stderr)]
 fn write(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
     let new = folder.join(format!("{name}.new"));
@@ -366,8 +370,9 @@ pub fn parse(bytes: &[u8], is_unsaved: impl Fn(&str) -> bool) -> Vec<RecentFile>
 }
 
 fn entries(bytes: &[u8]) -> Vec<Value> {
-    let ends = (0..bytes.len()).rev().filter(|at| bytes[*at] == b'}');
-    let cut = |end: usize| serde_json::from_slice(&[&bytes[..=end], b"]"].concat()).ok();
+    let places = bytes.iter().enumerate().rev();
+    let ends = places.filter(|(_, byte)| **byte == b'}').map(|(at, _)| at);
+    let cut = |end: usize| serde_json::from_slice(&[bytes.get(..=end)?, b"]"].concat()).ok();
     serde_json::from_slice(bytes)
         .ok()
         .or_else(|| ends.take(CUTS).find_map(cut))
@@ -382,7 +387,7 @@ pub fn to_json(files: &[RecentFile]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drafts::Source;
+    use crate::drafts::{Losses, Source};
     use std::os::unix::fs::PermissionsExt;
 
     fn file(path: &str, seen: u64) -> RecentFile {
@@ -517,7 +522,7 @@ mod tests {
             (2, text.len() - 2),
             (2, text.rfind("}.docx").unwrap() + 3),
         ] {
-            fs::write(&list, &text[..last]).unwrap();
+            fs::write(&list, &text.as_bytes()[..last]).unwrap();
             let again = RecentFiles::load(Some(folder.path().to_owned()));
             assert_eq!(again.files(), &recent.files()[..kept], "{last}");
             assert_eq!(on_disk(folder.path()).len(), kept, "{last}");
@@ -764,7 +769,7 @@ mod tests {
             ..Source::default()
         };
         draft
-            .write(&source, b"original", b"edited", &Default::default())
+            .write(&source, b"original", b"edited", &Losses::default())
             .unwrap();
         recent.note_draft(path, &draft);
     }

@@ -6,22 +6,23 @@ use libfuzzer_sys::{fuzz_mutator, fuzz_target};
 use office_core::tiles::Tile;
 use office_core::{Format, Limits};
 use office_engine::{resave, view_of, View};
+use std::hint::black_box;
 
 fn look_at(view: &View, page: usize) {
     let (width, height) = view.page_size(page);
-    view.columns(page, width / 2.0, width / 2.0 + 1000.0);
-    view.rows(page, height / 2.0, height / 2.0 + 1000.0);
-    view.place(page, (width / 2.0, height / 2.0), (9.0, 9.0));
+    black_box(view.columns(page, width / 2.0, width / 2.0 + 1000.0));
+    black_box(view.rows(page, height / 2.0, height / 2.0 + 1000.0));
+    black_box(view.place(page, (width / 2.0, height / 2.0), (9.0, 9.0)));
     view.spot(page, width / 2.0, height / 2.0);
-    view.styles();
+    black_box(view.styles());
     view.titles();
     for step in 0..8 {
         let place = (width / 2.0, height * f64::from(step) / 8.0);
-        view.target(page, place, 12.0);
+        black_box(view.target(page, place, 12.0));
     }
-    view.bookmark("_top");
-    view.paint(page, 1.0, Tile { column: 0, row: 0 });
-    view.paint(page, 2.0, Tile { column: 1, row: 1 });
+    black_box(view.bookmark("_top"));
+    black_box(view.paint(page, 1.0, Tile { column: 0, row: 0 }));
+    black_box(view.paint(page, 2.0, Tile { column: 1, row: 1 }));
 }
 
 fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {

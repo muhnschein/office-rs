@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+use office_core::numbers::pixels;
 use office_core::tiles::{Area, Tile, TILE};
 use office_core::DocumentKind;
 use office_engine::{Raster, View};
@@ -9,6 +10,7 @@ pub const HEIGHT: u32 = 2280;
 pub const TEXT_ZOOM: f64 = 44.0 / 11.0;
 const SHEET_ZOOM: f64 = 50.0 / (11.0 * 96.0 / 72.0);
 const PIXEL: usize = 4;
+const PIXELS: usize = (WIDTH * HEIGHT) as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
@@ -23,30 +25,31 @@ pub struct Part {
 pub fn parts(view: &View, kind: DocumentKind) -> Vec<Part> {
     let first = view.first_page();
     let (pages, zoom) = match kind {
-        DocumentKind::Text => (first..first + 1, TEXT_ZOOM),
-        DocumentKind::Sheet => (first..first + 1, SHEET_ZOOM),
+        DocumentKind::Text => (first..first.saturating_add(1), TEXT_ZOOM),
+        DocumentKind::Sheet => (first..first.saturating_add(1), SHEET_ZOOM),
         DocumentKind::Slides => (
             first..view.page_count(),
             f64::from(WIDTH) / view.page_size(first).0.max(1.0),
         ),
     };
-    let mut top = 0;
+    let mut top = 0_u32;
     let mut parts = Vec::new();
     for page in pages {
-        if top >= HEIGHT {
+        let room = HEIGHT.saturating_sub(top);
+        if room == 0 {
             break;
         }
         let (width, height) = view.page_size(page);
         let paper = Area::new(0.0, 0.0, (width * zoom).ceil(), (height * zoom).ceil());
-        parts.extend(tiles(&paper, HEIGHT - top).map(|(tile, area)| Part {
+        parts.extend(tiles(&paper, room).map(|(tile, area)| Part {
             page,
             zoom,
             top,
             tile,
-            width: area.width as u32,
-            height: area.height as u32,
+            width: pixels(area.width),
+            height: pixels(area.height),
         }));
-        top += paper.height as u32;
+        top = top.saturating_add(pixels(paper.height));
     }
     parts
 }
@@ -66,21 +69,23 @@ pub struct Screen {
 
 impl Screen {
     pub fn new() -> Self {
-        let pixels = (WIDTH * HEIGHT) as usize;
         Self {
-            rgba: vec![128; pixels * PIXEL],
-            painted: vec![false; pixels],
+            rgba: vec![128; PIXELS * PIXEL],
+            painted: vec![false; PIXELS],
         }
     }
 
     pub fn put(&mut self, part: &Part, raster: &Raster) -> bool {
-        for y in 0..raster.height {
-            for x in 0..raster.width {
-                let (left, down) = (part.tile.column * TILE + x, part.top + part.tile.row * TILE + y);
-                if let Some(pixel) = raster.pixel(x, y).filter(|_| left < WIDTH && down < HEIGHT) {
-                    let at = (down * WIDTH + left) as usize;
-                    self.painted[at] = true;
-                    self.rgba[at * PIXEL..(at + 1) * PIXEL].copy_from_slice(&pixel);
+        let left = part.tile.column.saturating_mul(TILE);
+        let top = part.tile.row.saturating_mul(TILE).saturating_add(part.top);
+        let lines = self.rgba.as_chunks_mut::<PIXEL>().0.chunks_mut(WIDTH as usize);
+        let lines = lines.zip(self.painted.chunks_mut(WIDTH as usize));
+        for (y, (line, painted)) in (0..raster.height).zip(lines.skip(top as usize)) {
+            let places = line.iter_mut().zip(painted).skip(left as usize);
+            for (x, (place, painted)) in (0..raster.width).zip(places) {
+                if let Some(pixel) = raster.pixel(x, y) {
+                    *place = pixel;
+                    *painted = true;
                 }
             }
         }

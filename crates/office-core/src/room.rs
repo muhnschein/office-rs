@@ -66,7 +66,8 @@ pub struct Room {
 
 impl Room {
     fn left(self, used: u64) -> u64 {
-        (self.heap_bytes - self.heap_bytes / 4).saturating_sub(used)
+        let most = self.heap_bytes.saturating_sub(self.heap_bytes / 4);
+        most.saturating_sub(used)
     }
 
     fn model(self, grown: u64) -> u64 {
@@ -108,6 +109,7 @@ impl Room {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 

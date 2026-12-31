@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used
+)]
 use realfiles::manifest::Entry;
 use realfiles::run::Run;
 use std::path::Path;
@@ -45,11 +49,11 @@ fn with_pictures(
 
 fn tool(files: &Path, pictures: &Path, expected: &[(&str, &str)]) -> Output {
     let manifest = pictures.join("manifest");
-    let lines: String = expected
+    let lines: Vec<String> = expected
         .iter()
         .map(|(name, expected)| format!("{name}\t{expected}\tsum\tMIT\turl\ttext\n"))
         .collect();
-    std::fs::write(&manifest, lines).unwrap();
+    std::fs::write(&manifest, lines.concat()).unwrap();
     Command::new(env!("CARGO_BIN_EXE_realfiles"))
         .args([Path::new("all"), &manifest, files, pictures])
         .output()
