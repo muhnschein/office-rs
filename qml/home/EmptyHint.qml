@@ -8,6 +8,6 @@ ViewPlaceholder {
     enabled: Recent.count === 0
     //% "No files opened yet"
     text: qsTrId("office-home-empty")
-    //% "Pull down to open one"
+    //% "Pull down to open or create one"
     hintText: qsTrId("office-home-empty-hint")
 }
