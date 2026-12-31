@@ -31,8 +31,8 @@ fn words_in_many_narrow_columns_stay_whole_in_smaller_letters() {
         on_start: || {},
         heap_used: || 0,
         heap_taken_here: || 0,
-        locale: Locale::default(),
         drafting: None,
+        locale: Locale::default(),
     };
     let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
     let view = || match news.recv_timeout(HANG).unwrap() {

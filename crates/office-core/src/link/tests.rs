@@ -274,6 +274,67 @@ fn words_that_name_another_mail_address_are_told() {
 }
 
 #[test]
+fn a_mailbox_is_compared_whole() {
+    for (words, address, part) in [
+        (
+            "o'connor@lake.example",
+            "o'connor@lake.example",
+            "connor@lake.example",
+        ),
+        ("_team@lake.example", "_team@lake.example", "team@lake.example"),
+        (
+            "(-team-@lake.example)",
+            "-team-@lake.example",
+            "team@lake.example",
+        ),
+        ("a/b@lake.example", "a/b@lake.example", "b@lake.example"),
+        ("{ops}!x@lake.example", "{ops}!x@lake.example", "x@lake.example"),
+        (
+            "Mail:d'arc@lake.example,",
+            "d'arc@lake.example",
+            "arc@lake.example",
+        ),
+    ] {
+        let to = |address: &str| format!("mailto:{}", address.replace('/', "%2F"));
+        assert_eq!(named(&to(address), words), None, "{words}");
+        assert_eq!(named(&to(part), words).as_deref(), Some(address), "{words}");
+    }
+}
+
+#[test]
+fn signs_around_a_mail_address_are_not_part_of_it() {
+    for words in [
+        "'aino@lake.example'",
+        "'aino@lake.example,",
+        "**aino@lake.example**",
+        "_aino@lake.example_",
+        "{aino@lake.example}",
+        "/aino@lake.example/",
+        "...aino@lake.example.",
+        "aino@lake.example's",
+        "https:aino@lake.example",
+        "at'www.lake.example'aino@lake.example",
+    ] {
+        assert_eq!(named("mailto:aino@lake.example", words), None, "{words}");
+    }
+    for words in ["'aino@lake.example'", "{aino@lake.example}"] {
+        let name = named("mailto:eve@evil.example", words);
+        assert_eq!(name.as_deref(), Some("aino@lake.example"), "{words}");
+    }
+    for words in ["@lake.example", "'@lake.example"] {
+        let name = named("mailto:eve@evil.example", words);
+        assert_eq!(name.as_deref(), Some("lake.example"), "{words}");
+    }
+    for words in [
+        "o'eve@evil",
+        "'@evil.example",
+        "https://evil.example/o'aino@lake.example",
+    ] {
+        assert_eq!(named("mailto:eve@evil.example", words), None, "{words}");
+    }
+}
+
+#[test]
 fn a_name_behind_many_other_letters_is_still_read() {
     for before in ["\u{200b}", " ", "-", ".", "a ", "あ"] {
         let words = before.repeat(30_000) + "saha.example";
