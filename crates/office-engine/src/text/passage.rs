@@ -2,8 +2,10 @@
 use crate::text::step::{Align, Look, TextSpot, Writing};
 use crate::text::writer::back_by;
 use crate::text::TextView;
+use office_core::numbers::single;
 use office_core::tiles::Area;
 use office_core::typing::Paragraph;
+use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 use wordcraft_engine::cmd::format::cached_state;
 use wordcraft_engine::doc::props::{Align as Aligned, ParaProps};
@@ -105,7 +107,7 @@ fn paragraph(session: &Session) -> Paragraph {
     let before = chars(start.off);
     Paragraph {
         text: format!("{}\n", text.get(..start.off).unwrap_or(text)),
-        caret: before + 1,
+        caret: before.saturating_add(1),
         anchor: before,
     }
 }
@@ -119,8 +121,11 @@ pub fn web_color(hex: &str) -> String {
 
 pub fn look(session: &Session) -> Look {
     let state = cached_state(session);
-    let on = |name: &str| state[name].as_bool().unwrap_or(false);
-    let name = |name: &str| state[name].as_str().unwrap_or_default().to_owned();
+    let on = |name: &str| state.get(name).and_then(Value::as_bool).unwrap_or(false);
+    let name = |name: &str| {
+        let name = state.get(name).and_then(Value::as_str);
+        name.unwrap_or_default().to_owned()
+    };
     Look {
         bold: on("bold"),
         italic: on("italic"),
@@ -128,7 +133,7 @@ pub fn look(session: &Session) -> Look {
         color: web_color(&name("color")),
         highlight: web_color(&name("highlight")),
         table: session.sel.focus.path.0.len() > 1,
-        size: state["size"].as_f64().map_or(0.0, |size| size as f32),
+        size: state.get("size").and_then(Value::as_f64).map_or(0.0, single),
         font: name("font"),
         ..paragraphs_look(session)
     }
@@ -141,7 +146,7 @@ fn paragraphs_look(session: &Session) -> Look {
         let paragraph = session.doc.para(start.story, &path)?;
         Some(paragraph_look(session, &paragraph.props))
     });
-    looks.reduce(shared).unwrap_or_default()
+    looks.reduce(|one, other| shared(one, &other)).unwrap_or_default()
 }
 
 fn paragraph_look(session: &Session, props: &ParaProps) -> Look {
@@ -164,7 +169,7 @@ fn paragraph_look(session: &Session, props: &ParaProps) -> Look {
     }
 }
 
-fn shared(one: Look, other: Look) -> Look {
+fn shared(one: Look, other: &Look) -> Look {
     Look {
         bullets: one.bullets && other.bullets,
         style: if one.style == other.style {

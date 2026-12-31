@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::panic_in_result_fn
+)]
 use deckcraft_engine::cmd::file::{open_checked, save_bytes};
 use deckcraft_engine::model::text::{Paragraph, Run, RunKind, TextBody};
 use deckcraft_engine::model::{PhType, Placeholder, Presentation, Shape, ShapeKind};
@@ -125,9 +131,9 @@ impl Desk {
         self.sent += 1;
         assert!(self.engine.send(Job::Step(self.sent, change)));
         loop {
-            match self.news.recv_timeout(HANG).unwrap() {
-                News::Shown(view) => self.view = view,
-                News::Answered(step, answer) if step == self.sent => return answer,
+            match self.news.recv_timeout(HANG) {
+                Ok(News::Shown(view)) => self.view = view,
+                Ok(News::Answered(step, answer)) if step == self.sent => return answer,
                 _ => panic!("a step is answered"),
             }
         }
@@ -203,9 +209,9 @@ impl Desk {
     fn try_save(&mut self, accepted: Accepted) -> Result<(), SaveProblem> {
         assert!(self.engine.send(Job::Save(accepted)));
         loop {
-            match self.news.recv_timeout(HANG).unwrap() {
-                News::Shown(view) => self.view = view,
-                News::Saved(outcome) => return outcome,
+            match self.news.recv_timeout(HANG) {
+                Ok(News::Shown(view)) => self.view = view,
+                Ok(News::Saved(outcome)) => return outcome,
                 _ => panic!("a save is answered"),
             }
         }
@@ -528,7 +534,7 @@ fn a_word_takes_every_format_and_tells_it() {
         (Format::Highlight("#ffff00".to_owned()), |look| {
             look.highlight == "#ffff00"
         }),
-        (Format::Size(44.0), |look| look.size == 44.0),
+        (Format::Size(44.0), |look| look.size.total_cmp(&44.0).is_eq()),
         (Format::Font("Carlito".to_owned()), |look| look.font == "Carlito"),
         (Format::Align(Align::Right), |look| {
             look.align == Some(Align::Right)
@@ -726,15 +732,15 @@ fn only_the_slide_that_changed_is_drawn_again() {
 
 #[test]
 fn empty_boxes_are_outlined_only_on_the_held_slide() {
-    let deck = made(&[("slide.new", json!({}))]);
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    let bytes = made(&[("slide.new", json!({}))]);
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     let plain = desk.shows(1);
     assert_eq!(desk.slide().blanks, []);
     desk.hold(1, NOWHERE);
     let kinds: Vec<&str> = desk.slide().blanks.iter().map(|blank| blank.kind).collect();
     assert_eq!(kinds, ["title", "text"]);
-    let deck = made(&[("slide.new", json!({"layout": "Title Slide"}))]);
-    let mut first = Desk::with(&deck, Limits::for_memory(0));
+    let bytes = made(&[("slide.new", json!({"layout": "Title Slide"}))]);
+    let mut first = Desk::with(&bytes, Limits::for_memory(0));
     first.hold(1, NOWHERE);
     let kinds: Vec<&str> = first.slide().blanks.iter().map(|blank| blank.kind).collect();
     assert_eq!(kinds, ["title", "subtitle"]);
@@ -746,7 +752,7 @@ fn empty_boxes_are_outlined_only_on_the_held_slide() {
 #[test]
 fn a_table_cell_is_written_in() {
     let table = json!({"rows": 2, "cols": 2, "rect": [100, 100, 400, 100]});
-    let deck = changed(&[("insert.table", table)], |deck| {
+    let bytes = changed(&[("insert.table", table)], |deck| {
         let slide = Arc::make_mut(&mut deck.slides[0]);
         let table = slide.shapes.iter_mut().find_map(|shape| match &mut shape.kind {
             ShapeKind::Table(table) => Some(table),
@@ -754,7 +760,7 @@ fn a_table_cell_is_written_in() {
         });
         table.unwrap().cell_mut(1, 1).unwrap().text = TextBody::from_text("Boats");
     });
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     desk.hold(0, (320.0, 175.0));
     assert_eq!(desk.view.selected_text(), "Boats");
     let frame = desk.slide().frame.unwrap();
@@ -784,7 +790,7 @@ fn with_box(change: impl Fn(&mut Shape)) -> Vec<u8> {
 
 #[test]
 fn text_inside_a_stretched_group_is_found_where_it_is_drawn() {
-    let deck = changed(
+    let bytes = changed(
         &[
             ("slide.new", json!({"layout": "Blank"})),
             (
@@ -807,7 +813,7 @@ fn text_inside_a_stretched_group_is_found_where_it_is_drawn() {
             (place.w, place.h) = (place.w * 2.0, place.h * 2.0);
         },
     );
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     desk.hold(1, (320.0, 75.0));
     assert_eq!(desk.view.selected_text(), "Harbour");
     let frame = desk.slide().frame.unwrap();
@@ -820,8 +826,8 @@ fn text_inside_a_stretched_group_is_found_where_it_is_drawn() {
 
 #[test]
 fn the_caret_lies_down_in_turned_text() {
-    let deck = with_box(|shape| shape.xfrm.as_mut().unwrap().rot = 90.0);
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    let bytes = with_box(|shape| shape.xfrm.as_mut().unwrap().rot = 90.0);
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     desk.hold(1, (250.0, 10.0));
     assert_eq!(desk.view.selected_text(), "Harbour");
     let caret = desk.writing().caret;
@@ -878,10 +884,10 @@ fn text_of_a_diagram_takes_no_finger() {
             json!({"kind": "process", "items": ["One", "Two", "Three"]}),
         ),
     ];
-    let deck = made(&commands);
-    let diagram = &deck_of(&deck).slides[1].shapes[0];
+    let bytes = made(&commands);
+    let diagram = &deck_of(&bytes).slides[1].shapes[0];
     assert!(diagram.diagram.is_some());
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     for shape in diagram.children() {
         let place = shape.xfrm.unwrap();
         desk.hold(1, (place.x + place.w / 2.0, place.y + place.h / 2.0));
@@ -1001,15 +1007,15 @@ fn every_part_of_a_slide_is_drawn_where_it_belongs() {
 
 #[test]
 fn an_empty_box_whose_file_has_no_text_part_takes_text() {
-    let deck = with_box(|shape| {
+    let bytes = with_box(|shape| {
         shape.text = None;
         shape.ph = Some(Placeholder {
             kind: PhType::Title,
             ..Placeholder::default()
         });
     });
-    assert_eq!(deck_of(&deck).slides[1].shapes[0].text, None);
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    assert_eq!(deck_of(&bytes).slides[1].shapes[0].text, None);
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     desk.hold(1, (120.0, 120.0));
     assert_eq!(desk.paragraph(), ("", 0));
     desk.step(typed("Winter"));
@@ -1113,13 +1119,13 @@ fn the_caret_stands_behind_a_field_as_wide_as_it_is_drawn() {
 
 #[test]
 fn text_that_runs_out_of_its_box_is_found() {
-    let deck = with_box(|shape| {
+    let bytes = with_box(|shape| {
         shape.xfrm.as_mut().unwrap().h = 10.0;
         let text = shape.text.as_mut().unwrap();
         text.paragraphs.push(Paragraph::new("Crane"));
         text.paragraphs.push(Paragraph::new("Jetty"));
     });
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     desk.hold(1, (115.0, 110.0));
     let line = desk.writing().end.height;
     desk.hold(1, (115.0, 108.0 + 2.4 * line));
@@ -1136,8 +1142,8 @@ fn backgrounds_that_are_no_color_are_told_apart() {
         (json!({"pattern": "pct50"}), "pattern"),
     ];
     for (fill, kind) in kinds {
-        let deck = made(&[("design.background", fill)]);
-        let desk = Desk::with(&deck, Limits::for_memory(0));
+        let bytes = made(&[("design.background", fill)]);
+        let desk = Desk::with(&bytes, Limits::for_memory(0));
         let slide = desk.slide();
         assert_eq!((slide.background_kind, slide.background.as_str()), (kind, ""));
     }
@@ -1148,7 +1154,7 @@ fn backgrounds_that_are_no_color_are_told_apart() {
 
 #[test]
 fn backspace_takes_a_field_as_one() {
-    let deck = with_box(|shape| {
+    let bytes = with_box(|shape| {
         let field = RunKind::Field {
             field: "slidenum".to_owned(),
         };
@@ -1165,7 +1171,7 @@ fn backspace_takes_a_field_as_one() {
         };
         shape.text.as_mut().unwrap().paragraphs = vec![words];
     });
-    let mut desk = Desk::with(&deck, Limits::for_memory(0));
+    let mut desk = Desk::with(&bytes, Limits::for_memory(0));
     desk.hold(1, (110.0, 120.0));
     desk.tap(1, (395.0, 120.0));
     assert_eq!(desk.paragraph(), ("Page 12", 7));
@@ -1240,7 +1246,7 @@ fn steps_kept_for_undo_have_a_limit() {
 #[test]
 fn a_large_table_counts_in_every_step_kept_for_undo() {
     let table = json!({"rows": 2, "cols": 2, "rect": [100, 100, 400, 100]});
-    let deck = changed(&[("insert.table", table)], |deck| {
+    let bytes = changed(&[("insert.table", table)], |deck| {
         let slide = Arc::make_mut(&mut deck.slides[0]);
         for shape in &mut slide.shapes {
             if let ShapeKind::Table(table) = &mut shape.kind {
@@ -1252,7 +1258,7 @@ fn a_large_table_counts_in_every_step_kept_for_undo() {
         heap_bytes: 16 * 100_000,
         ..Limits::for_memory(0)
     };
-    let mut desk = Desk::with(&deck, limits);
+    let mut desk = Desk::with(&bytes, limits);
     desk.hold(0, NOWHERE);
     for color in ["#112233", "#223344", "#334455", "#445566", "#556677", "#667788"] {
         desk.change(SlideStep::Background(color.to_owned()));

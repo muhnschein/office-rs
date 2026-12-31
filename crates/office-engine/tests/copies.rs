@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::panic_in_result_fn)]
 use office_core::drafts::{Draft, Drafts};
 use office_core::{DocumentKind, Limits};
 use office_engine::{
@@ -514,7 +514,9 @@ fn a_new_file_has_the_paper_and_the_language_of_the_phone() {
         let spoken = format!(r#"<w:lang w:val="{language}"/>"#);
         assert!(part(&text, "word/styles.xml").contains(&spoken), "{locale}");
         let sheet = part(&named("xlsx"), "xl/worksheets/sheet1.xml");
-        let found = sheet.split_once("paperSize=\"").map(|(_, rest)| &rest[..1]);
+        let found = sheet
+            .split_once("paperSize=\"")
+            .and_then(|(_, rest)| rest.get(..1));
         assert_eq!(found, paper, "{locale}");
         let slides = part(&named("pptx"), "ppt/presentation.xml");
         let spoken = format!(r#"<a:defRPr lang="{language}""#);
@@ -535,9 +537,9 @@ fn a_new_text_names_its_language_where_word_looks_for_it() {
         let path = place.path(&format!("{locale}.docx"));
         create_blank(&path, DocumentKind::Text, locale).unwrap();
         let styles = part(&path, "word/styles.xml");
-        let from = styles.find("<w:lang").unwrap();
-        let end = from + styles[from..].find("/>").unwrap() + 2;
-        assert_eq!(&styles[from..end], wanted);
+        let (_, rest) = styles.split_once("<w:lang").unwrap();
+        let (language, _) = rest.split_once("/>").unwrap();
+        assert_eq!(format!("<w:lang{language}/>"), wanted);
     }
 }
 

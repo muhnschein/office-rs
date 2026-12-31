@@ -58,7 +58,7 @@ impl DrawnFields {
                     let drawn = drawn.map_or(stored, |text| text.chars().count());
                     found.push(Field { start, stored, drawn });
                 }
-                start += stored;
+                start = start.saturating_add(stored);
             }
             found
         };
@@ -68,11 +68,15 @@ impl DrawnFields {
     pub fn drawn(&self, (para, at): Place) -> Place {
         let mut drawn = at;
         for field in self.0.get(para).into_iter().flatten() {
-            if at >= field.start + field.stored {
-                drawn = drawn + field.drawn - field.stored;
-            } else if at > field.start {
-                drawn = drawn.min(drawn + field.start + field.drawn - at);
-            }
+            let Some(inside) = at.checked_sub(field.start) else {
+                break;
+            };
+            let behind = drawn.saturating_add(field.drawn);
+            drawn = if inside >= field.stored {
+                behind.saturating_sub(field.stored)
+            } else {
+                drawn.min(behind.saturating_sub(inside))
+            };
         }
         (para, drawn)
     }
@@ -80,14 +84,15 @@ impl DrawnFields {
     pub fn stored(&self, (para, at): Place) -> Place {
         let mut at = at;
         for field in self.0.get(para).into_iter().flatten() {
-            if at >= field.start + field.drawn {
-                at = at + field.stored - field.drawn;
-            } else if at > field.start {
-                let nearer_end = 2 * (at - field.start) >= field.drawn;
-                return (para, field.start + if nearer_end { field.stored } else { 0 });
-            } else {
+            let Some(inside) = at.checked_sub(field.start) else {
                 break;
+            };
+            let end = field.start.saturating_add(field.stored);
+            if inside < field.drawn {
+                let nearer_end = inside >= field.drawn.div_ceil(2);
+                return (para, if nearer_end { end } else { field.start });
             }
+            at = end.saturating_add(inside.saturating_sub(field.drawn));
         }
         (para, at)
     }

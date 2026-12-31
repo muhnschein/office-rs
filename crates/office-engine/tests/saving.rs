@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::panic_in_result_fn)]
 use office_core::recent::Stamp;
 use office_core::typing::Edit;
 use office_core::Limits;
@@ -99,9 +99,9 @@ impl Desk {
     fn save_with(&mut self, accepted: Accepted) -> Outcome {
         assert!(self.engine.send(Job::Save(accepted)));
         loop {
-            match self.news.recv_timeout(HANG).unwrap() {
-                News::Shown(view) => self.shown = view,
-                News::Saved(outcome) => return outcome,
+            match self.news.recv_timeout(HANG) {
+                Ok(News::Shown(view)) => self.shown = view,
+                Ok(News::Saved(outcome)) => return outcome,
                 _ => panic!("expected the save to end"),
             }
         }
@@ -766,7 +766,7 @@ static HEAP_TAKEN: AtomicI64 = AtomicI64::new(0);
 fn memory_freed_by_another_document_does_not_hide_what_this_one_took() {
     let folder = folder_with(&["letter.docx"]);
     let used = || HEAP_LEFT_BY_OTHERS.fetch_min(100 * MIB, Ordering::Relaxed);
-    let taken = || HEAP_TAKEN.fetch_add(50 * MIB as i64, Ordering::Relaxed);
+    let taken = || HEAP_TAKEN.fetch_add(50 * MIB.cast_signed(), Ordering::Relaxed);
     let mut desk = Desk::open_counting(folder.path().join("letter.docx"), used, taken);
     write_at_the_top(&mut desk, "Our ");
     used();

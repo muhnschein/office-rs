@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #![allow(clippy::unwrap_used, clippy::panic)]
+use office_core::numbers::pixels;
 use office_core::tiles::{Tile, TILE};
 use office_core::{Format, Limits};
 use office_engine::{resave, view_of, Failure, Note, Place, View};
@@ -42,9 +43,10 @@ fn cell(view: &View, page: usize, name: &str) -> Place {
         let line = lines.into_iter().find(|line| line.name == name).unwrap();
         line.start + line.size / 2.0
     };
+    let (column, row) = name.split_at(1);
     let at = (
-        middle(view.columns(page, 0.0, width), &name[..1]),
-        middle(view.rows(page, 0.0, height), &name[1..]),
+        middle(view.columns(page, 0.0, width), column),
+        middle(view.rows(page, 0.0, height), row),
     );
     view.place(page, at, at).unwrap()
 }
@@ -128,9 +130,9 @@ fn slides_of_an_old_presentation_are_drawn() {
     let view = open("talk.ppt");
     assert_eq!(view.page_count(), 2);
     let (width, height) = view.page_size(1);
-    let (x, y) = (width as u32 / 4, height as u32 / 4);
+    let (x, y) = (pixels(width) / 4, pixels(height) / 4);
     assert_eq!(colour_at(&view, 1, x, y), [0xF2, 0xB1, 0x34, 255]);
-    assert_eq!(colour_at(&view, 1, width as u32 - 9, y), [255; 4]);
+    assert_eq!(colour_at(&view, 1, pixels(width) - 9, y), [255; 4]);
 }
 
 #[test]
@@ -179,7 +181,7 @@ fn a_note_tells_what_a_file_holds_but_the_page_does_not_show() {
     let footnote = view("Honey{\\footnote Weighed in dry}");
     let (width, height) = footnote.page_size(0);
     let line = |y: u32| footnote.place(0, (0.0, f64::from(y)), (width, f64::from(y)));
-    let mut lines = (0..height as u32).filter_map(line);
+    let mut lines = (0..pixels(height)).filter_map(line);
     assert!(lines.any(|line| line.text.contains("Weighed in dry")));
     assert_eq!(footnote.note, None);
     assert_eq!(open("figures.odt").note, Some(Note::PartsHidden));
