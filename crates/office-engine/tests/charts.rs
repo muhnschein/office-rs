@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+use office_core::numbers::pixels;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::view_of;
@@ -18,7 +23,7 @@ impl Picture {
         let view = view_of("charts.pptx", bytes, Limits::for_memory(0)).unwrap();
         let (width, height) = view.page_size(page);
         let zoom = 800.0 / width;
-        let (width, height) = (800_u32, (height * zoom) as u32);
+        let (width, height) = (800_u32, pixels(height * zoom));
         let tiles: Vec<Vec<_>> = (0..height.div_ceil(TILE))
             .map(|row| {
                 (0..width.div_ceil(TILE))

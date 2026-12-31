@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::panic_in_result_fn)]
 use office_core::drafts::{Draft, Drafts, Kept, Losses};
 use office_core::Limits;
 use office_engine::{

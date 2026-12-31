@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects)]
 use office_core::drawing::Stamp;
 use office_core::tiles::Tile;
 use office_core::typing::Edit;
@@ -212,7 +212,7 @@ fn told_after_closing(path: PathBuf, jobs: Vec<Job>) -> Receiver<News> {
     };
     let engine = Engine::open(request(path, || {}), tell).unwrap();
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
-    engine.send(word(1, "kilo"));
+    assert!(engine.send(word(1, "kilo")));
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Answered(1, Ok(())))));
     for job in jobs {
@@ -282,8 +282,9 @@ fn input_of(view: &View, cell: &str) -> String {
         let line = lines.into_iter().find(|line| line.name == name).unwrap();
         line.start + line.size / 2.0
     };
-    let x = middle(view.columns(0, 0.0, width), &cell[..1]);
-    let y = middle(view.rows(0, 0.0, height), &cell[1..]);
+    let (column, row) = cell.split_at(1);
+    let x = middle(view.columns(0, 0.0, width), column);
+    let y = middle(view.rows(0, 0.0, height), row);
     view.place(0, (x, y), (x, y)).unwrap().input
 }
 

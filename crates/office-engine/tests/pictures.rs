@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
 use deckcraft_engine::render::{forget_pictures, picture_bytes};
 use office_core::tiles::Tile;
 use office_core::Limits;
@@ -40,7 +44,7 @@ fn pictures_in_text_are_let_go_when_the_document_closes() {
     };
     let paint_all = |view: &View| {
         for row in 0..8 {
-            view.paint(0, 1.0, Tile { column: 0, row });
+            drop(view.paint(0, 1.0, Tile { column: 0, row }));
         }
         wordcraft_render::picture_bytes()
     };

@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+use office_core::numbers::whole;
 use office_core::tiles::Tile;
 use office_core::Limits;
 use office_engine::{Change, Engine, Job, Locale, News, Request, View};
@@ -92,10 +98,7 @@ fn middle(view: &View, name: &str, across: bool) -> f64 {
 
 fn is_marked(view: &View) -> bool {
     let raster = view.paint(0, 1.0, Tile { column: 0, row: 0 });
-    let (x, y) = (
-        middle(view, "B", true) as usize,
-        middle(view, "1", false) as usize,
-    );
+    let (x, y) = (whole(middle(view, "B", true)), whole(middle(view, "1", false)));
     raster.rgba[(y * raster.width as usize + x) * 4..][..4] == MARKED
 }
 
