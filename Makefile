@@ -82,8 +82,8 @@ coverage: engines
 	python3 -m coverage xml --data-file=coverage/python.data -o coverage/python.xml
 
 MUTANTS_DIFF ?= mutants.diff
-MUTANTS_PATHS = crates/office-core/src crates/keep/src
-MUTANTS_ARGS = --gitignore false --no-shuffle -j 4 --timeout 300 --test-tool nextest -p office-core -p keep --in-diff $(MUTANTS_DIFF)
+MUTANTS_PATHS = crates/office-core/src crates/keep/src crates/servers/src
+MUTANTS_ARGS = --gitignore false --no-shuffle -j 4 --timeout 300 --test-tool nextest -p office-core -p keep -p servers --in-diff $(MUTANTS_DIFF)
 
 mutants-diff: engines
 	@test -s $(MUTANTS_DIFF) || { echo "mutants-diff: nothing to mutate in $(MUTANTS_DIFF)"; exit 0; }; \

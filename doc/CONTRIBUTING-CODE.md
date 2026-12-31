@@ -6,7 +6,7 @@ What Alcedo is: `PROJECT.md`.
 
 - Rust **1.95** everywhere (`rust-toolchain.toml`); storytold engines need it too. 5.2 SDK target ships rustc 1.75, so RPM's binary is cross-built with host cargo against SDK's gcc, Qt, sysroot (`tools/ci/lift-sdk.sh`, `tools/ci/cross-build.sh`); `mb2` only packages it.
 - `Cargo.lock` from current stable cargo honouring `.cargo/config.toml`'s `incompatible-rust-versions = "fallback"`: `cargo +stable update -p <crate>`.
-- `deny.toml` (cargo-deny 0.20.2): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below. Banned by name: video decoders, symphonia, HTTP, TLS. Weekly (`scheduled.yml`): advisories again, clippy of newest stable Rust.
+- `deny.toml` (cargo-deny 0.20.2): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below and `netvfs-bridge-proto`. Banned by name: video decoders, symphonia, HTTP, TLS. Weekly (`scheduled.yml`): advisories again, clippy of newest stable Rust.
 - RPM reproducible: same commit, same RPM, byte for byte. No build path, time or host reaches it; every input pinned. CI checks it in hand-started runs only (`VERIFYING.md`).
 
 ## Engines
@@ -25,7 +25,7 @@ What Alcedo is: `PROJECT.md`.
 - No `unwrap()`/`expect()`/`panic!`, `[i]`, `&text[a..b]`, plain `+ - *` on whole numbers outside tests. Value missing or out of range → existing refusal or an error; `saturating_` only where the capped number is still right. One `expect()` that cannot fire: message says why, `#[allow(clippy::expect_used)]` on its function.
 - Between kinds of numbers: `office_core::numbers` (`whole`, `pixels`, `single`, `real`), no `as` that can lose something.
 - `unsafe` only in files of `office-qt` and `harbour-alcedo` that talk to Qt, C or the system, with `// SAFETY:` line; `realfiles` compiles `office-qt`'s `heap.rs` to count memory as app does.
-- Logic in `office-core`, `keep`, without Qt: CI runs `cargo-mutants` on their changed lines (nextest profile `mutants` ends a hanging mutant early). New code ≥ 90 % line coverage (Sonar gates 80 %).
+- Logic in `office-core`, `keep`, `servers`, without Qt: CI runs `cargo-mutants` on their changed lines (nextest profile `mutants` ends a hanging mutant early). New code ≥ 90 % line coverage (Sonar gates 80 %).
 - Reader of file bytes → cargo-fuzz target in same PR. `open`: opens every format, writes odt again, paints first and last page, changes XML parts inside package. `recent`: stored list of recent files. `save`: feeds `keep` broken packages. `make fuzz` runs every target 60 s (`FUZZ_SECONDS`); one target longer: `./tools/ci/fuzz.sh SECONDS TARGET`. `tools/ci/fuzz.sh` pins nightly and `cargo-fuzz`; no sanitizer and same checks as app's release build; whole-program linking off (needs over 15 GB with fuzzing hooks). CI (`fuzz.yml`): twice a week 30 min per target; found inputs = artifact `fuzz-reproducers`.
 - Real files: `make realfiles` fetches public files named in `tests/realfiles/manifest.tsv` (name, expected result, sha256, source's licence, URL, what it shows; files never in git), opens and paints each in own process like app, with app's fonts (installed package's, else `third_party/fonts`), exits 1 when one differs. `shown` = painted without crash, hole or refusal; says nothing about looks (a sheet's grid alone counts): look at pictures in `target/realfiles/pictures`. `make realfiles-phone` → same tool for phone (`prebuilt/realfiles`; artifact `realfiles-aarch64` of a hand-started CI run): on phone `realfiles all manifest.tsv FILES PICTURES`. New file: pinned-commit URL, no names with contact details, no private letters.
 - Sonar: cognitive complexity ≤ 15, no duplicated blocks, no commented-out code, no TODO. CI fails on any open issue or hotspot (`tools/ci/sonar-issues.py`).
@@ -45,6 +45,7 @@ crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/office-qt/tests/keyboard  test only: QML type that sends key and input method events
 crates/harbour-alcedo        binary (exported C main)
 crates/stop                  ends work nobody wants any more; engines call it
+crates/servers               netvfs client: lists, fetches, replaces only what is unchanged; no Qt, no engine
 crates/realfiles             opens the real-files set; not shipped
 qml/                         pages/, home/ (start page: large file, grid, selecting), icons/, document/ (bodies of a document page, gap), files/ (sharing, name and folder of a file), cover/
 engines/                     pins, patches; src/ is fetched
