@@ -74,6 +74,11 @@ pub fn note_draft(path: &str, draft: &Draft) {
     }
 }
 
+pub fn name_place(path: &str, name: String) {
+    with_files(|files| files.name_place(path, name));
+    show_soon();
+}
+
 pub fn renew(path: &str, stamp: Option<Stamp>) {
     with_files(|files| files.renew(path, stamp));
     queued_callback(|path: String| {

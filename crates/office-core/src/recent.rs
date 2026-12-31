@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::drafts::{Draft, Drafts, Unsaved};
+use crate::kind::DocumentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, DirBuilder, Metadata, OpenOptions};
@@ -198,6 +199,13 @@ impl RecentFiles {
         }
     }
 
+    pub fn name_place(&mut self, path: &str, name: String) {
+        if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
+            file.spot.name = name;
+            self.save();
+        }
+    }
+
     pub fn discard_draft(&mut self, path: &str) -> bool {
         if self.drafts.discard(path).is_err() {
             eprintln!("a draft could not be removed");
@@ -205,6 +213,9 @@ impl RecentFiles {
         }
         if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
             file.picture = 0;
+            if DocumentKind::of_file_name(path) != Some(DocumentKind::Sheet) {
+                file.spot.name.clear();
+            }
             self.save();
         }
         true
@@ -765,6 +776,7 @@ mod tests {
         recent.remember(file("/draft", 1));
         put_draft(&mut recent, "/draft");
         assert!(recent.put_picture("/draft", 5, b"picture"));
+        recent.name_place("/draft", "New heading".to_owned());
         for number in 0..=MOST_FILES {
             recent.remember(file(&format!("/{number}"), 1));
         }
@@ -776,14 +788,29 @@ mod tests {
         assert!(recent.clear());
         assert_eq!(paths(recent.files()), ["/draft"]);
         assert_eq!(recent.files()[0].picture, 5);
+        assert_eq!(recent.files()[0].spot.name, "New heading");
         assert!(recent.is_unsaved("/draft"));
 
         assert!(recent.discard_draft("/draft"));
         assert!(!recent.is_unsaved("/draft"));
         assert_eq!(recent.files()[0].picture, 0);
+        assert_eq!(load().files()[0].spot.name, "");
         assert_eq!(on_disk(folder.path()), [""; 0]);
         recent.clear();
         assert_eq!(load().files(), []);
+    }
+
+    #[test]
+    fn a_discarded_sheet_is_found_again_by_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        for (path, left) in [("/budget.xlsx", "Rows"), ("/letter.docx", "")] {
+            recent.remember(file(path, 1));
+            recent.name_place(path, "Rows".to_owned());
+            put_draft(&mut recent, path);
+            assert!(recent.discard_draft(path));
+            assert_eq!(recent.files()[0].spot.name, left);
+        }
     }
 
     #[test]
