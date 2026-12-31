@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::significant_drop_tightening)]
 use super::*;
-use office_core::drafts::Source;
+use office_core::drafts::{Losses, Source};
 use office_core::Limits;
 use office_engine::{view_of, Failure, SaveProblem};
 use qmetaobject::{QObjectBox, QObjectPinned};
@@ -36,8 +37,8 @@ impl Deref for Letter {
 }
 
 fn open_letter() -> Letter {
-    let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     static LETTERS: AtomicUsize = AtomicUsize::new(0);
+    let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let number = LETTERS.fetch_add(1, Ordering::Relaxed);
     let path = DATA.path().join(format!("letter {number}.docx"));
     let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/letter.docx");
@@ -203,7 +204,7 @@ fn fail_with_draft(news: &[bool]) -> String {
     letter.borrow().write(Input::Typed("a".to_owned()));
     let draft = letter.borrow().draft.clone().unwrap();
     draft
-        .write(&Source::default(), b"", b"", &Default::default())
+        .write(&Source::default(), b"", b"", &Losses::default())
         .unwrap();
     for kept in news {
         letter.borrow_mut().hear(News::Drafted {
@@ -237,7 +238,7 @@ fn a_draft_that_is_gone_is_forgotten_once_the_letter_is_open_or_failed() {
         let path = letter.pinned().borrow().path.to_string();
         let draft = letter.pinned().borrow().draft.clone().unwrap();
         draft
-            .write(&Source::default(), b"", b"", &Default::default())
+            .write(&Source::default(), b"", b"", &Losses::default())
             .unwrap();
         letter.pinned().borrow().note_draft();
         draft.discard().unwrap();
@@ -285,7 +286,7 @@ fn a_letter_still_opening_has_nothing_to_keep() {
     let letter = letter.pinned();
     let draft = letter.borrow().draft.clone().unwrap();
     draft
-        .write(&Source::default(), b"", b"", &Default::default())
+        .write(&Source::default(), b"", b"", &Losses::default())
         .unwrap();
     letter.borrow_mut().status = OPENING.into();
     letter.borrow_mut().keepDraft();
@@ -325,10 +326,10 @@ fn what_nobody_wants_is_freed_on_another_thread() {
 #[test]
 fn news_for_a_document_that_is_gone_or_has_failed_comes_back() {
     assert!(deliver(-1, News::Failed(Failure::Damaged)).is_some());
-    let document = RefCell::new(Document::default());
-    let pinned = unsafe { QObjectPinned::new(&document) };
-    pinned.get_or_create_cpp_object();
-    OPEN.with(|open| open.borrow_mut().insert(-2, QPointer::from(&*document.borrow())));
+    let document = QObjectBox::new(Document::default());
+    let document = document.pinned();
+    document.get_or_create_cpp_object();
+    OPEN.with(|open| open.borrow_mut().insert(-2, QPointer::from(document.borrow())));
     assert!(deliver(-2, News::Failed(Failure::Damaged)).is_none());
     assert_eq!(document.borrow().problem.to_string(), "damaged");
     assert!(deliver(-2, News::Failed(Failure::Empty)).is_some());

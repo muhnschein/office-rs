@@ -27,6 +27,7 @@ pub struct Files {
     created: qt_signal!(path: QString, problem: QString),
 }
 
+#[allow(clippy::unused_self)]
 impl Files {
     fn extensionOf(&self, kind: QString) -> QString {
         let kind = kind.to_string();
@@ -101,9 +102,11 @@ fn has_draft(path: &Path) -> bool {
 }
 
 fn folder_problem(folder: &QString) -> &'static str {
+    // SAFETY: the call only reads the borrowed `folder`.
     let writable = cpp!(unsafe [folder as "const QString *"] -> bool as "bool" {
         return QFileInfo(*folder).isWritable();
     });
+    // SAFETY: the call only reads the borrowed `folder` and fills a struct of its own.
     let goes_with_the_app = cpp!(unsafe [folder as "const QString *"] -> bool as "bool" {
         const long tmpfs = 0x01021994;
         struct statfs about;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(unsafe_code)]
 use crate::qml_check::{qml_check_main, CHECK_FLAG};
 use crate::{heap, recent};
 use cpp::cpp;
@@ -9,6 +10,7 @@ use std::time::Duration;
 
 const FONTS: &str = "/usr/share/harbour-kirjo/fonts";
 const LONGEST_GOODBYE: Duration = Duration::from_secs(5);
+const LONGEST_WAIT: Duration = LONGEST_GOODBYE.saturating_add(Duration::from_secs(1));
 
 cpp! {{
     #include <QtGui/QGuiApplication>
@@ -40,17 +42,20 @@ cpp! {{
 }}
 
 /// # Safety
-/// `argc` and `argv` must be the arguments the C runtime passed to `main`.
-pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
+/// `count` and `arguments` must be the arguments the C runtime passed to `main`.
+#[allow(clippy::print_stderr)]
+pub unsafe fn run(count: c_int, arguments: *mut *mut c_char) -> c_int {
+    // SAFETY: the caller promises the arguments of `main`: `count` strings that live as long as the app.
     unsafe {
         crate::register_types();
         office_engine::add_fonts(Path::new(FONTS));
-        if argc > 1 && CStr::from_ptr(*argv.add(1)) == CHECK_FLAG {
-            return qml_check_main(argc, argv);
+        if count > 1 && CStr::from_ptr(*arguments.add(1)) == CHECK_FLAG {
+            return qml_check_main(count, arguments);
         }
-        let _alone = recent::wait_for_the_app_before(LONGEST_GOODBYE + LONGEST_GOODBYE / 5);
-        let ended =
-            cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeShowApp(argc, argv); });
+        let _alone = recent::wait_for_the_app_before(LONGEST_WAIT);
+        let ended = cpp!([count as "int", arguments as "char**"] -> c_int as "int" {
+            return officeShowApp(count, arguments);
+        });
         let nothing_more_comes = heap::exhausted().documents;
         if !nothing_more_comes && !office_engine::finish_owed_work(LONGEST_GOODBYE) {
             eprintln!("closed before everything was written");

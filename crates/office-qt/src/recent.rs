@@ -169,7 +169,7 @@ impl From<&RecentFiles> for Arranged {
         let unsaved = files.iter().filter(|file| is_unsaved(file));
         let below = files.iter().skip(1).filter(|file| is_unsaved(file)).count();
         Self {
-            above: files.len().min(1) + below,
+            above: files.len().min(1).saturating_add(below),
             unsaved: unsaved.map(|file| file.path.clone()).collect(),
             files,
         }
@@ -227,7 +227,7 @@ impl Recent {
             Difference::Removed(rows) => {
                 for row in rows.into_iter().rev() {
                     self.model().begin_remove_rows(whole(row), whole(row));
-                    let place = row + self.arranged.above;
+                    let place = row.saturating_add(self.arranged.above);
                     self.arranged.files.remove(place);
                     self.model().end_remove_rows();
                 }
@@ -287,7 +287,7 @@ impl Recent {
             "path" => text(&file.path),
             "fileName" => text(file.path.rsplit('/').next().unwrap_or_default()),
             "kind" => text(DocumentKind::of_file_name(&file.path).map_or("", DocumentKind::name)),
-            "seen" => (file.seen as f64).into(),
+            "seen" => Duration::from_secs(file.seen).as_secs_f64().into(),
             "place" => text(&file.spot.name),
             "page" => whole(file.spot.page).into(),
             "pages" => whole(file.spot.pages).into(),
@@ -345,6 +345,7 @@ impl Recent {
         self.tell_changed();
     }
 
+    #[allow(clippy::unused_self)]
     fn forget(&self, paths: QVariantList) -> bool {
         let paths = texts(paths);
         cancel_pictures(&paths);
@@ -353,6 +354,7 @@ impl Recent {
         done
     }
 
+    #[allow(clippy::unused_self)]
     fn discard(&self, paths: QVariantList) -> bool {
         let paths = texts(paths);
         cancel_pictures(&paths);
@@ -428,7 +430,9 @@ impl QAbstractListModel for Recent {
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
         let row = usize::try_from(index.row()).ok();
-        let role = usize::try_from(role - USER_ROLE).ok();
+        let role = role
+            .checked_sub(USER_ROLE)
+            .and_then(|at| usize::try_from(at).ok());
         let file = row.and_then(|row| self.arranged.grid().get(row));
         match (file, role.and_then(|at| ROLES.get(at))) {
             (Some(file), Some(role)) => self.value(file, role),

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
+#![allow(unsafe_code)]
 
 use crate::desk;
 use cpp::cpp;
@@ -110,6 +110,7 @@ cpp! {{
                 let heard = if first.is_null() || count <= 0 {
                     &[]
                 } else {
+                    // SAFETY: `first` and `count` are those of a QVector that outlives this call.
                     unsafe { std::slice::from_raw_parts(first, count.unsigned_abs() as usize) }
                 };
                 hear(number, heard, cancelled)
@@ -159,6 +160,7 @@ impl QQuickItem for Fingers {
         self.number = desk::next_number();
         let (number, item) = (self.number, self.get_cpp_object());
         WATCHING.with(|watching| watching.borrow_mut().insert(number, QPointer::from(&*self)));
+        // SAFETY: Qt completes a live item, and that item owns and deletes its `OfficeTouches`.
         unsafe {
             cpp!([item as "QQuickItem *", number as "int"] { new OfficeTouches(item, number); });
         }

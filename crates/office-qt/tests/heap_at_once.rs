@@ -20,7 +20,7 @@ fn a_refused_request_leaves_its_room_to_the_app() {
     });
     heap::wait_until_exhausted(Exhausted::default());
     told.try_recv().unwrap_err();
-    assert!(heap::used() < MIB as i64);
+    assert!(heap::used_bytes() < MIB as u64);
     let mut kept: Vec<u8> = Vec::new();
     kept.try_reserve_exact(140 * MIB).unwrap();
 }
