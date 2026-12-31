@@ -453,6 +453,8 @@ mod tests {
         draft.give_up_steps().unwrap();
         assert!(draft.has_given_up_steps());
         draft.add_steps(&steps).unwrap();
+        let kept = fs::metadata(draft.folder.join(EDITED)).unwrap().len();
+        assert_eq!((draft.size().unwrap(), kept > 1), (kept, true));
         assert!(!draft.has_given_up_steps());
         let kept = Kept {
             source: source("/a"),
