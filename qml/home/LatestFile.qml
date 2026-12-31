@@ -70,7 +70,8 @@ BackgroundItem {
         Label {
             objectName: "description"
             width: parent.width
-            truncationMode: TruncationMode.Fade
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
             textFormat: Text.PlainText
             font.pixelSize: Theme.fontSizeSmall
             highlighted: latest.highlighted || latest.selected
@@ -108,7 +109,7 @@ BackgroundItem {
 
         font: bare.font
         elide: Text.ElideRight
-        elideWidth: Math.max(0, texts.width - Math.ceil(bare.advanceWidth) - 1)
+        elideWidth: Math.max(0, Math.min(1.5 * texts.width - bare.advanceWidth, texts.width - 0.65 * bare.advanceWidth))
         text: latest.file.place || ""
     }
     SelectionFrame {

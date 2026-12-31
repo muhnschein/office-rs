@@ -237,12 +237,16 @@ ApplicationWindow {
             var place = new Array(letters + 1).join("w")
             longest.file = { presence: "here", kind: "text", fileName: "a", place: place, seen: now.getTime() / 1000 }
             Find.same(line.text.slice(-end.length), end, "end of the line for a heading of " + letters + " letters")
-            Find.same(line.implicitWidth <= line.width, true, "line fits for a heading of " + letters + " letters")
+            Find.same(line.lineCount <= 2 && !line.truncated, true, "words fit in two lines for a heading of " + letters + " letters")
         }
         var shown = line.text.split("w").length - 1
         Find.same(shown > 5 && shown < 79, true, "long heading cut short, " + line.text)
         longest.file = { presence: "here", kind: "sheet", fileName: "a", place: "Rows", seen: now.getTime() / 1000 }
         Find.same(line.text.indexOf("Continue at sheet “Rows”, "), 0, "short sheet name shown whole")
+        var width = longest.width
+        longest.width = 1.1 * line.implicitWidth
+        Find.same(line.lineCount + " " + line.text.indexOf("Continue at sheet “Rows”, "), "2 0", "short sheet name shown whole on a small phone")
+        longest.width = width
     }
 
     function checkTimes() {

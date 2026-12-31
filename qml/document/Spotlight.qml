@@ -14,7 +14,9 @@ Item {
     property var areas: []
     property var lit: []
     property real margin: Theme.paddingLarge
-    readonly property real menuTop: flick.y - flick.contentY + menu.y + menu.paperAbove
+    readonly property var parts: [around(lit.slice(0, 1)), around(lit.slice(1, -1)), around(lit.slice(-1))]
+    readonly property rect hole: spread(around(lit), margin + 1)
+    readonly property real menuTop: menu.y + menu.paperAbove
     readonly property real menuBottom: menuTop + Math.max(0, Math.min(menu.toolsHeight, menu.height - menu.paperAbove))
 
     function around(areas) {
@@ -28,8 +30,8 @@ Item {
         return areas.length > 0 ? Qt.rect(left, top, right - left, bottom - top) : Qt.rect(0, 0, 0, 0)
     }
 
-    function spot(area) {
-        return Qt.vector4d(flick.x + area.x - flick.contentX, flick.y + area.y - flick.contentY, area.width, area.height)
+    function spread(area, by) {
+        return area.height > 0 ? Qt.rect(area.x - by, area.y - by, area.width + 2 * by, area.height + 2 * by) : area
     }
 
     function follow() {
@@ -45,38 +47,74 @@ Item {
 
     Behavior on opacity { FadeAnimation { } }
 
-    ShaderEffect {
-        readonly property vector4d first: light.spot(light.around(light.lit.slice(0, 1)))
-        readonly property vector4d between: light.spot(light.around(light.lit.slice(1, -1)))
-        readonly property vector4d last: light.spot(light.around(light.lit.slice(-1)))
-        readonly property vector4d page: Qt.vector4d(light.flick.x, light.flick.y, light.flick.width, light.flick.height)
-        readonly property point size: Qt.point(width, height)
-        readonly property point menu: Qt.point(light.menuTop, light.menuBottom)
-        readonly property real margin: light.margin
-        readonly property color dimmer: Theme.rgba(Theme.highlightDimmerColor, 1 - Theme.opacityLow)
-
+    DimFrame {
+        objectName: "outside"
         anchors.fill: parent
-        fragmentShader: "
-            varying highp vec2 qt_TexCoord0;
-            uniform lowp float qt_Opacity;
-            uniform highp vec4 first;
-            uniform highp vec4 between;
-            uniform highp vec4 last;
-            uniform highp vec4 page;
-            uniform highp vec2 size;
-            uniform highp vec2 menu;
-            uniform highp float margin;
-            uniform lowp vec4 dimmer;
-            highp float away(highp vec4 area, highp vec2 at) {
-                highp vec2 past = max(abs(at - area.xy - area.zw / 2.0) - area.zw / 2.0, 0.0);
-                return area.w > 0.0 ? length(past) : 1.0e4;
+        hole: Qt.rect(light.flick.x, light.flick.y, light.flick.width, light.flick.height)
+    }
+    Item {
+        x: light.flick.x
+        y: light.flick.y
+        width: light.flick.width
+        height: light.flick.height
+        clip: true
+
+        Item {
+            x: -light.flick.contentX
+            y: -light.flick.contentY
+
+            Repeater {
+                model: 2
+
+                DimFrame {
+                    id: side
+
+                    objectName: index === 0 ? "above" : "below"
+                    x: -light.flick.width
+                    y: index === 0 ? light.menuTop - height : light.menuBottom
+                    width: light.flick.contentWidth + 2 * light.flick.width
+                    height: 2 * light.flick.height
+                    hole: light.hole
+
+                    ShaderEffect {
+                        function spot(area) {
+                            return Qt.vector4d(area.x - side.x - x, area.y - side.y - y, area.width, area.height)
+                        }
+
+                        readonly property vector4d first: spot(light.parts[0])
+                        readonly property vector4d between: spot(light.parts[1])
+                        readonly property vector4d last: spot(light.parts[2])
+                        readonly property point size: Qt.point(width, height)
+                        readonly property real margin: light.margin
+                        readonly property color dimmer: side.color
+
+                        objectName: "edge"
+                        x: side.startX
+                        y: side.startY
+                        width: side.endX - side.startX
+                        height: side.endY - side.startY
+                        visible: width > 0 && height > 0
+                        fragmentShader: "
+                            varying highp vec2 qt_TexCoord0;
+                            uniform lowp float qt_Opacity;
+                            uniform highp vec4 first;
+                            uniform highp vec4 between;
+                            uniform highp vec4 last;
+                            uniform highp vec2 size;
+                            uniform highp float margin;
+                            uniform lowp vec4 dimmer;
+                            highp float away(highp vec4 area, highp vec2 at) {
+                                highp vec2 past = max(abs(at - area.xy - area.zw / 2.0) - area.zw / 2.0, 0.0);
+                                return area.w > 0.0 ? length(past) : 1.0e4;
+                            }
+                            void main() {
+                                highp vec2 at = qt_TexCoord0 * size;
+                                highp float near = min(away(first, at), min(away(between, at), away(last, at)));
+                                gl_FragColor = dimmer * smoothstep(margin - 0.5, margin + 0.5, near) * qt_Opacity;
+                            }"
+                    }
+                }
             }
-            void main() {
-                highp vec2 at = qt_TexCoord0 * size;
-                highp float near = min(away(first, at), min(away(between, at), away(last, at)));
-                lowp float dim = at.y < menu.x || at.y >= menu.y ? smoothstep(margin - 0.5, margin + 0.5, near) : 0.0;
-                bool inside = all(greaterThanEqual(at, page.xy)) && all(lessThan(at, page.xy + page.zw));
-                gl_FragColor = dimmer * (inside ? dim : 1.0) * qt_Opacity;
-            }"
+        }
     }
 }
