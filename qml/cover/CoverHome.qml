@@ -9,15 +9,17 @@ Item {
 
     HighlightImage {
         objectName: "coverBird"
-        anchors.bottom: parent.bottom
+        y: Math.max(parent.height - height, name.y + name.height + Theme.paddingLarge)
         width: parent.width
-        height: Math.round(width * 1090 / 1000)
+        height: Math.round(width * 1240 / 1000)
         sourceSize.width: width
         sourceSize.height: height
         source: Theme.colorScheme === Theme.DarkOnLight ? "../icons/alcedo-light.svg" : "../icons/alcedo.svg"
         color: Theme.highlightColor
     }
     Label {
+        id: name
+
         objectName: "coverName"
         anchors {
             top: parent.top
