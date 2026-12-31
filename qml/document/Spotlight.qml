@@ -12,7 +12,7 @@ Item {
     property var lit: []
     property real margin: Theme.paddingLarge
     readonly property real menuTop: flick.y - flick.contentY + menu.y + menu.paperAbove
-    readonly property real menuBottom: menuTop + menu.toolsHeight
+    readonly property real menuBottom: menuTop + Math.max(0, Math.min(menu.toolsHeight, menu.height - menu.paperAbove))
 
     function around(areas) {
         var left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
@@ -46,6 +46,7 @@ Item {
         readonly property vector4d first: light.spot(light.around(light.lit.slice(0, 1)))
         readonly property vector4d between: light.spot(light.around(light.lit.slice(1, -1)))
         readonly property vector4d last: light.spot(light.around(light.lit.slice(-1)))
+        readonly property vector4d page: Qt.vector4d(light.flick.x, light.flick.y, light.flick.width, light.flick.height)
         readonly property point size: Qt.point(width, height)
         readonly property point menu: Qt.point(light.menuTop, light.menuBottom)
         readonly property real margin: light.margin
@@ -58,6 +59,7 @@ Item {
             uniform highp vec4 first;
             uniform highp vec4 between;
             uniform highp vec4 last;
+            uniform highp vec4 page;
             uniform highp vec2 size;
             uniform highp vec2 menu;
             uniform highp float margin;
@@ -69,8 +71,9 @@ Item {
             void main() {
                 highp vec2 at = qt_TexCoord0 * size;
                 highp float near = min(away(first, at), min(away(between, at), away(last, at)));
-                lowp float outside = at.y < menu.x || at.y >= menu.y ? 1.0 : 0.0;
-                gl_FragColor = dimmer * smoothstep(margin - 0.5, margin + 0.5, near) * outside * qt_Opacity;
+                lowp float dim = at.y < menu.x || at.y >= menu.y ? smoothstep(margin - 0.5, margin + 0.5, near) : 0.0;
+                bool inside = all(greaterThanEqual(at, page.xy)) && all(lessThan(at, page.xy + page.zw));
+                gl_FragColor = dimmer * (inside ? dim : 1.0) * qt_Opacity;
             }"
     }
 }

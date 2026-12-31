@@ -9,7 +9,6 @@ QtObject {
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
     readonly property string copyPath: folder + "Copy of guide.docx"
     property var found: ({})
-    readonly property string nameInView: guide.headroom >= 0 && guide.status === "ready" ? guide.whereabouts(0, 0, 0).name : ""
     property Document budget: Document { }
     property Document guide: Document {
         path: root.folder + "guide.docx"
@@ -64,9 +63,7 @@ QtObject {
 
     function lookAtTitles() {
         var titles = guide.titles()
-        same(nameInView, "", "heading in view at the start")
         guide.headroom = titles[1].y
-        same(nameInView, titles[1].text, "heading in view further down")
         same(titles.map(function(title) { return title.level + " " + title.text }).join("; "),
              "0 1 Why now; 1 1.1 What broke last autumn; 0 2 What we will do; 1 2.1 Lifting the old deck; "
              + "2 2.1.1 Brackets and screws; 0 3 Costs; 1 3.1 If prices rise", "headings")

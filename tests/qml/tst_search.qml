@@ -134,6 +134,8 @@ GuideWindow {
         var text = Find.named(body, "noteText").text
         Find.same(text.indexOf("<span class=\"here\">metre</span>") > 0, true, "marked word in the note")
         Find.same(hitInSight(), true, "sign of the note in sight")
+        body.front = true
+        Find.same(Find.named(body, "motion").inSight() + " " + Find.named(body, "spotlight").shown, "true false", "note found by search leaves the page bright")
         Find.same(Find.named(body, "currentHit").list.length, 0, "strong marks on the sign of the note")
         flick.movementStarted()
         flick.contentY = 0

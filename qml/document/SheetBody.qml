@@ -900,7 +900,9 @@ Item {
                     zoom: body.zoom
                     inset: body.insetIn(body.block.area)
                     area: body.sideOf(body.block, false)
+                    other: endHandle.area
                     onTaken: body.grab(false)
+                    onMissed: body.tap(px, py)
                     onMovedTo: grid.stretch(Qt.point(px, py), finger)
                 }
                 Handle {
@@ -913,7 +915,10 @@ Item {
                     zoom: body.zoom
                     inset: body.insetIn(body.block.area)
                     area: body.sideOf(body.block, true)
+                    other: startHandle.area
+                    room: motion.open ? gap.paperAbove : Theme.itemSizeSmall
                     onTaken: body.grab(true)
+                    onMissed: body.tap(px, py)
                     onMovedTo: grid.stretch(Qt.point(px, py), finger)
                 }
                 Handle {
@@ -928,6 +933,7 @@ Item {
                     zoom: body.zoom
                     inset: body.insetIn(pointed.area)
                     area: body.sideOf(pointed, true)
+                    onMissed: body.tap(px, py)
                     onMovedTo: grid.stretch(Qt.point(px, py), finger)
                 }
             }
@@ -935,12 +941,16 @@ Item {
 
         Spotlight {
             objectName: "spotlight"
-            shown: body.front && tools.visible && motion.open && motion.inSight() && !startHandle.held && !endHandle.held
+            shown: body.front && tools.visible && motion.open && motion.inSight()
             flick: grid
             menu: gap
             areas: {
                 var area = body.selecting ? body.block.area : undefined
-                return area ? [Qt.rect(area.x * body.zoom, motion.toView(area.y * body.zoom), area.width * body.zoom, area.height * body.zoom)] : []
+                if (!area)
+                    return []
+                var top = motion.toView(area.y * body.zoom)
+                var bottom = motion.toView((area.y + area.height) * body.zoom - 1) + 1
+                return [Qt.rect(area.x * body.zoom, top, area.width * body.zoom, bottom - top)]
             }
         }
         SheetSummary {

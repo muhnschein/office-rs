@@ -24,8 +24,13 @@ Item {
         Find.same(tabs.currentIndex, 0, "open sheet before the page answered")
         tabs.page = 1
         Find.same(Find.named(first, "name").highlighted + " " + Find.named(second, "name").highlighted, "false true", "lit name after the change")
+        second.width = 300
         tabs.names = tabs.names.slice()
-        Find.same(tabs.currentIndex, 1, "open sheet after the names were read again")
+        Find.same(Find.named(tabs, "tab1").width, 300, "tabs stay when the names are the same")
+        tabs.names = ["Budget 2030"].concat(tabs.names.slice(1))
+        tabs.forceLayout()
+        Find.same(Find.named(Find.named(tabs, "tab0"), "name").text, "Budget 2030", "new name")
+        Find.same(tabs.currentIndex, 1, "open sheet after another got a new name")
         tabs.page = tabs.count - 1
         state = "last"
     }

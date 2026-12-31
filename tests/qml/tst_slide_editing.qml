@@ -246,6 +246,10 @@ ApplicationWindow {
             return false
         Find.same(Find.named(row(2), "slide").opacity + " " + Find.named(row(1), "slide").opacity, "1 1", "slides dimmed once, not twice")
         Find.same(named("spotlight").lit.length, 1, "bright places for one held word")
+        Find.same(named("spotlight").shown, true, "everything but the word dimmed")
+        named("endHandle").held = true
+        Find.same(named("spotlight").shown, false, "dimmed while a finger pulls at the end")
+        named("endHandle").held = false
         near(named("spotlight").lit[0].y, body.step + file.marks(0, file.pageHeight(1))[0].y * body.zoom, "bright place of the held word")
         stepBefore = file.lastStep - 1
         return true

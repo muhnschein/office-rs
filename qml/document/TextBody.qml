@@ -816,10 +816,12 @@ Item {
                     motion: motion
                     zoom: body.zoom
                     area: !body.selecting ? null : held ? body.heldEnd : endHandle.held ? body.fixedEnd : body.document.start
+                    other: endHandle.area
                     onTaken: {
                         body.pullFrom(py)
                         body.grab(false)
                     }
+                    onMissed: body.tap(px, py)
                     onMovedTo: body.pull(px, py)
                 }
                 Handle {
@@ -834,10 +836,12 @@ Item {
                     motion: motion
                     zoom: body.zoom
                     area: !body.selecting ? null : held ? body.heldEnd : startHandle.held ? body.fixedEnd : body.document.end
+                    other: startHandle.area
                     onTaken: {
                         body.pullFrom(py)
                         body.grab(true)
                     }
+                    onMissed: body.tap(px, py)
                     onMovedTo: body.pull(px, py)
                 }
             }
@@ -846,7 +850,7 @@ Item {
         }
         Spotlight {
             objectName: "spotlight"
-            shown: body.front && motion.open && motion.inSight() && !body.waiting && !startHandle.held && !endHandle.held && !caretHandle.held
+            shown: body.front && motion.open && motion.inSight() && !body.waiting && body.told.kind !== "back" && !(body.shownTale && body.finder.active)
             flick: flick
             menu: gap
             areas: (body.shownTale ? body.taleAreas : body.selecting ? body.marks : keys.area ? [keys.area] : []).map(function(area) {

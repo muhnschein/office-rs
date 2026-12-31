@@ -8,6 +8,7 @@ MouseArea {
     property Item space
     property Item motion
     property var area
+    property var other
     property real zoom
     property bool above
     property real inset
@@ -22,9 +23,9 @@ MouseArea {
     property real room: Theme.itemSizeSmall
     property bool centred: true
     readonly property real size: Math.round(Theme.iconSizeSmall / 4) * 2
-    readonly property real overlap: centred ? Math.max(Theme.paddingMedium, (length + size) / 2) : Theme.paddingMedium
+    readonly property real overlap: centred ? Math.max(Theme.paddingMedium, (length + size) / 2) : 0
     readonly property real edge: above ? height - overlap : overlap
-    readonly property real middle: !centred ? edge : above ? edge + length / 2 : edge - length / 2
+    readonly property real middle: !centred ? edge + size / 2 : above ? edge + length / 2 : edge - length / 2
     readonly property real length: area ? area.height * zoom : 0
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
@@ -36,6 +37,12 @@ MouseArea {
     function line(x, y) {
         var point = mapToItem(space, x, y)
         return Qt.point(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
+    }
+    function reaches(x, y) {
+        var beside = other && Math.abs(other.y - area.y) < Math.max(area.height, other.height) / 2
+        var inwards = (x - width / 2) * (beside ? other.x < area.x ? -1 : 1 : above ? 1 : -1)
+        var reach = beside ? Math.min(Theme.paddingLarge, Math.abs(other.x - area.x) * zoom / 2) : Theme.paddingLarge
+        return !centred || (above ? y < edge : y > edge) || inwards <= reach
     }
     function isKnob(x, y) {
         return Math.abs(x - width / 2) <= Theme.paddingLarge + Theme.paddingSmall
@@ -65,7 +72,7 @@ MouseArea {
         if (dragged)
             return
         var point = mapToItem(space, x, y)
-        if (isKnob(x, y))
+        if (!centred && isKnob(x, y))
             tapped()
         else
             missed(point.x, point.y)
@@ -76,7 +83,11 @@ MouseArea {
     width: Theme.itemSizeSmall
     height: room + overlap
     preventStealing: true
-    onPressed: take(mouse.x, mouse.y)
+    onPressed: {
+        mouse.accepted = reaches(mouse.x, mouse.y)
+        if (mouse.accepted)
+            take(mouse.x, mouse.y)
+    }
     onPositionChanged: move(mouse.x, mouse.y)
     onPressedChanged: {
         if (!pressed)

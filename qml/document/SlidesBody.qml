@@ -729,7 +729,9 @@ Item {
                     motion: sheet
                     zoom: body.zoom
                     area: !body.selecting ? null : held ? body.movingEnd : endHandle.held ? body.fixedEnd : body.document.start
+                    other: endHandle.area
                     onTaken: body.grab(false)
+                    onMissed: body.tap(px, body.held * body.step + py)
                     onMovedTo: body.drag(px, py)
                 }
                 Handle {
@@ -742,7 +744,9 @@ Item {
                     motion: sheet
                     zoom: body.zoom
                     area: !body.selecting ? null : held ? body.movingEnd : startHandle.held ? body.fixedEnd : body.document.end
+                    other: startHandle.area
                     onTaken: body.grab(true)
+                    onMissed: body.tap(px, body.held * body.step + py)
                     onMovedTo: body.drag(px, py)
                 }
             }
@@ -797,7 +801,7 @@ Item {
             id: spotlight
 
             objectName: "spotlight"
-            shown: body.front && body.held >= 0 && motion.open && motion.inSight() && !startHandle.held && !endHandle.held && !caretHandle.held
+            shown: body.front && body.held >= 0 && motion.open && motion.inSight()
             flick: flick
             menu: gap
             areas: (body.held < 0 ? [] : body.selecting ? marks.list : [body.on.frame || Qt.rect(0, 0, body.slideWidth / body.zoom, body.slideHeight / body.zoom)]).map(function(area) {

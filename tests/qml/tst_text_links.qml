@@ -86,6 +86,9 @@ GuideWindow {
         tap("note1")
         motion.arrive()
         Find.same(Find.named(body, "noteLabel").text, "1", "note back in its gap")
+        body.front = true
+        Find.named(body, "flick").contentY = motion.at - 200
+        Find.same(Find.named(body, "spotlight").shown, true, "everything but the note and its number dimmed")
         Find.named(body, "noteText").linkActivated("0")
     }
 

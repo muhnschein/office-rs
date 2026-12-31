@@ -141,7 +141,6 @@ pub struct Document {
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
     picture: qt_method!(fn(&mut self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
-    whereabouts: qt_method!(fn(&self, page: i32, x: f64, y: f64) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&self) -> QVariantMap),
     hasNotes: qt_method!(fn(&self, page: i32) -> bool),
@@ -711,13 +710,6 @@ impl Document {
 
     fn recall(&self) -> QVariantMap {
         recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
-    }
-
-    fn whereabouts(&self, page: i32, x: f64, y: f64) -> QVariantMap {
-        self.on_page(page, |view, page| {
-            let spot = self.named(view, page, (x, y));
-            QVariantMap::from([("name", QVariant::from(QString::from(spot.name)))])
-        })
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {

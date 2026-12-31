@@ -57,7 +57,7 @@ Item {
     }
 
     function openView() {
-        return Math.max(0, flick.contentY + lift, lowestView())
+        return Math.max(0, flick.contentY > 0 ? flick.contentY + lift : 0, lowestView())
     }
 
     function follow(place, seen, below) {

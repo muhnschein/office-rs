@@ -21,11 +21,16 @@ Item {
             Find.same(rect(shade.first), "80 170 200 30", "bright first line")
             Find.same(rect(shade.between), "20 200 400 60", "bright lines between")
             Find.same(rect(shade.last), "20 260 90 30", "bright last line")
+            Find.same(rect(shade.page), "10 100 500 800", "part of the page that may be bright")
             Find.same([shade.menu.x, shade.menu.y].join(" "), "310 430", "bright place of the tools")
             flick.contentY = 40
             Find.same(rect(shade.first) + " " + shade.menu.x, "80 140 200 30 280", "bright places follow the page")
             light.areas = [Qt.rect(10, 20, 30, 40)]
             Find.same(rect(shade.first) + " " + rect(shade.last), "20 80 30 40 20 80 30 40", "a selection of one line")
+            gap.height = 50
+            Find.same(shade.menu.y - shade.menu.x, 30, "bright place of tools that are still opening")
+            gap.height = 10
+            Find.same(shade.menu.y - shade.menu.x, 0, "bright place before the tools are in sight")
             light.shown = false
             light.areas = []
             Find.same(rect(shade.first), "20 80 30 40", "bright place while the shade fades away")
@@ -57,6 +62,7 @@ Item {
             property real toolsHeight: 120
 
             y: 200
+            height: 140
         }
     }
     Spotlight {
