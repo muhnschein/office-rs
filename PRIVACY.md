@@ -19,6 +19,7 @@ ask for permission to use the internet, so Sailfish OS keeps it offline.
   changes, so that the changes survive closing the app. Both are deleted when you
   save or discard the changes, not when you delete the file itself. Files with
   unsaved changes stay in the list, also when you pick "Clear list".
+- **Hints:** the app keeps how often it has shown you the hint about slides.
 - **Sharing:** a file or a passage leaves the app only when you tap Share, for
   files selected in the list, for the open document or for a selected passage.
   You then choose where it goes.

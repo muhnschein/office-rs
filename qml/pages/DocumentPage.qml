@@ -26,6 +26,7 @@ Page {
     readonly property string trouble: hidden && !App.reaches(path) ? "out-of-reach" : file.problem
     readonly property real leastTextWidth: 144
     property bool undrafted
+    readonly property bool warningDue: undrafted && unsaved && shown && !saving
     property real textZoom: Theme.fontSizeSmall / 11
 
     signal copied(string path)
@@ -212,10 +213,10 @@ Page {
     }
 
     function warn() {
-        if (!undrafted || !Qt.application.active || status !== PageStatus.Active)
+        if (!warningDue || !Qt.application.active || status !== PageStatus.Active)
             return
         undrafted = false
-        //% "Kirjo can't keep your changes for now. Save them before you close it."
+        //% "Can't keep your changes. Save them now."
         Notices.show(qsTrId("office-document-undrafted"), Notice.Long)
     }
 
@@ -260,9 +261,14 @@ Page {
 
         layoutWidth: Math.max(documentPage.leastTextWidth, documentPage.width / documentPage.textZoom)
         onChecked: documentPage.shareChecked(asRead)
-        onSaved: if (!problem) documentPage.remember()
+        onSaved: {
+            if (problem)
+                return
+            documentPage.undrafted = false
+            documentPage.remember()
+        }
         onOutdated: {
-            //% "This file was changed by something else. You see your version, which is not saved yet."
+            //% "The file has changed. This is your version."
             Notices.show(qsTrId("office-document-outdated"), Notice.Long)
         }
         onUndrafted: {
@@ -339,6 +345,7 @@ Page {
 
         SlidesBody {
             document: file
+            front: documentPage.status === PageStatus.Active
             title: documentPage.fileName
             turned: documentPage.isLandscape
         }

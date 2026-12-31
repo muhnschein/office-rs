@@ -19,7 +19,7 @@ PassedOnFile {
     function meetChangedFile() {
         if (!current.shown)
             return false
-        Find.same(Notices._currentNotice.text, "Not saved: a file with this name already exists", "notice about a used name")
+        Find.same(Notices._currentNotice.text, "Not saved: this name already exists", "notice about a used name")
         var saving = Find.named(current, "saving")
         saving.outcome = { problem: "changed", lost: [] }
         saving.settle()

@@ -104,7 +104,7 @@ PassedOnFile {
         if (!current.ready || !sheet())
             return false
         Find.same(current.fileName + " " + sheet().document.kind, "New presentation.pptx slides", "new slides on show")
-        Find.same(Notices._currentNotice.text, "Couldn't create the file: this name already exists", "notice about a used name")
+        Find.same(Notices._currentNotice.text, "Not created: this name already exists", "notice about a used name")
         pageStack.navigateBack()
         return true
     }

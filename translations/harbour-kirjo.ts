@@ -692,7 +692,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-outdated">
-        <source>This file was changed by something else. You see your version, which is not saved yet.</source>
+        <source>The file has changed. This is your version.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-share-title">
@@ -722,18 +722,18 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-save-failed" numerus="yes">
-        <source>%n files are not saved. Open them and save there to see why.</source>
+        <source>%n files not saved. Open and save to see why.</source>
         <translation type="unfinished">
-            <numerusform>%n file is not saved. Open it and save there to see why.</numerusform>
-            <numerusform>%n files are not saved. Open them and save there to see why.</numerusform>
+            <numerusform>%n file not saved. Open and save to see why.</numerusform>
+            <numerusform>%n files not saved. Open and save to see why.</numerusform>
         </translation>
     </message>
     <message id="office-document-undrafted">
-        <source>Kirjo can&apos;t keep your changes for now. Save them before you close it.</source>
+        <source>Can&apos;t keep your changes. Save them now.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-not-discarded">
-        <source>Couldn&apos;t discard the changes. Is the phone&apos;s storage full?</source>
+        <source>Couldn&apos;t discard. Is the storage full?</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-copy-accept">
@@ -741,11 +741,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-save-taken">
-        <source>Not saved: a file with this name already exists</source>
+        <source>Not saved: this name already exists</source>
+        <oldsource>Not saved: a file with this name already exists</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-save-name">
-        <source>Not saved: this name can&apos;t be used in that folder</source>
+        <source>Not saved: this name can&apos;t be used</source>
+        <oldsource>Not saved: this name can&apos;t be used in that folder</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-name-taken">
@@ -799,23 +801,28 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-new-read-only">
-        <source>Couldn&apos;t create the file: this folder can&apos;t be changed</source>
+        <source>Not created: this folder can&apos;t be changed</source>
+        <oldsource>Couldn&apos;t create the file: this folder can&apos;t be changed</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-new-full">
-        <source>Couldn&apos;t create the file: no space left</source>
+        <source>Not created: no space left</source>
+        <oldsource>Couldn&apos;t create the file: no space left</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-new-taken">
-        <source>Couldn&apos;t create the file: this name already exists</source>
+        <source>Not created: this name already exists</source>
+        <oldsource>Couldn&apos;t create the file: this name already exists</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-new-name">
-        <source>Couldn&apos;t create the file: this name can&apos;t be used in that folder</source>
+        <source>Not created: this name can&apos;t be used</source>
+        <oldsource>Couldn&apos;t create the file: this name can&apos;t be used in that folder</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-new-failed">
-        <source>Couldn&apos;t create the file</source>
+        <source>Not created: something went wrong</source>
+        <oldsource>Couldn&apos;t create the file</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-new-sheet-name">
@@ -906,6 +913,83 @@
         <source>You may not have permission to read it</source>
         <translation type="unfinished"></translation>
     </message>
+    <message id="office-slides-hint">
+        <source>Tap a slide for full screen.
+Hold it for tools.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-more">
+        <source>Slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-new">
+        <source>New slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-duplicate">
+        <source>Duplicate slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-move">
+        <source>Move slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-place">
+        <source>%1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-show">
+        <source>Show slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-hide">
+        <source>Hide slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-delete">
+        <source>Delete slide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-blank-title">
+        <source>Title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-blank-subtitle">
+        <source>Subtitle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-blank-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-hidden">
+        <source>Hidden</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-picture">
+        <source>Picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-gradient">
+        <source>Gradient</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-pattern">
+        <source>Pattern</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-background">
+        <source>Background</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-slide-type">
+        <source>Type</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message id="office-document-empty-hint">
         <source>If you downloaded it, try the download again</source>
         <translation type="unfinished"></translation>
@@ -936,6 +1020,10 @@
             <numerusform>%n picture, note or other part</numerusform>
             <numerusform>%n pictures, notes or other parts</numerusform>
         </translation>
+    </message>
+    <message id="office-slides-other-format">
+        <source>Only pptx files can be edited</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>

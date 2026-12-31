@@ -94,19 +94,19 @@ Page {
     function newProblem(problem) {
         switch (problem) {
         case "read-only":
-            //% "Couldn't create the file: this folder can't be changed"
+            //% "Not created: this folder can't be changed"
             return qsTrId("office-new-read-only")
         case "full":
-            //% "Couldn't create the file: no space left"
+            //% "Not created: no space left"
             return qsTrId("office-new-full")
         case "taken":
-            //% "Couldn't create the file: this name already exists"
+            //% "Not created: this name already exists"
             return qsTrId("office-new-taken")
         case "name":
-            //% "Couldn't create the file: this name can't be used in that folder"
+            //% "Not created: this name can't be used"
             return qsTrId("office-new-name")
         default:
-            //% "Couldn't create the file"
+            //% "Not created: something went wrong"
             return qsTrId("office-new-failed")
         }
     }
@@ -219,10 +219,11 @@ Page {
 
     function showMore() {
         var paths = Recent.selectedPaths()
-        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title, unsaved: Recent.selectedUnsaved > 0 })
+        var unsaved = Recent.selectedUnsavedPaths()
+        var page = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title, unsaved: unsaved.length > 0 })
         page.removal.connect(function() { homePage.remove(paths) })
-        page.saving.connect(function() { homePage.save(paths) })
-        page.discarding.connect(function() { homePage.discardAll(paths) })
+        page.saving.connect(function() { homePage.save(unsaved) })
+        page.discarding.connect(function() { homePage.discardAll(unsaved) })
     }
 
     function save(paths) {
@@ -246,7 +247,7 @@ Page {
 
     function discardDrafts(paths) {
         if (!Recent.discard(paths))
-            //% "Couldn't discard the changes. Is the phone's storage full?"
+            //% "Couldn't discard. Is the storage full?"
             Notices.show(qsTrId("office-home-not-discarded"), Notice.Long)
     }
 
@@ -306,7 +307,7 @@ Page {
             homePage.look()
             workLater.restart()
             if (failed > 0)
-                //% "%n files are not saved. Open them and save there to see why."
+                //% "%n files not saved. Open and save to see why."
                 Notices.show(qsTrId("office-home-save-failed", failed), Notice.Long)
         }
     }

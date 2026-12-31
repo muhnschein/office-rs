@@ -68,8 +68,8 @@ impl Document {
         }
         self.drafting = true;
         self.drafted = false;
-        self.held_draft = true;
-        self.send_held();
+        self.ask_for_draft();
+        self.held_draft = self.typing.borrow().is_holding_back();
         self.savingChanged();
     }
 
@@ -84,6 +84,12 @@ impl Document {
             engine.send(Job::SaveCopy(path, self.accepted.clone()));
         }
         if std::mem::take(&mut self.held_draft) {
+            self.ask_for_draft();
+        }
+    }
+
+    fn ask_for_draft(&mut self) {
+        if let Some(engine) = &self.engine {
             engine.send(Job::KeepDraft);
             self.drafts_asked += 1;
         }
@@ -123,6 +129,7 @@ impl Document {
         self.savingChanged();
         match outcome {
             Ok(()) => {
+                self.told_undrafted = false;
                 self.note_draft();
                 let stamp = desk::view(self.number).and_then(|view| view.stamp);
                 recent::renew(&self.path.to_string(), stamp);

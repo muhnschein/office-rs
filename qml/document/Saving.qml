@@ -47,10 +47,10 @@ Item {
     function words(problem) {
         switch (problem) {
         case "taken":
-            //% "Not saved: a file with this name already exists"
+            //% "Not saved: this name already exists"
             return qsTrId("office-save-taken")
         case "name":
-            //% "Not saved: this name can't be used in that folder"
+            //% "Not saved: this name can't be used"
             return qsTrId("office-save-name")
         case "read-only":
             //% "Not saved: this file or its folder can't be changed"

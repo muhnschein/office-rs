@@ -8,7 +8,7 @@
 - Engines: [wordcraft](https://github.com/storytold/wordcraft), [gridcraft](https://github.com/storytold/gridcraft), [deckcraft](https://github.com/storytold/deckcraft). Silica UI on top.
 - Feature reference: [FjordOffice](https://github.com/fsilye/harbour-fjordoffice). AGPL: no code from it.
 
-Today: opens files below, shows them, copies words and cells; edits and saves .docx and .odt. No cell or slide editing in UI yet; engine side already takes cell changes and saves.
+Today: opens files below, shows them, copies words and cells; edits and saves .docx, .odt, .pptx. No cell editing in UI yet; engine side already takes cell changes and saves.
 
 ## File formats
 
@@ -23,7 +23,7 @@ Today: opens files below, shows them, copies words and cells; edits and saves .d
 | .ppt | .pptx | |
 | .odp | not opened | deckcraft can't read it; page says so |
 
-- `Format::saved_as` decides: file never saved in another format unasked. So only files saved as themselves can be changed; in others a change is refused (`other format`), text page says so with first letter. Selecting and copying work in all.
+- `Format::saved_as` decides: file never saved in another format unasked. So only files saved as themselves can be changed; in others a change is refused (`other format`), page says so with first letter or slide tool. Selecting and copying work in all.
 - No own OpenDocument converter: engines are getting theirs. Check their newest code before adding here.
 - .odt: `craft-odf` remembers original markup, wordcraft drops it between open and save. `office-engine/src/opendocument.rs` reads it again from the original bytes at save, so untouched parts keep it. Result is opened again: body words lost → wordcraft's plain save; lost there too → save refused. Lost pictures, notes, text boxes, headers, or things the engine never read are counted, page asks before it writes (loss kind `parts`). `keep` knows only docx, xlsx, pptx, so .odt goes around it. Room to open the file once more is checked before saving.
 - Failure reason comes from engine's error text, file name taken out first.
@@ -89,6 +89,22 @@ Text:
 - App comes back from Home → `KeyTarget` gets active focus again → keyboard shown, as Jolla's Notes.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
 
+Slides:
+
+- Tap = full screen. Hold = slide is held: word under finger selected, tools open in gap below slide's number, other slides dimmed. Slide held beside its text → tools for slide only. Typing starts from pencil; then tap moves caret, also into another box. New slide → typing starts by itself in its title, one moment after page is back in front: until then PageStack takes focus back, and keyboard with it. Tap beside text, on another slide, or while gap is open → nothing held. `Document.slide` = held slide: page, frame of text box, empty boxes, own background.
+- Number of slide items depends on screen, never on window height or slide count: any change of a Repeater's number builds all anew, white for a moment.
+- Gap = whole number of slides (`motion.cut`), so rotation and pinch need nothing. Gap open exactly while a slide is held and nobody types. Slide and tools taller than window (turned phone, zoomed) → tools stand at window's bottom edge, over the slide, until scrolled to their place. Phone turned while a word is held → word scrolls back into sight above tools.
+- Hint "Tap a slide for full screen. Hold it for tools.": first three decks, or until a slide was tapped or held. Scrolling hides it for this deck. Count lives in dconf, `/apps/harbour-kirjo/hints/slides` (Silica's `FirstTimeUseCounter`).
+- Our code asks deckcraft-text itself for lines of one text box (`slides/frame.rs`): engine's hit test knows no groups. Same text box, same field values as drawing (slide number, date), or caret stands beside letters; stored and drawn length of a field differ (`slides/fields.rs`).
+- Not editable: slide number, date of slide; locked and hidden shapes; charts, SmartArt (drawn from its fallback shapes, engine would lose the change). Text in groups and table cells is. Field in a selection goes in or out whole.
+- Bold, colour, size picked at a bare caret: engine has nowhere to keep that, so `slides/worn.rs` does, until next tap; letters typed after get it, in same undo step.
+- "Automatic" text colour = theme's first text colour, as PowerPoint writes it.
+- Autocorrect, smart quotes, automatic lists of deckcraft are off: phone's keyboard does that.
+- New slide: engine's choice of layout; layout without box for text → "Title and Content". Only slide can't be deleted.
+- Undo history: 1/16 of heap limit, oldest steps go first, newest always stays. Engine's own count misses tables, charts, list styles: `slides/cost.rs` adds them.
+- A tap or drag carries slides as finger saw them (`SlideSpot.seen`), is moved to the place in newest text.
+- Only changed slide is drawn again: `View.page_revision`.
+
 ## New files
 
 - `Files` (QML singleton) + `office_core::names`: which names work, next free one, making blank file on thread of its own. Checked while typing; checked again by `create_new` when made, so nothing is ever replaced. Name whose file is gone but whose draft still waits counts as taken: else old draft would open on top of new file.
@@ -117,7 +133,7 @@ Text:
 - `RecentFiles` (`office-core`) keeps newest 50, and all with a draft, in `recent.json` in app's data folder (`~/.local/share/io.github.muhnschein/kirjo`, readable by user only). New file replaces old one in one step; damaged entry costs only itself; list cut short keeps its whole entries. List that can't be read is left alone until "Clear list".
 - Holds paths, times, heading or sheet name. Never leaves the phone, never logged. "Remove from list" and "Clear list" rewrite the file at once; when that fails, entries stay in sight and page says so.
 - Page picture and heading per file; discarded words must not stay in the list. So heading isn't taken while there are unsaved changes, and picture only if a draft goes with it: "Discard changes" drops both. `Document.picture(page, x, y, width)` paints what was on screen, 1080 × 1080, on a thread of its own when the file's page is left or app goes to background. JPEG in `pictures/` of the data folder, readable by user only. Written on interface thread, only if file is still listed: picture finished after "Clear list" is dropped. Every save of the list and every start removes pictures no entry names (list that can't be read: nothing is touched). Closing the document doesn't end it. One picture at a time; newer request for a file replaces older one. None with less than 64 MiB left under the heap limit: it's not worth stopping the app for. Each picture gets a new name, else QML would show the old one from its cache.
-- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; `unsaved` = other files with a draft, above the grid; model rows = the rest, shown as grid. Also holds the selection.
+- `Recent` (QML singleton) follows that list one event-loop turn later: Silica can call back into it while a row goes. `latest` = newest file, shown large; `unsaved` = other files with a draft, above the grid; model rows = the rest, shown as grid. Also holds the selection. File opened → grid starts anew at its top, also when the file before stays unsaved and only leaves the rows; file removed → place stays.
 - Selecting works as in Lautta: hold, drag for a range, tap to add or take away. Range counts the large file as place 0, then those with a draft, then grid rows. Bar shows only what works for all selected files: no "Share" with a missing one.
 - Touches of the grid go to one area behind all tiles, fixed to the view. A tile can't take them: `GridView` culls it once scrolled out, and Qt 5.6 delivers no touch to a culled item, so a drag that scrolls would never end.
 - `Stamp` = size and change time of the file, taken before it is read, kept with its entry. Other stamp now → file was replaced or edited elsewhere: no picture, line says "Changed", no "Share" until opened again. "Share" looks at the disk once more before it hands files over. Save renews the stamp, in the view and in the entry.
@@ -229,12 +245,12 @@ Known gaps, text and slides:
 ### Drafts
 
 - Draft = folder `drafts/<number>/` in app's data folder, readable by user only: `source.json` (path of the file, its stamp and fingerprint), `original` (bytes `keep` works from), `edited` (first line: what is lost so far and which losses user agreed to, as JSON; rest: engine's own output). Made whole under another name, then renamed; later writes replace only `edited`. Leftovers of a crash go at next start; start waits up to 6 s for an app just closed that still writes (`lock`).
-- Engine thread writes it in a pause of 1 s, at the earliest 20 × length of last write after the first unwritten change (big documents don't spend the battery), at the latest a minute later without any pause; also on `Document.keepDraft()` (page left, app in background or closing). Job survives closing of the document, like a save.
+- Engine thread writes it in a pause of 1 s, at the earliest 20 × length of last write after the first unwritten change (big documents don't spend the battery), at the latest a minute later without any pause; also on `Document.keepDraft()` (page left, app in background or closing). Job survives closing of the document, like a save. It goes to the engine at once, behind steps already sent, so a paste still being laid out is in it. Letters held back meanwhile (`Typing`) get another draft once the step is answered; app closed before that loses those letters only.
 - Gone after saving, after undo back to saved state, after "Discard changes". "Clear list" and the limit of 50 leave files with a draft alone.
-- Opening a file with a draft opens the draft: unsaved from the start, no undo from before. Saving then goes through `keep` with the draft's `original`; result is the same file as if saved at once. Needs `reopen` twice: engines settle some files only in second round.
+- Opening a file with a draft opens the draft: unsaved from the start, no undo from before. Saving then goes through `keep` with the draft's `original`; result has the same content as if saved at once (.odt: names a few more fonts; .pptx: other numbers for shapes of new slides). Needs `reopen` twice: engines settle some files only in second round.
 - Before a save, fingerprint of the new file is noted in the draft (`saving`): app killed between writing file and removing draft → next opening sees file is the newer one, drops draft.
 - odt from a draft: kept markup and new losses are measured against text of the draft, losses noted there are added. Else markup would be looked for at places of the original.
-- Draft can't be written → notice, once per document, once page is in sight again. No page picture then.
+- Draft can't be written → notice, once until the next save, once page is in sight again. No page picture then.
 - File changed by something else since the draft → notice on opening, `changed` on saving. File gone → written anew. Draft that can't be opened → page says so; file itself opens after discarding.
 - Folders are the truth: list takes files with a draft from there, also ones `recent.json` lost.
 - Start page: files with a draft under "Not saved yet". "Save" there opens and saves one after the other; one that would need a question stays a draft, notice says so.

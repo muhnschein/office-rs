@@ -2,13 +2,14 @@
 use super::*;
 use office_core::drafts::Source;
 use office_core::Limits;
-use office_engine::{view_of, Failure};
+use office_engine::{view_of, Failure, SaveProblem};
 use qmetaobject::{QObjectBox, QObjectPinned};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
+use std::time::Duration;
 use tempfile::TempDir;
 
 static DATA: LazyLock<TempDir> = LazyLock::new(|| {
@@ -16,6 +17,8 @@ static DATA: LazyLock<TempDir> = LazyLock::new(|| {
     std::env::set_var("XDG_DATA_HOME", data.path());
     data
 });
+
+const LETTER: &[u8] = include_bytes!("../../../../tests/documents/letter.docx");
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -143,14 +146,55 @@ fn a_letter_changed_while_its_draft_is_written_waits_for_another() {
 }
 
 #[test]
-fn a_draft_waits_for_the_answer_to_a_tap() {
+fn letters_held_back_by_a_tap_get_a_draft_of_their_own() {
     let letter = open_letter();
     let letter = letter.pinned();
     letter.borrow().tap(1.0, 40.0);
     letter.borrow_mut().keepDraft();
-    assert!(letter.borrow().held_draft && letter.borrow().drafts_asked == 0);
+    assert_eq!(letter.borrow().drafts_asked, 1);
     letter.borrow_mut().hear(KEPT);
-    assert!(letter.borrow().drafting);
+    assert!(!letter.borrow().drafting);
+    letter.borrow().write(Input::Typed("a".to_owned()));
+    letter.borrow_mut().keepDraft();
+    letter.borrow_mut().hear(KEPT);
+    assert!(letter.borrow().drafting && !letter.borrow().drafted);
+    let mut answer = view_of("letter.docx", LETTER, Limits::for_meminfo("")).unwrap();
+    answer.last_step = letter.borrow().sent.get();
+    letter.borrow_mut().hear(News::Shown(Arc::new(answer)));
+    assert_eq!(letter.borrow().drafts_asked, 1);
+    letter.borrow_mut().hear(KEPT);
+    assert!(!letter.borrow().drafting && letter.borrow().drafted);
+}
+
+#[test]
+fn a_draft_that_fails_is_told_again_after_a_save() {
+    const NOT_KEPT: News = News::Drafted {
+        kept: false,
+        asked: false,
+    };
+    let letter = open_letter();
+    let letter = letter.pinned();
+    letter.borrow_mut().hear(NOT_KEPT);
+    assert!(letter.borrow().told_undrafted);
+    letter.borrow_mut().hear(News::Saved(Err(SaveProblem::Full)));
+    assert!(letter.borrow().told_undrafted);
+    letter.borrow_mut().hear(News::Saved(Ok(())));
+    assert!(!letter.borrow().told_undrafted);
+}
+
+#[test]
+fn words_pasted_right_before_closing_are_in_the_draft() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    letter.borrow().paste("Pasted last. ".into());
+    assert!(letter.borrow().isMoving());
+    letter.borrow_mut().keepDraft();
+    assert!(office_engine::finish_owed_work(Duration::from_secs(60)));
+    let draft = letter.borrow().draft.clone().unwrap();
+    let kept = draft.read().unwrap();
+    let view = view_of("letter.docx", &kept.edited, Limits::for_meminfo("")).unwrap();
+    let paragraph = &view.writing().unwrap().paragraph;
+    assert!(paragraph.text.starts_with("Pasted last. "), "{}", paragraph.text);
 }
 
 fn fail_with_draft(news: &[bool]) -> String {
@@ -216,6 +260,23 @@ fn no_picture_is_taken_of_changes_that_were_not_kept() {
         asked: true,
     });
     assert!(letter.borrow().held_picture.is_none() && letter.borrow().told_undrafted);
+    assert_eq!(recent::picture_under_way(), None);
+}
+
+#[test]
+fn a_picture_is_taken_once_the_changes_are_kept() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    letter.borrow().write(Input::Typed("a".to_owned()));
+    letter.borrow_mut().keepDraft();
+    letter.borrow_mut().picture(0, 0.0, 0.0, 400.0);
+    assert_eq!(recent::picture_under_way(), None);
+    letter.borrow_mut().hear(News::Drafted {
+        kept: true,
+        asked: true,
+    });
+    let path = letter.borrow().path.to_string();
+    assert_eq!(recent::picture_under_way(), Some(path));
 }
 
 #[test]

@@ -13,6 +13,7 @@ SilicaGridView {
     property date now: new Date()
     property real room
     property int row: -1
+    property bool atTop: true
     readonly property int columns: 3
     readonly property real gap: Theme.paddingSmall
 
@@ -48,6 +49,8 @@ SilicaGridView {
     model: Recent
     cellWidth: Math.floor(width / columns)
     cellHeight: cellWidth + 2 * nameFont.lineSpacing + lineFont.lineSpacing + Theme.paddingLarge
+    onContentYChanged: atTop = contentY <= originY
+    onOriginYChanged: if (atTop && !moving) contentY = originY
     onMovementEnded: noteRow()
     onQuickScrollAnimatingChanged: if (!quickScrollAnimating) noteRow()
     footer: Item {
@@ -72,6 +75,11 @@ SilicaGridView {
         now: grid.now
         touched: touch.highlighted && touch.row === index
         onChosen: grid.chosen(file.path, file.fileName)
+    }
+
+    Connections {
+        target: Recent
+        onModelReset: grid.row = -1
     }
 
     TileTouch {
