@@ -242,7 +242,7 @@ pub fn corner(cell: &str) -> Option<(usize, usize)> {
     };
     let digits = cell.find(|c: char| c.is_ascii_digit())?;
     let column = Some(column(&cell)).filter(|c| *c > 0)?;
-    Some((cell[digits..].parse().ok()?, column))
+    Some((cell.get(digits..)?.parse().ok()?, column))
 }
 
 pub fn position(tree: &Tree, id: Id) -> Option<usize> {
@@ -309,7 +309,7 @@ mod tests {
 
     fn asked<T>(uri: &str, element: &str, ask: impl Fn(&Tree) -> T) -> T {
         let source = format!("<x:r xmlns:x=\"{uri}\" xmlns:y=\"y\">{element}</x:r>");
-        ask(&Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!("{element}")))
+        ask(&Tree::parse(source.into_bytes()).expect(element))
     }
 
     #[test]
