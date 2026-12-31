@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
 use crate::desk;
 use crate::document::{index, maps, styled, whole};
 use office_core::search::{beside, Query};
@@ -18,6 +17,7 @@ thread_local! {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Finder {
     base: qt_base_class!(trait QObject),
     number: qt_property!(i32; NOTIFY changed),
@@ -78,7 +78,7 @@ impl Finder {
     }
 
     fn ask(&mut self) {
-        self.asked += 1;
+        self.asked = self.asked.wrapping_add(1);
         self.wanted = None;
         let view = desk::view(self.document).filter(|_| !self.query.is_empty());
         self.searching = view.is_some();
@@ -120,7 +120,7 @@ impl Finder {
         self.more = found.more;
         let from = self.from.take();
         let last = found.hits.len().saturating_sub(1);
-        self.place = from.map_or(self.place.min(last), |(page, at)| found.first_from(page, at));
+        self.place = from.map_or_else(|| self.place.min(last), |(page, at)| found.first_from(page, at));
         self.found = Arc::new(found);
         self.tell(from.is_some());
     }
@@ -150,11 +150,11 @@ impl Finder {
 
     fn tell(&mut self, is_chosen: bool) {
         let hit = self.found.hits.get(self.place);
-        self.at = hit.map_or(0, |_| whole(self.place + 1));
+        self.at = hit.map_or(0, |_| whole(self.place.saturating_add(1)));
         self.hit = hit.map_or_else(QVariantMap::default, |hit| self.shown(hit));
         let number = self.known();
-        desk::publish_found(number, (self.found.clone(), self.place));
-        self.changes += 1;
+        desk::publish_found(number, (Arc::clone(&self.found), self.place));
+        self.changes = self.changes.wrapping_add(1);
         self.changed();
         if is_chosen && self.at > 0 {
             self.chosen();

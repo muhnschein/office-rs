@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
 mod finding;
 pub use finding::styled;
 mod saving;
@@ -38,6 +37,7 @@ thread_local! {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Document {
     base: qt_base_class!(trait QObject),
     path: qt_property!(QString; WRITE setPath NOTIFY changed),
@@ -182,6 +182,7 @@ impl Document {
         }
     }
 
+    #[allow(clippy::float_cmp)]
     fn setLayoutWidth(&mut self, width: f64) {
         if width == self.layoutWidth {
             return;
@@ -317,7 +318,7 @@ impl Document {
     }
 
     fn ask(&self, question: Question) -> i32 {
-        let number = self.asked.get() + 1;
+        let number = self.asked.get().saturating_add(1);
         let taken = self
             .engine
             .as_ref()
@@ -409,7 +410,7 @@ impl Document {
     }
 
     fn post(&self, change: Change) -> i32 {
-        let step = self.sent.get() + 1;
+        let step = self.sent.get().saturating_add(1);
         let taken = self
             .engine
             .as_ref()

@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
 use office_core::Limits;
 use office_engine::{Accepted, Change, Engine, Job, Locale, News, Request, SaveProblem, TextStep, View};
 use office_qt::heap::{self, Exhausted};
@@ -61,15 +67,14 @@ fn photos(bytes: usize) -> Vec<u8> {
 }
 
 fn paragraphs(count: usize) -> Vec<u8> {
-    let text: String = (0..count)
-        .map(|number| format!("<w:p><w:r><w:t>{number} beds of leeks</w:t></w:r></w:p>"))
-        .collect();
+    let paragraph = |number| format!("<w:p><w:r><w:t>{number} beds of leeks</w:t></w:r></w:p>");
+    let text = (0..count).map(paragraph).collect::<String>();
     remade("letter.docx", |name, part| {
         if name == "word/document.xml" {
             let whole = String::from_utf8(part.clone()).unwrap();
             let (head, body) = whole.split_once("<w:body>").unwrap();
-            let end = body.rfind("<w:sectPr").unwrap();
-            *part = format!("{head}<w:body>{text}{}", &body[end..]).into_bytes();
+            let (_, end) = body.split_at(body.rfind("<w:sectPr").unwrap());
+            *part = format!("{head}<w:body>{text}{end}").into_bytes();
         }
     })
 }
@@ -78,8 +83,8 @@ fn odt(text: &str) -> Vec<u8> {
     remade("notes.odt", |name, part| {
         if name == "content.xml" {
             let whole = String::from_utf8(part.clone()).unwrap();
-            let end = whole.rfind("</office:text>").unwrap();
-            *part = format!("{}{text}{}", &whole[..end], &whole[end..]).into_bytes();
+            let (start, end) = whole.split_at(whole.rfind("</office:text>").unwrap());
+            *part = format!("{start}{text}{end}").into_bytes();
         }
     })
 }

@@ -91,7 +91,7 @@ impl Document {
     fn ask_for_draft(&mut self) {
         if let Some(engine) = &self.engine {
             engine.send(Job::KeepDraft);
-            self.drafts_asked += 1;
+            self.drafts_asked = self.drafts_asked.saturating_add(1);
         }
     }
 

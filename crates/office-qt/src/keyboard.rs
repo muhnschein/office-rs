@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(unsafe_code)]
 use crate::document::{self, Document};
 use cpp::cpp;
 use office_core::typing::{Input, Written};
@@ -34,19 +35,23 @@ cpp! {{
             return item->boundingRect();
         case Qt::ImSurroundingText:
             return rust!(OfficeKeys_text [item: *mut c_void as "QObject *"] -> QString as "QString" {
-                KeyTarget::ask(item, |document| document.typing().text().into())
+                // SAFETY: `item` is the live KeyTarget that Qt asks.
+                unsafe { KeyTarget::ask(item, |document| document.typing().text().into()) }
             });
         case Qt::ImCursorPosition:
             return rust!(OfficeKeys_caret [item: *mut c_void as "QObject *"] -> i32 as "int" {
-                KeyTarget::ask(item, |document| document.typing().caret())
+                // SAFETY: `item` is the live KeyTarget that Qt asks.
+                unsafe { KeyTarget::ask(item, |document| document.typing().caret()) }
             });
         case Qt::ImAnchorPosition:
             return rust!(OfficeKeys_anchor [item: *mut c_void as "QObject *"] -> i32 as "int" {
-                KeyTarget::ask(item, |document| document.typing().anchor())
+                // SAFETY: `item` is the live KeyTarget that Qt asks.
+                unsafe { KeyTarget::ask(item, |document| document.typing().anchor()) }
             });
         case Qt::ImCurrentSelection:
             return rust!(OfficeKeys_selection [item: *mut c_void as "QObject *"] -> QString as "QString" {
-                KeyTarget::ask(item, Document::selectedText)
+                // SAFETY: `item` is the live KeyTarget that Qt asks.
+                unsafe { KeyTarget::ask(item, Document::selectedText) }
             });
         default:
             return QVariant();
@@ -84,7 +89,8 @@ cpp! {{
                 length,
                 caret: (caret >= 0).then_some(caret),
             }) {
-                KeyTarget::give(item, input);
+                // SAFETY: `item` is the live KeyTarget that Qt sent this event to.
+                unsafe { KeyTarget::give(item, input) };
             }
         });
         event->accept();
@@ -100,7 +106,10 @@ cpp! {{
         const bool taken = rust!(OfficeKeys_press [item: *mut c_void as "QObject *", back: bool as "bool",
                                                    enter: bool as "bool", text: QString as "QString"]
                                                    -> bool as "bool" {
-            pressed(back, enter, text.to_string()).is_some_and(|input| KeyTarget::give(item, input))
+            pressed(back, enter, text.to_string()).is_some_and(|input| {
+                // SAFETY: `item` is the live KeyTarget that Qt sent this event to.
+                unsafe { KeyTarget::give(item, input) }
+            })
         });
         if (taken)
             event->accept();
@@ -157,6 +166,7 @@ impl Default for Filter {
 impl Drop for Filter {
     fn drop(&mut self) {
         let filter = self.0;
+        // SAFETY: only QML makes a `KeyTarget`, so its item is still there and has not deleted `filter`.
         unsafe {
             cpp!([filter as "OfficeKeys *"] { delete filter; });
         }
@@ -167,6 +177,7 @@ impl KeyTarget {
     fn setActive(&mut self, active: bool) {
         self.active = active;
         let item = self.get_cpp_object();
+        // SAFETY: only QML calls this, so `item` is live.
         unsafe {
             cpp!([item as "QQuickItem *", active as "bool"] {
                 item->setFlag(QQuickItem::ItemAcceptsInputMethod, active);
@@ -177,12 +188,14 @@ impl KeyTarget {
 
     fn refresh(&self) {
         let item = self.get_cpp_object();
+        // SAFETY: only a live item is asked to refresh, by QML or by `give`.
         unsafe {
             cpp!([item as "QQuickItem *"] { officeTellKeyboard(item, Qt::ImQueryInput); });
         }
     }
 
     unsafe fn ask<T: Default>(item: *mut c_void, question: impl FnOnce(&Document) -> T) -> T {
+        // SAFETY: the caller promises that `item` is a live `KeyTarget`.
         unsafe {
             let target = Self::get_from_cpp(item);
             document::with(target.borrow().document, question).unwrap_or_default()
@@ -190,6 +203,7 @@ impl KeyTarget {
     }
 
     unsafe fn give(item: *mut c_void, input: Input<Change>) -> bool {
+        // SAFETY: the caller promises that `item` is a live `KeyTarget`.
         unsafe {
             let target = Self::get_from_cpp(item);
             let target = target.borrow();
@@ -206,6 +220,7 @@ impl KeyTarget {
 impl QQuickItem for KeyTarget {
     fn class_begin(&mut self) {
         let item = self.get_cpp_object();
+        // SAFETY: Qt begins a live item, and `item` is it.
         self.filter = Filter(unsafe {
             cpp!([item as "QQuickItem *"] -> *mut c_void as "OfficeKeys *" { return new OfficeKeys(item); })
         });

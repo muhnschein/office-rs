@@ -26,6 +26,7 @@ pub struct App {
     partText: qt_method!(fn(&self, notices: QString, part: i32) -> QStringList),
 }
 
+#[allow(clippy::unused_self)]
 impl App {
     fn kindOf(&self, file_name: QString) -> QString {
         DocumentKind::of_file_name(&file_name.to_string())
