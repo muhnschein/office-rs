@@ -6,8 +6,11 @@ Item {
     id: light
 
     property bool shown
-    property Item flick
-    property Item menu
+    property Flickable flick: Flickable { }
+    property Item menu: Item {
+        property real paperAbove
+        property real toolsHeight
+    }
     property var areas: []
     property var lit: []
     property real margin: Theme.paddingLarge
