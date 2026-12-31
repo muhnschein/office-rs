@@ -358,7 +358,7 @@ fn cells_copied_are_no_change_to_keep() {
     let place = Place::new();
     let mut desk = place.open("budget.xlsx");
     assert!(desk.engine.send(Job::Step(1, on_cells(0, "A1:B3", "copy", ""))));
-    assert!(matches!(desk.next(), News::Copied(1, text) if !text.is_empty()));
+    assert!(matches!(desk.next(), News::CellsCopied(1, text) if !text.is_empty()));
     assert!(matches!(desk.next(), News::Answered(1, Ok(()))));
     assert!(desk.keep_draft());
     assert!(!place.draft.exists());

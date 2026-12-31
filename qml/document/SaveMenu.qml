@@ -15,7 +15,7 @@ PullDownMenu {
     signal otherChosen()
     signal search()
 
-    busy: document.saving
+    busy: document.saving || document.checking
 
     MenuItem {
         id: other
@@ -23,6 +23,18 @@ PullDownMenu {
         objectName: "other"
         visible: text !== ""
         onClicked: menu.otherChosen()
+    }
+    MenuItem {
+        objectName: "share"
+        text: qsTrId("office-select-share")
+        enabled: !menu.document.saving
+        onClicked: if (menu.ready()) pageStack.currentPage.share()
+    }
+    MenuItem {
+        objectName: "saveCopy"
+        text: qsTrId("office-copy-accept")
+        enabled: !menu.document.saving
+        onClicked: if (menu.ready()) pageStack.currentPage.saveCopy()
     }
     MenuItem {
         objectName: "save"

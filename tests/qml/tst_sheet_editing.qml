@@ -780,7 +780,7 @@ Item {
         if (body.blocked)
             return false
         Find.same(shows("K4").input, "=J4*2", "own copy before its text is known")
-        file.copied(98, "earlier")
+        file.cellsCopied(98, "earlier")
         Find.same(ownCopy.step + " " + Clipboard.text, "99 earlier", "clipboard after an earlier copy")
         file.answered(98, "no")
         Find.same(ownCopy.step + " " + ownCopy.text, "99 earlier", "copy after another step was refused")
@@ -789,20 +789,20 @@ Item {
         ownCopy.ask(100)
         Clipboard.text = "newer"
         Find.same(ownCopy.isNewest(), false, "own copy after something newer was copied elsewhere")
-        file.copied(100, "slow")
+        file.cellsCopied(100, "slow")
         Find.same(Clipboard.text + " " + ownCopy.step + ownCopy.text, "newer 0", "clipboard after a copy that came too late")
         ownCopy.ask(101)
         ownCopy.ask(102)
         ownCopy.awake = false
-        file.copied(101, "first")
+        file.cellsCopied(101, "first")
         Find.same(Clipboard.text, "newer", "clipboard while another app is in sight")
         ownCopy.awake = true
         Find.same(Clipboard.text + " " + ownCopy.step, "first 102", "clipboard after coming back")
-        file.copied(102, "second")
+        file.cellsCopied(102, "second")
         Find.same(Clipboard.text + " " + ownCopy.step, "second 0", "clipboard after the second of two copies")
         ownCopy.ask(103)
         ownCopy.awake = false
-        file.copied(103, "slow")
+        file.cellsCopied(103, "slow")
         Clipboard.text = "newer"
         ownCopy.awake = true
         Find.same(Clipboard.text + ownCopy.text, "newer", "clipboard after copying in another app")

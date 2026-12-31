@@ -19,6 +19,7 @@ use office_core::recent::Stamp;
 use office_core::{DocumentKind, Format, Limits};
 use serde_json::json;
 use std::fmt::Display;
+use std::path::Path;
 use std::sync::Arc;
 use wordcraft_engine::doc::{Block, Document};
 
@@ -650,6 +651,25 @@ impl Session {
         self.saved = version;
         self.stamp = Some(saver.stamp());
         Ok(())
+    }
+
+    pub fn save_copy(
+        &mut self,
+        saver: &mut Saver,
+        path: &Path,
+        accepted: &Accepted,
+    ) -> Result<(), SaveProblem> {
+        if self.saved.is_of(&self.open) {
+            if let Some(copied) = saver.copy_unchanged(path) {
+                return copied;
+            }
+        }
+        let grown = self.open.weight().saturating_sub(self.first_weight);
+        if !saver.can_write(self.format, grown) {
+            return Err(SaveProblem::Memory);
+        }
+        let edited = quietly(|| self.written(saver.base()).ok()).flatten();
+        saver.save_copy(edited.ok_or(SaveProblem::Refused)?, grown, path, accepted)
     }
 
     pub fn keep_draft(&mut self, saver: &mut Saver) -> bool {

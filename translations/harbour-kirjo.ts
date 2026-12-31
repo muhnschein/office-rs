@@ -36,7 +36,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-empty-hint">
-        <source>Pull down to open one</source>
+        <source>Pull down to open or create one</source>
+        <oldsource>Pull down to open one</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-copy">
@@ -734,6 +735,135 @@
     </message>
     <message id="office-home-not-discarded">
         <source>Couldn&apos;t discard. Is the storage full?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-copy-accept">
+        <source>Save a copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-taken">
+        <source>Not saved: this name already exists</source>
+        <oldsource>Not saved: a file with this name already exists</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-save-name">
+        <source>Not saved: this name can&apos;t be used</source>
+        <oldsource>Not saved: this name can&apos;t be used in that folder</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-name-taken">
+        <source>A file with this name already exists</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-name-too-long">
+        <source>This name is too long</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-name-unusable">
+        <source>This name can&apos;t be used</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-name">
+        <source>Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-folder">
+        <source>Folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-home-menu-new">
+        <source>New file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-copy-unsaved">
+        <source>Your changes go into the copy, not into %1.</source>
+        <oldsource>Your changes go into the copy. %1 stays as it was before them.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-copy-name">
+        <source>%1 (copy)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-share-save-title">
+        <source>Save before sharing?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-share-save-text">
+        <source>%1 has changes that are not saved yet. Only what is saved can be shared.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-share-save-other">
+        <source>Share without the changes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-share-gone">
+        <source>Not shared: file changed or deleted</source>
+        <oldsource>Not shared: something else changed, moved or deleted this file. Save a copy and share that.</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-read-only">
+        <source>Not created: this folder can&apos;t be changed</source>
+        <oldsource>Couldn&apos;t create the file: this folder can&apos;t be changed</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-full">
+        <source>Not created: no space left</source>
+        <oldsource>Couldn&apos;t create the file: no space left</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-taken">
+        <source>Not created: this name already exists</source>
+        <oldsource>Couldn&apos;t create the file: this name already exists</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-name">
+        <source>Not created: this name can&apos;t be used</source>
+        <oldsource>Couldn&apos;t create the file: this name can&apos;t be used in that folder</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-failed">
+        <source>Not created: something went wrong</source>
+        <oldsource>Couldn&apos;t create the file</oldsource>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-sheet-name">
+        <source>New spreadsheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-slides-name">
+        <source>New presentation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-text-name">
+        <source>New text document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-create">
+        <source>Create</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-sheet">
+        <source>Spreadsheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-new-slides">
+        <source>Presentation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-folder-passing">
+        <source>Kirjo can only keep files in Documents, in Downloads and on memory cards</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-folder-read-only">
+        <source>This folder can&apos;t be changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-folder-select">
+        <source>Select</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saved">

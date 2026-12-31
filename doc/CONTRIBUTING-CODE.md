@@ -44,7 +44,7 @@ crates/office-qt/tests/keyboard  test only: QML type that sends key and input me
 crates/harbour-kirjo         binary (exported C main)
 crates/stop                  ends work nobody wants any more; engines call it
 crates/realfiles             opens the real-files set; not shipped
-qml/                         pages/, home/ (start page: large file, grid, selecting), icons/, document/ (bodies of a document page, gap), cover/
+qml/                         pages/, home/ (start page: large file, grid, selecting), icons/, document/ (bodies of a document page, gap), files/ (sharing, name and folder of a file), cover/
 engines/                     pins, patches; src/ is fetched
 fuzz/                        cargo-fuzz targets
 tests/documents              made-up files the tests open

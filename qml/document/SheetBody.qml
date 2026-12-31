@@ -20,6 +20,9 @@ Item {
     property string from
     property string to
     property int blockedBy
+    property var lent: []
+    property int taken
+    property bool takingBack
     property int question
     property string held
     property bool plain
@@ -37,7 +40,7 @@ Item {
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
     readonly property bool occupied: mode !== ""
-    readonly property bool blocked: blockedBy > 0
+    readonly property bool blocked: blockedBy > 0 || takingBack
     readonly property var block: revision > 0 && selecting ? document.block(page, from, to) : ({})
     readonly property var cellArea: areaOf(typing ? cell : "", revision)
     readonly property string current: typing ? cell : selecting && block.first ? block.first : ""
@@ -225,17 +228,43 @@ Item {
         if (!typing || !field.editing)
             return true
         Qt.inputMethod.commit()
-        if (field.text === original)
-            return true
-        var problem = mistake()
+        var problem = field.text === original ? "" : mistake()
         if (problem !== "") {
             field.problem = explain(problem)
             return false
         }
+        lent = []
+        taken = 0
+        if (field.text === original)
+            return true
         var step = document.changeCell(page, cell, field.text)
         typed[page + "!" + cell] = { step: step, input: field.text }
         original = field.text
         return true
+    }
+
+    function lend() {
+        if (!pending || mistake() !== "")
+            return
+        var before = lent
+        var count = taken
+        commit()
+        lent = before.concat(typed[page + "!" + cell].step)
+        taken = count
+    }
+
+    function cancel() {
+        takingBack = lent.length > 0 || taken > 0
+        drop()
+        takeBack()
+    }
+
+    function takeBack() {
+        if (!takingBack || lent.length > 0)
+            return
+        takingBack = false
+        for (; taken > 0; --taken)
+            wait(document.undo())
     }
 
     function explain(problem) {
@@ -503,7 +532,7 @@ Item {
             if (question === body.question)
                 field.result = answer
         }
-        onCopied: ownCopy.take(step, text)
+        onCellsCopied: ownCopy.take(step, text)
         onAnswered: {
             if (step >= body.blockedBy)
                 body.blockedBy = 0
@@ -512,6 +541,11 @@ Item {
                 ownCopy.refuse(step)
                 //% "This change is not possible here"
                 Notices.show(qsTrId("office-sheet-refused"))
+            }
+            if (body.lent.indexOf(step) >= 0) {
+                body.lent = body.lent.filter(function(other) { return other !== step })
+                body.taken += problem === "" ? 1 : 0
+                body.takeBack()
             }
         }
     }
@@ -846,7 +880,7 @@ Item {
                         body.read()
                     }
                     onAccepted: body.accept()
-                    onCancelled: body.drop()
+                    onCancelled: body.cancel()
                     onKeyboardGone: field.letters = false
                 }
                 SheetTools {

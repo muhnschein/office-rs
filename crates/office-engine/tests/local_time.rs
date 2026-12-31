@@ -50,7 +50,7 @@ impl Clock {
                         return shown.unwrap();
                     }
                 }
-                News::Told(..) | News::Copied(..) => panic!("nothing was asked"),
+                News::Told(..) | News::Copied(..) | News::CellsCopied(..) => panic!("nothing was asked"),
                 News::Failed(failure) => panic!("{failure:?}"),
                 _ => panic!("unexpected news"),
             }

@@ -27,7 +27,7 @@ ApplicationWindow {
             Find.same(title(), "Kirjo", "title")
             Find.same(latest().mapToItem(current, 0, 0).x + " " + latest().width, "0 " + current.width, "edges of the latest file")
             Find.same(Find.named(tile(0), "picture").mapToItem(current, 0, 0).x, 0, "start of the first picture in a row")
-            Find.same(current.urlOf("/a b/100 % #1?.docx"), "file:///a%20b/100%20%25%20%231%3F.docx", "address of a shared file")
+            Find.same(Find.helper(current, "sharing").urlOf("/a b/100 % #1?.docx"), "file:///a%20b/100%20%25%20%231%3F.docx", "address of a shared file")
             checkTimes()
             Find.same(Find.named(current, "empty").enabled, false, "hint of an empty list beside files")
             Find.same(Find.named(current, "clear").wanted, true, "menu entry to clear the list")

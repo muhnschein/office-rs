@@ -272,6 +272,7 @@ GuideWindow {
             finder.step(1)
         Find.same([bar.visible, finder.active, motion.open].join(), "true,true,false", "search once its note shut")
         bar.close()
+        Find.same([file.unsaved, file.drafting].join(), "false,false", "changes after searching")
     }
 
     function holdAnyWord() {

@@ -103,7 +103,7 @@ pub struct Document {
     pageId: qt_method!(fn(&self, page: i32) -> QString),
     askResult: qt_method!(fn(&self, page: i32, cell: QString, input: QString) -> i32),
     told: qt_signal!(question: i32, answer: QString),
-    copied: qt_signal!(step: i32, text: QString),
+    cellsCopied: qt_signal!(step: i32, text: QString),
     block: qt_method!(fn(&self, page: i32, from: QString, to: QString) -> QVariantMap),
     sum: qt_method!(fn(&self, page: i32, area: QString) -> QString),
     beside: qt_method!(fn(&self, page: i32, cell: QString, down: i32, right: i32) -> QString),
@@ -111,6 +111,13 @@ pub struct Document {
     isFixed: qt_method!(fn(&self) -> bool),
     isLocked: qt_method!(fn(&self, page: i32, cell: QString) -> bool),
     decimalMark: qt_method!(fn(&self) -> QString),
+    saveCopy: qt_method!(fn(&mut self, path: QString)),
+    saveCopyOver: qt_method!(fn(&mut self, path: QString)),
+    copied: qt_signal!(path: QString, problem: QString, lost: QVariantList),
+    checkFile: qt_method!(fn(&mut self)),
+    checking: qt_property!(bool; NOTIFY savingChanged),
+    checked: qt_signal!(asRead: bool),
+    rememberIn: qt_method!(fn(&self, path: QString, page: i32, x: f64, y: f64)),
     drafting: qt_property!(bool; NOTIFY savingChanged),
     drafted: qt_property!(bool; NOTIFY savingChanged),
     keepDraft: qt_method!(fn(&mut self)),
@@ -152,6 +159,7 @@ pub struct Document {
     saved_sheets: Vec<(u64, String)>,
     accepted: Accepted,
     held_save: bool,
+    held_copy: Option<PathBuf>,
     held_draft: bool,
     drafts_asked: usize,
     held_picture: Option<(i32, f64, f64, f64)>,
@@ -237,8 +245,10 @@ impl Document {
             News::Failed(failure) => self.fail(failure.name()),
             News::Answered(step, answer) => self.settle(step, answer),
             News::Told(question, answer) => self.told(whole(question), answer.unwrap_or_default().into()),
-            News::Copied(step, text) => self.copied(whole(step), text.into()),
+            News::CellsCopied(step, text) => self.cellsCopied(whole(step), text.into()),
             News::Saved(outcome) => self.end_saving(outcome),
+            News::Copied(path, outcome) => self.end_copying(&path, outcome),
+            News::Checked { as_read } => self.end_checking(as_read),
             News::Drafted { kept, asked } => self.end_draft(kept, asked),
             News::Outdated => self.outdated(),
             News::Counted(pages) => self.count(Some(pages)),
@@ -668,6 +678,12 @@ impl Document {
             spot.name = title;
         }
         spot
+    }
+
+    fn rememberIn(&self, path: QString, page: i32, x: f64, y: f64) {
+        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            recent::remember(path.to_string(), self.named(&view, page, (x, y)), None);
+        }
     }
 
     fn picture(&mut self, page: i32, x: f64, y: f64, width: f64) {
