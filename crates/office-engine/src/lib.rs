@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+mod blank;
 mod columns;
 mod disk;
 mod drafting;
@@ -18,9 +19,10 @@ mod slides;
 mod text;
 mod view;
 
+pub use blank::create_blank;
 pub use disk::SaveProblem;
 pub use drafting::Drafting;
-pub use engine::{finish_owed_work, Engine, Job, News, Request};
+pub use engine::{finish_owed_work, start_owed_work, Engine, Job, News, Request};
 pub use fonts::add_fonts;
 pub use note::Note;
 pub use office_core::drafts::Loss;

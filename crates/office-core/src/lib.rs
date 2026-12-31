@@ -6,6 +6,7 @@ pub mod kind;
 pub mod layers;
 pub mod limits;
 pub mod link;
+pub mod names;
 pub mod notices;
 pub mod reach;
 pub mod recent;

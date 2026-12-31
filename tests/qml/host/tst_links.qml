@@ -7,6 +7,7 @@ QtObject {
 
     property bool reachedEnd
     readonly property string folder: Qt.resolvedUrl("../../documents/").toString().replace("file://", "")
+    readonly property string copyPath: folder + "Copy of guide.docx"
     property var found: ({})
     readonly property string nameInView: guide.headroom >= 0 && guide.status === "ready" ? guide.whereabouts(0, 0, 0).name : ""
     property Document budget: Document { }
@@ -49,7 +50,16 @@ QtObject {
         same(found["note1"].at.length, 1, "marks on a note's number")
         same(found["note1"].above, "1 Why now", "heading above a note")
         lookAtTitles()
+        Recent.changed.connect(lookAtCopy)
+        guide.rememberIn(copyPath, 0, 0, 0)
+    }
+
+    function lookAtCopy() {
+        if (reachedEnd || Recent.latest.path !== copyPath)
+            return
+        same(Recent.latest.place, guide.titles()[1].text, "heading remembered for a copy")
         reachedEnd = true
+        Recent.forget([copyPath])
     }
 
     function lookAtTitles() {

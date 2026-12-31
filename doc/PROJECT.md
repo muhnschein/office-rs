@@ -114,6 +114,15 @@ Slides:
 - A tap or drag carries slides as finger saw them (`SlideSpot.seen`), is moved to the place in newest text.
 - Only changed slide is drawn again: `View.page_revision`.
 
+## New files
+
+- `Files` (QML singleton) + `office_core::names`: which names work, next free one, making blank file on thread of its own. Checked while typing; checked again by `create_new` when made, so nothing is ever replaced. Name whose file is gone but whose draft still waits counts as taken: else old draft would open on top of new file.
+- Folder in memory only (`statfs` says tmpfs) → refused: sandbox puts empty home around whitelisted folders and drops it when app closes. Seen on phone, 5.2: home tmpfs, Documents and Downloads ext4.
+- Written like a save: whole into `.kirjo-saving`, synced, then name reserved and renamed over. App waits for it on closing, as for a save (5 s at most).
+- "Create" writes file at once, into Documents unless other folder picked. Blank file = engine's own model written by engine: docx, xlsx, pptx. No templates.
+- Paper (A4, Letter; texts and sheets) and language (texts and slides) from phone's region. Font Calibri in all three (Office has it, we ship look-alike); engines would name Inter, which neither has.
+- New text opens with keyboard up (`DocumentPage.fresh`). From then on file like any other.
+
 ## Cover
 
 - `qml/cover/CoverPage.qml`: document open and ready → its page at the place of reading, name, section, page or slide number; else kingfisher and app name (`qml/icons/kirjo.svg`, one colour, tinted by ambience).
@@ -232,6 +241,15 @@ Known gaps, text and slides:
 - Drawing changed while its paragraph moves, old VML WordArt: written anew (`Formatting`).
 - Paragraph moved and changed in one session can lose text looks wordcraft does not know; not reported.
 - Many floating shapes: wordcraft renumbers `relativeHeight` of all; some edits end in `EngineOnly`.
+
+### Copies and sharing
+
+- `Document.saveCopy(path)` = job on engine thread like a save, finishes after closing. Never replaces a file (`taken`); name file system refuses → `name`. Same kind of file as original.
+- No changes, file as it was read → byte copy. Else original bytes with changes woven in, as a save would; copy would lose something file on disk still has → `lossy`, same question as for save, before anything is written; `saveCopyOver(path)` accepts it. Copy never changes what counts as known for original.
+- Copy keeps format of original. File that only opens (`doc`, `ods`, `csv`…) → always its own bytes, also when file is gone since.
+- Original untouched. Once copy is on disk, engine drops original's draft and writes none until next change: changes live in copy only, also when app is closed at that moment. App then shows copy instead, undo ends there. Reading place goes along.
+- "Save a copy" also answers "Replace the file?".
+- Share gives other app file on disk, nothing else. Unsaved changes → question: save first, or share without them. Engine reads file on disk again first (`checkFile()`), whole: content no longer what was read → not shared, notice. Size and date alone would let same-size replacement with same date through. Other app reads file after that; change in between goes unnoticed.
 
 ### Drafts
 
