@@ -183,6 +183,10 @@ mod tests {
             marked("abc", &[(0..3, true), (1..2, false)]),
             [("abc", Some(true))]
         );
+        assert_eq!(
+            marked("abc", &[(2..2, false), (0..1, true)]),
+            [("a", Some(true)), ("bc", None)]
+        );
         assert_eq!(marked("", &[(0..1, true)]), []);
     }
 
