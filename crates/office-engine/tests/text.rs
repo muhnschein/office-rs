@@ -108,11 +108,11 @@ impl Desk {
             path,
             width: WIDTH,
             limits: Limits::for_memory(0),
+            locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
             drafting: None,
             heap_taken_here: || 0,
-            locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
@@ -1149,6 +1149,21 @@ fn a_word_can_be_composed_and_corrected_while_changes_are_tracked() {
     desk.run(TextStep::Cut(String::new()));
     assert_eq!(paragraph_of(&desk.view).text, "one two hello");
     assert_eq!(desk.undo_all().len(), 2);
+}
+
+#[test]
+fn a_tracked_change_names_the_app_as_its_author() {
+    let document = made("one two", &[("review.trackChanges", json!({"value": true}))]);
+    let mut desk = Desk::with_document(&document);
+    desk.tap_after("two");
+    desk.key(written("", " three", 0, 0));
+    let saved = desk.saved();
+    let authors: Vec<&str> = saved
+        .revisions
+        .iter()
+        .map(|change| change.author.as_str())
+        .collect();
+    assert_eq!(authors, ["Kirjo"]);
 }
 
 #[test]

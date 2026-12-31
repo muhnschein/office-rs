@@ -106,9 +106,9 @@ impl Document {
             self.drafts_asked = self.drafts_asked.saturating_sub(1);
             self.drafting = self.held_draft || self.drafts_asked > 0;
             self.drafted = kept && !self.drafting;
-            let painted = self.held_picture.take_if(|_| !self.drafting);
-            if let Some(paint) = painted.filter(|_| kept) {
-                recent::take_picture(self.path.to_string(), paint);
+            let held = self.held_picture.take_if(|_| !self.drafting);
+            if let Some((page, x, y, width)) = held.filter(|_| kept) {
+                self.picture(page, x, y, width);
             }
             self.savingChanged();
         }

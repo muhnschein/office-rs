@@ -4,6 +4,10 @@ import Sailfish.Silica 1.0
 
 Item {
     property bool sideBySide
+    property bool yields
+    property real space
+    readonly property real fullHeight: beside ? Math.max(header.height, line.height) : header.height + line.height
+    readonly property bool folded: yields && space - fullHeight < 3 * Theme.itemSizeExtraSmall
     readonly property bool beside: sideBySide && note.length > 0
     property alias title: header.title
     property alias description: header.description
@@ -13,7 +17,8 @@ Item {
     property alias note: line.note
 
     width: parent ? parent.width : 0
-    height: beside ? Math.max(header.height, line.height) : header.height + line.height
+    height: folded ? 0 : fullHeight
+    visible: !folded
 
     PageHeader {
         id: header

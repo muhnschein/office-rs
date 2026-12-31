@@ -1,0 +1,362 @@
+diff --git a/crates/layout/src/cache.rs b/crates/layout/src/cache.rs
+index 39d5ffc..8569676 100644
+--- a/crates/layout/src/cache.rs
++++ b/crates/layout/src/cache.rs
+@@ -38,6 +38,8 @@ pub(crate) struct Key {
+     /// A copy of the paragraph going on from the line of the one before (`ctx::Joining`): its
+     /// space before and whether it shares that line ([`ParaEnv::joined`](crate::para::ParaEnv)).
+     pub(crate) joined: Option<(u32, bool)>,
++    /// In the web view, how much smaller the text is set ([`Ctx::shrink`](crate::ctx::Ctx)).
++    pub(crate) web_shrink: Option<u32>,
+ }
+ 
+ pub(crate) struct StylesEnv {
+diff --git a/crates/layout/src/ctx.rs b/crates/layout/src/ctx.rs
+index a6a8c92..ad73f91 100644
+--- a/crates/layout/src/ctx.rs
++++ b/crates/layout/src/ctx.rs
+@@ -97,6 +97,9 @@ pub(crate) struct Ctx<'a> {
+     pub(crate) header_repeats: usize,
+     /// The shading of the innermost shaded cell being laid out ([`ParaLayout::ground`]).
+     pub(crate) ground: Option<wordcraft_doc::props::Rgb>,
++    /// How much smaller text is set in the table being laid out than the document says: the web
++    /// view narrows a wide table, and its words would not fit whole otherwise.
++    pub(crate) shrink: f32,
+ }
+ 
+ /// A paragraph going on from the line of the one before, whose mark is hidden (#3986): a copy of
+@@ -276,6 +279,7 @@ impl Ctx<'_> {
+         p.props.space_before = Some(0.0);
+         (p.props.space_before_lines, p.props.space_after_lines) = (Some(0.0), Some(0.0));
+         let env = para::ParaEnv {
++            shrink: 1.0,
+             doc: self.doc,
+             width: 60.0,
+             label: None,
+@@ -563,6 +567,7 @@ impl Ctx<'_> {
+             sref: if self.fields.styleref.is_some() && styleref::has_styleref(p) { self.fields.styleref_key(p) } else { 0 },
+             typing: self.opts.typing_word.filter(|t| t.rev == p.rev).map(|t| (t.start, t.end)),
+             joined: self.joined.filter(|j| j.rev == p.rev).map(Joining::key),
++            web_shrink: (self.opts.view == ViewMode::Web).then(|| self.shrink.to_bits()),
+         };
+         (key, eq_number)
+     }
+@@ -605,6 +610,7 @@ impl Ctx<'_> {
+             narrow: self.opts.view == ViewMode::Web,
+             fitted,
+             joined,
++            shrink: self.shrink,
+         }
+     }
+ 
+@@ -699,6 +705,7 @@ mod tests {
+             hf: Arc::new(HfLinks::new(doc.sections())),
+             alphas: Default::default(),
+             header_repeats: 0,
++            shrink: 1.0,
+             ground: None,
+         };
+ 
+diff --git a/crates/layout/src/flow.rs b/crates/layout/src/flow.rs
+index 199a41b..b0c405d 100644
+--- a/crates/layout/src/flow.rs
++++ b/crates/layout/src/flow.rs
+@@ -1850,6 +1850,7 @@ fn para_ahead_or_lay(ctx: &mut Ctx, p: &Paragraph, width: f32, label: Option<(St
+         Some(pl) => pl,
+         None => {
+             let env = para::ParaEnv {
++                shrink: 1.0,
+                 doc: ctx.doc,
+                 width,
+                 label,
+diff --git a/crates/layout/src/para.rs b/crates/layout/src/para.rs
+index 7910fbe..8186347 100644
+--- a/crates/layout/src/para.rs
++++ b/crates/layout/src/para.rs
+@@ -378,6 +378,7 @@ mod label_spacing_tests {
+         let fields = FieldCtx::default();
+         let level = Level { chr: CharProps { size: Some(24.0), ..Default::default() }, suffix: LevelSuffix::Nothing, ..Default::default() };
+         let env = ParaEnv {
++            shrink: 1.0,
+             doc: &doc,
+             fields: &fields,
+             width: 100.0,
+@@ -597,6 +598,7 @@ mod tests {
+         d.settings.compat_mode = Some(15);
+         let fields = FieldCtx::default();
+         let env = ParaEnv {
++            shrink: 1.0,
+             doc: &d,
+             fields: &fields,
+             width: 468.0,
+diff --git a/crates/layout/src/para/model.rs b/crates/layout/src/para/model.rs
+index 26b53a3..bcb8314 100644
+--- a/crates/layout/src/para/model.rs
++++ b/crates/layout/src/para/model.rs
+@@ -441,4 +441,6 @@ pub struct ParaEnv<'a> {
+     /// The paragraph goes on from the line of the one before, whose mark is hidden (#3986): its
+     /// list number is counted and sets its indents, but isn't drawn.
+     pub joined: bool,
++    /// Text and indents are set this much smaller than the document says (1: as it says).
++    pub shrink: f32,
+ }
+diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
+index bf387cc..8b5bdba 100644
+--- a/crates/layout/src/para/paragraph.rs
++++ b/crates/layout/src/para/paragraph.rs
+@@ -18,11 +18,15 @@ struct Resolver<'a> {
+     doc: &'a Document,
+     style: Option<&'a str>,
+     table: Option<&'a CharProps>,
++    shrink: f32,
+ }
+ 
+ impl Resolver<'_> {
+     fn char(&self, c: &CharProps) -> Arc<ResolvedChar> {
+-        Arc::new(self.doc.styles.resolve_char_in(self.style, self.table, c))
++        let mut rc = self.doc.styles.resolve_char_in(self.style, self.table, c);
++        rc.size *= self.shrink;
++        rc.size_cs *= self.shrink;
++        Arc::new(rc)
+     }
+ }
+ 
+@@ -124,6 +128,9 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
+         rp.set_line_unit(env.grid.line.unwrap_or(wordcraft_doc::resolve::LINE_UNIT));
+     }
+     list_indents(&mut rp, p, env);
++    for indent in [&mut rp.indent_left, &mut rp.indent_right, &mut rp.indent_first] {
++        *indent *= env.shrink;
++    }
+     // An empty paragraph that ends a section shows no shading and no borders, whether the next
+     // section is continuous or starts a new page; one with text shows both, as does any other
+     // empty paragraph (measured in Word for Windows, #3975).
+@@ -780,7 +787,7 @@ pub(crate) fn layout_para_in(p: &Paragraph, env: &ParaEnv, db: &wordcraft_fonts:
+     let doc = env.doc;
+     let mut rp = paragraph_props(p, env);
+     rp.drop_cap_margin &= !env.narrow;
+-    let res = Resolver { doc, style: p.props.style.as_deref(), table: env.table.map(|t| &t.chr) };
++    let res = Resolver { doc, style: p.props.style.as_deref(), table: env.table.map(|t| &t.chr), shrink: env.shrink };
+     let levels = bidi_levels(&p.text, rp.bidi);
+     let b = Builder {
+         env,
+diff --git a/crates/layout/src/pass.rs b/crates/layout/src/pass.rs
+index 4e76cd5..924af62 100644
+--- a/crates/layout/src/pass.rs
++++ b/crates/layout/src/pass.rs
+@@ -127,6 +127,7 @@ fn new_ctx<'a>(
+         hf: Arc::new(HfLinks::new(doc.sections())),
+         alphas: Default::default(),
+         header_repeats: 0,
++        shrink: 1.0,
+         ground: None,
+     }
+ }
+diff --git a/crates/layout/src/table.rs b/crates/layout/src/table.rs
+index 2b3f800..079b0ba 100644
+--- a/crates/layout/src/table.rs
++++ b/crates/layout/src/table.rs
+@@ -341,6 +341,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
+             let side = margins[1].max(0.0) + margins[3].max(0.0);
+             let text = style.as_ref().map(|st| region_text(st, region_of(t, style.as_ref(), ri, g, span, ncols)));
+             let env = crate::para::ParaEnv {
++                shrink: 1.0,
+                 doc,
+                 width: MEASURE_WIDE,
+                 label: None,
+@@ -677,6 +678,20 @@ fn wider_cells(t: &Table, ncols: usize, tw: f32) -> Option<Vec<f32>> {
+     (cols.iter().all(|w| *w > 0.0) && cols.iter().sum::<f32>() > tw + 0.5 && merged.iter().all(fits)).then_some(cols)
+ }
+ 
++/// The web view sets a table's text no smaller than this share of its size; past it, words break.
++const SMALLEST_SHRINK: f32 = 0.35;
++/// The share of the view a table's words may take: a little is left, so that none breaks by rounding.
++const WHOLE_WORDS: f32 = 0.98;
++/// The widest column, for its longest word, that the web view sets a table's text smaller for, points.
++const WEB_WORD: f32 = 110.0;
++/// What a drawing, which shrinks with its column, asks for at least in a table in the web view, points.
++const WEB_DRAWING: f32 = 24.0;
++
++/// The margins of `cell`, as much smaller as its table's text is set.
++fn shrunk_margins(ctx: &Ctx, cell: &wordcraft_doc::table::Cell, defaults: [f32; 4]) -> [f32; 4] {
++    cell.props.resolved_margins(defaults).map(|m| m * ctx.shrink)
++}
++
+ /// The table's column widths before autofit: its grid, or equal shares of `avail` without one,
+ /// then the cells' absolute and percentage widths. Nested measurement needs the same preferred
+ /// weights as layout before sharing span minima.
+@@ -741,22 +756,41 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
+         grid.iter_mut().for_each(|w| *w *= k);
+         total = avail;
+     }
++    // The web view sets a table's text smaller where the longest words of its columns don't fit beside each other.
++    let whole_words = ctx.opts.view == ViewMode::Web && avail > 0.0;
++    // It draws an indented table narrower too, which takes room from the words.
++    let indented = !matches!(t.props.align, Some(Align::Center | Align::Right));
++    let inside = match t.props.indent.filter(|w| whole_words && indented && *w > 0.0) {
++        Some(indent) => (avail - indent).max(avail / 2.0),
++        None => avail,
++    };
+     // The reading and web views reflow to their column, so even a table with its own width fits it (#7988).
+-    if matches!(ctx.opts.view, ViewMode::Read | ViewMode::Web) && total > avail && avail > 0.0 {
+-        let k = avail / total;
++    if matches!(ctx.opts.view, ViewMode::Read | ViewMode::Web) && total > inside && inside > 0.0 {
++        let k = inside / total;
+         grid.iter_mut().for_each(|w| *w *= k);
+-        total = avail;
++        total = inside;
+     }
+-    if !t.props.fixed {
++    if whole_words || !t.props.fixed {
+         // Measuring lays paragraphs out once more; it mustn't count their equations twice.
+         let eq_count = ctx.eq_count;
+-        let (content, any) = column_content(ctx, t, style, depth, (&grid, at));
++        let (mut content, any) = column_content(ctx, t, style, depth, (&grid, at));
+         ctx.eq_count = eq_count;
++        if whole_words {
++            let room = inside * WHOLE_WORDS;
++            if content.iter().map(|c| c.0).sum::<f32>() > room {
++                let widest = WEB_WORD * ctx.shrink;
++                content.iter_mut().for_each(|c| c.0 = c.0.min(widest));
++                let words: f32 = content.iter().map(|c| c.0).sum();
++                let shrink = (room / words.max(1.0)).clamp((SMALLEST_SHRINK / ctx.shrink).min(1.0), 1.0);
++                ctx.shrink *= shrink;
++                content.iter_mut().for_each(|c| *c = (c.0 * shrink, c.1 * shrink));
++            }
++        }
+         if any || asked.is_some() {
+-            autofit(&mut grid, &content, t, avail, asked.as_deref());
++            autofit(&mut grid, &content, t, inside, asked.as_deref());
+             // Never wider than the room it had, however long an unbreakable word.
+             let fitted: f32 = grid.iter().sum();
+-            let cap = avail.max(total);
++            let cap = inside.max(total);
+             if fitted > cap {
+                 grid.iter_mut().for_each(|w| *w *= cap / fitted);
+             }
+@@ -802,7 +836,8 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
+     };
+     // The reading and web views fit the table into what the start offset leaves of the column, mirrored or not (#7988).
+     // Keep at least half the fitted width so the position clamp can reduce an excessive indent (#8063).
+-    let room = (avail - start_offset.max(0.0)).max(acc.min(avail) / 2.0).max(1.0);
++    let fitted = if acc + 0.5 > inside { avail } else { acc };
++    let room = (avail - start_offset.max(0.0)).max(fitted / 2.0).max(1.0);
+     if matches!(ctx.opts.view, ViewMode::Read | ViewMode::Web) && acc > room && !matches!(t.props.align, Some(Align::Center | Align::Right)) {
+         let k = room / acc;
+         colx.iter_mut().for_each(|c| *c *= k);
+@@ -1008,6 +1043,13 @@ impl TableLayout {
+ 
+ /// [`layout_table`], or with `RowScope::Prefix(n)` only the first `n` rows.
+ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, scope: RowScope) -> TableLayout {
++    let outside = ctx.shrink;
++    let laid_out = layout_rows(ctx, story, t, path, avail, depth, scope);
++    ctx.shrink = outside;
++    laid_out
++}
++
++fn layout_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, scope: RowScope) -> TableLayout {
+     let in_cell = matches!(scope, RowScope::All { in_cell: true });
+     let style = table_style(ctx, t);
+     // Cell text formatting and looks per set of style parts, built once per table.
+@@ -1046,7 +1088,7 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
+         let (row_top, row_bottom) = row
+             .cells
+             .iter()
+-            .map(|c| c.props.resolved_margins(margins_def))
++            .map(|c| shrunk_margins(ctx, c, margins_def))
+             .fold((0.0f32, 0.0f32), |(top, bottom), m| (top.max(m[0]), bottom.max(m[2])));
+         for (ci, cell) in row.cells.iter().enumerate() {
+             let span = cell.span();
+@@ -1057,7 +1099,7 @@ fn layout_table_rows(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], av
+             // left in a right-to-left table, the cell's and the table's alike, though it draws the
+             // cell's `w:left` border on its right.
+             let (x0, x1) = if rtl { ((acc - x1).max(0.0), (acc - x0).max(0.0)) } else { (x0, x1) };
+-            let m = cell.props.resolved_margins(margins_def);
++            let m = shrunk_margins(ctx, cell, margins_def);
+             let margins = [row_top, m[1], row_bottom, m[3]];
+             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
+             let region = region_of(t, style.as_ref(), ri, g, span, ncols);
+@@ -2268,7 +2310,7 @@ fn column_content(
+                 let cell_at = at.map(|a| [a, &[ri as u32, ci as u32]].concat());
+                 let (lo, hi) = blocks_content(ctx, &cell.blocks, text.as_ref(), depth, cell_at.as_deref());
+                 any |= hi > 0.0;
+-                let m = cell.props.resolved_margins(margins_def);
++                let m = shrunk_margins(ctx, cell, margins_def);
+                 let need = (lo + m[1] + m[3], hi + m[1] + m[3]);
+                 match cols.get_mut(g) {
+                     Some(col) if span == 1 => *col = (col.0.max(need.0), col.1.max(need.1)),
+@@ -2325,6 +2367,7 @@ fn row_gaps(row: &Row, end: usize) -> impl Iterator<Item = (usize, usize, f32)>
+ 
+ /// The narrowest and widest a block list can be laid out.
+ fn blocks_content(ctx: &mut Ctx, blocks: &Blocks, text: Option<&CellText>, depth: usize, at: Option<&[u32]>) -> (f32, f32) {
++    let web = ctx.opts.view == ViewMode::Web;
+     let (mut lo, mut hi) = (0.0f32, 0.0f32);
+     for (i, b) in blocks.iter().enumerate() {
+         let here = at.map(|a| [a, &[i as u32]].concat());
+@@ -2332,6 +2375,8 @@ fn blocks_content(ctx: &mut Ctx, blocks: &Blocks, text: Option<&CellText>, depth
+             Block::Para(p) if empty_unnumbered(p, ctx.doc) => (0.0, 0.0),
+             Block::Para(p) => {
+                 let label = list_level(ctx, p).map(|l| (String::new(), l));
++                let drawn = |k: usize| web && p.objects.get(k).is_some_and(|o| o.frame().is_some());
++                let para_content = |pl: &ParaLayout| para_content(pl, drawn);
+                 match &here {
+                     Some(path) => super::table_flow::with_cell_pages(ctx, path, |ctx| ctx.para_measured(p, UNBOUNDED, text, label, para_content)),
+                     None => ctx.para_measured(p, UNBOUNDED, text, label, para_content),
+@@ -2342,14 +2387,14 @@ fn blocks_content(ctx: &mut Ctx, blocks: &Blocks, text: Option<&CellText>, depth
+             Block::Table(nt) if depth < 8 => {
+                 let grid = if is_automatic(nt) { 0.0 } else { nested_grid_width(nt) };
+                 let width = nt.props.width.filter(|w| w.is_finite()).unwrap_or(grid).clamp(0.0, UNBOUNDED);
+-                if nt.props.fixed && width > 0.0 {
++                if nt.props.fixed && width > 0.0 && !web {
+                     (width, width)
+                 } else {
+                     let style = table_style(ctx, nt);
+                     let weights = preferred_grid(nt, width);
+                     let (cols, any) = column_content(ctx, nt, style.as_ref(), depth + 1, (&weights, here.as_deref()));
+                     let (l, h) = cols.iter().filter(|_| any).fold((0.0, 0.0), |(l, h), c| (l + c.0, h + c.1));
+-                    (width.max(l), width.max(h))
++                    (if web { l } else { width.max(l) }, width.max(h))
+                 }
+             }
+             Block::Table(_) => (0.0, 0.0),
+@@ -2369,8 +2414,8 @@ fn list_level(ctx: &Ctx, p: &Paragraph) -> Option<wordcraft_doc::numbering::Leve
+ /// A width to lay a paragraph out in so that only its own line breaks end lines.
+ const UNBOUNDED: f32 = 100_000.0;
+ 
+-/// A paragraph's longest word and longest line (between line breaks), indents included.
+-fn para_content(pl: &ParaLayout) -> (f32, f32) {
++/// A paragraph's longest word and longest line (between line breaks), indents included. The objects that are `drawn` shrink with their column.
++fn para_content(pl: &ParaLayout, drawn: impl Fn(usize) -> bool) -> (f32, f32) {
+     let indents = pl.rp.indent_left.max(0.0) + pl.rp.indent_right.max(0.0) + pl.rp.indent_first.max(0.0);
+     let (mut word, mut line, mut spaces) = (0.0f32, 0.0f32, 0.0f32);
+     let (mut lo, mut hi) = (0.0f32, 0.0f32);
+@@ -2388,7 +2433,7 @@ fn para_content(pl: &ParaLayout) -> (f32, f32) {
+                 (word, line, spaces) = (0.0, 0.0, 0.0);
+             }
+             _ => {
+-                word += adv;
++                word += if matches!(c.kind, ClKind::Object(k) if drawn(k)) { adv.min(WEB_DRAWING) } else { adv };
+                 line += spaces + adv;
+                 spaces = 0.0;
+                 if c.break_after {
+@@ -2662,7 +2707,7 @@ fn autofit(grid: &mut [f32], content: &[(f32, f32)], t: &Table, avail: f32, aske
+     if grid.len() != content.len() || !avail.is_finite() {
+         return;
+     }
+-    if is_automatic(t) {
++    if is_automatic(t) && !t.props.fixed {
+         let (lo, hi) = content.iter().fold((0.0f32, 0.0f32), |(l, h), c| (l + c.0, h + c.1.max(c.0)));
+         let k = if hi <= avail {
+             1.0
+diff --git a/crates/layout/src/tests/times_twin_fallback.rs b/crates/layout/src/tests/times_twin_fallback.rs
+index fa846fa..c2abc62 100644
+--- a/crates/layout/src/tests/times_twin_fallback.rs
++++ b/crates/layout/src/tests/times_twin_fallback.rs
+@@ -89,6 +89,7 @@ fn fake_tinos(db: &wordcraft_fonts::FontDb) -> &'static str {
+ 
+ pub(super) fn test_env<'a>(doc: &'a Document, fields: &'a FieldCtx) -> ParaEnv<'a> {
+     ParaEnv {
++        shrink: 1.0,
+         doc,
+         width: 468.0,
+         label: None,

@@ -17,15 +17,20 @@ EditedSheet {
         if (!body)
             return false
         countFinished()
-        change("2000")
+        body.type("B3")
+        Find.named(body, "field").put("2000", 4)
+        Find.same(body.document.unsaved + " " + current.unsaved, "false true", "typed amount counts as unsaved")
         return true
     }
 
     function saveByMenu() {
         var body = sheet()
-        if (!body || !body.document.unsaved)
+        if (!body)
             return false
+        Find.same(Find.named(body, "grid").pullDownMenu.busy, false, "sign of a save before it")
         Find.named(body, "save").clicked()
+        Find.same(Find.named(body, "save").enabled, false, "Save in the menu during a save")
+        Find.same(Find.named(body, "grid").pullDownMenu.busy, true, "sign of a save during it")
         Find.same(current.backNavigation, false, "way back during a save")
         return true
     }
@@ -34,6 +39,7 @@ EditedSheet {
         var body = sheet()
         if (!body || body.document.saving || body.document.unsaved)
             return false
+        Find.same(rent(body), "2000", "rent after a save by menu")
         Recent.checked.connect(function() { ++looks })
         Recent.check()
         return true

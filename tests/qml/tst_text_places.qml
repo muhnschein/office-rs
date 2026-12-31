@@ -82,7 +82,6 @@ Item {
             page.textZoom = turned.zoom
             turn(page, body, 960, 540)
             flick.contentY += 300
-            body.scrolled()
             noteTop(body)
         } else if (turned.step === 4) {
             holdLine(body, 0.8 * body.document.pageHeight(0))

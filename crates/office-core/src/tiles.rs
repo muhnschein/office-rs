@@ -44,12 +44,12 @@ impl Area {
         Area::new(self.x * by, self.y * by, self.width * by, self.height * by)
     }
 
-    pub fn grown(&self, by: f64) -> Area {
+    pub fn grown(&self, across: f64, down: f64) -> Area {
         Area::new(
-            self.x - by,
-            self.y - by,
-            self.width + 2.0 * by,
-            self.height + 2.0 * by,
+            self.x - across,
+            self.y - down,
+            self.width + 2.0 * across,
+            self.height + 2.0 * down,
         )
     }
 }
@@ -188,7 +188,11 @@ impl Scene {
     }
 
     pub fn wanted(&self, margin: f64) -> Vec<Tile> {
-        let around = self.window.grown(margin);
+        self.wanted_around(margin, margin)
+    }
+
+    pub fn wanted_around(&self, across: f64, down: f64) -> Vec<Tile> {
+        let around = self.window.grown(across, down);
         let mut tiles: Vec<(Tile, f64)> = Vec::new();
         for (band, shift) in self.gap.bands(&self.paper) {
             let window = self.window.moved(0.0, -shift);
@@ -361,6 +365,20 @@ mod tests {
         assert_eq!(
             below.wanted(100.0),
             [tile(0, 2), tile(1, 2), tile(0, 1), tile(1, 1)]
+        );
+    }
+
+    #[test]
+    fn a_window_that_moves_one_way_wants_nothing_beside_that_way() {
+        let scene = scene(Area::new(600.0, 600.0, 300.0, 300.0), NO_GAP);
+        assert_eq!(scene.wanted_around(0.0, 0.0), [tile(1, 1)]);
+        assert_eq!(
+            scene.wanted_around(SIDE, 0.0),
+            [tile(1, 1), tile(0, 1), tile(2, 1)]
+        );
+        assert_eq!(
+            scene.wanted_around(0.0, SIDE),
+            [tile(1, 1), tile(1, 0), tile(1, 2)]
         );
     }
 

@@ -69,7 +69,7 @@ impl Saver {
         let session = match &edited {
             Some(edited) => Session::from_bytes(&name, edited, request.limits, &request.locale)
                 .map_err(|_| Failure::Draft)?
-                .with_changes(),
+                .with_changes(&original),
             None => Session::from_bytes(&name, &original, request.limits, &request.locale)?,
         };
         let first = parts_of(&original);

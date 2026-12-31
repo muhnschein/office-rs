@@ -5,14 +5,14 @@ use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
 use crate::printed::PrintedPages;
-use crate::region::{offered, typed_into, Locale};
+use crate::region::Locale;
 use crate::saving::{quietly, Accepted, Saver};
-use crate::sheet::BookView;
+use crate::sheet::loan::Lender;
+use crate::sheet::{edit, BookView};
 use crate::slides::{self, Deck, SlideStep, SlidesView};
 use crate::text::{Passage, TextStep, TextView, Writer};
 use crate::view::{Content, View, Written};
 use deckcraft_engine::model::Presentation;
-use gridcraft_engine::core::CellRef;
 use gridcraft_engine::model::Workbook;
 use office_core::drafts::Loss;
 use office_core::kind::is_not_yet_readable;
@@ -24,6 +24,7 @@ use std::path::Path;
 use std::sync::Arc;
 use wordcraft_engine::doc::{Block, Document};
 
+const AUTHOR: &str = "Kirjo";
 const OTHER_FORMAT: &str = "other format";
 const BYTES_PER_PARAGRAPH: u64 = 2048;
 const BYTES_PER_LETTER: u64 = 3;
@@ -110,6 +111,23 @@ pub enum Change {
         cell: String,
         input: String,
     },
+    Lend {
+        page: usize,
+        cell: String,
+        input: String,
+    },
+    TakeBack,
+    Area {
+        page: usize,
+        area: String,
+        tool: String,
+        value: String,
+    },
+    Sheets {
+        page: usize,
+        tool: String,
+        value: String,
+    },
     Undo,
     Redo,
     Text(TextStep),
@@ -122,11 +140,16 @@ pub struct Refusal(pub String);
 impl Change {
     fn alters(&self) -> bool {
         match self {
-            Change::Cell { .. } => true,
-            Change::Undo | Change::Redo => false,
+            Change::Cell { .. } | Change::Lend { .. } | Change::Sheets { .. } => true,
+            Change::Area { tool, .. } => tool != edit::COPY,
+            Change::TakeBack | Change::Undo | Change::Redo => false,
             Change::Text(step) => step.alters(),
             Change::Slide(step) => step.alters(),
         }
+    }
+
+    fn is_typed(&self) -> bool {
+        matches!(self, Change::Cell { .. } | Change::Lend { .. } | Change::TakeBack)
     }
 }
 
@@ -166,6 +189,7 @@ impl Open {
                 let document = wordcraft_engine::io::open_bytes(name, bytes).map_err(|e| failed(&e))?;
                 let note = note::on_text(&document);
                 let mut session = wordcraft_engine::Session::new(document);
+                AUTHOR.clone_into(&mut session.author);
                 session.view.proofing = false;
                 session.prefs.autocorrect.enabled = false;
                 session.prefs.paste_adjusts_spacing = false;
@@ -221,18 +245,18 @@ impl Open {
         })
     }
 
-    fn laid_out_for(&self) -> Option<f64> {
-        match self {
-            Open::Text(session) => Some(session.view.web_width.into()),
-            Open::Book(_) | Open::Slides(_) => None,
-        }
-    }
-
     fn weight(&self) -> u64 {
         match self {
             Open::Text(session) => session.doc.body.iter().map(|block| weight_of(block)).sum(),
             Open::Slides(deck) => deck.weight(),
             Open::Book(_) => 0,
+        }
+    }
+
+    fn highest_sheet_id(&self) -> u32 {
+        match self {
+            Open::Book(session) => edit::book(session).map_or(0, |book| edit::highest_sheet_id(book)),
+            Open::Text(_) | Open::Slides(_) => 0,
         }
     }
 
@@ -270,9 +294,10 @@ impl Open {
                 let layout = session.layout();
                 Content::Text(Box::new(TextView::new(session.doc.clone(), layout, pictures)))
             }
-            Open::Book(session) => Content::Book(Box::new(BookView::new(
+            Open::Book(session) => Content::Book(Box::new(BookView::with_pictures(
                 workbook(session)?,
                 limits.cell_characters,
+                before.and_then(Content::decoded).unwrap_or_default(),
             ))),
             Open::Slides(deck) => {
                 let before = before.and_then(|content| match content {
@@ -309,23 +334,11 @@ impl Open {
         Ok(())
     }
 
-    fn set_cell(&mut self, page: usize, cell: &str, input: &str) -> Result<(), Refusal> {
-        let Open::Book(session) = self else {
-            return Err(Refusal::default());
-        };
-        let book = workbook(session).map_err(|_| Refusal::default())?;
-        let sheet = BookView::new(Arc::clone(&book), 0)
-            .sheet_index(page)
-            .ok_or_else(Refusal::default)?;
-        let at = CellRef::parse(cell);
-        if at.is_some_and(|at| is_offered(&book, sheet, at, input)) {
-            return Ok(());
+    fn book(&mut self) -> Result<&mut gridcraft_engine::Session, Refusal> {
+        match self {
+            Open::Book(session) => Ok(session),
+            Open::Text(_) | Open::Slides(_) => Err(Refusal::default()),
         }
-        let input = at.map_or_else(|| input.to_owned(), |at| typed_into(input, &book, sheet, at));
-        drop(book);
-        let input = json!({"sheet": sheet, "cell": cell, "input": input});
-        session.execute("cell.set", input).map_err(Refusal::from_engine)?;
-        Ok(())
     }
 }
 
@@ -350,14 +363,6 @@ fn look_at(format: Format, bytes: &[u8]) -> Result<(), Failure> {
     } else {
         Ok(())
     }
-}
-
-fn is_offered(book: &Workbook, sheet: usize, at: CellRef, input: &str) -> bool {
-    book.sheet(sheet).is_some_and(|sheet| {
-        let formula = sheet.cell(at).and_then(|cell| cell.formula.as_ref());
-        let calculates_again = formula.is_some_and(|formula| formula.array.is_none());
-        !calculates_again && offered(book, sheet, at) == *input
-    })
 }
 
 fn workbook(session: &gridcraft_engine::Session) -> Result<Arc<Workbook>, Failure> {
@@ -399,6 +404,8 @@ pub(crate) struct Session {
     pictures: Option<Arc<Pictures>>,
     revision: u64,
     last_step: u64,
+    highest_sheet_id: u32,
+    lender: Lender,
     stamp: Option<Stamp>,
     printed: Option<(u64, Arc<PrintedPages>)>,
 }
@@ -483,7 +490,9 @@ impl Session {
         Ok(Session {
             first_weight: open.weight(),
             saved: open.version()?,
+            highest_sheet_id: open.highest_sheet_id(),
             open,
+            lender: Lender::default(),
             writer: Writer::default(),
             format,
             note,
@@ -504,9 +513,14 @@ impl Session {
         }
     }
 
-    pub fn with_changes(self) -> Session {
+    pub fn with_changes(self, original: &[u8]) -> Session {
+        let in_file = match self.open {
+            Open::Book(_) => keep::highest_sheet_id(original),
+            Open::Text(_) | Open::Slides(_) => 0,
+        };
         Session {
             saved: Version::Elsewhere,
+            highest_sheet_id: self.highest_sheet_id.max(in_file),
             ..self
         }
     }
@@ -539,7 +553,10 @@ impl Session {
             }
         };
         self.shown = Some((mark, Arc::clone(&content)));
-        let (can_undo, can_redo) = self.open.history();
+        let (can_undo, can_redo) = match self.open.history() {
+            _ if self.lender.has_lent() => (true, false),
+            history => history,
+        };
         let writing = match (&self.open, content.as_ref()) {
             (Open::Text(session), Content::Text(text)) => {
                 Written::Text(Box::new(Passage::new(session, text, self.writer.composed())))
@@ -558,7 +575,7 @@ impl Session {
             counted: self.counted().is_some(),
             stamp: self.stamp,
             note: self.note,
-            laid_out_for: self.open.laid_out_for(),
+            fixed: !self.is_saved_as_itself(),
             content,
             writing,
         })
@@ -598,8 +615,29 @@ impl Session {
         if change.alters() && !self.is_saved_as_itself() {
             return Err(Refusal(OTHER_FORMAT.to_owned()));
         }
+        if !change.is_typed() {
+            self.settle();
+        }
         match change {
-            Change::Cell { page, cell, input } => self.open.set_cell(*page, cell, input),
+            Change::Cell { page, cell, input } => {
+                let entered = self.lender.enter(self.open.book()?, *page, cell, input);
+                entered.map_err(Refusal)
+            }
+            Change::Lend { page, cell, input } => {
+                let lent = self.lender.lend(self.open.book()?, *page, cell, input);
+                lent.map_err(Refusal)
+            }
+            Change::TakeBack => self.lender.take_back(self.open.book()?).map_err(Refusal),
+            Change::Area {
+                page,
+                area,
+                tool,
+                value,
+            } => edit::use_tool(self.open.book()?, *page, area, tool, value).map_err(Refusal),
+            Change::Sheets { page, tool, value } => {
+                edit::change_sheets(self.open.book()?, *page, tool, value, &mut self.highest_sheet_id)
+                    .map_err(Refusal)
+            }
             Change::Undo => self.run("edit.undo"),
             Change::Redo => self.run("edit.redo"),
             Change::Text(step) => match &mut self.open {
@@ -611,6 +649,19 @@ impl Session {
                 Open::Slides(deck) => deck.change(step),
                 Open::Text(_) | Open::Book(_) => Err(Refusal::default()),
             },
+        }
+    }
+
+    fn settle(&mut self) {
+        if let Open::Book(session) = &mut self.open {
+            self.lender.settle(session);
+        }
+    }
+
+    pub fn copied(&mut self, change: &Change) -> Option<String> {
+        match change {
+            Change::Area { tool, .. } if edit::copies(tool) => edit::copied(self.open.book().ok()?),
+            _ => None,
         }
     }
 
@@ -632,6 +683,7 @@ impl Session {
         saver.save(edited, grown, accepted)?;
         self.saved = version;
         self.stamp = Some(saver.stamp());
+        self.settle();
         Ok(())
     }
 

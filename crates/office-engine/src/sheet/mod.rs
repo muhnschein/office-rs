@@ -3,9 +3,11 @@ mod borders;
 mod cell;
 mod deck;
 mod drawn;
+pub(crate) mod edit;
 mod fills;
 mod icons;
 mod ink;
+pub(crate) mod loan;
 mod look;
 mod marks;
 mod objects;
@@ -13,7 +15,11 @@ mod pens;
 mod pixels;
 mod row;
 mod script;
+mod search;
+mod select;
 mod shapes;
+pub(crate) mod sketch;
+mod sorting;
 mod words;
 mod wrap;
 
@@ -36,6 +42,7 @@ use office_core::tiles::Area;
 use pixels::Pixels;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::Hash;
 use std::sync::{Arc, Mutex, PoisonError};
 use vello_cpu::Pixmap;
 use words::{Content, GridLine, Room};
@@ -135,9 +142,11 @@ struct Page {
     merges: Vec<RangeRef>,
 }
 
-type Shared<T> = Mutex<HashMap<(usize, u32), Arc<T>>>;
+type Shared<T, K = (usize, u32)> = Mutex<HashMap<K, Arc<T>>>;
+type Picture = (Arc<Vec<u8>>, Option<Arc<Pixmap>>);
+pub type Decoded = Arc<Shared<Picture, usize>>;
 
-fn shared<T>(kept: &Shared<T>, key: (usize, u32), make: impl FnOnce() -> T) -> Arc<T> {
+fn shared<T, K: Eq + Hash>(kept: &Shared<T, K>, key: K, make: impl FnOnce() -> T) -> Arc<T> {
     if let Some(found) = kept.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
         return Arc::clone(found);
     }
@@ -151,13 +160,22 @@ pub struct BookView {
     pages: Vec<Page>,
     characters: usize,
     charts: Shared<Vec<Prim>>,
-    pictures: Shared<Option<Arc<Pixmap>>>,
+    pictures: Decoded,
     drawings: Shared<Option<Drawing>>,
     looks: Mutex<Vec<(usize, CfCache)>>,
 }
 
 impl BookView {
+    #[cfg(test)]
     pub fn new(book: Arc<Workbook>, characters: usize) -> BookView {
+        BookView::with_pictures(book, characters, Decoded::default())
+    }
+
+    pub fn decoded(&self) -> Decoded {
+        Arc::clone(&self.pictures)
+    }
+
+    pub fn with_pictures(book: Arc<Workbook>, characters: usize, pictures: Decoded) -> BookView {
         let visible = |(index, sheet): (usize, &Arc<Sheet>)| {
             (sheet.visibility == Visibility::Visible).then(|| Page {
                 index,
@@ -171,7 +189,7 @@ impl BookView {
             pages,
             characters,
             charts: Shared::default(),
-            pictures: Shared::default(),
+            pictures,
             drawings: Shared::default(),
             looks: Mutex::default(),
         }
@@ -193,6 +211,10 @@ impl BookView {
         self.page(page).map_or("", |(_, sheet)| sheet.name.as_str())
     }
 
+    pub fn page_id(&self, page: usize) -> Option<u64> {
+        self.page(page).map(|(_, sheet)| sheet.uid.get())
+    }
+
     pub fn page_size(&self, page: usize) -> (f64, f64) {
         self.page(page).map_or((0.0, 0.0), |(page, _)| {
             let axes = &page.axes;
@@ -203,8 +225,14 @@ impl BookView {
         })
     }
 
-    pub fn sheet_index(&self, page: usize) -> Option<usize> {
-        self.pages.get(page).map(|page| page.index)
+    pub fn frozen(&self, page: usize) -> Option<(f64, f64)> {
+        let (page, sheet) = self.page(page)?;
+        let (rows, columns) = sheet.freeze?;
+        let axes = &page.axes;
+        Some((
+            axes.columns.start(columns.min(axes.column_count)),
+            axes.rows.start(rows.min(axes.row_count)),
+        ))
     }
 
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
@@ -411,7 +439,7 @@ impl BookView {
             let drawn: Vec<&Object> = run.iter().filter_map(Layer::drawn).collect();
             match (run, drawing) {
                 ([Layer::Picture(image)], _) => {
-                    self.paint_picture(ink, page.index, image, axes.anchored(&image.anchor));
+                    self.paint_picture(ink, image, axes.anchored(&image.anchor));
                 }
                 ([Layer::Chart(chart)], _) => {
                     self.paint_chart(ink, page.index, chart, axes.anchored(&chart.anchor));
@@ -425,9 +453,12 @@ impl BookView {
         }
     }
 
-    fn paint_picture(&self, ink: &mut Ink, sheet: usize, image: &Image, rect: Rect) {
-        let decode = || wordcraft_render::decode_pixmap(&image.data).map(Arc::new);
-        if let Some(picture) = shared(&self.pictures, (sheet, image.id), decode).as_ref() {
+    fn paint_picture(&self, ink: &mut Ink, image: &Image, rect: Rect) {
+        let decode = || {
+            let picture = wordcraft_render::decode_pixmap(&image.data).map(Arc::new);
+            (Arc::clone(&image.data), picture)
+        };
+        if let (_, Some(picture)) = shared(&self.pictures, Arc::as_ptr(&image.data).addr(), decode).as_ref() {
             ink.picture(&rect, picture);
         }
     }
@@ -638,5 +669,19 @@ fn turned(shape: &Shape, rect: Rect) -> Rect {
 
 #[cfg(test)]
 mod drawn_tests;
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
+mod frozen_tests;
+#[cfg(test)]
+mod loan_tests;
+#[cfg(test)]
+mod select_tests;
+#[cfg(test)]
+mod sheets_tests;
+#[cfg(test)]
+mod sketch_tests;
+#[cfg(test)]
+mod sorting_tests;
 #[cfg(test)]
 mod tests;

@@ -10,6 +10,7 @@ Item {
     property alias sharing: textActions.sharing
 
     signal write()
+    signal search(string words)
 
     function chooseMore(home) {
         var page = pageStack.push(Qt.resolvedUrl("MorePage.qml"), { document: document, alignment: textActions.alignment() })
@@ -17,7 +18,7 @@ Item {
         page.chosen.connect(function(name, value) { textActions.apply(name, value, home) })
     }
 
-    height: (editing ? 3 : 1) * Theme.itemSizeSmall
+    implicitHeight: (editing ? 3 : 1) * Theme.itemSizeSmall
 
     TextActions {
         id: textActions
@@ -31,14 +32,21 @@ Item {
 
         SignButton {
             objectName: "copyOnly"
-            width: tools.width / 2
+            width: tools.width / 3
             sign: "../icons/copy.svg"
             name: qsTrId("office-document-copy")
             onClicked: textActions.copy()
         }
         SignButton {
+            objectName: "searchWords"
+            width: tools.width / 3
+            sign: "image://theme/icon-m-search"
+            name: qsTrId("office-document-search")
+            onClicked: tools.search(tools.document.selectedText())
+        }
+        SignButton {
             objectName: "share"
-            width: tools.width / 2
+            width: tools.width / 3
             sign: "image://theme/icon-m-share"
             //% "Share"
             name: qsTrId("office-text-share")

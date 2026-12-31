@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import "../../qml/document"
 import "../../qml/pages"
 import "find.js" as Find
 
@@ -9,10 +10,11 @@ Item {
 
     property bool reachedEnd
     property bool turnedNote
+    property var pageStack: ({ panelSize: 0 })
     readonly property string folder: Qt.resolvedUrl("../documents/").toString().replace("file://", "")
-    readonly property var files: ["budget.xlsx", "notes.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx"]
-    readonly property var checks: [checkBudget, checkTalk, checkLocked, checkHidden, checkValues, checkOld, checkDamaged]
-    property var waiting: [0, 1, 2, 3, 4, 5, 6]
+    readonly property var files: ["budget.xlsx", "notes.pptx", "locked.docx", "notes.odt", "budget.ods", "talk.ppt", "damaged.pptx", "budget.xls"]
+    readonly property var checks: [checkBudget, checkTalk, checkLocked, checkHidden, checkValues, checkOld, checkDamaged, checkMerged]
+    property var waiting: [0, 1, 2, 3, 4, 5, 6, 7]
 
     function comesBack(body, page, x, y, what) {
         body.moveTo(page, x, y)
@@ -74,6 +76,9 @@ Item {
     }
 
     function checkBudget(page, body) {
+        if (!Find.named(body, "sheets").height)
+            return false
+        Find.same(body.headHeight, body.headRoom, "room above a sheet that was just opened")
         comesBack(body, 1, 0, 300, "place on the second sheet")
         stretch(body, 2, 200, 100).ended()
         comesBack(body, 1, 0, 300, "place on a larger sheet")
@@ -95,49 +100,50 @@ Item {
         var x = label(letters, "B").middle * body.zoom
         var y = label(numbers, "3").middle * body.zoom
         body.hold(x, y)
-        Find.same(gap.place, "B3", "cell named in the gap")
-        Find.same(gap.content, "820", "what the cell holds")
-        Find.same(Find.named(body, "copy").copied, "820.00 €", "what the cell shows")
+        Find.same(body.selecting + " " + body.block.name, "true B3", "cell selected by holding it")
         Find.same(letters.current + numbers.current, "B3", "lit column and row")
+        body.tap(x, y)
+        Find.same(body.mode, "", "selection after a tap beside its tools")
         var sum = label(numbers, "8").middle * body.zoom
         var touch = Find.named(body, "touch")
         touch.press(x, sum - 2 * Theme.startDragDistance)
         touch.release(x, sum)
-        Find.same(gap.place, "B3", "cell held after a swipe that could not scroll")
+        Find.same(body.mode, "", "typing after a swipe that could not scroll")
         touch.press(x, sum)
         touch.move(x, sum + 2 * Theme.startDragDistance)
         touch.release(x, sum)
-        Find.same(gap.place, "B3", "cell held after a swipe out and back")
+        Find.same(body.mode, "", "typing after a swipe out and back")
         touch.press(x, sum)
         touch.release(x, sum)
-        Find.same(gap.content, "=SUM(B3:B7)", "formula in the gap")
-        body.hold(x, sum)
-        Find.same(body.held, undefined, "cell held after a second tap")
+        Find.same(Find.named(body, "line").text, "=SUM(B3:B7)", "formula to type over")
+        Find.named(body, "close").clicked(null)
         var grid = Find.named(body, "grid")
         var motion = Find.named(body, "motion")
+        motion.reset()
         grid.contentY = 200
         body.hold(x, y)
         Find.same(motion.moving, true, "gap on its way open")
-        motion.size = 50
+        motion.arrive()
         body.tap(x, motion.at + 10)
-        Find.same(gap.place, "B3", "cell held after a tap on its tools")
-        Find.same(!!body.held, true, "cell still held after a tap on its tools")
+        Find.same(body.block.name, "B3", "cell selected after a tap on its tools")
         motion.size = 2 * numbers.chunk * numbers.zoom
         grid.contentY = motion.at + motion.size + 5
         checkRowNames(body, grid, motion, numbers, "below an open gap")
         grid.contentY = motion.at - 50
         checkRowNames(body, grid, motion, numbers, "above an open gap")
+        motion.size = motion.fullSize
         checkLargerSheet(body, grid, motion, numbers)
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
         Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")
-        Find.named(body, "sheets").currentIndex = 1
+        Find.named(body, "sheets").menu._contentColumn.children[1].clicked()
         Find.same(motion.moving, false, "gap moving after another sheet was chosen")
         Find.same(motion.reserved, 0, "room for the gap on another sheet")
         Find.same(grid.contentY, 0, "scroll position on another sheet")
         Find.same(body.page, 1, "chosen sheet")
-        body.hold(label(letters, "B").middle * body.zoom, 5)
-        Find.same(gap.content, "Square", "heading on the second sheet")
+        body.tap(label(letters, "B").middle * body.zoom, 5)
+        Find.same(Find.named(body, "line").text, "Square", "heading on the second sheet")
+        body.drop()
         checkManyRows(body, grid, motion, numbers)
         page.height = 2400
         checkRowNames(body, grid, motion, numbers, "in a taller page")
@@ -330,6 +336,142 @@ Item {
         Find.same(Find.named(page, "opening").running, false, "opening sign after a failure")
         Find.same(page.problem("lost"), "The changes since you last saved are lost", "words about lost changes")
         Find.same(page.hint("lost").indexOf("The file is as you last saved it."), 0, "words about the file after changes were lost")
+        page.saveAndLeave()
+        Find.same(Find.named(page, "saving").leaving, true, "leaving a page that shows no document")
+    }
+
+    function openGap(place, view) {
+        gap.reset()
+        gap.lift = 0
+        gap.room = 500
+        gap.paperHeight = 2000
+        gap.fullSize = 100
+        scroller.contentY = view
+        gap.openAt(place)
+        gap.arrive()
+    }
+
+    function closeGap(keepBelow) {
+        gap.close(keepBelow)
+        gap.arrive()
+        Find.same(gap.size + " " + gap.reserved, "0 0", "height of a closed gap")
+        return scroller.contentY
+    }
+
+    function checkGapInSight() {
+        openGap(300, 40)
+        Find.same(gap.at + " " + gap.size + " " + scroller.contentY, "300 100 40", "gap opened in sight")
+        openGap(450, 0)
+        Find.same(scroller.contentY, 50 + Theme.paddingLarge, "place that shows a gap near the lower edge")
+        scroller.contentY = 0
+        gap.keepInSight()
+        Find.same(scroller.contentY, 50 + Theme.paddingLarge, "place that shows the gap again")
+        scroller.contentY = 200
+        gap.lift = 30
+        gap.keepInSight()
+        gap.keepInSight()
+        Find.same(scroller.contentY, 200, "place of a gap in sight while the head grows")
+        closeGap()
+        scroller.contentY = 0
+        gap.keepInSight()
+        Find.same(scroller.contentY, 0, "place without a gap")
+        gap.openAt(450)
+        gap.keepInSight()
+        Find.same(gap.moving + " " + scroller.contentY, "true 0", "place while the gap is on its way")
+        gap.arrive()
+        openGap(300, 40)
+        closeGap()
+        gap.lift = 30
+        gap.openAt(300)
+        gap.arrive()
+        Find.same(scroller.contentY, 70, "place under a head that grows")
+        openGap(300, 20)
+        closeGap()
+        gap.lift = -80
+        gap.openAt(300)
+        gap.arrive()
+        Find.same(scroller.contentY, 0, "place under a head that shrinks")
+    }
+
+    function checkGapFollows() {
+        openGap(300, 50)
+        gap.follow(350, 250)
+        Find.same(gap.moving + " " + gap.at + " " + scroller.contentY, "false 350 100", "gap at the next row")
+        gap.follow(280, 1000)
+        Find.same(gap.at + " " + scroller.contentY, "280 30", "gap at an earlier row")
+        openGap(60, 0)
+        gap.follow(120, 0)
+        Find.same(gap.at + " " + scroller.contentY, "120 0", "first row in sight after the gap went to the next")
+        openGap(300, 250)
+        gap.follow(500, undefined, true)
+        Find.same(gap.at + " " + scroller.contentY, "500 150", "place that leaves a tapped row below the gap where it was")
+        gap.follow(400)
+        Find.same(gap.at + " " + scroller.contentY, "400 150", "place that leaves a tapped row above the gap where it was")
+        openGap(450, 0)
+        scroller.contentY = 0
+        gap.follow(460)
+        Find.same(scroller.contentY, 60 + Theme.paddingLarge, "place that shows the followed gap")
+        openGap(300, 0)
+        gap.follow(551)
+        Find.same(gap.moving + " " + gap.open + " " + gap.at, "true false 300", "gap that closes before it opens far away")
+        gap.arrive()
+        Find.same(gap.open + " " + gap.at, "true 551", "gap opened far away")
+        gap.reset()
+        gap.openAt(300)
+        gap.follow(310)
+        Find.same(gap.moving + " " + gap.at + " " + gap.size, "false 310 100", "gap that followed on its way open")
+    }
+
+    function checkGapShut() {
+        openGap(300, 100)
+        Find.same(closeGap(), 100, "place after a gap below the view's edge closed")
+        openGap(300, 0)
+        scroller.contentY = 350
+        Find.same(closeGap(), 300, "place after a gap half above the view closed")
+        openGap(300, 0)
+        scroller.contentY = 600
+        Find.same(closeGap(), 500, "place after a gap above the view closed")
+        openGap(300, 0)
+        scroller.contentY = 350
+        Find.same(closeGap(true), 250, "place that keeps what is below the gap")
+        openGap(300, 100)
+        gap.lift = 30
+        Find.same(closeGap(), 130, "place after the gap closed under a head that grows")
+        openGap(300, 0)
+        gap.lift = 30
+        Find.same(closeGap(), 0, "top of the paper under a head that grows")
+        openGap(600, 300)
+        gap.paperHeight = 700
+        gap.room = 400
+        Find.same(closeGap(), 200, "last place on the paper")
+        openGap(600, 300)
+        gap.paperHeight = 700
+        gap.room = 400
+        gap.lift = 30
+        Find.same(closeGap(), 300, "last place under a head that grows")
+        openGap(300, 10)
+        gap.lift = -80
+        Find.same(closeGap(), 0, "first place on the paper")
+    }
+
+    function checkGapGrows() {
+        openGap(450, 0)
+        gap.fullSize = 200
+        Find.same(gap.reserved, 200, "room for a gap that grows")
+        gap.arrive()
+        Find.same(gap.size + " " + scroller.contentY, "200 " + (150 + Theme.paddingLarge), "gap that grew in sight")
+        gap.reset()
+        gap.fullSize = 100
+        scroller.contentY = 40
+        gap.lift = 30
+        gap.openAt(300)
+        gap.lift = 0
+        gap.fullSize = 110
+        gap.arrive()
+        Find.same(gap.size + " " + scroller.contentY, "110 70", "place after a gap grew on its way open under a head that moves")
+        closeGap()
+        gap.fullSize = 300
+        Find.same(gap.moving + " " + gap.reserved, "false 0", "closed gap after its tools grew")
     }
 
     function checkHidden(page, body) {
@@ -339,6 +481,13 @@ Item {
         var end = note.mapToItem(body, 0, note.height).y
         Find.same(Find.named(body, "touch").mapToItem(body, 0, 0).y, end, "text starts below the note")
         Find.same(Find.named(body, "paper").mapToItem(body, 0, 0).y, end, "drawing starts below the note")
+    }
+
+    function tapCell(body, name) {
+        var area = body.areaOf(name, body.revision)
+        var motion = Find.named(body, "motion")
+        motion.arrive()
+        body.tap((area.x + area.width / 2) * body.zoom, motion.toView((area.y + area.height / 2) * body.zoom))
     }
 
     function checkValues(page, body) {
@@ -356,6 +505,31 @@ Item {
         Find.same(title.x, note.x + note.width, "title starts after the note")
         Find.same(title.x + title.width, head.width, "title ends at the edge")
         Find.same(note.y >= 0 && note.y + note.implicitHeight <= head.height, true, "whole note in the header")
+        body.moveTo(0, 0, 0)
+        tapCell(body, "B3")
+        Find.same(body.mode, "selecting", "tap on a cell that can't be changed")
+        Find.same(Find.named(body, "gapPlace").text + " " + Find.named(body, "gapContent").text, "B3 820", "what a cell that can't be changed holds")
+        Find.same(Find.named(body, "title").visible, false, "cell named only once")
+        Find.same(Notices._currentNotice.text, "Only xlsx files can be edited", "words about a sheet that can't be changed")
+        Find.same(Find.named(body, "other").text, "", "adding and renaming sheets in a sheet that can't be changed")
+        Notices.show("before another tap")
+        tapCell(body, "B4")
+        Find.same(Find.named(body, "gapPlace").text, "B4", "cell after another tap")
+        Find.same(Notices._currentNotice.text, "before another tap", "notice after another tap")
+        body.to = "B5"
+        Find.same(Find.named(body, "gapPlace").text + Find.named(body, "gapContent").text, "B4 to B5", "several cells that can't be changed")
+        body.to = "B4"
+        tapCell(body, "B4")
+        Find.same(body.mode, "", "second tap on the same cell")
+        body.hold(10, 10)
+        Find.same(Find.named(body, "tools").fixed + " " + !!Find.named(body, "copy"), "true true", "tools in a sheet that can't be changed")
+    }
+
+    function checkMerged(page, body) {
+        tapCell(body, "A1")
+        Find.same(Find.named(body, "gapPlace").text + ": " + Find.named(body, "gapContent").text, "A1 to D1: " + body.document.place(0, 5, 5, 5, 5).input, "what a merged cell that can't be changed holds")
+        Find.same(Find.named(body, "gapContent").text !== "", true, "text of a merged cell")
+        Find.same(Find.named(body, "strip").shown, false, "undo in a sheet that can't be changed")
     }
 
     function checkOld(page, body) {
@@ -392,6 +566,26 @@ Item {
         reachedEnd = waiting.length === 0
     }
 
+    Component.onCompleted: {
+        checkGapInSight()
+        checkGapFollows()
+        checkGapShut()
+        checkGapGrows()
+    }
+
+    Item {
+        id: scroller
+
+        property real contentY
+
+        height: 500
+    }
+    GapMotion {
+        id: gap
+
+        flick: scroller
+        zoom: 2
+    }
     Repeater {
         id: pages
 

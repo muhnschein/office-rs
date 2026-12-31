@@ -261,6 +261,7 @@ ApplicationWindow {
         Find.same(older.indexOf("esterday") < 0 && older.indexOf("2027") < 0, true, "line of a file seen this year, " + older)
         Find.same(line(2026, 11, 31, 12).split("2026").length, 3, "years in the line of a file seen last year")
         Find.same(FileText.longLine({ presence: "here", kind: "text", place: "", seen: now.getTime() / 1000 }, now, "").indexOf("Continue reading, today "), 0, "line of a text without a heading")
+        Find.same(FileText.longLine({ presence: "here", kind: "sheet", place: "", seen: now.getTime() / 1000 }, now, "").indexOf("Continue reading, today "), 0, "line of a sheet without a name")
     }
 
     function grid() {

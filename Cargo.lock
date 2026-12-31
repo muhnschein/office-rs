@@ -998,6 +998,8 @@ dependencies = [
 name = "craft-text"
 version = "0.1.0"
 dependencies = [
+ "regex",
+ "regex-syntax",
  "serde",
  "unicode-bidi",
  "unicode-bidi-mirroring",
@@ -2717,9 +2719,12 @@ dependencies = [
 name = "office-core"
 version = "0.1.0"
 dependencies = [
+ "percent-encoding",
  "serde",
  "serde_json",
  "tempfile",
+ "unicode-normalization",
+ "url",
 ]
 
 [[package]]
@@ -2730,6 +2735,7 @@ dependencies = [
  "craft-math",
  "craft-odf",
  "craft-opc",
+ "craft-text",
  "craft-xml",
  "deckcraft-engine",
  "deckcraft-fonts",
@@ -2777,6 +2783,7 @@ dependencies = [
  "office-engine",
  "qmetaobject",
  "qttypes",
+ "stop",
  "tempfile",
  "test-keyboard",
  "zip",

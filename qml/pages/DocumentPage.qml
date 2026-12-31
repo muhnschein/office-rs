@@ -12,11 +12,13 @@ Page {
     property alias document: file
     readonly property alias view: body.item
     property string fileName
+    readonly property bool halfTyped: !!(body.item && body.item.pending)
+    readonly property bool unsaved: file.unsaved || halfTyped
     property bool fresh
     property var sharer: sharing
-    readonly property bool unsaved: file.unsaved
     readonly property bool drafting: file.drafting
-    readonly property bool drafted: file.drafted
+    readonly property bool drafted: file.drafted && !halfTyped
+    readonly property bool onlyHalfTyped: halfTyped && (file.drafted || !file.unsaved)
     readonly property bool leaving: saver.leaving
     readonly property bool saving: saver.busy
     readonly property bool shown: ready && !saver.away
@@ -28,6 +30,7 @@ Page {
     property bool undrafted
     readonly property bool warningDue: undrafted && unsaved && shown && !saving
     property real textZoom: Theme.fontSizeSmall / 11
+    property Page contents
 
     signal copied(string path)
 
@@ -137,8 +140,28 @@ Page {
         }
     }
 
+    function attachContents() {
+        if (contents || status !== PageStatus.Active || !shown || !body.item || file.kind !== "text")
+            return
+        contents = pageStack.pushAttached(Qt.resolvedUrl("ContentsPage.qml"), { fileName: fileName, text: body.item })
+        contents.chosen.connect(function(index) {
+            body.item.goToTitle(index)
+            pageStack.navigateBack()
+        })
+    }
+
+    function search(words) {
+        if (body.item.makeRoom())
+            bar.begin(words.split("\n")[0].trim(), body.item.searchFrom())
+    }
+
     function saveAndLeave() {
-        saver.saveAndLeave()
+        if (enterTyped())
+            saver.saveAndLeave()
+    }
+
+    function enterTyped() {
+        return !body.item || !body.item.commit || body.item.commit()
     }
 
     function begin() {
@@ -149,7 +172,13 @@ Page {
             body.item.write({ x: 0, y: 0 })
     }
 
+    function lendTyped() {
+        return !body.item || !body.item.lendOut || body.item.lendOut()
+    }
+
     function share() {
+        if (!lendTyped())
+            return
         if (!file.unsaved) {
             shareSaved()
             return
@@ -164,7 +193,10 @@ Page {
             //% "Share without the changes"
             otherText: qsTrId("office-share-save-other")
         })
-        question.accepted.connect(saver.saveAndShare)
+        question.accepted.connect(function() {
+            enterTyped()
+            saver.saveAndShare()
+        })
         question.otherChosen.connect(function() {
             pageStack.pop(documentPage)
             shareSaved()
@@ -184,6 +216,8 @@ Page {
     }
 
     function saveCopy() {
+        if (!lendTyped())
+            return
         var dialog = pageStack.push(Qt.resolvedUrl("CopyDialog.qml"), { path: path, unsaved: file.unsaved })
         dialog.chosen.connect(saver.saveCopy)
     }
@@ -212,6 +246,24 @@ Page {
         file.picture(at.page, at.x, at.y, body.width / body.item.zoom)
     }
 
+    function takeOver() {
+        if (!halfTyped || !body.item.commit())
+            return false
+        leave()
+        return file.drafting
+    }
+
+    function goAway() {
+        if (halfTyped)
+            body.item.lend()
+        leave()
+    }
+
+    function dropHalfTyped() {
+        body.item.cancel()
+        leave()
+    }
+
     function warn() {
         if (!warningDue || !Qt.application.active || status !== PageStatus.Active)
             return
@@ -229,14 +281,19 @@ Page {
 
     allowedOrientations: Orientation.All
     backNavigation: !(body.item && body.item.dragging) && !saver.busy
+    onShownChanged: attachContents()
 
     onOrientationTransitionRunningChanged: {
         if (orientationTransitionRunning && file.kind === "text" && body.item)
             body.item.turning()
     }
+
     onStatusChanged: {
         if (status === PageStatus.Deactivating)
             leave()
+        else if (status === PageStatus.Active && body.item && body.item.wake)
+            body.item.wake()
+        attachContents()
         begin()
         warn()
     }
@@ -251,9 +308,9 @@ Page {
             if (Qt.application.active)
                 documentPage.warn()
             else
-                documentPage.leave()
+                documentPage.goAway()
         }
-        onAboutToQuit: file.keepDraft()
+        onAboutToQuit: documentPage.goAway()
     }
 
     Document {
@@ -275,6 +332,12 @@ Page {
             documentPage.undrafted = true
             documentPage.warn()
         }
+    }
+    Finder {
+        id: searcher
+
+        document: file.number
+        revision: file.revision
     }
     Saving {
         id: saver
@@ -325,6 +388,7 @@ Page {
 
         TextBody {
             document: file
+            finder: searcher
             title: documentPage.fileName
             leastPageWidth: documentPage.leastTextWidth
             textZoom: documentPage.textZoom
@@ -336,6 +400,7 @@ Page {
 
         SheetBody {
             document: file
+            finder: searcher
             title: documentPage.fileName
             turned: documentPage.isLandscape
         }
@@ -345,23 +410,59 @@ Page {
 
         SlidesBody {
             document: file
+            finder: searcher
             front: documentPage.status === PageStatus.Active
             title: documentPage.fileName
             turned: documentPage.isLandscape
         }
     }
 
+    Binding {
+        target: documentPage
+        property: "forwardNavigation"
+        value: false
+        when: !!body.item && body.item.dragging || !documentPage.shown
+    }
     Loader {
         id: body
 
         objectName: "body"
-        anchors.fill: parent
+        anchors {
+            fill: parent
+            bottomMargin: bar.height
+        }
         active: documentPage.ready
         visible: documentPage.shown
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
         onLoaded: {
             documentPage.recall()
+            documentPage.attachContents()
             documentPage.begin()
         }
+    }
+    Binding {
+        target: body.item
+        property: "searching"
+        value: bar.open
+    }
+    Connections {
+        target: body.item
+        onSearchAsked: documentPage.search(words)
+        onOccupiedChanged: {
+            if (body.item.occupied)
+                bar.close()
+        }
+    }
+    SearchBar {
+        id: bar
+
+        objectName: "searchBar"
+        anchors.bottom: parent.bottom
+        width: parent.width
+        finder: searcher
+        kind: file.kind
+        wide: documentPage.isLandscape
+        away: !documentPage.shown
+        nameOf: function(page) { return file.pageCount > 1 ? file.pageName(page) : "" }
     }
 }

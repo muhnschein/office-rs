@@ -14,6 +14,12 @@ fn look_at(view: &View, page: usize) {
     view.place(page, (width / 2.0, height / 2.0), (9.0, 9.0));
     view.spot(page, width / 2.0, height / 2.0);
     view.styles();
+    view.titles();
+    for step in 0..8 {
+        let place = (width / 2.0, height * f64::from(step) / 8.0);
+        view.target(page, place, 12.0);
+    }
+    view.bookmark("_top");
     view.paint(page, 1.0, Tile { column: 0, row: 0 });
     view.paint(page, 2.0, Tile { column: 1, row: 1 });
 }

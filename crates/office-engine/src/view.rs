@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::note::Note;
 use crate::raster::Raster;
-use crate::sheet::BookView;
+use crate::search::{Found, Search};
+use crate::sheet::edit::sheet_name_problem;
+use crate::sheet::{BookView, Decoded};
 use crate::slides::{OnSlide, SlidePassage, SlidesView};
-use crate::text::{Mark, Passage, Spot, TextView, Writing};
+use crate::text::{Mark, Passage, Spot, Target, TextView, Title, Writing};
 use office_core::recent::{self, Stamp};
+use office_core::search::Query;
 use office_core::tiles::{Area, Tile};
 use std::sync::Arc;
 
@@ -29,6 +32,19 @@ pub struct Place {
     pub turned: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub name: String,
+    pub first: String,
+    pub last: String,
+    pub cells: u64,
+    pub area: Area,
+    pub number: String,
+    pub bold: bool,
+    pub rows: u32,
+    pub column_width: f64,
+}
+
 pub(crate) enum Content {
     Text(Box<TextView>),
     Book(Box<BookView>),
@@ -45,7 +61,7 @@ pub struct View {
     pub revision: u64,
     pub stamp: Option<Stamp>,
     pub note: Option<Note>,
-    pub laid_out_for: Option<f64>,
+    pub fixed: bool,
     pub last_step: u64,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -53,6 +69,15 @@ pub struct View {
     pub counted: bool,
     pub(crate) content: Arc<Content>,
     pub(crate) writing: Written,
+}
+
+impl Content {
+    pub fn decoded(&self) -> Option<Decoded> {
+        match self {
+            Content::Book(book) => Some(book.decoded()),
+            Content::Text(_) | Content::Slides(_) => None,
+        }
+    }
 }
 
 impl View {
@@ -79,12 +104,25 @@ impl View {
         }
     }
 
+    pub fn page_id(&self, page: usize) -> Option<u64> {
+        self.book()?.page_id(page)
+    }
+
+    pub fn sheet_name_problem(&self, page: usize, name: &str) -> &'static str {
+        self.book()
+            .map_or("", |book| sheet_name_problem(book.workbook(), page, name))
+    }
+
     pub fn page_size(&self, page: usize) -> (f64, f64) {
         match self.content.as_ref() {
             Content::Text(text) => text.page_size(page),
             Content::Book(book) => book.page_size(page),
             Content::Slides(slides) => slides.page_size(),
         }
+    }
+
+    pub fn frozen(&self, page: usize) -> Option<(f64, f64)> {
+        self.book()?.frozen(page)
     }
 
     pub fn columns(&self, page: usize, from: f64, to: f64) -> Vec<Line> {
@@ -186,6 +224,48 @@ impl View {
         }
     }
 
+    pub fn target(&self, page: usize, at: (f64, f64), reach: f64) -> Option<(Target, Mark)> {
+        self.wrapped_text()?.target(page, at, reach)
+    }
+
+    pub fn bookmark(&self, name: &str) -> Option<Mark> {
+        self.wrapped_text()?.bookmark(name)
+    }
+
+    pub fn shown_at(&self, mark: &Mark) -> Vec<Area> {
+        self.wrapped_text()
+            .map_or_else(Vec::new, |text| text.shown_at(mark))
+    }
+
+    pub fn title_in_view(&self, y: f64) -> Option<String> {
+        self.wrapped_text()?.title_in_view(finite(y))
+    }
+
+    pub fn titles(&self) -> Vec<Title> {
+        self.wrapped_text().map_or_else(Vec::new, TextView::titles)
+    }
+
+    pub fn title_above(&self, mark: &Mark) -> &str {
+        self.wrapped_text().map_or("", |text| text.title_above(mark))
+    }
+
+    fn wrapped_text(&self) -> Option<&TextView> {
+        match self.content.as_ref() {
+            Content::Text(text) => Some(text),
+            Content::Book(_) | Content::Slides(_) => None,
+        }
+    }
+
+    pub fn search(&self, query: &Query) -> Found {
+        let mut search = Search::of(query);
+        match self.content.as_ref() {
+            Content::Text(text) => text.search(&mut search),
+            Content::Book(book) => book.search(&mut search),
+            Content::Slides(slides) => slides.search(&mut search),
+        }
+        search.found
+    }
+
     pub fn page_revision(&self, page: usize) -> u64 {
         match self.content.as_ref() {
             Content::Slides(slides) => slides.page_revision(page),
@@ -254,6 +334,37 @@ impl View {
         match self.content.as_ref() {
             Content::Text(text) => text.styles(),
             Content::Book(_) | Content::Slides(_) => Vec::new(),
+        }
+    }
+
+    pub fn block(&self, page: usize, from: &str, to: &str) -> Option<Block> {
+        self.book()?.block(page, from, to)
+    }
+
+    pub fn sum(&self, page: usize, area: &str) -> Option<String> {
+        self.book()?.sum(page, area)
+    }
+
+    pub fn beside(&self, page: usize, cell: &str, down: i64, right: i64) -> Option<String> {
+        self.book()?.beside(page, cell, down, right)
+    }
+
+    pub fn locked(&self, page: usize, cell: &str) -> bool {
+        self.book().is_some_and(|book| book.locked(page, cell))
+    }
+
+    pub fn keeps_text(&self, page: usize, cell: &str) -> bool {
+        self.book().is_some_and(|book| book.keeps_text(page, cell))
+    }
+
+    pub fn decimal(&self) -> char {
+        self.book().map_or('.', BookView::decimal)
+    }
+
+    pub(crate) fn book(&self) -> Option<&BookView> {
+        match &*self.content {
+            Content::Book(book) => Some(book),
+            Content::Text(_) | Content::Slides(_) => None,
         }
     }
 

@@ -59,11 +59,15 @@ cpp! {{
     private:
         void watch(QQuickWindow *next)
         {
-            if (window)
+            if (window) {
                 window->removeEventFilter(this);
+                window->disconnect(this);
+            }
             window = next;
-            if (window)
-                window->installEventFilter(this);
+            if (!window)
+                return;
+            window->installEventFilter(this);
+            connect(window.data(), &QQuickWindow::afterAnimating, this, [this] { catchUp(); });
         }
 
         bool touched(QTouchEvent *event)
@@ -115,7 +119,15 @@ cpp! {{
         void tell()
         {
             const int number = this->number;
-            rust!(OfficeFingers_tell [number: i32 as "int"] { tell(number) });
+            const bool behind = rust!(OfficeFingers_tell [number: i32 as "int"] -> bool as "bool" { tell(number) });
+            if (behind)
+                window->update();
+        }
+
+        void catchUp()
+        {
+            const int number = this->number;
+            rust!(OfficeFingers_catch_up [number: i32 as "int"] { catch_up(number) });
         }
 
         QQuickItem *item;
@@ -139,6 +151,7 @@ pub struct Fingers {
     number: i32,
     pinch: Pinch,
     heard: Option<Heard>,
+    last_move: Option<(f64, f64, f64)>,
 }
 
 impl QQuickItem for Fingers {
@@ -183,17 +196,36 @@ fn hear(number: i32, fingers: &[Finger], cancelled: bool) -> i32 {
     }
 }
 
-fn tell(number: i32) {
+fn tell(number: i32) -> bool {
+    let item = watching(number);
+    let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
+        return false;
+    };
+    let heard = item.borrow_mut().heard.take();
+    if let Some(Heard::Moved { by, x, y }) = heard {
+        item.borrow_mut().last_move = Some((by, x, y));
+        return true;
+    }
+    if !matches!(heard, Some(Heard::Began { .. } | Heard::Ended)) {
+        return false;
+    }
+    catch_up(number);
+    let item = item.borrow();
+    if let Some(Heard::Began { x, y }) = heard {
+        item.began(x, y);
+    } else {
+        item.ended();
+    }
+    false
+}
+
+fn catch_up(number: i32) {
     let item = watching(number);
     let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
         return;
     };
-    let heard = item.borrow_mut().heard.take();
-    let item = item.borrow();
-    match heard {
-        Some(Heard::Began { x, y }) => item.began(x, y),
-        Some(Heard::Moved { by, x, y }) => item.moved(by, x, y),
-        Some(Heard::Ended) => item.ended(),
-        Some(Heard::NotOurs | Heard::Nothing) | None => {}
+    let last_move = item.borrow_mut().last_move.take();
+    if let Some((by, x, y)) = last_move {
+        item.borrow().moved(by, x, y);
     }
 }

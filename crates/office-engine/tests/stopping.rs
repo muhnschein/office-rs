@@ -2,10 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use office_core::drawing::Stamp;
 use office_core::tiles::Tile;
+use office_core::typing::Edit;
 use office_core::Limits;
 use office_engine::{
-    view_of, Accepted, Change, Drawn, Engine, Job, Locale, News, Painter, Raster, Request, View,
+    view_of, Accepted, Change, Drawn, Engine, Job, Locale, News, Painter, Raster, Request, TextStep, View,
 };
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -74,6 +76,16 @@ fn request(path: PathBuf, on_start: fn()) -> Request {
         heap_taken_here: || 0,
         locale: Locale::default(),
     }
+}
+
+fn word(step: u64, text: &str) -> Job {
+    let edit = Edit::Replace {
+        back: 0,
+        ahead: 0,
+        text: text.to_owned(),
+        composed: 0,
+    };
+    Job::Step(step, Change::Text(TextStep::Edit(edit)))
 }
 
 fn change(step: u64, cell: &str) -> Job {
@@ -200,7 +212,7 @@ fn told_after_closing(path: PathBuf, jobs: Vec<Job>) -> Receiver<News> {
     };
     let engine = Engine::open(request(path, || {}), tell).unwrap();
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
-    engine.send(change(1, "B3"));
+    engine.send(word(1, "kilo"));
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
     assert!(matches!(news.recv_timeout(HANG), Ok(News::Answered(1, Ok(())))));
     for job in jobs {
@@ -215,30 +227,53 @@ fn told_after_closing(path: PathBuf, jobs: Vec<Job>) -> Receiver<News> {
 fn closing_finishes_a_save_with_what_came_before_it_and_nothing_after() {
     let save = || Job::Save(Accepted::default());
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("budget.xlsx");
+    let path = folder.path().join("letter.docx");
     for jobs in [
-        vec![change(2, "B4"), save()],
-        vec![change(2, "B4"), save(), change(3, "B5")],
+        vec![word(2, "lima"), save()],
+        vec![word(2, "lima"), save(), word(3, "mike")],
     ] {
-        std::fs::copy(sample("budget.xlsx"), &path).unwrap();
+        std::fs::copy(sample("letter.docx"), &path).unwrap();
         let news = told_after_closing(path.clone(), jobs);
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Answered(2, Ok(())))));
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Saved(Ok(_)))));
         assert!(ended(&news));
-        let saved = std::fs::read(&path).unwrap();
-        let again = view_of("budget.xlsx", &saved, Limits::for_memory(0)).unwrap();
-        assert_eq!(input_of(&again, "B3"), "1000");
-        assert_eq!(input_of(&again, "B4"), "1000");
-        assert_ne!(input_of(&again, "B5"), "1000");
+        let mut file = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut saved = String::new();
+        file.by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut saved)
+            .unwrap();
+        assert!(saved.contains("kilolima") && !saved.contains("mike"));
     }
 }
 
 #[test]
 fn closing_without_a_save_drops_the_changes_still_waiting() {
-    let news = told_after_closing(sample("budget.xlsx"), vec![change(2, "B4")]);
+    let news = told_after_closing(sample("letter.docx"), vec![word(2, "lima")]);
     assert!(ended(&news));
+}
+
+#[test]
+fn closing_a_sheet_finishes_its_save_and_ends_both_of_its_threads() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("budget.xlsx");
+    std::fs::copy(sample("budget.xlsx"), &path).unwrap();
+    let (tell, news) = channel();
+    let engine = Engine::open(request(path.clone(), || {}), move |event| {
+        tell.send(event).unwrap()
+    })
+    .unwrap();
+    assert!(engine.send(change(1, "B3")));
+    assert!(engine.send(Job::Save(Accepted::default())));
+    drop(engine);
+    let told: Vec<News> = std::iter::from_fn(|| news.recv_timeout(HANG).ok()).collect();
+    assert!(matches!(told.last(), Some(News::Saved(Ok(_)))));
+    assert!(ended(&news));
+    let saved = std::fs::read(&path).unwrap();
+    let again = view_of("budget.xlsx", &saved, Limits::for_memory(0)).unwrap();
+    assert_eq!(input_of(&again, "B3"), "1000");
 }
 
 fn input_of(view: &View, cell: &str) -> String {

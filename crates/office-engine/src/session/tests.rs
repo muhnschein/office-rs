@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
 use crate::region::tests::{finnish, hungarian, known, swedish};
-use gridcraft_engine::core::{RangeRef, Value};
+use gridcraft_engine::core::{CellRef, RangeRef, Value};
 use gridcraft_engine::display::cell_text;
 use gridcraft_engine::model::{Cell, Formula, NumFmt, Workbook};
 
@@ -380,6 +380,23 @@ fn every_failure_has_the_name_the_page_asks_for() {
         (Failure::Damaged.name(), Failure::Refused.name()),
         ("damaged", "refused")
     );
+}
+
+#[test]
+fn pictures_stay_decoded_after_a_change() {
+    let mut session = open(&file(&[]), &Locale::default());
+    let before = session.view().unwrap().content.decoded().unwrap();
+    enter(&mut session, 0, "1");
+    let after = session.view().unwrap().content.decoded().unwrap();
+    assert!(Arc::ptr_eq(&before, &after));
+}
+
+#[test]
+fn photos_in_a_sheet_share_the_limit_of_those_in_slides() {
+    let bytes = include_bytes!("../../../../tests/documents/budget.xlsx");
+    let session =
+        Session::from_bytes("budget.xlsx", bytes, Limits::for_memory(0), &Locale::default()).unwrap();
+    assert!(matches!(session.pictures.as_deref(), Some(Pictures::InSlides)));
 }
 
 #[test]
