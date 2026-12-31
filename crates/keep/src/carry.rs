@@ -11,7 +11,7 @@ use crate::order::{SHEET, WORD};
 use crate::package::{is_xml, Package, Rel};
 use crate::parts::{matched, references, Parts, RELATIONSHIPS};
 use crate::sense::{slides, Sense, Twins};
-use crate::weave::{Refs, Weave};
+use crate::weave::{rewritten, Refs, Weave};
 use crate::xml::{hash_of, splice, Attr, Edits, Id, Tree, ROOT};
 use crate::{Error, How};
 
@@ -607,18 +607,16 @@ impl Job<'_, '_> {
     }
 
     fn style(&mut self, tree: &Tree, style: Id) -> Result<String, Error> {
-        let base = tree.whole(style).start;
         let mut edits = Vec::new();
         for (id, a) in tree
             .below(style)
             .flat_map(|id| tree.attrs(id).iter().map(move |a| (id, a)))
         {
             if let Some(new) = self.ids.translate(tree, id, a) {
-                let r = tree.attr_inside(a);
-                edits.push((r.start.saturating_sub(base)..r.end.saturating_sub(base), new));
+                edits.push((tree.attr_inside(a), new));
             }
         }
-        splice(tree.piece(tree.whole(style)), edits)
+        rewritten(tree, style, edits)
     }
 
     fn finish_book(&mut self) -> Result<(), Error> {

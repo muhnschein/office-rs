@@ -263,11 +263,12 @@ impl Weave<'_> {
 
     fn same_content(&self, b: Id, n: Id) -> bool {
         self.b.get(b, "t") == self.n.get(n, "t")
+            && self.b.kids(b).count() == self.n.kids(n).count()
             && self
                 .b
                 .kids(b)
-                .map(|k| self.meaning_b(k))
-                .eq(self.n.kids(n).map(|k| self.meaning_n(k)))
+                .zip(self.n.kids(n))
+                .all(|(old, new)| self.unchanged(old, new))
     }
 
     fn same_formula(&self, b: Option<Id>, n: Id) -> bool {

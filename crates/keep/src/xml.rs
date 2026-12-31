@@ -539,6 +539,7 @@ impl Tree {
         let mut out = vec![0; self.nodes.len()];
         for id in (0..self.nodes.len()).rev() {
             let mut h = DefaultHasher::new();
+            let hash = |k: Id| out.get(k).copied().unwrap_or(0);
             self.name_key(id).hash(&mut h);
             let mut attrs: Vec<_> = self
                 .attrs(id)
@@ -552,13 +553,13 @@ impl Tree {
                 meaning.text(self, id).hash(&mut h);
             }
             if meaning.unordered(self, id) {
-                let mut all: Vec<_> = self.kids(id).map(|k| out.get(k)).collect();
+                let mut all: Vec<u64> = self.kids(id).map(hash).collect();
                 all.sort_unstable();
                 all.hash(&mut h);
             } else {
                 for k in self.kids(id).filter(|k| !meaning.skip(self, *k)) {
                     if meaning.splits_runs() || self.local(k) != "r" {
-                        out.get(k).hash(&mut h);
+                        hash(k).hash(&mut h);
                     } else {
                         self.run_hash(k, &out, &mut h);
                     }
@@ -573,12 +574,13 @@ impl Tree {
 
     fn run_hash(&self, run: Id, hashes: &[u64], h: &mut DefaultHasher) {
         let look = self.kid(run, "rPr");
-        let look_hash = look.and_then(|l| hashes.get(l));
+        let hash = |id: Id| hashes.get(id).copied().unwrap_or(0);
+        let look_hash = look.map_or(0, hash);
         for item in self.kids(run).filter(|k| Some(*k) != look) {
             if self.local(item) == "t" && self.is_leaf(item) {
                 self.leaf_text(item).chars().for_each(|c| (c, look_hash).hash(h));
             } else {
-                (hashes.get(item), look_hash).hash(h);
+                (hash(item), look_hash).hash(h);
             }
         }
     }

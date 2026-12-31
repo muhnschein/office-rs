@@ -144,7 +144,7 @@ fn a_letter_becomes_one_page_as_wide_as_asked() {
         assert!(desk.engine.send(Job::Width(width)));
     }
     let mut narrow = desk.view();
-    while narrow.page_size(0).0 > 250.0 {
+    while (narrow.page_size(0).0 - 250.0).abs() > 1e-9 {
         narrow = desk.view();
     }
     assert!(narrow.revision > wide.revision);

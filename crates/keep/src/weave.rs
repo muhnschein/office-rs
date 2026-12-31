@@ -101,7 +101,7 @@ pub fn source(tree: &Tree, range: Range<usize>) -> Result<&str, Error> {
     tree.src().get(range).ok_or(Error::Conflict)
 }
 
-fn rewritten(tree: &Tree, id: Id, edits: Edits) -> Result<String, Error> {
+pub fn rewritten(tree: &Tree, id: Id, edits: Edits) -> Result<String, Error> {
     let whole = tree.whole(id);
     let inside = |at: usize| at.checked_sub(whole.start).ok_or(Error::Conflict);
     let edits = edits

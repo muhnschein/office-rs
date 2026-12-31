@@ -6,7 +6,7 @@ use crate::cells::Cells;
 use crate::follow::Steady;
 use crate::order::SHEET;
 use crate::package::Package;
-use crate::weave::binding;
+use crate::weave::{binding, rewritten};
 use crate::xml::{escape, hash_of, splice, Attr, Edits, Id, Meaning, Tree, ROOT};
 use crate::Error;
 
@@ -279,7 +279,6 @@ fn texts(package: &Package) -> Result<HashSet<u64>, Error> {
 }
 
 fn graft(n: &Tree, id: Id, o: Option<&Tree>, mut edits: Edits) -> Result<String, Error> {
-    let base = n.whole(id).start;
     let mut prefixes: Vec<&str> = n.below(id).map(|k| n.prefix(k)).collect();
     prefixes.extend(
         n.below(id)
@@ -298,11 +297,7 @@ fn graft(n: &Tree, id: Id, o: Option<&Tree>, mut edits: Edits) -> Result<String,
     });
     let at = n.name_end(id);
     edits.push((at..at, missing.collect()));
-    let edits = edits
-        .into_iter()
-        .map(|(r, new)| (r.start.saturating_sub(base)..r.end.saturating_sub(base), new))
-        .collect();
-    splice(n.piece(n.whole(id)), edits)
+    rewritten(n, id, edits)
 }
 
 impl Book {
