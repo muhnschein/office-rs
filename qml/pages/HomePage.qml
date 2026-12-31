@@ -2,7 +2,7 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Sailfish.Pickers 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "../files"
 import "../home"
 
@@ -11,6 +11,7 @@ Page {
 
     property Item document
     property bool discarding
+    property bool slowDraft
     readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
     property var opening
@@ -33,8 +34,14 @@ Page {
     function work() {
         if (status !== PageStatus.Active || saveQueue.busy || document && document.drafting)
             return
-        if (document && document.unsaved && !document.drafted && !discarding) {
-            ask()
+        var asking = document && !discarding
+        if (asking && document.takeOver())
+            return
+        if (asking && document.unsaved && !document.drafted) {
+            if (document.onlyHalfTyped)
+                askAboutHalfTyped()
+            else
+                ask()
             return
         }
         if (document)
@@ -137,6 +144,24 @@ Page {
         }])
         question.accepted.connect(document.saveAndLeave)
         question.otherChosen.connect(function() { discard() })
+    }
+
+    function askAboutHalfTyped() {
+        var question = pageStack.push([document, {
+            page: Qt.resolvedUrl("QuestionDialog.qml"),
+            properties: {
+                //% "Leave without this formula?"
+                title: qsTrId("office-leave-formula-title"),
+                //% "The formula you are typing has a mistake and can't be kept. Your other changes are kept."
+                text: qsTrId("office-leave-formula-text"),
+                //% "Leave"
+                acceptText: qsTrId("office-leave-formula-accept"),
+                cancelText: qsTrId("office-replace-cancel"),
+                acceptDestination: homePage,
+                acceptDestinationAction: PageStackAction.Pop
+            }
+        }])
+        question.accepted.connect(document.dropHalfTyped)
     }
 
     function discard(how) {
@@ -296,7 +321,11 @@ Page {
 
     Connections {
         target: homePage.document
-        onDraftingChanged: workLater.restart()
+        onDraftingChanged: {
+            homePage.slowDraft = false
+            patience.restart()
+            workLater.restart()
+        }
     }
 
     SaveQueue {
@@ -312,8 +341,10 @@ Page {
         }
     }
     PageBusyIndicator {
+        objectName: "busy"
+        z: 1
         running: saveQueue.busy || homePage.passing
-                 || !!(homePage.waiting || homePage.opening) && !!homePage.document && homePage.document.drafting
+                 || !!(homePage.waiting || homePage.opening || homePage.slowDraft) && !!homePage.document && homePage.document.drafting
     }
 
     Notice {
@@ -329,6 +360,13 @@ Page {
 
         interval: 0
         onTriggered: homePage.work()
+    }
+
+    Timer {
+        id: patience
+
+        interval: 1000
+        onTriggered: homePage.slowDraft = true
     }
 
     ShareFiles {
@@ -532,7 +570,7 @@ Page {
         id: panel
 
         objectName: "panel"
-        onShare: homePage.share()
+        onShare: homePage.onceActive(homePage.share)
         onMore: homePage.showMore()
     }
 }

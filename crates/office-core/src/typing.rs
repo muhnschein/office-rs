@@ -35,15 +35,15 @@ impl Written {
         !self.finished.is_empty() || !self.composed.is_empty() || self.length > 0
     }
 
-    fn without_replacement(self) -> Written {
-        Written {
+    fn without_replacement(self) -> Self {
+        Self {
             finished: self.finished,
-            ..Written::default()
+            ..Self::default()
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input<C> {
     Written(Written),
     Typed(String),
@@ -52,7 +52,7 @@ pub enum Input<C> {
     Command(C),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step<C> {
     Edit(Edit),
     Command(C),
@@ -66,16 +66,16 @@ struct Shadow {
     composed: usize,
 }
 
-fn units(text: &[char]) -> i32 {
-    let count: usize = text.iter().map(|c| c.len_utf16()).sum();
+fn units(text: &[char], end: usize) -> i32 {
+    let count: usize = text.iter().take(end).map(|c| c.len_utf16()).sum();
     i32::try_from(count).unwrap_or(i32::MAX)
 }
 
 fn after_units(text: &[char], units: i32) -> usize {
-    let mut passed = 0;
+    let mut passed = 0_i32;
     let reached = |c: &char| {
         let there = passed >= units;
-        passed += if c.len_utf16() == 1 { 1 } else { 2 };
+        passed = passed.saturating_add(if c.len_utf16() == 1 { 1 } else { 2 });
         there
     };
     text.iter().position(reached).unwrap_or(text.len())
@@ -93,7 +93,7 @@ impl Shadow {
     }
 
     fn settled_caret(&self) -> usize {
-        self.caret - self.composed
+        self.caret.saturating_sub(self.composed)
     }
 
     fn selection(&self) -> (usize, usize) {
@@ -105,7 +105,7 @@ impl Shadow {
     }
 
     fn replaced(&self, text: &[char], written: &Written) -> (usize, usize) {
-        let base = units(&text[..self.settled_caret()]).saturating_add(written.from);
+        let base = units(text, self.settled_caret()).saturating_add(written.from);
         let start = after_units(text, base);
         let end = after_units(text, base.saturating_add(written.length));
         (start, end.max(start))
@@ -116,7 +116,9 @@ impl Shadow {
         let (start, end) = self.replaced(&text, written);
         written.length <= 0
             || written.composed.is_empty()
-            || text[start..end].iter().copied().eq(written.composed.chars())
+            || text
+                .get(start..end)
+                .is_some_and(|old| old.iter().copied().eq(written.composed.chars()))
     }
 
     fn write(&mut self, written: &Written) -> Vec<Edit> {
@@ -127,20 +129,19 @@ impl Shadow {
             return vec![self.write_over_selection(written)];
         }
         let mut new = self.settled();
-        let mut caret = self.settled_caret();
-        if written.changes_text() {
+        let caret = if written.changes_text() {
             let (start, end) = self.replaced(&new, written);
             new.splice(start..end, written.finished.chars());
-            caret = start + written.finished.chars().count();
-        }
-        if let Some(place) = written.caret {
-            caret = after_units(&new, place);
-        }
+            start.saturating_add(written.finished.chars().count())
+        } else {
+            self.settled_caret()
+        };
+        let caret = written.caret.map_or(caret, |place| after_units(&new, place));
         let composed = written.composed.chars().count();
         new.splice(caret..caret, written.composed.chars());
-        caret += composed;
+        let caret = caret.saturating_add(composed);
         let edits = self.difference(&new, caret, composed);
-        *self = Shadow {
+        *self = Self {
             text: new,
             caret,
             anchor: caret,
@@ -154,7 +155,7 @@ impl Shadow {
         let text = format!("{}{}", written.finished, written.composed);
         self.text.splice(start..end, text.chars());
         self.composed = written.composed.chars().count();
-        self.caret = start + text.chars().count();
+        self.caret = start.saturating_add(text.chars().count());
         self.anchor = self.caret;
         Edit::Replace {
             back: 0,
@@ -168,14 +169,16 @@ impl Shadow {
         if new == self.text && composed == self.composed {
             return vec![Edit::Place(caret)];
         }
-        let head = shared(self.text[..self.caret].iter(), new.iter());
-        let rest = &new[head.max(caret)..];
-        let tail = shared(self.text[self.caret..].iter().rev(), rest.iter().rev());
-        let end = new.len() - tail;
+        let after = self.text.iter().skip(self.caret);
+        let ahead = after.len();
+        let head = shared(self.text.iter().take(self.caret), new.iter());
+        let rest = new.iter().skip(head.max(caret));
+        let tail = shared(after.rev(), rest.rev());
+        let end = new.len().saturating_sub(tail);
         let mut edits = vec![Edit::Replace {
-            back: self.caret - head,
-            ahead: self.text.len() - tail - self.caret,
-            text: new[head..end].iter().collect(),
+            back: self.caret.saturating_sub(head),
+            ahead: ahead.saturating_sub(tail),
+            text: new.iter().take(end).skip(head).collect(),
             composed,
         }];
         if end != caret {
@@ -192,7 +195,7 @@ impl Shadow {
             self.caret = start;
             Edit::Backspace
         } else {
-            self.caret -= 1;
+            self.caret = self.caret.saturating_sub(1);
             self.text.remove(self.caret);
             Edit::Replace {
                 back: 1,
@@ -207,9 +210,9 @@ impl Shadow {
 
     fn enter(&mut self) -> Edit {
         let (_, end) = self.selection();
-        *self = Shadow {
+        *self = Self {
             text: self.text.split_off(end),
-            ..Shadow::default()
+            ..Self::default()
         };
         Edit::Enter
     }
@@ -217,9 +220,11 @@ impl Shadow {
     fn adopt(&mut self, paragraph: &Paragraph) -> bool {
         let text: Vec<char> = paragraph.text.chars().collect();
         let (caret, anchor) = (paragraph.caret.min(text.len()), paragraph.anchor.min(text.len()));
-        let word = &self.text[self.settled_caret()..self.caret];
-        let kept = word.is_empty() || caret == anchor && text[..caret].ends_with(word);
-        *self = Shadow {
+        let word = self.text.get(self.settled_caret()..self.caret);
+        let word = word.unwrap_or_default();
+        let before = text.get(..caret).unwrap_or_default();
+        let kept = word.is_empty() || caret == anchor && before.ends_with(word);
+        *self = Self {
             text,
             caret,
             anchor,
@@ -239,7 +244,7 @@ pub struct Typing<C> {
 
 impl<C> Default for Typing<C> {
     fn default() -> Self {
-        Typing {
+        Self {
             shadow: Shadow::default(),
             waiting: VecDeque::new(),
             moved: false,
@@ -249,26 +254,31 @@ impl<C> Default for Typing<C> {
 }
 
 impl<C> Typing<C> {
+    #[must_use]
     pub fn text(&self) -> String {
         self.shadow.settled().iter().collect()
     }
 
+    #[must_use]
     pub fn caret(&self) -> i32 {
-        units(&self.shadow.text[..self.shadow.settled_caret()])
+        units(&self.shadow.text, self.shadow.settled_caret())
     }
 
+    #[must_use]
     pub fn anchor(&self) -> i32 {
         if self.shadow.composed > 0 {
             self.caret()
         } else {
-            units(&self.shadow.text[..self.shadow.anchor])
+            units(&self.shadow.text, self.shadow.anchor)
         }
     }
 
+    #[must_use]
     pub fn is_moving(&self) -> bool {
         self.moved
     }
 
+    #[must_use]
     pub fn is_holding_back(&self) -> bool {
         !self.waiting.is_empty()
     }

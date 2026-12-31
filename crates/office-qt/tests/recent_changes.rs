@@ -7,7 +7,7 @@ use std::path::Path;
 const PAGE: &str = r#"
 import QtQuick 2.6
 import QtQuick.Window 2.2
-import Kirjo 1.0
+import Alcedo 1.0
 
 Window {
     id: root
@@ -69,8 +69,8 @@ fn a_replaced_file_and_a_failed_removal_are_told() {
     std::env::set_var("QT_QUICK_BACKEND", "software");
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("XDG_DATA_HOME", data.path());
-    let kirjo = data.path().join("io.github.muhnschein/kirjo");
-    std::fs::create_dir_all(kirjo.join("recent.json.new")).unwrap();
+    let alcedo = data.path().join("io.github.muhnschein/alcedo");
+    std::fs::create_dir_all(alcedo.join("recent.json.new")).unwrap();
     let opened = |name: &str, picture: u64| {
         let path = data.path().join(name);
         std::fs::write(&path, "public").unwrap();
@@ -82,11 +82,11 @@ fn a_replaced_file_and_a_failed_removal_are_told() {
         }
     };
     let list = to_json(&[opened("same.docx", 1), opened("replaced.docx", 2)]);
-    std::fs::write(kirjo.join("recent.json"), list).unwrap();
+    std::fs::write(alcedo.join("recent.json"), list).unwrap();
     std::fs::write(data.path().join("replaced.docx"), "confidential").unwrap();
     let page = data.path().join("tst_recent_changes.qml");
     std::fs::write(&page, PAGE).unwrap();
     let page: &Path = &page;
     assert_eq!(office_qt::qml_check(&[&page.display().to_string()]), 0);
-    assert!(!kirjo.join("recent.json").exists());
+    assert!(!alcedo.join("recent.json").exists());
 }

@@ -24,7 +24,7 @@ fn relooked(original: &str, edited: &str) -> (Saved, String, String) {
     });
     let got = unzip(&saved.bytes);
     let (styles, cells) = (text_of(&got, STYLES), text_of(&got, SHEET1));
-    let (styles, cells) = (styles.to_string(), cells.to_string());
+    let (styles, cells) = (styles.to_owned(), cells.to_owned());
     (saved, styles, cells)
 }
 
@@ -67,9 +67,9 @@ fn looks_that_differ_only_in_a_number_format_or_a_style_are_two() {
     let two = |first: &str, second: &str| format!("{first}{second}");
     let codes = formats(&[(170, "0.0"), (171, "0.00")]);
     let numbers = stylesheet(&codes, FONT, &two(&look(170, 0), &look(171, 0)), "");
-    let styled = two(&look(0, 0), &look(0, 0).replace("xfId=\"0\"", "xfId=\"1\""));
+    let both = two(&look(0, 0), &look(0, 0).replace("xfId=\"0\"", "xfId=\"1\""));
     let names = "<cellStyle name=\"Good\" xfId=\"1\"/></cellStyles>";
-    let styles = stylesheet("", FONT, &styled, "").replace("</cellStyles>", names);
+    let styles = stylesheet("", FONT, &both, "").replace("</cellStyles>", names);
     for styles in [numbers, styles] {
         let edit = |parts: &mut Parts| put(parts, SHEET1, &sheet(&row(1, &dated("A1", 1)), ""));
         weaves(&Engine::default(), &with_looks(&styles), edit, edit);

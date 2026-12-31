@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Item {
     id: body
 
     property Document document: Document { }
+    property Finder finder: Finder { }
+    property int noted: -1
     property string title
     property bool front: true
     property bool turned
@@ -32,6 +34,7 @@ Item {
 
     readonly property var on: document.slide || ({})
     readonly property int held: on.held ? on.page : -1
+    readonly property bool occupied: held >= 0
     readonly property bool inText: held >= 0 && !!on.frame
     readonly property bool selecting: inText && document.selecting
     readonly property real room: Math.max(flick.height, (width > Screen.width ? Screen.width : Screen.height) - header.height)
@@ -46,6 +49,10 @@ Item {
     property bool warned
     property var fixedEnd
     readonly property var movingEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
+    property bool atHit
+    property bool searching
+
+    signal searchAsked(string words)
 
     onEnlargedChanged: shownLast = -1
     onWidthChanged: {
@@ -99,7 +106,7 @@ Item {
     }
 
     function revealHeld() {
-        if (!motion.open || motion.moving || writing)
+        if (held < 0 || !motion.open || motion.moving || writing)
             return
         var from = held * step
         if (toolsFit) {
@@ -115,10 +122,88 @@ Item {
         return slide * step + (slide >= Math.round(motion.cut) ? motion.size : 0)
     }
 
+    function searchFrom() {
+        return position()
+    }
+
+    function makeRoom() {
+        hint.putAway()
+        if (held >= 0)
+            leave()
+        return true
+    }
+
+    function goToHit() {
+        var hit = finder.hit
+        shownLast = -1
+        atHit = true
+        if (hit.inNote) {
+            openNotes(hit.page)
+            return
+        }
+        closeNotes()
+        var area = hit.areas[0]
+        var start = step <= flick.height ? 0 : area.y * zoom
+        var size = step <= flick.height ? step : area.height * zoom
+        flick.contentY = within(flick.contentY, flick.height, top(hit.page) + start, size, flick.contentHeight)
+        flick.contentX = within(flick.contentX, flick.width, area.x * zoom, area.width * zoom, flick.contentWidth)
+    }
+
+    function openNotes(slide) {
+        notes.paragraphs = finder.noteTexts()
+        if (noted === slide && motion.open) {
+            bringNote()
+            return
+        }
+        motion.reset()
+        gap.holdsNotes = true
+        noted = slide
+        var end = (slide + 1) * step
+        var size = step <= flick.height ? step : labelHeight
+        flick.contentY = within(flick.contentY, flick.height, end - size, size, flick.contentHeight)
+        motion.openAt(end)
+    }
+
+    function closeNotes() {
+        if (noted < 0)
+            return
+        noted = -1
+        motion.reset()
+    }
+
+    function keepNotes() {
+        if (noted < 0)
+            return
+        if (finder.count > 0 && finder.hit.inNote && finder.hit.page === noted)
+            notes.paragraphs = finder.noteTexts()
+        else
+            closeNotes()
+    }
+
+    function clearGap() {
+        if (motion.size === 0 && noted < 0)
+            gap.holdsNotes = false
+    }
+
+    function bringNote() {
+        if (noted < 0 || !atHit || !motion.open || motion.moving)
+            return
+        var line = motion.at + notes.placeOf(finder.hit.paragraph, finder.hit.share)
+        var around = Math.max(0, Math.min(Theme.itemSizeExtraSmall, (flick.height - Theme.itemSizeExtraSmall) / 2))
+        flick.contentY = within(flick.contentY, flick.height, line - around, Theme.itemSizeExtraSmall + 2 * around, flick.contentHeight)
+    }
+
+    function within(from, room, start, size, most) {
+        if (start >= from && start + size <= from + room)
+            return from
+        return Math.max(0, Math.min(start - Math.max(0, room - size) / 3, most - room))
+    }
+
     function show(slide) {
         var page = pageStack.push(Qt.resolvedUrl("../pages/SlidePage.qml"), { document: document, from: slide })
         shownLast = slide
         page.currentChanged.connect(function() {
+            atHit = false
             shownLast = page.current
             reveal(shownLast)
         })
@@ -139,7 +224,7 @@ Item {
     }
 
     function coveredAt(y) {
-        return motion.covers(y) || motion.size > 0 && y >= toolsAt && y < toolsAt + motion.size
+        return motion.covers(y) || !gap.holdsNotes && motion.size > 0 && y >= toolsAt && y < toolsAt + motion.size
     }
 
     function wordBottom() {
@@ -230,6 +315,7 @@ Item {
         warned = false
         rest()
         shownLast = -1
+        noted = -1
         motion.close(py > motion.at)
         document.touchedPage = slide
         document.holdWord(word.x, word.y)
@@ -259,12 +345,16 @@ Item {
     function refold() {
         if (dragging)
             return
+        if (noted >= 0)
+            return
         if (held < 0 || writing || typesSoon)
             motion.close()
         else if (motion.open)
             motion.moveTo((held + 1) * step)
-        else
+        else {
+            clearGap()
             motion.openAt((held + 1) * step)
+        }
     }
 
     function follow() {
@@ -332,6 +422,20 @@ Item {
         onAnswered: body.refuse(problem)
         onLostWord: Qt.inputMethod.reset()
     }
+    Connections {
+        target: body.finder
+        onChosen: body.goToHit()
+        onChanged: {
+            if (body.finder.active && body.finder.fresh)
+                body.keepNotes()
+        }
+        onActiveChanged: {
+            if (body.finder.active || body.noted < 0)
+                return
+            body.noted = -1
+            motion.close()
+        }
+    }
 
     SilicaFlickable {
         objectName: "pulley"
@@ -340,7 +444,10 @@ Item {
         contentWidth: width
         contentHeight: height
 
-        SaveMenu { document: body.document }
+        SaveMenu {
+            document: body.document
+            onSearch: body.searchAsked("")
+        }
         NotedHeader {
             id: header
 
@@ -351,6 +458,8 @@ Item {
             description: qsTrId("office-document-slides", body.document.pageCount)
             note: body.document.note
             sideBySide: body.turned && !strip.shown
+            yields: body.searching
+            space: body.height
         }
         EditStrip {
             id: strip
@@ -358,6 +467,7 @@ Item {
             objectName: "strip"
             x: Theme.itemSizeSmall
             y: header.topMargin + (header.titleHeight - height) / 2
+            visible: shown && !header.folded
             document: body.document
             writing: body.writing
             onUsed: body.seeking = true
@@ -380,12 +490,15 @@ Item {
             onContentHeightChanged: body.putBack()
             onMovementStarted: {
                 body.shownLast = -1
+                body.atHit = false
                 hint.putAway()
             }
             onHeightChanged: {
                 if (body.shownLast >= 0)
                     body.reveal(body.shownLast)
                 body.revealCaret()
+                if (body.atHit && !body.occupied && body.finder.fresh && body.finder.count > 0)
+                    body.goToHit()
             }
 
             Touch {
@@ -394,8 +507,6 @@ Item {
                 objectName: "touch"
                 width: flick.contentWidth
                 height: flick.contentHeight
-                onPressed: flick.press(mouse.x)
-                onPositionChanged: flick.steer(mouse.x)
                 onTapped: body.tap(px, py)
                 onHeld: holding = body.hold(px, py)
                 onDragged: body.stretch(px, py)
@@ -436,6 +547,28 @@ Item {
                             FadeAnimation { }
                         }
                     }
+                    Item {
+                        id: slideTop
+
+                        readonly property real at: 0
+                        readonly property real size: 0
+
+                        objectName: "slideTop"
+                        x: -slide.x
+
+                        function toView(y) {
+                            return y
+                        }
+
+                        SearchMarks {
+                            finder: body.finder
+                            page: slide.number
+                            within: Qt.rect(0, 0, body.slideWidth / body.zoom, body.slideHeight / body.zoom)
+                            zoom: body.zoom
+                            motion: slideTop
+                            paper: paper
+                        }
+                    }
                     Label {
                         id: numberLabel
 
@@ -471,7 +604,7 @@ Item {
                         height: body.labelHeight
                         verticalAlignment: Text.AlignVCenter
                         font.pixelSize: Theme.fontSizeExtraSmall
-                        color: Theme.secondaryColor
+                        color: body.noted === slide.number ? Theme.highlightColor : Theme.secondaryColor
                         //% "Notes"
                         text: body.document.revision > 0 && body.document.hasNotes(slide.number) ? qsTrId("office-slide-notes") : ""
                     }
@@ -611,16 +744,33 @@ Item {
                     onMovedTo: body.drag(px, py)
                 }
             }
+            Item {
+                y: motion.at
+                x: flick.contentX
+                width: flick.width
+                height: motion.size
+                visible: gap.holdsNotes
+                clip: true
+
+                FoundNotes {
+                    id: notes
+
+                    objectName: "foundNotes"
+                    width: parent.width
+                }
+            }
             Gap {
+                id: gap
+
+                property bool holdsNotes
+
                 objectName: "gap"
                 cutsPaper: false
                 x: flick.contentX
                 y: body.toolsAt
                 width: flick.width
                 height: motion.size
-                visible: height > 0
-                onFullHeightChanged: motion.fullSize = fullHeight
-                Component.onCompleted: motion.fullSize = fullHeight
+                visible: height > 0 && !holdsNotes
 
                 SlideTools {
                     objectName: "tools"
@@ -682,10 +832,15 @@ Item {
 
         objectName: "motion"
         flick: flick
+        fullSize: gap.holdsNotes ? notes.height : gap.fullHeight
         zoom: body.step
         inset: Math.min(body.step, flick.height / 2)
         room: body.toolsFit ? body.room : body.room + Math.max(0, motion.at - body.wordBottom())
         paperHeight: body.count * body.step
-        onMovingChanged: body.revealCaret()
+        onMovingChanged: {
+            body.revealCaret()
+            body.bringNote()
+        }
+        onSizeChanged: body.clearGap()
     }
 }

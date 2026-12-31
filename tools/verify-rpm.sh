@@ -53,7 +53,7 @@ fi
 
 command -v docker > /dev/null || fail "needs Docker"
 docker info > /dev/null 2>&1 || fail "Docker is not running, or not for this user"
-parent=${REBUILD_WORKDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/kirjo-verify}
+parent=${REBUILD_WORKDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alcedo-verify}
 mkdir -p "$parent" || fail "can't create $parent"
 work=$(mktemp -d "$parent/run.XXXXXX")
 trap 'rm -rf "$work" 2> /dev/null || echo "$prog: could not remove all of $work" >&2' EXIT

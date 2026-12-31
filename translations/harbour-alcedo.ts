@@ -4,7 +4,7 @@
 <context>
     <name></name>
     <message id="office-app-name">
-        <source>Kirjo</source>
+        <source>Alcedo</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-title">
@@ -20,7 +20,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown">
-        <source>This is not a document Kirjo knows</source>
+        <source>This is not a document Alcedo knows</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-home-menu-about">
@@ -76,11 +76,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-memory-hint">
-        <source>Close Kirjo before you open another document</source>
+        <source>Close Alcedo before you open another document</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-damaged-hint">
-        <source>The file is damaged, or made in a way Kirjo doesn&apos;t know</source>
+        <source>The file is damaged, or made in a way Alcedo doesn&apos;t know</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-opening">
@@ -88,7 +88,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-out-of-reach">
-        <source>Kirjo isn&apos;t allowed to open files in this folder</source>
+        <source>Alcedo isn&apos;t allowed to open files in this folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-out-of-reach-hint">
@@ -218,7 +218,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-hint">
-        <source>Touch and hold a word, or tap a cell, to open its tools.</source>
+        <source>Touch and hold a word or a cell to open its tools.</source>
+        <oldsource>Touch and hold a word, or tap a cell, to open its tools.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-about-parts">
@@ -374,7 +375,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-text">
-        <source>Kirjo can&apos;t keep everything in %1. The saved file would no longer have:</source>
+        <source>Alcedo can&apos;t keep everything in %1. The saved file would no longer have:</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-lossy-accept">
@@ -386,7 +387,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-undrawn">
-        <source>Too little memory to show everything. Save your changes, then close Kirjo.</source>
+        <source>Too little memory to show everything. Save your changes, then close Alcedo.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-text-size">
@@ -454,7 +455,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-lost-hint">
-        <source>The file is as you last saved it. If it can&apos;t be opened again, close Kirjo first.</source>
+        <source>The file is as you last saved it. If it can&apos;t be opened again, close Alcedo first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-saving">
@@ -676,7 +677,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-kept">
-        <source>Kirjo had to close this document</source>
+        <source>Alcedo had to close this document</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-draft">
@@ -684,7 +685,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-kept-hint">
-        <source>Your unsaved changes are kept as they were a moment ago. Close Kirjo, then open the file again.</source>
+        <source>Your unsaved changes are kept as they were a moment ago. Close Alcedo, then open the file again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-draft-hint">
@@ -854,7 +855,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-folder-passing">
-        <source>Kirjo can only keep files in Documents, in Downloads and on memory cards</source>
+        <source>Alcedo can only keep files in Documents, in Downloads and on memory cards</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-folder-read-only">
@@ -902,7 +903,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-unknown-hint">
-        <source>Kirjo opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
+        <source>Alcedo opens texts, sheets and slides, such as docx, xlsx and pptx files</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="office-document-not-yet-hint">
@@ -1023,6 +1024,392 @@ Hold it for tools.</source>
     </message>
     <message id="office-slides-other-format">
         <source>Only pptx files can be edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-functions-title">
+        <source>Functions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-functions-none">
+        <source>No functions found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-letters">
+        <source>abc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-pad-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-other-format">
+        <source>Only xlsx files can be edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-protected">
+        <source>This cell can&apos;t be changed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-values">
+        <source>Check the values: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-formula-mistake">
+        <source>There is a mistake in this formula</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-freeze-too-large">
+        <source>The rows and columns to freeze don&apos;t fit on the screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-refused">
+        <source>This change is not possible here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-title">
+        <source>Sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-cells">
+        <source>Cells</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-bold">
+        <source>Bold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-on">
+        <source>On</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-fill-down">
+        <source>Fill down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort">
+        <source>Sort</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort-up">
+        <source>A to Z</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-sort-down">
+        <source>Z to A</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more-lines">
+        <source>Rows and columns</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-above">
+        <source>Add rows above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-rows-below">
+        <source>Add rows below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-delete-rows" numerus="yes">
+        <source>Delete %n rows</source>
+        <translation>
+            <numerusform>Delete %n row</numerusform>
+            <numerusform>Delete %n rows</numerusform>
+        </translation>
+    </message>
+    <message id="office-sheet-column-width">
+        <source>Column width</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-unfreeze">
+        <source>Unfreeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-freeze">
+        <source>Freeze panes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-more">
+        <source>More</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-taken">
+        <source>Another sheet has this name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-refused">
+        <source>This name can&apos;t be used. Names can&apos;t contain : \ / ? * [ ] or start or end with &apos;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-rename">
+        <source>Rename</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-name">
+        <source>Sheet name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-new">
+        <source>New sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheets-delete">
+        <source>Delete</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-cells" numerus="yes">
+        <source>%n cells</source>
+        <translation>
+            <numerusform>%n cell</numerusform>
+            <numerusform>%n cells</numerusform>
+        </translation>
+    </message>
+    <message id="office-sheet-sum">
+        <source>Sum</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-place">
+        <source>%1 to %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-cut">
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-paste">
+        <source>Paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-clear">
+        <source>Clear</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number">
+        <source>Number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-colour">
+        <source>Fill colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border">
+        <source>Border</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-general">
+        <source>General</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-whole">
+        <source>Whole number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-decimals">
+        <source>2 decimals</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-thousands">
+        <source>Thousands</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-percent">
+        <source>Percent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-date">
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-text">
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-colour-none">
+        <source>No colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-none">
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-all">
+        <source>All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-border-outside">
+        <source>Outside</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-number-custom">
+        <source>Custom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-back">
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-sheet-width-unit">
+        <source>Characters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-formula-title">
+        <source>Leave without this formula?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-formula-text">
+        <source>The formula you are typing has a mistake and can&apos;t be kept. Your other changes are kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-formula-accept">
+        <source>Leave</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-back-to">
+        <source>Back to “%1”</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-back">
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-note-open">
+        <source>Open link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-copy-address">
+        <source>Copy address</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-copy">
+        <source>Copy link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-document-search">
+        <source>Search</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-whole-cell">
+        <source>Whole cell</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-whole-words">
+        <source>Whole words</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-none">
+        <source>No matches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-place-more">
+        <source>%1 of %2+</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-place">
+        <source>%1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-slide-notes">
+        <source>Slide %1, in the notes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-slide">
+        <source>Slide %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-only-cell">
+        <source>Whole cell only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-only-words">
+        <source>Whole words only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-clear">
+        <source>Clear</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-case">
+        <source>Match case</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-change">
+        <source>Change the word</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-previous">
+        <source>Previous match</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-next">
+        <source>Next match</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-search-close">
+        <source>Close search</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-lost">
+        <source>This link leads to a place that isn&apos;t in the document</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-contents">
+        <source>Contents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-contents-none">
+        <source>No headings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-contents-none-hint">
+        <source>When a document has headings, they are listed here and a tap takes you there</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-refused">
+        <source>Alcedo can&apos;t open this link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-ask-mail">
+        <source>Do you want to write to this address?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-ask-web">
+        <source>Do you want to open this link?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-cc">
+        <source>Cc: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-bcc">
+        <source>Bcc: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-subject">
+        <source>Subject: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-other-words">
+        <source>The words in the text name another address: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-hidden">
+        <source>It only looks like %1. The real site comes after the @: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-hidden-plain">
+        <source>The real site comes after the @: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-write">
+        <source>Write</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-open">
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-link-kinds">
+        <source>Alcedo only opens web and mail links.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

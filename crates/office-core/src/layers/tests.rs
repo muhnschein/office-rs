@@ -48,18 +48,18 @@ fn whole(area: f64) -> bool {
 
 #[test]
 fn a_new_zoom_is_drawn_once_the_fingers_are_up() {
-    assert_eq!(zoom_to_draw(2.0, 2.1, false), 2.1);
-    assert_eq!(zoom_to_draw(2.0, 1.9, false), 1.9);
-    assert_eq!(zoom_to_draw(0.0, 2.0, true), 2.0);
+    assert!((zoom_to_draw(2.0, 2.1, false) - 2.1).abs() < 1e-9);
+    assert!((zoom_to_draw(2.0, 1.9, false) - 1.9).abs() < 1e-9);
+    assert!((zoom_to_draw(0.0, 2.0, true) - 2.0).abs() < 1e-9);
 }
 
 #[test]
 fn a_pinch_is_drawn_anew_only_when_it_went_far() {
     for near in [1.4, 1.9, 2.0, 2.1, 3.2] {
-        assert_eq!(zoom_to_draw(2.0, near, true), 2.0, "{near}");
+        assert!((zoom_to_draw(2.0, near, true) - 2.0).abs() < 1e-9, "{near}");
     }
-    assert_eq!(zoom_to_draw(2.0, 3.3, true), 3.3);
-    assert_eq!(zoom_to_draw(2.0, 1.0, true), 0.7);
+    assert!((zoom_to_draw(2.0, 3.3, true) - 3.3).abs() < 1e-9);
+    assert!((zoom_to_draw(2.0, 1.0, true) - 0.7).abs() < 1e-9);
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn old_tiles_leave_when_new_ones_cover_the_window() {
     layers.drop_covered(|_| false);
     assert!(area(&layers.shown(), first) > 0.0);
     layers.drop_covered(|picture| *picture == "second");
-    assert_eq!(area(&layers.shown(), first), 0.0);
+    assert!(area(&layers.shown(), first).abs() < 1e-9);
     assert!(whole(area(&layers.shown(), layers.number())));
     assert!(layers.held().iter().all(|(layer, _)| *layer == layers.number()));
 }
@@ -183,7 +183,7 @@ fn text_wrapped_twice_holds_still_where_it_was_last_seen() {
     layers.show(3, 0, wrapped_at(300.0, 1500.0), false);
     assert_eq!(layers.shown(), before);
     layers.show(3, 0, wrapped_at(300.0, 1520.0), false);
-    assert_eq!(layers.shown()[0].piece.source.y, before[0].piece.source.y + 20.0);
+    assert!((layers.shown()[0].piece.source.y - (before[0].piece.source.y + 20.0)).abs() < 1e-9);
 }
 
 #[test]
@@ -238,10 +238,10 @@ fn a_still_picture_follows_sideways_from_where_it_was_left() {
         from: (now.window.x, now.window.y),
         zoom: now.zoom,
     };
-    assert_eq!(still.sight(&now).window.x, 30.0);
+    assert!((still.sight(&now).window.x - 30.0).abs() < 1e-9);
     now.zoom *= 1.5;
     now.window.x = 200.0;
-    assert_eq!(still.sight(&now).window.x, 30.0 * 1.5 + (200.0 - 100.0 * 1.5));
+    assert!((still.sight(&now).window.x - (30.0 * 1.5 + (200.0 - 100.0 * 1.5))).abs() < 1e-9);
 }
 
 #[test]
@@ -352,6 +352,38 @@ fn tiles_out_of_reach_are_dropped_from_the_front() {
     let kept = layers.wanted(0.0)[0];
     layers.keep(&[kept]);
     assert_eq!(layers.held(), [(layers.number(), kept)]);
+}
+
+#[test]
+fn a_view_that_moves_only_down_looks_ahead_only_there() {
+    let mut layers: Layers<&str> = Layers::default();
+    layers.show(1, 0, sight(4.0, 1024.0, 1024.0), false);
+    let (columns, rows): (Vec<u32>, Vec<u32>) = layers
+        .wanted_around(0.0, MARGIN)
+        .iter()
+        .map(|tile| (tile.column, tile.row))
+        .unzip();
+    assert_eq!((columns.iter().min(), columns.iter().max()), (Some(&2), Some(&3)));
+    assert_eq!((rows.iter().min(), rows.iter().max()), (Some(&1), Some(&4)));
+}
+
+#[test]
+fn a_view_is_filled_once_every_tile_in_sight_is_new_and_ready() {
+    let mut layers = painted(2.0);
+    assert!(layers.is_filled(|name| *name == "first"));
+    assert!(!layers.is_filled(|name| *name == "second"));
+    layers.show(2, 0, sight(2.0, 0.0, 0.0), false);
+    assert!(!layers.is_filled(|_| true));
+    let missing = layers.missing(&layers.wanted(0.0));
+    let (last, others) = missing.split_last().unwrap();
+    for tile in others {
+        layers.put(*tile, layers.stamp(), "second");
+    }
+    assert!(!layers.is_filled(|_| true));
+    layers.put(*last, layers.stamp(), "second");
+    assert!(layers.is_filled(|_| true));
+    layers.show(2, 0, sight(3.0, 0.0, 0.0), false);
+    assert!(!layers.is_filled(|_| true));
 }
 
 #[test]

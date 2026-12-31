@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
+#![allow(unsafe_code)]
 use crate::desk;
 use crate::document::whole;
 use crate::paper::Paper;
@@ -24,6 +24,7 @@ struct Picture {
 }
 
 #[derive(QObject, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct PageView {
     base: qt_base_class!(trait QQuickItem),
     document: qt_property!(i32; WRITE setDocument),
@@ -35,9 +36,17 @@ pub struct PageView {
     viewY: qt_property!(f64; WRITE setViewY),
     gapAt: qt_property!(f64; WRITE setGapAt),
     gapHeight: qt_property!(f64; WRITE setGapHeight),
+    stillAcross: qt_property!(bool; WRITE setStillAcross),
+    stillDown: qt_property!(bool; WRITE setStillDown),
+    resting: qt_property!(bool; WRITE setResting),
+    filled: qt_property!(bool; NOTIFY filledChanged),
+    filledChanged: qt_signal!(),
     whole: qt_signal!(revision: i32),
     told: u64,
     tell: Option<Box<dyn Fn(u64)>>,
+    rests: u64,
+    told_filled: bool,
+    tell_filled: Option<Box<dyn Fn(u64)>>,
     viewer: u64,
     layers: Layers<Option<Picture>>,
 }
@@ -88,8 +97,51 @@ impl PageView {
         self.redraw();
     }
 
+    fn setStillAcross(&mut self, still: bool) {
+        self.stillAcross = still;
+        self.redraw();
+    }
+
+    fn setStillDown(&mut self, still: bool) {
+        self.stillDown = still;
+        self.redraw();
+    }
+
+    fn setResting(&mut self, resting: bool) {
+        self.resting = resting;
+        if resting {
+            self.rest();
+        } else {
+            self.redraw();
+        }
+    }
+
+    fn rest(&mut self) {
+        self.rests = self.rests.wrapping_add(1);
+        self.told_filled = false;
+        if let Some(painter) = desk::painter() {
+            painter.forget(self.viewer);
+        }
+        self.set_filled(false);
+    }
+
+    fn set_filled(&mut self, filled: bool) {
+        if self.filled != filled {
+            self.filled = filled;
+            self.filledChanged();
+        }
+    }
+
+    fn hear_filled(&mut self, rests: u64) {
+        if self.rests == rests {
+            self.set_filled(true);
+        }
+    }
+
     fn redraw(&self) {
-        (self as &dyn QQuickItem).update();
+        if !self.resting {
+            <dyn QQuickItem>::update(self);
+        }
     }
 
     fn put(&mut self, drawn: &Drawn, picture: Picture) {
@@ -99,7 +151,7 @@ impl PageView {
     }
 
     fn sight(&self, page: (f64, f64)) -> Sight {
-        let bounds = (self as &dyn QQuickItem).bounding_rect();
+        let bounds = <dyn QQuickItem>::bounding_rect(self);
         Sight {
             page,
             zoom: self.zoom,
@@ -123,7 +175,7 @@ impl PageView {
         let sight = self.sight(view.page_size(page));
         self.layers
             .show(view.page_revision(page), page, sight, self.zooming);
-        let wanted = self.layers.wanted(f64::from(TILE));
+        let wanted = self.wanted();
         self.layers.keep(&wanted);
         let stamp = self.layers.stamp();
         painter.wish(self.viewer, stamp, view, self.layers.missing(&wanted));
@@ -132,6 +184,23 @@ impl PageView {
         self.layers.drop_covered(Option::is_none);
         paper.show(&self.layers.shown());
         self.tell_whole();
+        self.tell_filled();
+    }
+
+    fn wanted(&self) -> Vec<Tile> {
+        let ahead = |still: bool| if still { 0.0 } else { f64::from(TILE) };
+        self.layers
+            .wanted_around(ahead(self.stillAcross), ahead(self.stillDown))
+    }
+
+    fn tell_filled(&mut self) {
+        if self.told_filled || !self.layers.is_filled(Option::is_none) {
+            return;
+        }
+        if let Some(tell) = &self.tell_filled {
+            tell(self.rests);
+            self.told_filled = true;
+        }
     }
 
     fn tell_whole(&mut self) {
@@ -144,16 +213,15 @@ impl PageView {
 
     fn load(&mut self, paper: &mut Paper, wanted: &[Tile]) {
         let (item, layer) = (self.get_cpp_object(), self.layers.number());
-        let mut left = MOST_NEW_TILES;
+        let mut free = 0..MOST_NEW_TILES;
         for tile in wanted {
             let Some(picture) = self.layers.get_mut(*tile).filter(|picture| picture.is_some()) else {
                 continue;
             };
-            if left == 0 {
+            if free.next().is_none() {
                 self.redraw();
                 return;
             }
-            left -= 1;
             if let Some(Picture { size, pixels }) = picture.take() {
                 paper.put(item, (layer, *tile), size, &pixels);
             }
@@ -165,12 +233,19 @@ impl QQuickItem for PageView {
     fn component_complete(&mut self) {
         self.viewer = desk::next_number().unsigned_abs().into();
         let item = self.get_cpp_object();
+        // SAFETY: Qt completes a live item, and `item` is it.
         unsafe {
             cpp::cpp!([item as "QQuickItem *"] { item->setFlag(QQuickItem::ItemHasContents); });
         }
         let viewer = self.viewer;
         let shown = QPointer::from(&*self);
         SHOWN.with(|all| all.borrow_mut().insert(viewer, shown.clone()));
+        let filling = shown.clone();
+        self.tell_filled = Some(Box::new(queued_callback(move |rests| {
+            if let Some(view) = filling.as_pinned() {
+                view.borrow_mut().hear_filled(rests);
+            }
+        })));
         self.tell = Some(Box::new(queued_callback(move |revision| {
             if let Some(view) = shown.as_pinned() {
                 view.borrow().whole(whole(revision));
@@ -189,8 +264,12 @@ impl QQuickItem for PageView {
         if node.is_null() {
             self.layers.clear();
         }
+        // SAFETY: Qt hands back the node of the last call for this item, or null.
         let mut paper = unsafe { Paper::on(node) };
-        self.lay_tiles(&mut paper);
+        if !self.resting {
+            self.lay_tiles(&mut paper);
+        }
+        // SAFETY: `into_raw` gives a live node that nothing else owns.
         unsafe { SGNode::from_raw(paper.into_raw()) }
     }
 }
@@ -216,5 +295,50 @@ pub fn deliver(drawn: Drawn, pixels: Vec<u32>) {
             pixels,
         };
         item.borrow_mut().put(&drawn, picture);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span(view: &PageView) -> (usize, usize) {
+        let wanted = view.wanted();
+        let count = |of: fn(&Tile) -> u32| wanted.iter().map(of).collect::<std::collections::BTreeSet<_>>();
+        (count(|tile| tile.column).len(), count(|tile| tile.row).len())
+    }
+
+    #[test]
+    fn a_view_looks_ahead_only_where_it_scrolls() {
+        let mut view = PageView::default();
+        let window = Area::new(f64::from(TILE) * 2.0, f64::from(TILE) * 2.0, 100.0, 100.0);
+        let sight = Sight {
+            page: (9000.0, 9000.0),
+            zoom: 1.0,
+            window,
+            gap: Gap::default(),
+        };
+        view.layers.show(1, 0, sight, false);
+        assert_eq!(span(&view), (3, 3));
+        view.setStillAcross(true);
+        assert_eq!(span(&view), (1, 3));
+        view.setStillDown(true);
+        assert_eq!(span(&view), (1, 1));
+        view.setStillAcross(false);
+        assert_eq!(span(&view), (3, 1));
+    }
+
+    #[test]
+    fn a_view_that_rested_since_is_not_filled_by_older_news() {
+        let mut view = PageView::default();
+        view.hear_filled(0);
+        assert!(view.filled);
+        view.setResting(true);
+        assert!(!view.filled);
+        view.setResting(false);
+        view.hear_filled(0);
+        assert!(!view.filled);
+        view.hear_filled(1);
+        assert!(view.filled);
     }
 }

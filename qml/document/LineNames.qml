@@ -17,8 +17,8 @@ Item {
     property real from
     property real to
     readonly property real chunk: 320
-    readonly property int usual: upright ? 16 : 5
-    readonly property real longest: Math.max(length, Screen.width, Screen.height)
+    property int usual: upright ? 16 : 5
+    property real longest: Math.max(length, Screen.width, Screen.height)
     readonly property bool filling: filled < chunks.count
     property int filled
     readonly property real gapAt: cut * zoom

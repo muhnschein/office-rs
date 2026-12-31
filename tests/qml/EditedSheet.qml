@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "../../qml/pages"
 import "find.js" as Find
 
@@ -35,6 +35,20 @@ ApplicationWindow {
 
     function rent(body) {
         return body.document.place(0, 0, 0, 150, 45).input
+    }
+
+    function typeInto(body, name, text) {
+        var field = Find.named(body, "field")
+        body.type(name)
+        field.put(text, text.length)
+        Find.same(body.pending + " " + current.unsaved, "true true", "value still to be taken counts as unsaved")
+    }
+
+    function leaveFormula() {
+        if (current.accept === undefined)
+            return false
+        current.accept()
+        return true
     }
 
     function openSheet() {

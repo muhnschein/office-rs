@@ -14,6 +14,7 @@ workspace = true
 keep = { path = "../keep" }
 office-core = { path = "../office-core" }
 craft-math = { path = "../../engines/src/craft-libs/crates/math" }
+craft-text = { path = "../../engines/src/craft-libs/crates/text", default-features = false, features = ["find"] }
 stop = { path = "../stop" }
 wordcraft-engine = { path = "../../engines/src/wordcraft/crates/engine" }
 wordcraft-layout = { path = "../../engines/src/wordcraft/crates/layout" }
@@ -32,6 +33,7 @@ deckcraft-text = { path = "../../engines/src/deckcraft/crates/text" }
 vello_cpu = "0.2"
 kurbo = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-bidi = "0.3"
 unicode-linebreak = "0.1"

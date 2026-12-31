@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(clippy::significant_drop_tightening)]
 use super::*;
-use office_core::drafts::Source;
+use office_core::drafts::{Losses, Source};
 use office_core::Limits;
 use office_engine::{view_of, Failure, SaveProblem};
 use qmetaobject::{QObjectBox, QObjectPinned};
@@ -36,8 +37,8 @@ impl Deref for Letter {
 }
 
 fn open_letter() -> Letter {
-    let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     static LETTERS: AtomicUsize = AtomicUsize::new(0);
+    let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let number = LETTERS.fetch_add(1, Ordering::Relaxed);
     let path = DATA.path().join(format!("letter {number}.docx"));
     let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/documents/letter.docx");
@@ -118,6 +119,39 @@ fn a_letter_without_changes_closes_when_it_can_not_be_drawn() {
     );
 }
 
+#[test]
+fn a_document_that_fails_at_a_step_gives_up_the_steps_in_its_draft() {
+    for (steps, given_up) in [(0, false), (1, true)] {
+        let letter = open_letter();
+        let letter = letter.pinned();
+        let draft = letter.borrow().draft.clone().unwrap();
+        let (source, losses) = (Source::default(), Losses::default());
+        draft
+            .write_with_steps(&source, LETTER, LETTER, &losses, &["step".into()])
+            .unwrap();
+        letter.borrow_mut().hear(News::Resumed(vec![Change::Undo; steps]));
+        letter.borrow_mut().hear(News::Failed(Failure::Damaged));
+        assert_eq!(draft.has_given_up_steps(), given_up);
+    }
+}
+
+#[test]
+fn steps_left_from_last_time_are_sent_again_and_the_wait_for_them_ends() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    let cell = Change::Cell {
+        page: 0,
+        cell: "A1".to_owned(),
+        input: "1".to_owned(),
+    };
+    letter.borrow_mut().hear(News::Resumed(vec![cell.clone(), cell]));
+    assert_eq!(letter.borrow().sent.get(), 2);
+    assert!(letter.borrow().isUnsaved());
+    assert!(letter.borrow().isWorking() && letter.borrow().worked.get());
+    letter.borrow_mut().hear(News::Answered(2, Ok(())));
+    assert!(!letter.borrow().isWorking() && !letter.borrow().worked.get());
+}
+
 const KEPT: News = News::Drafted {
     kept: true,
     asked: true,
@@ -189,7 +223,7 @@ fn words_pasted_right_before_closing_are_in_the_draft() {
     letter.borrow().paste("Pasted last. ".into());
     assert!(letter.borrow().isMoving());
     letter.borrow_mut().keepDraft();
-    assert!(office_engine::finish_owed_work(Duration::from_secs(60)));
+    assert!(office_engine::finish_owed_work(Duration::from_mins(1)));
     let draft = letter.borrow().draft.clone().unwrap();
     let kept = draft.read().unwrap();
     let view = view_of("letter.docx", &kept.edited, Limits::for_meminfo("")).unwrap();
@@ -203,7 +237,7 @@ fn fail_with_draft(news: &[bool]) -> String {
     letter.borrow().write(Input::Typed("a".to_owned()));
     let draft = letter.borrow().draft.clone().unwrap();
     draft
-        .write(&Source::default(), b"", b"", &Default::default())
+        .write(&Source::default(), b"", b"", &Losses::default())
         .unwrap();
     for kept in news {
         letter.borrow_mut().hear(News::Drafted {
@@ -237,7 +271,7 @@ fn a_draft_that_is_gone_is_forgotten_once_the_letter_is_open_or_failed() {
         let path = letter.pinned().borrow().path.to_string();
         let draft = letter.pinned().borrow().draft.clone().unwrap();
         draft
-            .write(&Source::default(), b"", b"", &Default::default())
+            .write(&Source::default(), b"", b"", &Losses::default())
             .unwrap();
         letter.pinned().borrow().note_draft();
         draft.discard().unwrap();
@@ -280,12 +314,33 @@ fn a_picture_is_taken_once_the_changes_are_kept() {
 }
 
 #[test]
+fn the_heading_of_a_changed_letter_is_listed_once_a_draft_is_written() {
+    for (kept, listed) in [(true, "What to sow"), (false, "")] {
+        let letter = open_letter();
+        let letter = letter.pinned();
+        let path = letter.borrow().path.to_string();
+        let name = || recent::find(&path).unwrap().name;
+        letter.borrow_mut().remember(0, 0.0, 0.0);
+        letter.borrow().write(Input::Typed("a".to_owned()));
+        letter.borrow_mut().remember(0, 0.0, 300.0);
+        letter.borrow_mut().hear(News::Drafted { kept, asked: false });
+        letter.borrow_mut().keepDraft();
+        letter.borrow_mut().remember(0, 0.0, 300.0);
+        assert_eq!(name(), "");
+        letter.borrow_mut().hear(News::Drafted { kept, asked: true });
+        assert_eq!(name(), listed);
+        letter.borrow_mut().hear(KEPT);
+        assert_eq!(name(), listed);
+    }
+}
+
+#[test]
 fn a_letter_still_opening_has_nothing_to_keep() {
     let letter = open_letter();
     let letter = letter.pinned();
     let draft = letter.borrow().draft.clone().unwrap();
     draft
-        .write(&Source::default(), b"", b"", &Default::default())
+        .write(&Source::default(), b"", b"", &Losses::default())
         .unwrap();
     letter.borrow_mut().status = OPENING.into();
     letter.borrow_mut().keepDraft();
@@ -325,10 +380,10 @@ fn what_nobody_wants_is_freed_on_another_thread() {
 #[test]
 fn news_for_a_document_that_is_gone_or_has_failed_comes_back() {
     assert!(deliver(-1, News::Failed(Failure::Damaged)).is_some());
-    let document = RefCell::new(Document::default());
-    let pinned = unsafe { QObjectPinned::new(&document) };
-    pinned.get_or_create_cpp_object();
-    OPEN.with(|open| open.borrow_mut().insert(-2, QPointer::from(&*document.borrow())));
+    let document = QObjectBox::new(Document::default());
+    let document = document.pinned();
+    document.get_or_create_cpp_object();
+    OPEN.with(|open| open.borrow_mut().insert(-2, QPointer::from(document.borrow())));
     assert!(deliver(-2, News::Failed(Failure::Damaged)).is_none());
     assert_eq!(document.borrow().problem.to_string(), "damaged");
     assert!(deliver(-2, News::Failed(Failure::Empty)).is_some());

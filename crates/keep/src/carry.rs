@@ -9,9 +9,9 @@ use crate::follow::{relocated, sheets, unfiltered, After, DeckAfter, Sheet, Shee
 use crate::ids::{entries, space, twins, Ids, Role, Space, LISTED};
 use crate::order::{SHEET, WORD};
 use crate::package::{is_xml, Package, Rel};
-use crate::parts::{references, Parts, RELATIONSHIPS};
+use crate::parts::{matched, references, Parts, RELATIONSHIPS};
 use crate::sense::{slides, Sense, Twins};
-use crate::weave::{Refs, Weave};
+use crate::weave::{rewritten, Refs, Weave};
 use crate::xml::{hash_of, splice, Attr, Edits, Id, Tree, ROOT};
 use crate::{Error, How};
 
@@ -69,9 +69,10 @@ fn linked_part(package: &Package, from: &str, id: &str) -> Option<String> {
 
 fn filter(sheet: &Tree) -> Option<String> {
     let own = sheet.kid(ROOT, "autoFilter")?;
-    sheet.get(own, "ref").map(|at| at.into_owned())
+    sheet.get(own, "ref").map(std::borrow::Cow::into_owned)
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct Job<'p, 'a> {
     parts: Parts<'p, 'a>,
     ids: Ids,
@@ -121,7 +122,7 @@ pub fn carry<'a>(
         job.shifted = ["styles", "sharedStrings"]
             .iter()
             .any(|kind| print(b, kind) != print(n, kind));
-        job.looks = Some(looks.clone());
+        job.looks = Some(Rc::clone(&looks));
         job.book = Some(Book::read([o, b, n], looks)?);
     } else if let (Some(ours), Some(theirs)) = (book_part(o, "styles"), book_part(b, "styles")) {
         job.ids.learn_styles(&o.tree(&ours)?, &b.tree(&theirs)?);
@@ -153,14 +154,11 @@ pub fn carry<'a>(
 impl Job<'_, '_> {
     fn part(&mut self, n_part: &str, b_part: &str) -> Result<bool, Error> {
         let pairs = self.parts.pairs(b_part, n_part);
-        let (old, new) = (self.parts.b.rels(b_part).len(), self.parts.n.rels(n_part).len());
-        let moved = {
-            let (b, n) = (self.parts.b.rels(b_part), self.parts.n.rels(n_part));
-            pairs
-                .iter()
-                .any(|(i, j)| self.parts.leads_elsewhere(&b[*i], &n[*j]))
-        };
-        let linked = pairs.len() == old && pairs.len() == new && !self.any_outdated(b_part, n_part, &pairs);
+        let (old, new) = (self.parts.b.rels(b_part), self.parts.n.rels(n_part));
+        let moved = matched(&pairs, &old, &new).any(|(old, new)| self.parts.leads_elsewhere(old, new));
+        let linked = pairs.len() == old.len()
+            && pairs.len() == new.len()
+            && !self.any_outdated(b_part, n_part, &pairs);
         let shifted = self.shifted && (b_part.contains("/worksheets/") || b_part.contains("/tables/"));
         let shifted = shifted || moved || self.parts.crossed(b_part, n_part);
         let same = !shifted && self.parts.b.print(b_part) == self.parts.n.print(n_part);
@@ -198,7 +196,7 @@ impl Job<'_, '_> {
             return Ok(false);
         };
         let new = splice(old.src(), edits)?.into_bytes();
-        self.parts.changes.parts.insert(o_part.to_string(), new);
+        self.parts.changes.parts.insert(o_part.to_owned(), new);
         Ok(true)
     }
 
@@ -215,7 +213,7 @@ impl Job<'_, '_> {
             return self.weave(o_part, b_part, n_part);
         }
         let bytes = self.parts.n.read(n_part)?;
-        self.parts.changes.parts.insert(o_part.to_string(), bytes);
+        self.parts.changes.parts.insert(o_part.to_owned(), bytes);
         Ok(true)
     }
 
@@ -240,7 +238,9 @@ impl Job<'_, '_> {
             .enumerate()
             .filter(|(_, rel)| !used.contains(&rel.id))
         {
-            let twin = twins.get(&j).map(|i| self.parts.b.rels(b_part)[*i].clone());
+            let twin = twins
+                .get(&j)
+                .and_then(|i| self.parts.b.rels(b_part).get(*i).cloned());
             if twin.is_none_or(|twin| self.outdated(&twin, rel)) {
                 self.parts.carry(o_part, rel)?;
             }
@@ -250,7 +250,8 @@ impl Job<'_, '_> {
 
     fn any_outdated(&mut self, b_part: &str, n_part: &str, pairs: &[(usize, usize)]) -> bool {
         let (b, n) = (self.parts.b.rels(b_part), self.parts.n.rels(n_part));
-        pairs.iter().any(|(i, j)| self.outdated(&b[*i], &n[*j]))
+        let mut both = matched(pairs, &b, &n);
+        both.any(|(old, new)| self.outdated(old, new))
     }
 
     fn outdated(&mut self, old: &Rel, new: &Rel) -> bool {
@@ -277,11 +278,15 @@ impl Job<'_, '_> {
             gone.extend(old.difference(&left).cloned());
         }
         let (b, n) = (self.parts.b.rels(b_part), self.parts.n.rels(n_part));
-        let stays = |(i, j): &&(usize, usize)| !self.parts.leads_elsewhere(&b[*i], &n[*j]);
+        let stays = |(i, j): &&(usize, usize)| {
+            let both = b.get(*i).zip(n.get(*j));
+            !both.is_some_and(|(old, new)| self.parts.leads_elsewhere(old, new))
+        };
         let kept: BTreeSet<usize> = pairs.iter().filter(stays).map(|(i, _)| *i).collect();
+        let ours = self.parts.o.rels(o_part);
         for (i, j) in self.parts.pairs_with_original(o_part, b_part) {
             if !kept.contains(&j) {
-                gone.insert(self.parts.o.rels(o_part)[i].id.clone());
+                gone.extend(ours.get(i).map(|r| r.id.clone()));
             }
         }
         let current = self.parts.current(o_part);
@@ -303,10 +308,10 @@ impl Job<'_, '_> {
         }
         let looks = self.looks.clone();
         let twins = self.parts.b_of_n.clone();
-        let listed = self.twins.clone();
+        let listed = Rc::clone(&self.twins);
         let mut senses = (
             Sense::new(b_pack, b_part, looks.as_ref().map(|l| &l.0), &|p| {
-                Some(p.to_string())
+                Some(p.to_owned())
             }),
             Sense::new(n_pack, n_part, looks.as_ref().map(|l| &l.1), &|p| {
                 twins.get(p).cloned()
@@ -319,8 +324,8 @@ impl Job<'_, '_> {
             parts,
             ids,
             book,
-            o_part: o_part.to_string(),
-            n_part: n_part.to_string(),
+            o_part: o_part.to_owned(),
+            n_part: n_part.to_owned(),
         };
         let mut weave = Weave::new([&o, &b, &n], &senses.0, &senses.1, &mut refs);
         if weave.same() {
@@ -341,7 +346,7 @@ impl Job<'_, '_> {
         }
         let new = weave.finish()?;
         if filter(&b) != filter(&n) {
-            self.refiltered.insert(n_part.to_string());
+            self.refiltered.insert(n_part.to_owned());
         }
         let after = if sheet {
             After::Sheet(SheetAfter::of(&o, (&b, &senses.0), (&n, &senses.1)))
@@ -361,7 +366,7 @@ impl Job<'_, '_> {
         if sheet {
             self.sheets = true;
         }
-        self.parts.changes.parts.insert(o_part.to_string(), new);
+        self.parts.changes.parts.insert(o_part.to_owned(), new);
         Ok(true)
     }
 
@@ -400,7 +405,9 @@ impl Job<'_, '_> {
                     .unwrap_or_default())
             };
             let (ours, old, new) = (read(self.parts.o)?, read(self.parts.b)?, read(self.parts.n)?);
-            ours.iter().for_each(|(id, _)| self.ids.take(*space, id.clone()));
+            for (id, _) in &ours {
+                self.ids.take(*space, id.clone());
+            }
             let home = twins(&old, &ours, *space);
             for (from, to) in twins(&new, &old, *space) {
                 if let Some(home) = home.get(&to) {
@@ -427,8 +434,10 @@ impl Job<'_, '_> {
                 .o
                 .tree(&part)?
                 .get(ROOT, "id")
-                .map(|id| id.into_owned());
-            own.into_iter().for_each(|id| self.ids.take(Space::Table, id));
+                .map(std::borrow::Cow::into_owned);
+            if let Some(id) = own {
+                self.ids.take(Space::Table, id);
+            }
         }
         Ok(())
     }
@@ -598,18 +607,16 @@ impl Job<'_, '_> {
     }
 
     fn style(&mut self, tree: &Tree, style: Id) -> Result<String, Error> {
-        let base = tree.whole(style).start;
         let mut edits = Vec::new();
         for (id, a) in tree
             .below(style)
             .flat_map(|id| tree.attrs(id).iter().map(move |a| (id, a)))
         {
             if let Some(new) = self.ids.translate(tree, id, a) {
-                let r = tree.attr_inside(a);
-                edits.push((r.start - base..r.end - base, new));
+                edits.push((tree.attr_inside(a), new));
             }
         }
-        splice(&tree.src()[tree.whole(style)], edits)
+        rewritten(tree, style, edits)
     }
 
     fn finish_book(&mut self) -> Result<(), Error> {
@@ -643,7 +650,8 @@ impl Job<'_, '_> {
             self.rough = true;
         }
         let refiltered = |sheet: &Sheet| sheet.part.as_ref().is_some_and(|p| self.refiltered.contains(p));
-        let places: Vec<usize> = (0..new.len()).filter(|at| refiltered(&new[*at])).collect();
+        let places = new.iter().enumerate().filter(|(_, sheet)| refiltered(sheet));
+        let places: Vec<usize> = places.map(|(at, _)| at).collect();
         if places.is_empty() {
             return Ok(());
         }
@@ -654,7 +662,7 @@ impl Job<'_, '_> {
         let edits = unfiltered(&book, &places);
         if !edits.is_empty() {
             let new = splice(book.src(), edits)?.into_bytes();
-            self.parts.changes.parts.insert(main.to_string(), new);
+            self.parts.changes.parts.insert(main.to_owned(), new);
         }
         Ok(())
     }

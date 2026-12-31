@@ -30,7 +30,7 @@ pub fn align(a: &[u64], b: &[u64], score: &dyn Fn(usize, usize) -> u32) -> Vec<(
         for (i, j) in anchors {
             aligner.out.push((i, j));
             todo.push((from.0..i, from.1..j));
-            from = (i + 1, j + 1);
+            from = (i.saturating_add(1), j.saturating_add(1));
         }
         todo.push((from.0..ra.end, from.1..rb.end));
     }
@@ -38,35 +38,50 @@ pub fn align(a: &[u64], b: &[u64], score: &dyn Fn(usize, usize) -> u32) -> Vec<(
     aligner.out
 }
 
-impl Aligner<'_> {
-    fn trim(&mut self, mut ra: Range<usize>, mut rb: Range<usize>) -> (Range<usize>, Range<usize>) {
-        while !ra.is_empty() && !rb.is_empty() && self.a[ra.start] == self.b[rb.start] {
-            self.out.push((ra.start, rb.start));
-            ra.start += 1;
-            rb.start += 1;
-        }
-        while !ra.is_empty() && !rb.is_empty() && self.a[ra.end - 1] == self.b[rb.end - 1] {
-            ra.end -= 1;
-            rb.end -= 1;
-            self.out.push((ra.end, rb.end));
-        }
-        (ra, rb)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Pair,
+    Down,
+    Right,
+}
+
+impl<'a> Aligner<'a> {
+    fn parts(&self, ra: &Range<usize>, rb: &Range<usize>) -> (&'a [u64], &'a [u64]) {
+        (
+            self.a.get(ra.clone()).unwrap_or_default(),
+            self.b.get(rb.clone()).unwrap_or_default(),
+        )
+    }
+
+    fn trim(&mut self, ra: Range<usize>, rb: Range<usize>) -> (Range<usize>, Range<usize>) {
+        let (a, b) = self.parts(&ra, &rb);
+        let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        let left = a.len().min(b.len()).saturating_sub(head);
+        let ends = a.iter().rev().zip(b.iter().rev()).take(left);
+        let tail = ends.take_while(|(x, y)| x == y).count();
+        let inner = |r: &Range<usize>| r.start.saturating_add(head)..r.end.saturating_sub(tail);
+        let (inner_a, inner_b) = (inner(&ra), inner(&rb));
+        self.out
+            .extend((ra.start..inner_a.start).zip(rb.start..inner_b.start));
+        self.out.extend((inner_a.end..ra.end).zip(inner_b.end..rb.end));
+        (inner_a, inner_b)
     }
 
     fn anchors(&self, ra: &Range<usize>, rb: &Range<usize>) -> Vec<(usize, usize)> {
+        let (a, b) = self.parts(ra, rb);
         let mut seen: HashMap<u64, (u32, u32, usize)> = HashMap::new();
-        for j in rb.clone() {
-            let e = seen.entry(self.b[j]).or_default();
-            *e = (0, e.1 + 1, j);
+        for (j, key) in rb.clone().zip(b) {
+            let e = seen.entry(*key).or_default();
+            *e = (0, e.1.saturating_add(1), j);
         }
-        for i in ra.clone() {
-            seen.entry(self.a[i]).and_modify(|e| e.0 += 1);
+        for key in a {
+            seen.entry(*key).and_modify(|e| e.0 = e.0.saturating_add(1));
         }
-        let shared = ra.clone().filter_map(|i| match seen.get(&self.a[i]) {
+        let shared = ra.clone().zip(a).filter_map(|(i, key)| match seen.get(key) {
             Some((1, 1, j)) => Some((i, *j)),
             _ => None,
         });
-        longest_rising(shared.collect())
+        longest_rising(&shared.collect::<Vec<_>>())
     }
 
     fn gap(&mut self, ra: Range<usize>, rb: Range<usize>) {
@@ -80,63 +95,65 @@ impl Aligner<'_> {
     fn walk(&mut self, ra: Range<usize>, rb: Range<usize>) {
         let mut j = rb.start;
         for i in ra {
-            if let Some(hit) = (j..rb.end.min(j + 8)).find(|j| (self.score)(i, *j) > 0) {
+            if let Some(hit) = (j..rb.end.min(j.saturating_add(8))).find(|j| (self.score)(i, *j) > 0) {
                 self.out.push((i, hit));
-                j = hit + 1;
+                j = hit.saturating_add(1);
             }
         }
     }
 
     fn grid(&mut self, ra: Range<usize>, rb: Range<usize>) {
-        let width = rb.len() + 1;
-        let mut best = vec![0u32; (ra.len() + 1) * width];
-        let mut score = vec![0u32; ra.len() * rb.len()];
-        for x in (0..ra.len()).rev() {
-            for y in (0..rb.len()).rev() {
-                let s = (self.score)(ra.start + x, rb.start + y);
-                score[x * rb.len() + y] = s;
-                let skip = best[(x + 1) * width + y].max(best[x * width + y + 1]);
-                best[x * width + y] = if s > 0 {
-                    skip.max(s + best[(x + 1) * width + y + 1])
+        let width = rb.len().max(1);
+        let mut steps = vec![Step::Right; ra.len().saturating_mul(rb.len())];
+        let mut best = vec![0u32; rb.len()];
+        for (i, row) in ra.clone().zip(steps.chunks_mut(width)).rev() {
+            let (mut right, mut corner) = (0, 0);
+            for ((j, best), step) in rb.clone().zip(&mut best).zip(row).rev() {
+                let s = (self.score)(i, j);
+                let below = *best;
+                let paired = (s > 0).then(|| s.saturating_add(corner));
+                let here = below.max(right).max(paired.unwrap_or(0));
+                *step = if paired == Some(here) {
+                    Step::Pair
+                } else if here == below {
+                    Step::Down
                 } else {
-                    skip
+                    Step::Right
                 };
+                *best = here;
+                (right, corner) = (here, below);
             }
         }
-        let (mut x, mut y) = (0, 0);
-        while x < ra.len() && y < rb.len() {
-            let here = best[x * width + y];
-            let s = score[x * rb.len() + y];
-            if s > 0 && here == s + best[(x + 1) * width + y + 1] {
-                self.out.push((ra.start + x, rb.start + y));
-                x += 1;
-                y += 1;
-            } else if here == best[(x + 1) * width + y] {
-                x += 1;
-            } else {
-                y += 1;
+        let mut y = 0;
+        for (i, row) in ra.zip(steps.chunks(width)) {
+            let mut ahead = rb.clone().zip(row).enumerate().skip(y);
+            let Some((at, (j, step))) = ahead.find(|(_, (_, step))| **step != Step::Right) else {
+                break;
+            };
+            y = at;
+            if *step == Step::Pair {
+                self.out.push((i, j));
+                y = at.saturating_add(1);
             }
         }
     }
 }
 
-fn longest_rising(pairs: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
-    let mut tails: Vec<usize> = Vec::new();
-    let mut before = vec![usize::MAX; pairs.len()];
+fn longest_rising(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut tails: Vec<(usize, usize)> = Vec::new();
+    let mut before: Vec<Option<usize>> = Vec::with_capacity(pairs.len());
     for (k, (_, j)) in pairs.iter().enumerate() {
-        let at = tails.partition_point(|t| pairs[*t].1 < *j);
-        if at > 0 {
-            before[k] = tails[at - 1];
-        }
-        if at == tails.len() {
-            tails.push(k);
-        } else {
-            tails[at] = k;
+        let at = tails.partition_point(|(_, tail)| tail < j);
+        let last = at.checked_sub(1).and_then(|last| tails.get(last));
+        before.push(last.map(|(k, _)| *k));
+        match tails.get_mut(at) {
+            Some(tail) => *tail = (k, *j),
+            None => tails.push((k, *j)),
         }
     }
-    let first = tails.last().copied();
-    let mut out: Vec<_> = std::iter::successors(first, |k| Some(before[*k]).filter(|p| *p != usize::MAX))
-        .map(|k| pairs[k])
+    let first = tails.last().map(|(k, _)| *k);
+    let mut out: Vec<_> = std::iter::successors(first, |k| before.get(*k).copied().flatten())
+        .filter_map(|k| pairs.get(k).copied())
         .collect();
     out.reverse();
     out
@@ -144,11 +161,8 @@ fn longest_rising(pairs: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
 
 pub fn likeness(a: &str, b: &str) -> u32 {
     let longest = a.len().max(b.len());
-    if longest == 0 {
-        return 100;
-    }
     let head = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
-    let left = a.len().min(b.len()) - head;
+    let left = a.len().min(b.len()).saturating_sub(head);
     let tail = a
         .bytes()
         .rev()
@@ -156,10 +170,14 @@ pub fn likeness(a: &str, b: &str) -> u32 {
         .take(left)
         .take_while(|(x, y)| x == y)
         .count();
-    ((head + tail) * 100 / longest) as u32
+    let shared = head.saturating_add(tail).saturating_mul(100);
+    shared
+        .checked_div(longest)
+        .map_or(100, |share| u32::try_from(share).unwrap_or(100))
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
 
@@ -189,10 +207,10 @@ mod tests {
             [(1, 2), (2, 3), (3, 4)]
         );
         assert_eq!(
-            longest_rising(vec![(0, 3), (1, 1), (2, 4), (3, 2), (4, 5), (5, 3)]),
+            longest_rising(&[(0, 3), (1, 1), (2, 4), (3, 2), (4, 5), (5, 3)]),
             [(1, 1), (3, 2), (5, 3)]
         );
-        assert_eq!(longest_rising(Vec::new()), []);
+        assert_eq!(longest_rising(&[]), []);
     }
 
     #[test]
@@ -233,11 +251,12 @@ mod tests {
     fn a_grid_always_finds_the_best_total() {
         let mut dice = Dice(1);
         for _ in 0..400 {
-            let (rows, columns) = (1 + dice.roll(5) as usize, 1 + dice.roll(5) as usize);
+            let mut side = || 1 + usize::try_from(dice.roll(5)).unwrap();
+            let (rows, columns) = (side(), side());
             let table: Vec<Vec<u32>> = (0..rows)
                 .map(|_| {
                     (0..columns)
-                        .map(|_| dice.roll(9).saturating_sub(3) as u32)
+                        .map(|_| u32::try_from(dice.roll(9).saturating_sub(3)).unwrap())
                         .collect()
                 })
                 .collect();

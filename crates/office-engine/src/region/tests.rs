@@ -90,7 +90,10 @@ fn shown(number: f64, code: &str, locale: &Locale) -> String {
 #[test]
 fn a_phone_in_finnish_shows_finnish_numbers_and_dates() {
     let finnish = finnish();
-    assert_eq!(shown(-1234567.5, "#,##0.00", &finnish), "-1\u{a0}234\u{a0}567,50");
+    assert_eq!(
+        shown(-1_234_567.5, "#,##0.00", &finnish),
+        "-1\u{a0}234\u{a0}567,50"
+    );
     assert_eq!(shown(NINTH_OF_DECEMBER_AT_SIX, "m/d/yyyy", &finnish), "9.12.2025");
     assert_eq!(
         shown(NINTH_OF_DECEMBER_AT_SIX, "m/d/yyyy h:mm", &finnish),
@@ -287,7 +290,7 @@ fn groups_are_marked_the_way_the_engine_reads_them() {
             group,
             ..finnish()
         };
-        assert_eq!(shown(1234567.5, "#,##0.0", &locale), expected, "{tag}");
+        assert_eq!(shown(1_234_567.5, "#,##0.0", &locale), expected, "{tag}");
     }
     let arabic = Locale {
         tag: "ar_EG".to_owned(),
@@ -295,7 +298,7 @@ fn groups_are_marked_the_way_the_engine_reads_them() {
         group: '\u{66c}',
         ..finnish()
     };
-    assert_eq!(shown(1234567.5, "#,##0.0", &arabic), "1,234,567.5");
+    assert_eq!(shown(1_234_567.5, "#,##0.0", &arabic), "1,234,567.5");
 }
 
 #[test]

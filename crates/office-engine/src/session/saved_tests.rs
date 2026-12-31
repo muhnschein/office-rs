@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
-use gridcraft_engine::core::{CellError, RangeRef, Value};
+use gridcraft_engine::core::{CellError, CellRef, RangeRef, Value};
 use gridcraft_engine::model::{CalcMode, Cell, DefinedName, Formula, Sheet, Workbook};
 use gridcraft_engine::{DocState, Trust};
 

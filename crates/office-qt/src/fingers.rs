@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::useless_transmute)]
+#![allow(unsafe_code)]
 
 use crate::desk;
 use cpp::cpp;
-use office_core::fingers::{Finger, Heard, Pinch};
+use office_core::fingers::{Finger, Heard, Lead, Pinch};
 use qmetaobject::prelude::*;
 use qmetaobject::{QPointer, QQuickItem};
 use std::cell::RefCell;
@@ -59,11 +59,15 @@ cpp! {{
     private:
         void watch(QQuickWindow *next)
         {
-            if (window)
+            if (window) {
                 window->removeEventFilter(this);
+                window->disconnect(this);
+            }
             window = next;
-            if (window)
-                window->installEventFilter(this);
+            if (!window)
+                return;
+            window->installEventFilter(this);
+            connect(window.data(), &QQuickWindow::afterAnimating, this, [this] { catchUp(); });
         }
 
         bool touched(QTouchEvent *event)
@@ -106,6 +110,7 @@ cpp! {{
                 let heard = if first.is_null() || count <= 0 {
                     &[]
                 } else {
+                    // SAFETY: `first` and `count` are those of a QVector that outlives this call.
                     unsafe { std::slice::from_raw_parts(first, count.unsigned_abs() as usize) }
                 };
                 hear(number, heard, cancelled)
@@ -115,7 +120,15 @@ cpp! {{
         void tell()
         {
             const int number = this->number;
-            rust!(OfficeFingers_tell [number: i32 as "int"] { tell(number) });
+            const bool behind = rust!(OfficeFingers_tell [number: i32 as "int"] -> bool as "bool" { tell(number) });
+            if (behind)
+                window->update();
+        }
+
+        void catchUp()
+        {
+            const int number = this->number;
+            rust!(OfficeFingers_catch_up [number: i32 as "int"] { catch_up(number) });
         }
 
         QQuickItem *item;
@@ -136,9 +149,12 @@ pub struct Fingers {
     began: qt_signal!(px: f64, py: f64),
     moved: qt_signal!(by: f64, px: f64, py: f64),
     ended: qt_signal!(),
+    led: qt_signal!(dx: f64, dy: f64),
     number: i32,
     pinch: Pinch,
+    lead: Lead,
     heard: Option<Heard>,
+    last_move: Option<(f64, f64, f64)>,
 }
 
 impl QQuickItem for Fingers {
@@ -146,6 +162,7 @@ impl QQuickItem for Fingers {
         self.number = desk::next_number();
         let (number, item) = (self.number, self.get_cpp_object());
         WATCHING.with(|watching| watching.borrow_mut().insert(number, QPointer::from(&*self)));
+        // SAFETY: Qt completes a live item, and that item owns and deletes its `OfficeTouches`.
         unsafe {
             cpp!([item as "QQuickItem *", number as "int"] { new OfficeTouches(item, number); });
         }
@@ -168,6 +185,10 @@ fn hear(number: i32, fingers: &[Finger], cancelled: bool) -> i32 {
     let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
         return LEAVE;
     };
+    let way = item.borrow_mut().lead.hear(fingers);
+    if let Some((dx, dy)) = way {
+        item.borrow().led(dx, dy);
+    }
     let mut item = item.borrow_mut();
     let (before, slack) = (item.pinch.has_taken(), item.slack);
     let heard = if cancelled {
@@ -183,17 +204,36 @@ fn hear(number: i32, fingers: &[Finger], cancelled: bool) -> i32 {
     }
 }
 
-fn tell(number: i32) {
+fn tell(number: i32) -> bool {
+    let item = watching(number);
+    let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
+        return false;
+    };
+    let heard = item.borrow_mut().heard.take();
+    if let Some(Heard::Moved { by, x, y }) = heard {
+        item.borrow_mut().last_move = Some((by, x, y));
+        return true;
+    }
+    if !matches!(heard, Some(Heard::Began { .. } | Heard::Ended)) {
+        return false;
+    }
+    catch_up(number);
+    let item = item.borrow();
+    if let Some(Heard::Began { x, y }) = heard {
+        item.began(x, y);
+    } else {
+        item.ended();
+    }
+    false
+}
+
+fn catch_up(number: i32) {
     let item = watching(number);
     let Some(item) = item.as_ref().and_then(QPointer::as_pinned) else {
         return;
     };
-    let heard = item.borrow_mut().heard.take();
-    let item = item.borrow();
-    match heard {
-        Some(Heard::Began { x, y }) => item.began(x, y),
-        Some(Heard::Moved { by, x, y }) => item.moved(by, x, y),
-        Some(Heard::Ended) => item.ended(),
-        Some(Heard::NotOurs | Heard::Nothing) | None => {}
+    let last_move = item.borrow_mut().last_move.take();
+    if let Some((by, x, y)) = last_move {
+        item.borrow().moved(by, x, y);
     }
 }

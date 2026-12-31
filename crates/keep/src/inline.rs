@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use crate::align::align;
 use crate::order::WORD;
-use crate::weave::{comment, family, Weave};
+use crate::weave::{comment, family, source, Weave};
 use crate::xml::{escape, hash_of, Id, Tree};
 use crate::Error;
 
@@ -75,16 +75,19 @@ struct Line {
 
 impl Line {
     fn unwrapped(&self, first: usize, last: usize) -> (usize, usize) {
-        let joined = |i: usize| self.wraps[i].is_some() && self.wraps[i] == self.wraps[i + 1];
+        let joined = |i: usize| {
+            let from = self.wraps.get(i..).unwrap_or_default();
+            matches!(from, [Some(own), Some(next), ..] if own == next)
+        };
         let first = (0..first)
             .rev()
             .take_while(|i| joined(*i))
             .last()
             .unwrap_or(first);
-        let last = (last..self.kids.len() - 1)
+        let last = (last..self.kids.len().saturating_sub(1))
             .take_while(|i| joined(*i))
             .last()
-            .map_or(last, |i| i + 1);
+            .map_or(last, |i| i.saturating_add(1));
         (first, last)
     }
 }
@@ -182,13 +185,15 @@ fn walk<'t>(o: Step<'t>, b: Step<'t>, out: &mut [Option<usize>]) -> bool {
     loop {
         match (o.peek().copied(), b.peek().copied()) {
             (None, None) => return true,
-            (Some((i, x)), Some((j, y))) if x.loose == y.loose => {
-                out[j].get_or_insert(i);
+            (Some((i, ours)), Some((j, old))) if ours.loose == old.loose => {
+                if let Some(place) = out.get_mut(j) {
+                    place.get_or_insert(i);
+                }
                 o.next();
                 b.next();
             }
-            (_, Some((_, y))) if y.mark => drop(b.next()),
-            (Some((_, x)), _) if x.letter.is_none() => drop(o.next()),
+            (_, Some((_, old))) if old.mark => drop(b.next()),
+            (Some((_, ours)), _) if ours.letter.is_none() => drop(o.next()),
             _ => return false,
         }
     }
@@ -203,23 +208,25 @@ fn follow(o: &[Token], b: &[Token]) -> (Vec<Option<usize>>, bool) {
     );
     if !whole {
         let last = out.iter().flatten().max().copied();
-        let from = out.iter().rposition(Option::is_some).map_or(0, |j| j + 1);
+        let known = out.iter().rposition(Option::is_some);
+        let from = known.map_or(0, |j| j.saturating_add(1));
         let mut back = vec![None; b.len()];
         walk(
             Box::new(o.iter().enumerate().rev()),
             Box::new(b.iter().enumerate().rev()),
             &mut back,
         );
-        for j in from..b.len() {
-            out[j] = back[j].filter(|i| last.is_none_or(|last| *i > last));
+        for (place, i) in out.iter_mut().zip(back).skip(from) {
+            *place = i.filter(|i| last.is_none_or(|last| *i > last));
         }
     }
     (out, whole)
 }
 
 fn located(b: &[Token], o_of_b: &[Option<usize>], head: usize, end: usize) -> bool {
-    let beside = (head > 0 && o_of_b[head - 1].is_some()) || o_of_b.get(end).is_some_and(Option::is_some);
-    (head..end).all(|j| o_of_b[j].is_some() || b[j].mark) && (beside || head < end)
+    let known = |j: usize| o_of_b.get(j).is_some_and(Option::is_some);
+    let beside = head.checked_sub(1).is_some_and(known) || known(end);
+    (head..end).all(|j| known(j) || b.get(j).is_some_and(|token| token.mark)) && (beside || head < end)
 }
 
 type Hunk = (Range<usize>, Range<usize>);
@@ -228,51 +235,60 @@ const COINCIDENCE: usize = 4;
 
 fn words(tokens: &[Token]) -> Vec<Range<usize>> {
     let space = |t: &Token| t.letter.is_none_or(char::is_whitespace);
-    let mut out: Vec<Range<usize>> = Vec::new();
-    for (i, token) in tokens.iter().enumerate() {
-        match out.last_mut() {
-            Some(word) if !space(token) && !space(&tokens[i - 1]) => word.end = i + 1,
-            _ => out.push(i..i + 1),
-        }
-    }
-    out
+    let mut end = 0usize;
+    let mut place = |word: &[Token]| {
+        let start = end;
+        end = start.saturating_add(word.len());
+        start..end
+    };
+    tokens
+        .chunk_by(|x, y| !space(x) && !space(y))
+        .map(&mut place)
+        .collect()
+}
+
+fn part<'t>(tokens: &'t [Token], range: &Range<usize>) -> &'t [Token] {
+    tokens.get(range.clone()).unwrap_or_default()
 }
 
 fn trimmed(b: &[Token], n: &[Token], (old, new): Hunk) -> Hunk {
-    let (x, y) = (&b[old.clone()], &n[new.clone()]);
+    let (x, y) = (part(b, &old), part(n, &new));
     let most = x.len().min(y.len());
     let head = x.iter().zip(y).take_while(|(x, y)| x.strict == y.strict).count();
-    let ends = x.iter().rev().zip(y.iter().rev()).take(most - head);
+    let ends = x.iter().rev().zip(y.iter().rev()).take(most.saturating_sub(head));
     let tail = ends.take_while(|(x, y)| x.strict == y.strict).count();
-    (old.start + head..old.end - tail, new.start + head..new.end - tail)
+    let inner = |r: &Range<usize>| r.start.saturating_add(head)..r.end.saturating_sub(tail);
+    (inner(&old), inner(&new))
 }
 
 fn hunks(b: &[Token], n: &[Token]) -> Vec<Hunk> {
     let (old, new) = trimmed(b, n, (0..b.len(), 0..n.len()));
-    let (x, y) = (words(&b[old.clone()]), words(&n[new.clone()]));
-    let keys = |tokens: &[Token], words: &[Range<usize>], base: usize| -> Vec<u64> {
-        let of = |w: &Range<usize>| tokens[base + w.start..base + w.end].iter().map(|t| t.strict);
+    let (b_part, n_part) = (part(b, &old), part(n, &new));
+    let (x, y) = (words(b_part), words(n_part));
+    let keys = |tokens: &[Token], words: &[Range<usize>]| -> Vec<u64> {
+        let of = |w: &Range<usize>| part(tokens, w).iter().map(|t| t.strict);
         words.iter().map(|w| hash_of(of(w).collect::<Vec<_>>())).collect()
     };
-    let (x_keys, y_keys) = (keys(b, &x, old.start), keys(n, &y, new.start));
+    let (x_keys, y_keys) = (keys(b_part, &x), keys(n_part, &y));
     let score = |i: usize, j: usize| {
-        if x_keys[i] == y_keys[j] {
-            x[i].len() as u32
-        } else {
-            0
-        }
+        let same = x.get(i).filter(|_| x_keys.get(i) == y_keys.get(j));
+        same.map_or(0, |word| u32::try_from(word.len()).unwrap_or(u32::MAX))
     };
+    let moved = |word: &Range<usize>, by: usize| word.start.saturating_add(by)..word.end.saturating_add(by);
     let mut same: Vec<Hunk> = Vec::new();
     for (i, j) in align(&x_keys, &y_keys, &score) {
-        let (from, to) = (old.start + x[i].start, new.start + y[j].start);
+        let (Some(ours), Some(theirs)) = (x.get(i), y.get(j)) else {
+            continue;
+        };
+        let (from, to) = (moved(ours, old.start), moved(theirs, new.start));
         match same.last_mut() {
-            Some(last) if last.0.end == from && last.1.end == to => {
-                *last = (last.0.start..from + x[i].len(), last.1.start..to + x[i].len());
+            Some(last) if last.0.end == from.start && last.1.end == to.start => {
+                (last.0.end, last.1.end) = (from.end, to.end);
             }
-            _ => same.push((from..from + x[i].len(), to..to + x[i].len())),
+            _ => same.push((from, to)),
         }
     }
-    same.retain(|(kept, _)| kept.len() >= COINCIDENCE || b[kept.clone()].iter().any(|t| t.letter.is_none()));
+    same.retain(|(kept, _)| kept.len() >= COINCIDENCE || part(b, kept).iter().any(|t| t.letter.is_none()));
     let mut out = Vec::new();
     let mut at = (old.start, new.start);
     for (kept_b, kept_n) in same.into_iter().chain([(old.end..old.end, new.end..new.end)]) {
@@ -284,26 +300,24 @@ fn hunks(b: &[Token], n: &[Token]) -> Vec<Hunk> {
 }
 
 fn region(o_of_b: &[Option<usize>], changed: &Range<usize>, len: usize) -> Range<usize> {
-    let hits: Vec<usize> = o_of_b[changed.clone()].iter().flatten().copied().collect();
-    if let (Some(first), Some(last)) = (hits.first(), hits.last()) {
-        return *first..last + 1;
+    let mut hits = o_of_b.iter().take(changed.end).skip(changed.start).flatten();
+    if let Some(first) = hits.next() {
+        let last = hits.next_back().unwrap_or(first);
+        return *first..last.saturating_add(1);
     }
-    let before = o_of_b[..changed.start]
-        .iter()
-        .rev()
-        .flatten()
-        .next()
-        .map(|i| i + 1);
-    let after = o_of_b[changed.end..].iter().flatten().next().copied();
-    let near = changed.start > 0 && o_of_b[changed.start - 1].is_some();
-    let beside = after.filter(|_| !near && o_of_b.get(changed.start).is_some_and(Option::is_some));
+    let before = o_of_b.iter().take(changed.start).rev().flatten().next();
+    let before = before.map(|i| i.saturating_add(1));
+    let after = o_of_b.iter().skip(changed.end).flatten().next().copied();
+    let known = |j: usize| o_of_b.get(j).is_some_and(Option::is_some);
+    let near = changed.start.checked_sub(1).is_some_and(known);
+    let beside = after.filter(|_| !near && known(changed.start));
     let at = beside.or(before).or(after).unwrap_or(len);
     at..at
 }
 
 fn text_item(tree: &Tree, item: Id, tokens: &[&Token]) -> Body {
     Body::Text(
-        tree.qname(item).to_string(),
+        tree.qname(item).to_owned(),
         tokens.iter().filter_map(|t| t.letter).collect(),
     )
 }
@@ -316,7 +330,7 @@ fn write_run(run: &Run, word: bool) -> String {
     let mut out = format!("{}{}", run.open, run.look);
     for body in &run.body {
         match body {
-            Body::Text(name, text) => out.push_str(&format!("<{name}{space}>{}</{name}>", escape(text))),
+            Body::Text(name, text) => out.extend(["<", name, space, ">", &escape(text), "</", name, ">"]),
             Body::Raw(raw) => out.push_str(raw),
         }
     }
@@ -404,41 +418,43 @@ impl Weave<'_> {
                 };
                 patches.push((region, self.middle(&look, &new, n, &mut spare)?));
             }
-            self.rebuild(o, &ours, &o_of_b, patches);
+            self.rebuild(o, &ours, &o_of_b, patches)?;
         }
         self.properties(o, b, n, BACK)?;
         Ok(true)
     }
 
-    fn run_part(&self, run: Id, tokens: &[&Token], whole: bool) -> Run {
+    fn run_part(&self, run: Id, tokens: &[&Token], whole: bool) -> Result<Run, Error> {
         let tree = self.o;
-        let raw = |id: Id| tree.src()[tree.whole(id)].to_string();
+        let raw = |id: Id| source(tree, tree.whole(id)).map(str::to_owned);
         let mut body: Vec<Body> = Vec::new();
         for item in tree.kids(run).filter(|k| Some(*k) != look_of(tree, run)) {
             let own: Vec<&Token> = tokens.iter().filter(|t| t.item == item).copied().collect();
             if is_text(tree, item) && !own.is_empty() {
                 body.push(text_item(tree, item, &own));
             } else if !own.is_empty() {
-                body.push(Body::Raw(raw(item)));
+                body.push(Body::Raw(raw(item)?));
             }
         }
-        Run {
-            raw: whole.then(|| raw(run)),
-            open: tree.src()[tree.open(run)].to_string(),
-            look: look_of(tree, run).map(raw).unwrap_or_default(),
+        Ok(Run {
+            raw: whole.then(|| raw(run)).transpose()?,
+            open: source(tree, tree.open(run))?.to_owned(),
+            look: look_of(tree, run).map(raw).transpose()?.unwrap_or_default(),
             close: format!("</{}>", tree.qname(run)),
             body,
-        }
+        })
     }
 
     fn spare(&mut self, ours: &Line, old: &Line, o_of_b: &[Option<usize>], hunks: &[Hunk]) -> Spare {
         let mut spare = Vec::new();
-        for (token, i) in hunks
-            .iter()
-            .flat_map(|(b, _)| old.tokens[b.clone()].iter().zip(&o_of_b[b.clone()]))
-        {
-            if let Some(i) = i.filter(|_| token.letter.is_none()) {
-                let pair = (ours.tokens[i].item, token.item);
+        let known = |b: &Range<usize>| {
+            let (tokens, places) = (old.tokens.iter().skip(b.start), o_of_b.iter().skip(b.start));
+            tokens.zip(places).take(b.len())
+        };
+        for (token, i) in hunks.iter().flat_map(|(b, _)| known(b)) {
+            let i = i.filter(|_| token.letter.is_none());
+            if let Some(own) = i.and_then(|i| ours.tokens.get(i)) {
+                let pair = (own.item, token.item);
                 self.remember(pair.0, pair.1, 0);
                 spare.push(pair);
             }
@@ -454,9 +470,10 @@ impl Weave<'_> {
         spare: &mut Spare,
     ) -> Result<Vec<Piece>, Error> {
         let mut pieces = Vec::new();
-        let tokens = &new.tokens[range];
+        let tokens = new.tokens.get(range).ok_or(Error::Conflict)?;
         for group in tokens.chunk_by(|x, y| x.kid == y.kid) {
-            let kid = new.kids[group[0].kid];
+            let kid = group.first().and_then(|token| new.kids.get(token.kid));
+            let kid = *kid.ok_or(Error::Conflict)?;
             if self.n.local(kid) != "r" {
                 pieces.push(Piece::Raw(self.thing(kid, spare)?));
                 continue;
@@ -464,8 +481,9 @@ impl Weave<'_> {
             let look = self.look(kid, looks)?;
             let mut body = Vec::new();
             for part in group.chunk_by(|x, y| x.item == y.item) {
-                let item = part[0].item;
-                if part[0].letter.is_some() {
+                let first = part.first().ok_or(Error::Conflict)?;
+                let item = first.item;
+                if first.letter.is_some() {
                     body.push(text_item(self.n, item, &part.iter().collect::<Vec<_>>()));
                 } else {
                     body.push(Body::Raw(self.thing(item, spare)?));
@@ -484,9 +502,7 @@ impl Weave<'_> {
     }
 
     fn thing(&mut self, n: Id, spare: &mut Spare) -> Result<String, Error> {
-        let twin = spare
-            .iter()
-            .position(|(_, b)| self.meaning_b(*b) == self.meaning_n(n));
+        let twin = spare.iter().position(|(_, b)| self.unchanged(*b, n));
         let near = || {
             spare
                 .iter()
@@ -496,7 +512,7 @@ impl Weave<'_> {
             Some(at) => {
                 let (o, b) = spare.remove(at);
                 if twin.is_some() {
-                    return Ok(self.o.src()[self.o.whole(o)].to_string());
+                    return Ok(source(self.o, self.o.whole(o))?.to_owned());
                 }
                 self.woven(o, b, n)
             }
@@ -507,10 +523,9 @@ impl Weave<'_> {
     fn look(&mut self, run: Id, at: &Looks) -> Result<String, Error> {
         let wanted = look_of(self.n, run);
         let meaning = wanted.map(|l| self.meaning_n(l));
-        let fits = |token: &Token| {
-            let kid = at.old.kids[token.kid];
-            self.b.local(kid) == "r" && look_of(self.b, kid).map(|l| self.meaning_b(l)) == meaning
-        };
+        let same =
+            |kid: Id| self.b.local(kid) == "r" && look_of(self.b, kid).map(|l| self.meaning_b(l)) == meaning;
+        let fits = |token: &Token| at.old.kids.get(token.kid).is_some_and(|kid| same(*kid));
         let known = at.old.tokens.iter().zip(at.o_of_b).enumerate();
         let twin = known
             .filter_map(|(j, (token, i))| Some((j, token, (*i)?)))
@@ -518,27 +533,36 @@ impl Weave<'_> {
             .min_by_key(|(j, token, _)| (token.letter.is_none(), j.abs_diff(at.near)));
         match (twin, wanted) {
             (Some((_, _, i)), _) => {
-                let look = look_of(self.o, at.ours.kids[at.ours.tokens[i].kid]);
-                Ok(look.map_or("", |l| &self.o.src()[self.o.whole(l)]).to_string())
+                let token = at.ours.tokens.get(i);
+                let kid = token.and_then(|token| at.ours.kids.get(token.kid));
+                let look = look_of(self.o, *kid.ok_or(Error::Conflict)?);
+                let look = look.map(|l| source(self.o, self.o.whole(l))).transpose()?;
+                Ok(look.unwrap_or_default().to_owned())
             }
             (None, Some(wanted)) => self.emit(wanted, crate::xml::ROOT),
             (None, None) => Ok(String::new()),
         }
     }
 
-    fn rebuild(&mut self, o: Id, ours: &Line, o_of_b: &[Option<usize>], patches: Vec<Patch>) {
+    fn rebuild(
+        &mut self,
+        o: Id,
+        ours: &Line,
+        o_of_b: &[Option<usize>],
+        patches: Vec<Patch>,
+    ) -> Result<(), Error> {
         let word = self.o.ns(o) == hash_of(WORD);
         let write = |pieces: Vec<Piece>| -> String { pieces.iter().map(|p| write_piece(p, word)).collect() };
         let kid_of = |i: usize| ours.tokens.get(i).map(|t| t.kid);
         let start = patches.first().map_or(0, |(r, _)| r.start);
         let end = patches.last().map_or(0, |(r, _)| r.end);
-        let first = kid_of(start.saturating_sub(1)).or(kid_of(start));
-        let last = kid_of(end).or(kid_of(end.saturating_sub(1)));
+        let first = kid_of(start.saturating_sub(1)).or_else(|| kid_of(start));
+        let last = kid_of(end).or_else(|| kid_of(end.saturating_sub(1)));
         let (Some(first), Some(last)) = (first, last) else {
             let text = write(patches.into_iter().flat_map(|(_, new)| new).collect());
             let after = self.o.kids(o).filter(|k| self.o.local(*k) != "endParaRPr").last();
             self.insert_at(o, after, text);
-            return;
+            return Ok(());
         };
         let (first, last) = ours.unwrapped(first, last);
         let known: HashSet<usize> = o_of_b.iter().flatten().copied().collect();
@@ -549,45 +573,52 @@ impl Weave<'_> {
             out: Vec::new(),
         };
         for kid in first..=last {
-            self.rebuild_kid(ours, kid, &mut todo);
+            self.rebuild_kid(ours, kid, &mut todo)?;
         }
         let mut out = todo.out;
         out.extend(todo.left.flat_map(|(_, new)| new));
-        let outer = |i: usize| self.o.whole(ours.wraps[i].unwrap_or(ours.kids[i]));
-        let range = outer(first).start..outer(last).end;
+        let outer = |i: usize| {
+            let wrap = ours.wraps.get(i).copied().flatten();
+            let id = wrap.or_else(|| ours.kids.get(i).copied());
+            id.map(|id| self.o.whole(id)).ok_or(Error::Conflict)
+        };
+        let range = outer(first)?.start..outer(last)?.end;
         self.edits.push((range, write(join(out))));
+        Ok(())
     }
 
-    fn rebuild_kid(&self, ours: &Line, kid: usize, todo: &mut Todo) {
-        let id = ours.kids[kid];
+    fn rebuild_kid(&self, ours: &Line, kid: usize, todo: &mut Todo) -> Result<(), Error> {
+        let id = *ours.kids.get(kid).ok_or(Error::Conflict)?;
         let from = ours.tokens.partition_point(|t| t.kid < kid);
         let to = ours.tokens.partition_point(|t| t.kid <= kid);
         if from == to {
-            todo.out
-                .push(Piece::Raw(self.o.src()[self.o.whole(id)].to_string()));
+            let raw = source(self.o, self.o.whole(id))?;
+            todo.out.push(Piece::Raw(raw.to_owned()));
         }
         let mut kept: Vec<&Token> = Vec::new();
         for (i, token) in ours.tokens.iter().enumerate().take(to).skip(from) {
             while let Some((region, new)) = todo.left.next_if(|(region, _)| region.start <= i) {
-                todo.out.extend(self.piece(id, &std::mem::take(&mut kept), false));
+                todo.out
+                    .extend(self.piece(id, &std::mem::take(&mut kept), false)?);
                 todo.out.extend(new);
                 todo.gone = region;
             }
             let stays = !todo.gone.contains(&i) || (!todo.known.contains(&i) && self.o.local(id) != "r");
             kept.extend(stays.then_some(token));
         }
-        let whole = kept.len() == to - from;
-        todo.out.extend(self.piece(id, &kept, whole));
+        let whole = kept.len() == to.saturating_sub(from);
+        todo.out.extend(self.piece(id, &kept, whole)?);
+        Ok(())
     }
 
-    fn piece(&self, id: Id, tokens: &[&Token], whole: bool) -> Option<Piece> {
+    fn piece(&self, id: Id, tokens: &[&Token], whole: bool) -> Result<Option<Piece>, Error> {
         if tokens.is_empty() {
-            return None;
+            return Ok(None);
         }
-        Some(match self.o.local(id) {
-            "r" => Piece::Run(self.run_part(id, tokens, whole)),
-            _ => Piece::Raw(self.o.src()[self.o.whole(id)].to_string()),
-        })
+        Ok(Some(match self.o.local(id) {
+            "r" => Piece::Run(self.run_part(id, tokens, whole)?),
+            _ => Piece::Raw(source(self.o, self.o.whole(id))?.to_owned()),
+        }))
     }
 
     fn properties(&mut self, o: Id, b: Id, n: Id, names: &[&str]) -> Result<(), Error> {
@@ -734,7 +765,7 @@ mod tests {
     fn breaks_and_field_marks_are_told_apart() {
         let sort = |element: &str| {
             let tree = Tree::parse(format!("<r>{element}</r>").into_bytes());
-            sort_of(&tree.unwrap_or_else(|_| unreachable!("{element}")), 1)
+            sort_of(&tree.expect(element), 1)
         };
         assert_eq!(sort("<br/>"), sort("<br type=\"textWrapping\"/>"));
         assert_eq!(sort("<tab type=\"a\"/>"), sort("<tab/>"));
@@ -752,9 +783,9 @@ mod tests {
         let run = |look: &str, name: &str, raw: bool| Run {
             raw: raw.then(String::new),
             open: String::new(),
-            look: look.to_string(),
+            look: look.to_owned(),
             close: String::new(),
-            body: vec![Body::Text(name.to_string(), "a".to_string())],
+            body: vec![Body::Text(name.to_owned(), "a".to_owned())],
         };
         let one = run("x", "t", false);
         assert!(matches!(joined(&one, &run("x", "t", true)), Some(Body::Text(_, text)) if text == "aa"));

@@ -74,6 +74,11 @@ pub fn note_draft(path: &str, draft: &Draft) {
     }
 }
 
+pub fn name_place(path: &str, name: String) {
+    with_files(|files| files.name_place(path, name));
+    show_soon();
+}
+
 pub fn renew(path: &str, stamp: Option<Stamp>) {
     with_files(|files| files.renew(path, stamp));
     queued_callback(|path: String| {
@@ -160,7 +165,7 @@ struct Arranged {
 }
 
 impl From<&RecentFiles> for Arranged {
-    fn from(recent: &RecentFiles) -> Arranged {
+    fn from(recent: &RecentFiles) -> Self {
         let is_unsaved = |file: &RecentFile| recent.is_unsaved(&file.path);
         let mut files = recent.files().to_vec();
         if let Some(others) = files.get_mut(1..) {
@@ -168,8 +173,8 @@ impl From<&RecentFiles> for Arranged {
         }
         let unsaved = files.iter().filter(|file| is_unsaved(file));
         let below = files.iter().skip(1).filter(|file| is_unsaved(file)).count();
-        Arranged {
-            above: files.len().min(1) + below,
+        Self {
+            above: files.len().min(1).saturating_add(below),
             unsaved: unsaved.map(|file| file.path.clone()).collect(),
             files,
         }
@@ -181,7 +186,7 @@ impl Arranged {
         self.files.get(self.above..).unwrap_or_default()
     }
 
-    fn difference(&self, new: &Arranged) -> Difference {
+    fn difference(&self, new: &Self) -> Difference {
         let is_first = |file: &RecentFile| self.files.first().is_some_and(|top| top.path == file.path);
         if new.files.iter().skip(1).any(is_first) {
             return Difference::Other;
@@ -227,7 +232,7 @@ impl Recent {
             Difference::Removed(rows) => {
                 for row in rows.into_iter().rev() {
                     self.model().begin_remove_rows(whole(row), whole(row));
-                    let place = row + self.arranged.above;
+                    let place = row.saturating_add(self.arranged.above);
                     self.arranged.files.remove(place);
                     self.model().end_remove_rows();
                 }
@@ -287,7 +292,7 @@ impl Recent {
             "path" => text(&file.path),
             "fileName" => text(file.path.rsplit('/').next().unwrap_or_default()),
             "kind" => text(DocumentKind::of_file_name(&file.path).map_or("", DocumentKind::name)),
-            "seen" => (file.seen as f64).into(),
+            "seen" => Duration::from_secs(file.seen).as_secs_f64().into(),
             "place" => text(&file.spot.name),
             "page" => whole(file.spot.page).into(),
             "pages" => whole(file.spot.pages).into(),
@@ -345,6 +350,7 @@ impl Recent {
         self.tell_changed();
     }
 
+    #[allow(clippy::unused_self)]
     fn forget(&self, paths: QVariantList) -> bool {
         let paths = texts(paths);
         cancel_pictures(&paths);
@@ -353,6 +359,7 @@ impl Recent {
         done
     }
 
+    #[allow(clippy::unused_self)]
     fn discard(&self, paths: QVariantList) -> bool {
         let paths = texts(paths);
         cancel_pictures(&paths);
@@ -405,7 +412,7 @@ fn cancel_pictures(paths: &[String]) {
     PICTURES.with(|pictures| {
         pictures
             .borrow_mut()
-            .cancel(|path| paths.iter().any(|gone| gone == path))
+            .cancel(|path| paths.iter().any(|gone| gone == path));
     });
 }
 
@@ -428,7 +435,9 @@ impl QAbstractListModel for Recent {
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
         let row = usize::try_from(index.row()).ok();
-        let role = usize::try_from(role - USER_ROLE).ok();
+        let role = role
+            .checked_sub(USER_ROLE)
+            .and_then(|at| usize::try_from(at).ok());
         let file = row.and_then(|row| self.arranged.grid().get(row));
         match (file, role.and_then(|at| ROLES.get(at))) {
             (Some(file), Some(role)) => self.value(file, role),

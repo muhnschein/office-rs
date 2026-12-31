@@ -71,7 +71,7 @@ pub fn slides(package: &Package, part: &str) -> Vec<(String, String)> {
 }
 
 impl<'a> Sense<'a> {
-    pub fn new(package: &Package, part: &str, looks: Option<&'a Looks>, pairing: Pairing) -> Sense<'a> {
+    pub fn new(package: &Package, part: &str, looks: Option<&'a Looks>, pairing: Pairing) -> Self {
         let print = |r: &crate::package::Rel| match &r.part {
             Some(p) => match pairing(p) {
                 Some(twin) => hash_of((r.short(), twin)),
@@ -135,7 +135,7 @@ impl Sense<'_> {
     fn first_met(&self, space: Space, value: &str) -> u64 {
         let mut met = self.met.borrow_mut();
         let next = met.len();
-        *met.entry((space, value.to_string())).or_insert(next) as u64
+        *met.entry((space, value.to_owned())).or_insert(next) as u64
     }
 
     fn shape_name(&self, (tree, id, a, value): Seen) -> Option<u64> {
@@ -158,7 +158,7 @@ impl Sense<'_> {
     fn entry(&self, (tree, id, a, value): Seen) -> Option<u64> {
         let (space, _) = space(tree, id, a)?;
         LISTED.iter().find(|(_, listed)| *listed == space)?;
-        Some(match self.twins.map(|t| t.get(&(space, value.to_string()))) {
+        Some(match self.twins.map(|t| t.get(&(space, value.to_owned()))) {
             Some(Some(twin)) => hash_of(twin),
             Some(None) => hash_of(("new", value)),
             None => hash_of(value),
@@ -250,7 +250,7 @@ mod tests {
     fn meant(main: &str, loose: bool) -> u64 {
         let bytes = with_links(main);
         let package = opened(&bytes);
-        let mut sense = Sense::new(&package, "a.xml", None, &|part| Some(part.to_string()));
+        let mut sense = Sense::new(&package, "a.xml", None, &|part| Some(part.to_owned()));
         (sense.loose, sense.results) = (loose, !loose);
         let tree = package.tree("a.xml");
         tree.map_or(0, |tree| tree.hashes(&sense)[ROOT])
@@ -272,7 +272,7 @@ mod tests {
         let bytes = with_links(&main);
         assert_eq!(
             slides(&opened(&bytes), "a.xml"),
-            [("256".to_string(), "a".to_string())]
+            [("256".to_owned(), "a".to_owned())]
         );
         let bytes = zipped(&[("[Content_Types].xml", "<Types/>"), ("a.xml", &main)]);
         assert_eq!(slides(&opened(&bytes), "a.xml"), []);

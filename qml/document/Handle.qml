@@ -10,12 +10,14 @@ MouseArea {
     property var area
     property real zoom
     property bool above
+    property real inset
     property real grabX
     property real grabY
+    property bool held
+    property point finger
     property real startX
     property real startY
     property bool dragged
-    property bool held
     property bool ringed
     readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
@@ -34,7 +36,7 @@ MouseArea {
                 && fromLine <= Theme.paddingLarge + 2 * Theme.paddingMedium
     }
     function take(x, y) {
-        grabX = x - width / 2
+        grabX = x - width / 2 + (above ? -inset : inset)
         grabY = above ? y - height : y
         startX = x
         startY = y
@@ -50,6 +52,7 @@ MouseArea {
             held = true
         }
         var at = line(x, y)
+        finger = mapToItem(space, x, y)
         movedTo(at.x, at.y)
     }
     function click(x, y) {

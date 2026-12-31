@@ -7,6 +7,7 @@ use zip::{ZipArchive, ZipWriter};
 const MOST_PART_BYTES: u64 = 4 << 20;
 const WINDOW: usize = 64;
 const DEEPEST: usize = 4096;
+const DEPTHS: usize = DEEPEST.ilog2() as usize + 1;
 const VALUES: &[&str] = &[
     "",
     "0",
@@ -37,21 +38,25 @@ impl Dice {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        usize::try_from(self.0 >> 16).unwrap_or(0) % end.max(1)
+        usize::try_from(self.0 >> 16)
+            .unwrap_or(0)
+            .checked_rem(end)
+            .unwrap_or(0)
     }
 }
 
 pub fn change(data: &mut [u8], size: usize, most: usize, seed: u32) -> usize {
     let mut dice = Dice((u64::from(seed) << 1 | 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     if dice.below(8) > 0 {
-        let old = &data[..size];
+        let old = data.get(..size).unwrap_or_default();
         let new = change_a_part(old, &mut dice).unwrap_or_else(|| {
             let mut whole = old.to_vec();
             edit(&mut whole, &mut dice);
             whole
         });
-        if new.len() <= most {
-            data[..new.len()].copy_from_slice(&new);
+        let room = data.get_mut(..new.len()).filter(|room| room.len() <= most);
+        if let Some(room) = room {
+            room.copy_from_slice(&new);
             return new.len();
         }
     }
@@ -105,21 +110,24 @@ fn edit(bytes: &mut Vec<u8>, dice: &mut Dice) {
 
 fn scramble(bytes: &mut Vec<u8>, dice: &mut Dice) {
     let start = dice.below(bytes.len());
-    let end = (start + 1 + dice.below(WINDOW)).min(bytes.len());
-    let mut window = bytes[start..end].to_vec();
+    let rest = bytes.iter().skip(start);
+    let mut window: Vec<u8> = rest.take(dice.below(WINDOW).saturating_add(1)).copied().collect();
     let size = window.len();
-    window.resize(size + WINDOW, 0);
-    let new = libfuzzer_sys::fuzzer_mutate(&mut window, size, size + WINDOW);
-    bytes.splice(start..end, window[..new].iter().copied());
+    let end = start.saturating_add(size);
+    let most = size.saturating_add(WINDOW);
+    window.resize(most, 0);
+    let new = libfuzzer_sys::fuzzer_mutate(&mut window, size, most);
+    window.truncate(new);
+    bytes.splice(start..end, window);
 }
 
 fn value(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
     let old = quoted(bytes, dice)?;
     let new = if dice.below(3) == 0 {
         let other = quoted(bytes, dice)?;
-        bytes[other].to_vec()
+        bytes.get(other)?.to_vec()
     } else {
-        VALUES[dice.below(VALUES.len())].as_bytes().to_vec()
+        VALUES.get(dice.below(VALUES.len()))?.as_bytes().to_vec()
     };
     bytes.splice(old, new);
     Some(())
@@ -127,11 +135,11 @@ fn value(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
 
 fn repeat(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
     let element = element(bytes, dice)?;
-    let copies = 1 << dice.below(10);
-    if (element.len() * copies) as u64 > MOST_PART_BYTES {
+    let copies = 1_usize << dice.below(10);
+    if element.len().saturating_mul(copies) as u64 > MOST_PART_BYTES {
         return None;
     }
-    let copy = bytes[element.clone()].repeat(copies);
+    let copy = bytes.get(element.clone())?.repeat(copies);
     let at = element.end;
     bytes.splice(at..at, copy);
     Some(())
@@ -145,11 +153,12 @@ fn remove(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
 
 fn nest(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
     let element = element(bytes, dice)?;
-    let inside = &bytes[element.clone()];
-    let opening = &inside[..=position(inside, b">")?];
-    let closing = &inside[last_position(inside, b"</")?..];
-    let deep = 1 << dice.below(DEEPEST.ilog2() as usize + 1);
-    if ((opening.len() + closing.len()) * deep) as u64 > MOST_PART_BYTES {
+    let inside = bytes.get(element.clone())?;
+    let opening = inside.get(..=position(inside, 0, b">")?)?;
+    let closing = inside.get(last_position(inside, b"</")?..)?;
+    let deep = 1_usize << dice.below(DEPTHS);
+    let around = opening.len().saturating_add(closing.len());
+    if around.saturating_mul(deep) as u64 > MOST_PART_BYTES {
         return None;
     }
     let nested = [&opening.repeat(deep), inside, &closing.repeat(deep)].concat();
@@ -159,27 +168,31 @@ fn nest(bytes: &mut Vec<u8>, dice: &mut Dice) -> Option<()> {
 
 fn quoted(bytes: &[u8], dice: &mut Dice) -> Option<Range<usize>> {
     let from = dice.below(bytes.len());
-    let start = from + position(&bytes[from..], b"=\"")? + 2;
-    let end = start + position(&bytes[start..], b"\"")?;
+    let start = position(bytes, from, b"=\"")?.checked_add(2)?;
+    let end = position(bytes, start, b"\"")?;
     Some(start..end)
 }
 
 fn element(bytes: &[u8], dice: &mut Dice) -> Option<Range<usize>> {
     let from = dice.below(bytes.len());
-    let start = from + position(&bytes[from..], b"<")?;
-    let rest = &bytes[start..];
-    let name = rest[1..].iter().position(|byte| b" />".contains(byte))?;
-    let head = position(rest, b">")?;
-    if name == 0 || rest[1..head].ends_with(b"/") {
-        return (name > 0).then_some(start..start + head + 1);
+    let start = position(bytes, from, b"<")?;
+    let head = position(bytes, start, b">")?;
+    let inside = bytes.get(start..head)?.strip_prefix(b"<")?;
+    let name = inside.split(|byte| b" /".contains(byte)).next()?;
+    if name.is_empty() {
+        return None;
     }
-    let closing = [b"</", &rest[1..=name], b">"].concat();
-    let end = position(rest, &closing)? + closing.len();
-    Some(start..start + end)
+    if inside.ends_with(b"/") {
+        return Some(start..head.checked_add(1)?);
+    }
+    let closing = [b"</", name, b">"].concat();
+    let end = position(bytes, start, &closing)?.checked_add(closing.len())?;
+    Some(start..end)
 }
 
-fn position(bytes: &[u8], wanted: &[u8]) -> Option<usize> {
-    bytes.windows(wanted.len()).position(|window| window == wanted)
+fn position(bytes: &[u8], from: usize, wanted: &[u8]) -> Option<usize> {
+    let mut windows = bytes.windows(wanted.len()).enumerate().skip(from);
+    windows.find(|(_, window)| *window == wanted).map(|(at, _)| at)
 }
 
 fn last_position(bytes: &[u8], wanted: &[u8]) -> Option<usize> {

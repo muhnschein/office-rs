@@ -39,15 +39,15 @@ const THREE: &[(u32, u32)] = &[(1, 5), (2, 6), (3, 7)];
 const FIRST_ADDED: &[(u32, u32)] = &[(2, 5), (3, 6), (4, 7)];
 const SECOND_ADDED: &[(u32, u32)] = &[(1, 5), (3, 6), (4, 7)];
 
-fn with_rules(ruled: &str, rules: &str, new: &str, moved: &str) -> Saved {
+fn with_rules(old: &str, rules: &str, new: &str, moved: &str) -> Saved {
     let ext = newer(rules);
-    let original = book(&rows(THREE), &format!("{ruled}{ext}"));
+    let original = book(&rows(THREE), &format!("{old}{ext}"));
     let engine = Engine::default().cutting(EXT.0, EXT.1);
     engine.save(&original, |parts| put(parts, SHEET1, &sheet(new, moved)))
 }
 
 fn sheet_of(saved: &Saved) -> String {
-    text_of(&unzip(&saved.bytes), SHEET1).to_string()
+    text_of(&unzip(&saved.bytes), SHEET1).to_owned()
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn a_new_column_drops_only_the_newer_rules_behind_it() {
     let ext = newer(&format!("{left}{right}"));
     let original = book(&cells(&["A1", "B1", "C1"]), &ext);
     let saved = Engine::default().cutting(EXT.0, EXT.1).save(&original, |parts| {
-        put(parts, SHEET1, &sheet(&cells(&["A1", "B1", "D1"]), ""))
+        put(parts, SHEET1, &sheet(&cells(&["A1", "B1", "D1"]), ""));
     });
     assert!(sheet_of(&saved).contains(&newer(&left)));
     assert_eq!(lost(&saved), vec![(Kind::FormatRules, 1)]);
@@ -126,7 +126,7 @@ fn a_sparkline_whose_source_moved_goes_and_is_named() {
     let ext = sparks(&[("One!A1:B1", "C1"), ("One!A3:B3", "C1")]);
     let engine = Engine::default().cutting(EXT.0, EXT.1);
     let saved = engine.save(&book(&rows(THREE), &ext), |parts| {
-        put(parts, SHEET1, &sheet(&rows(SECOND_ADDED), ""))
+        put(parts, SHEET1, &sheet(&rows(SECOND_ADDED), ""));
     });
     assert!(sheet_of(&saved).contains(&sparks(&[("One!A1:B1", "C1")])));
     assert_eq!(lost(&saved), vec![(Kind::Charts, 1)]);
@@ -196,7 +196,7 @@ fn columns_the_engine_groups_another_way_are_replaced_and_named() {
     let engine = Engine::default().turning(&old, &columns(&[("1:2", "width=\"9\"")]));
     let new = columns(&[("1:2", "width=\"8\"")]);
     let saved = engine.save(&with_columns(&old), |parts| {
-        swap(parts, SHEET1, &columns(&[("1:2", "width=\"9\"")]), &new)
+        swap(parts, SHEET1, &columns(&[("1:2", "width=\"9\"")]), &new);
     });
     assert_eq!(saved.how, How::Woven);
     assert!(sheet_of(&saved).contains(&new));
@@ -240,7 +240,7 @@ fn hidden_names() -> [String; 3] {
 }
 
 fn list_of(saved: &Saved) -> String {
-    text_of(&unzip(&saved.bytes), BOOK).to_string()
+    text_of(&unzip(&saved.bytes), BOOK).to_owned()
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn a_hidden_name_follows_its_sheet_to_another_place() {
             parts,
             BOOK,
             &workbook(&[TWO, ONE], "<definedNames></definedNames>"),
-        )
+        );
     });
     let moved = [
         name(FILTER, "1", "One!$A$1"),
@@ -283,7 +283,7 @@ fn the_filter_name_of_a_renamed_sheet_goes_quietly() {
     let hidden = hidden_names();
     let engine = Engine::default().cutting("<definedName ", "</definedName>");
     let saved = engine.save(&two_sheets(&hidden.concat()), |parts| {
-        swap(parts, BOOK, "name=\"Two\"", "name=\"Deux\"")
+        swap(parts, BOOK, "name=\"Two\"", "name=\"Deux\"");
     });
     let left = [name(FILTER, "0", "One!$A$1"), name("own", "1", "Two!$A$2")];
     assert!(list_of(&saved).contains(&left.concat()), "{}", list_of(&saved));
@@ -299,7 +299,10 @@ fn the_first_sheet_in_view_stays_the_same_sheet() {
     let engine = Engine::default().cutting(" firstSheet=\"", "\"");
     let order = |parts: &mut Parts, to: [(&str, &str, &str); 2]| {
         let from = workbook(&[ONE, TWO], "");
-        let list = |all: &str| all[all.find("<sheets>").unwrap()..all.find("</sheets>").unwrap()].to_string();
+        let list = |all: &str| {
+            let (_, rest) = all.split_once("<sheets>").unwrap();
+            rest.split_once("</sheets>").unwrap().0.to_owned()
+        };
         swap(parts, BOOK, &list(&from), &list(&workbook(&to, "")));
     };
     let saved = engine.save(&original, |parts| order(parts, [TWO, ONE]));
@@ -330,7 +333,7 @@ fn a_comment_box_moves_with_its_cell() {
     let engine = Engine::default().cutting(" fill=\"", "\"");
     let edit = |parts: &mut Parts| put(parts, VML, &boxes(&[(2, ""), (3, "")]));
     weaves(&engine, &original, edit, |parts| {
-        put(parts, VML, &boxes(&[(2, red), (3, blue)]))
+        put(parts, VML, &boxes(&[(2, red), (3, blue)]));
     });
 }
 
@@ -366,7 +369,7 @@ fn cells_that_move_up_with_a_look_the_engine_cannot_tell_apart_are_named() {
     };
     let original = book_with(&data(&[(0, 5), (1, 6), (0, 7)]), "", &looks, LINKS, &[]);
     let saved = Engine::new(&[SECRET]).save(&original, |parts| {
-        put(parts, SHEET1, &sheet(&data(&[(1, 6), (0, 7)]), ""))
+        put(parts, SHEET1, &sheet(&data(&[(1, 6), (0, 7)]), ""));
     });
     assert_eq!(lost(&saved), vec![(Kind::Formatting, 1)]);
 }
@@ -383,7 +386,7 @@ fn after_a_new_row(after: &str) -> (String, Saved) {
     let engine = Engine::default().cutting("<hyperlinks>", "</hyperlinks>");
     let engine = engine.cutting("<sortState", "</sortState>");
     let saved = engine.save(&book(&rows(THREE), after), |parts| {
-        put(parts, SHEET1, &sheet(&rows(SECOND_ADDED), ""))
+        put(parts, SHEET1, &sheet(&rows(SECOND_ADDED), ""));
     });
     assert_eq!(saved.how, How::Woven);
     (sheet_of(&saved), saved)
@@ -434,7 +437,7 @@ fn table(columns: &[&str], rows: &[(u32, u32)]) -> String {
     let own = |(at, from): &(u32, u32)| {
         let cells = columns.iter().map(|name| {
             let value = from * 10 + u32::from(name.as_bytes()[1]);
-            number(&format!("{}{at}", &name[..1]), value)
+            number(&format!("{}{at}", name.split_at(1).0), value)
         });
         row(*at, &cells.collect::<String>())
     };
@@ -448,7 +451,7 @@ fn rules_left(columns: &[&str], rows: &[(u32, u32)]) -> Vec<&'static str> {
     let original = book(&table(&["Aa", "Bb", "Cc"], &[(1, 1), (2, 2), (3, 3)]), &ext);
     let engine = Engine::default().cutting(EXT.0, EXT.1);
     let saved = engine.save(&original, |parts| {
-        put(parts, SHEET1, &sheet(&table(columns, rows), ""))
+        put(parts, SHEET1, &sheet(&table(columns, rows), ""));
     });
     let got = sheet_of(&saved);
     let left = places.into_iter().filter(|at| got.contains(&rule(at)));

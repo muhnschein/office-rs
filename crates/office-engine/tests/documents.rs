@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::arithmetic_side_effects)]
 use deckcraft_engine::model::ShapeKind;
+use office_core::numbers::pixels;
 use office_core::recent::Spot;
 use office_core::tiles::{Tile, TILE};
 use office_core::Limits;
 use office_engine::{
-    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Refusal, Request, TextStep, View,
-    PICTURE,
+    resave, view_of, Change, Engine, Failure, Job, Locale, News, Place, Question, Refusal, Request, TextStep,
+    View, PICTURE,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const WHITE: [u8; 4] = [255; 4];
 
 struct Desk {
@@ -41,10 +42,10 @@ fn request(path: PathBuf) -> Request {
 }
 
 impl Desk {
-    fn open(path: PathBuf) -> Desk {
+    fn open(path: PathBuf) -> Self {
         let (tell, news) = channel();
         let engine = Engine::open(request(path), move |event| tell.send(event).unwrap_or_default()).unwrap();
-        Desk { engine, news }
+        Self { engine, news }
     }
 
     fn next(&self) -> News {
@@ -61,11 +62,14 @@ impl Desk {
 
     fn step(&self, number: u64, change: Change) -> (Arc<View>, Result<(), Refusal>) {
         assert!(self.engine.send(Job::Step(number, change)));
-        let view = self.view();
-        assert_eq!(view.last_step, number);
-        match self.next() {
-            News::Answered(told, answer) if told == number => (view, answer),
-            _ => panic!("expected the answer to the step"),
+        let mut view = self.view();
+        loop {
+            assert_eq!(view.last_step, number);
+            match self.next() {
+                News::Shown(newer) => view = newer,
+                News::Answered(told, answer) if told == number => return (view, answer),
+                _ => panic!("expected the answer to the step"),
+            }
         }
     }
 
@@ -101,12 +105,12 @@ fn cell(view: &View, page: usize, name: &str) -> Place {
         line.start + line.size / 2.0
     };
     let x = find(view.columns(page, 0.0, width), letters);
-    let y = find(view.rows(page, 0.0, height), &name[letters.len()..]);
+    let y = find(view.rows(page, 0.0, height), name.strip_prefix(letters).unwrap());
     view.place(page, (x, y), (x, y)).unwrap()
 }
 
 fn colour_at(view: &View, page: usize, zoom: f64, x: f64, y: f64) -> [u8; 4] {
-    let (x, y) = ((x * zoom) as u32, (y * zoom) as u32);
+    let (x, y) = (pixels(x * zoom), pixels(y * zoom));
     let tile = Tile {
         column: x / TILE,
         row: y / TILE,
@@ -134,18 +138,18 @@ fn a_letter_becomes_one_page_as_wide_as_asked() {
         (wide.page_count(), wide.first_page(), wide.page_name(0)),
         (1, 0, "")
     );
-    assert_eq!(wide.page_size(0).0, 400.0);
+    assert!((wide.page_size(0).0 - 400.0).abs() < 1e-9);
     assert!(wide.columns(0, 0.0, 400.0).is_empty() && wide.rows(0, 0.0, 400.0).is_empty());
     for width in [500.0, 250.0] {
         assert!(desk.engine.send(Job::Width(width)));
     }
     let mut narrow = desk.view();
-    while narrow.page_size(0).0 != 250.0 {
+    while (narrow.page_size(0).0 - 250.0).abs() > 1e-9 {
         narrow = desk.view();
     }
     assert!(narrow.revision > wide.revision);
     assert!(narrow.page_size(0).1 > wide.page_size(0).1);
-    assert_eq!(wide.page_size(0).0, 400.0);
+    assert!((wide.page_size(0).0 - 400.0).abs() < 1e-9);
 }
 
 #[test]
@@ -201,9 +205,9 @@ fn a_workbook_lists_its_visible_sheets() {
     let columns = view.columns(0, 0.0, title.areas[0].width - 1.0);
     let names: Vec<&str> = columns.iter().map(|line| line.name.as_str()).collect();
     assert_eq!(names, ["A", "B", "C", "D"]);
-    assert_eq!(columns[1].start, columns[0].size);
+    assert!((columns[1].start - columns[0].size).abs() < 1e-9);
     let last = view.rows(1, 0.0, f64::MAX).pop().unwrap();
-    assert_eq!(last.start + last.size, view.page_size(1).1);
+    assert!((last.start + last.size - view.page_size(1).1).abs() < 1e-9);
     assert!(last.name.parse::<u32>().unwrap() > 501, "{}", last.name);
     assert_eq!(view.place(0, (0.0, 0.0), (-1.0, 5.0)), None);
     assert_eq!(view.place(0, (0.0, 0.0), (5.0, f64::MAX)), None);
@@ -220,7 +224,7 @@ fn a_change_recalculates_into_a_new_view_and_leaves_the_old_one() {
     );
     let (after, answer) = desk.change(0, "B3", "1000");
     assert_eq!(answer, Ok(()));
-    assert_eq!(after.revision, before.revision + 1);
+    assert!(after.revision > before.revision);
     assert_eq!(cell(&after, 0, "D3").text, "1,820.00 €");
     assert_eq!(cell(&after, 0, "D8").text, "2,768.75 €");
     assert_eq!(cell(&before, 0, "D3").text, "1,640.00 €");
@@ -231,20 +235,44 @@ fn a_change_recalculates_into_a_new_view_and_leaves_the_old_one() {
 fn a_change_that_does_not_fit_is_refused_and_draws_nothing_new() {
     let desk = Desk::open(sample("budget.xlsx"));
     let before = desk.view();
+    assert!(!before.fixed);
     let (after, answer) = desk.change(0, "D3", "=SUM(");
     assert!(!answer.unwrap_err().0.is_empty());
     assert_eq!(after.revision, before.revision);
     assert!(!after.can_undo);
     assert!(desk.change(0, "no cell", "1").1.is_err());
-    assert_eq!(desk.change(9, "A1", "1").1, Err(Refusal::default()));
+    assert!(desk.change(9, "A1", "1").1.is_err());
     let letter = Desk::open(sample("letter.docx"));
     letter.view();
     assert_eq!(letter.change(0, "A1", "1").1, Err(Refusal::default()));
     for name in ["budget.ods", "budget.xls", "hives.csv"] {
         let desk = Desk::open(sample(name));
-        desk.view();
-        let answer = desk.change(0, "A1", "1").1;
+        assert!(desk.view().fixed, "{name}");
+        let (after, answer) = desk.change(0, "A1", "1");
         assert_eq!(answer, Err(Refusal("other format".to_owned())), "{name}");
+        assert!(after.fixed && !after.unsaved, "{name}");
+        let sum = Question {
+            page: 0,
+            cell: "Z9".to_owned(),
+            input: "=1+1".to_owned(),
+        };
+        assert!(!desk.engine.ask(1, sum), "{name}");
+        let copy = Change::Area {
+            page: 0,
+            area: "A1".to_owned(),
+            tool: "copy".to_owned(),
+            value: String::new(),
+        };
+        assert!(desk.engine.send(Job::Step(2, copy)));
+        let told: Vec<News> = (0..3).map(|_| desk.next()).collect();
+        assert!(
+            told.iter().any(|news| matches!(news, News::CellsCopied(2, _))),
+            "{name}"
+        );
+        assert!(
+            told.iter().any(|news| matches!(news, News::Answered(2, Ok(())))),
+            "{name}"
+        );
     }
     let slides = Desk::open(sample("talk.pptx"));
     slides.view();
@@ -266,8 +294,15 @@ fn a_changed_cell_can_be_undone_and_done_again() {
 }
 
 #[test]
-fn steps_that_wait_together_are_all_answered_after_one_view() {
-    let desk = Desk::open(sample("budget.xlsx"));
+fn every_waiting_step_is_answered_in_order_after_a_view_that_has_it() {
+    let refused = Err(Refusal::default());
+    for (name, answer) in [("letter.docx", refused), ("budget.xlsx", Ok(()))] {
+        answers_in_order(name, &answer);
+    }
+}
+
+fn answers_in_order(name: &str, expected: &Result<(), Refusal>) {
+    let desk = Desk::open(sample(name));
     desk.view();
     let set = |input: &str| Change::Cell {
         page: 0,
@@ -282,12 +317,85 @@ fn steps_that_wait_together_are_all_answered_after_one_view() {
         match desk.next() {
             News::Shown(view) => shown = view.last_step,
             News::Answered(number, answer) => {
-                assert_eq!((number, answer), (answered + 1, Ok(())));
+                assert_eq!((number, answer), (answered + 1, expected.clone()));
                 assert!(number <= shown, "answer {number} before the view with it");
                 answered = number;
             }
             _ => panic!("expected views and answers"),
         }
+    }
+}
+
+#[test]
+fn a_sheet_answers_while_typing_and_other_documents_do_not() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    desk.view();
+    let typed = |input: &str| Question {
+        page: 0,
+        cell: "Z1".to_owned(),
+        input: input.to_owned(),
+    };
+    assert!(desk.engine.ask(7, typed("=6*7")));
+    assert!(matches!(desk.next(), News::Told(7, Some(result)) if result == "42"));
+    assert!(desk.engine.ask(8, typed("=6*")));
+    assert!(matches!(desk.next(), News::Told(8, None)));
+    let letter = Desk::open(sample("letter.docx"));
+    assert!(!letter.engine.ask(1, typed("=6*7")));
+}
+
+#[test]
+fn a_typed_value_is_shown_before_the_document_has_it() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    let start = desk.view();
+    let typed = Change::Cell {
+        page: 0,
+        cell: "B3".to_owned(),
+        input: "1000".to_owned(),
+    };
+    assert!(desk.engine.send(Job::Step(1, typed)));
+    let (drawn, settled) = (desk.view(), desk.view());
+    for (view, revision) in [(&drawn, start.revision + 1), (&settled, start.revision + 2)] {
+        assert_eq!((view.revision, view.last_step), (revision, 1));
+        assert_eq!(cell(view, 0, "B3").text, "1,000.00 €");
+    }
+    assert!(matches!(desk.next(), News::Answered(1, Ok(()))));
+}
+
+#[test]
+fn a_document_that_failed_takes_no_more_jobs() {
+    for name in ["locked.docx", "locked.xlsx"] {
+        let desk = Desk::open(sample(name));
+        assert!(matches!(desk.next(), News::Failed(Failure::Locked)), "{name}");
+        let failed = Instant::now();
+        while desk.engine.send(Job::Width(300.0)) {
+            assert!(failed.elapsed() < HANG, "{name}");
+            std::thread::yield_now();
+        }
+    }
+}
+
+#[test]
+fn every_thread_is_prepared_before_it_works() {
+    static PREPARED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    for (name, threads) in [
+        ("letter.docx", &["document"][..]),
+        ("budget.xlsx", &["document", "sketch"]),
+    ] {
+        let on_start = || {
+            let thread = std::thread::current();
+            PREPARED.lock().unwrap().push(thread.name().unwrap().to_owned());
+        };
+        let (tell, news) = channel();
+        let request = Request {
+            on_start,
+            ..request(sample(name))
+        };
+        let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
+        assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))), "{name}");
+        let mut prepared = std::mem::take(&mut *PREPARED.lock().unwrap());
+        prepared.sort();
+        assert_eq!(prepared, threads, "{name}");
+        drop(engine);
     }
 }
 
@@ -313,7 +421,7 @@ fn a_sound_in_a_slide_is_kept_when_saving() {
             .iter()
             .find_map(|shape| match &shape.kind {
                 ShapeKind::Media(sound) if !sound.video => {
-                    slides.media(sound.media).map(|item| item.data.clone())
+                    slides.media(sound.media).map(|item| Arc::clone(&item.data))
                 }
                 _ => None,
             })
@@ -382,7 +490,7 @@ fn neighbouring_tiles_fit_together() {
         assert_eq!((first.width, first.height), (TILE, TILE), "{name}");
         assert!(inked(&view, 0, zoom, Tile { column: 0, row: 0 }) > 1000, "{name}");
         let (width, height) = view.page_size(0);
-        let columns = (width * zoom).ceil() as u32;
+        let columns = pixels((width * zoom).ceil());
         let last = Tile {
             column: (columns - 1) / TILE,
             row: 0,
@@ -394,7 +502,7 @@ fn neighbouring_tiles_fit_together() {
         );
         let beyond = Tile {
             column: 0,
-            row: (height * zoom) as u32 / TILE + 1,
+            row: pixels(height * zoom) / TILE + 1,
         };
         assert_eq!(
             view.paint(0, zoom, beyond),
@@ -414,7 +522,7 @@ fn text_that_spills_is_drawn_whole_across_tiles() {
     let view = Desk::open(sample("budget.xlsx")).view();
     let remark = cell(&view, 0, "A10").areas[0];
     let zoom = f64::from(TILE) / (remark.right() + 40.0);
-    let row = (remark.y * zoom) as u32 / TILE;
+    let row = pixels(remark.y * zoom) / TILE;
     let raster = view.paint(0, zoom, Tile { column: 1, row });
     let dark = (0..raster.height).any(|y| (0..TILE / 4).any(|x| raster.pixel(x, y).unwrap()[0] < 60));
     assert!(dark);
@@ -427,7 +535,7 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
     let words =
         |view: &View, from: (f64, f64), to: (f64, f64)| view.place(0, from, to).map(|place| place.text);
     let height = wide.page_size(0).1;
-    let spots: Vec<_> = (0..height as u32).step_by(23).map(f64::from).collect();
+    let spots: Vec<_> = (0..pixels(height)).step_by(23).map(f64::from).collect();
     for y in &spots {
         let (page, x, found) = wide.find(&wide.reading(0, 0.0, *y)).unwrap();
         assert_eq!((page, x), (0, 0.0));
@@ -452,14 +560,17 @@ fn the_place_in_a_letter_is_found_again_at_any_width() {
 }
 
 #[test]
-fn a_place_is_named_after_the_heading_above_it() {
+fn a_place_is_named_after_the_heading_in_view() {
     let view = Desk::open(sample("letter.docx")).view();
     let height = view.page_size(0).1;
-    let mut names: Vec<String> = (0..height as u32)
-        .map(|y| view.reading(0, 0.0, y.into()).name)
+    let mut names: Vec<String> = (0..pixels(height))
+        .map(|y| view.title_in_view(y.into()).unwrap_or_default())
         .collect();
     names.dedup();
     assert_eq!(names, ["", "What to sow"]);
+    let title = &view.titles()[0];
+    assert_eq!(view.title_in_view(title.y).unwrap(), title.text);
+    assert_eq!(view.title_in_view(title.y - 0.1), None);
 }
 
 #[test]
@@ -468,24 +579,21 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
     let height = view.page_size(0).1;
     let last = view.reading(0, 0.0, height);
     let line = |spot: Spot| view.find(&Spot { y: 0.0, ..spot }).unwrap().2;
-    let last_line = line(Spot {
-        letter: 0,
-        ..last.clone()
-    });
+    let last_line = line(Spot { letter: 0, ..last });
     assert!(last_line > height * 0.8);
-    let lost = Spot {
+    let gone = Spot {
         paragraph: vec![100_000, 3, 1, 0],
         y: 12.0,
         ..Spot::default()
     };
-    assert_eq!(view.find(&lost), Some((0, 0.0, last_line)));
+    assert_eq!(view.find(&gone), Some((0, 0.0, last_line)));
     let middle = view.reading(0, 0.0, 100.0);
     let inside = Spot {
         paragraph: [middle.paragraph.clone(), vec![7, 7, 7]].concat(),
         ..Spot::default()
     };
     let paragraph = Spot { letter: 0, ..middle };
-    assert_eq!(line(inside), line(paragraph.clone()));
+    assert!((line(inside) - line(paragraph.clone())).abs() < 1e-9);
     let next = Spot {
         paragraph: vec![paragraph.paragraph[0] + 1],
         ..paragraph.clone()
@@ -495,7 +603,7 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
         ..paragraph.clone()
     });
     assert!(line(paragraph) <= past_its_end && past_its_end < line(next));
-    assert_eq!(view.find(&Spot { page: 1, ..lost }), Some((0, 0.0, 0.0)));
+    assert_eq!(view.find(&Spot { page: 1, ..gone }), Some((0, 0.0, 0.0)));
 }
 
 #[test]
@@ -511,7 +619,7 @@ fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
     let renamed = Spot {
         page: 0,
         name: "Costs".to_owned(),
-        ..spot.clone()
+        ..spot
     };
     assert_eq!(sheet.find(&renamed), Some((0, 20.0, 40.0)));
     let nowhere = sheet.reading(0, f64::NAN, f64::INFINITY);
@@ -528,7 +636,11 @@ fn a_picture_shows_the_page_from_the_place_it_was_left() {
     let sheet = Desk::open(sample("budget.xlsx")).view();
     let area = cell(&sheet, 0, "B3").areas[0];
     let zoom = f64::from(PICTURE) / 200.0;
-    let at = |x: f64, y: f64| sheet.picture(0, area.x, area.y, 200.0).pixel(x as u32, y as u32);
+    let at = |x: f64, y: f64| {
+        sheet
+            .picture(0, area.x, area.y, 200.0)
+            .pixel(pixels(x), pixels(y))
+    };
     let inside = ((area.width - 1.5) * zoom, 2.0 * zoom);
     assert_eq!(at(inside.0, inside.1), Some([0xFF, 0xC7, 0xCE, 255]));
     assert_eq!(at(inside.0, inside.1 + area.height * zoom), Some(WHITE));
@@ -552,11 +664,11 @@ fn a_picture_of_a_talk_shows_the_slide_and_the_next_one_with_room_between() {
     let picture = talk.picture(1, 0.0, 70.0, 5.0);
     let desk = picture.pixel(0, 0);
     let zoom = f64::from(PICTURE - 80) / width;
-    let next = 80 + (height * zoom).ceil() as u32;
+    let next = 80 + pixels((height * zoom).ceil());
     assert_ne!(desk, Some(WHITE));
     assert_eq!(picture.pixel(45, 45), Some(WHITE));
     assert_eq!(picture.pixel(PICTURE / 2, next - 20), desk);
-    let on_next = |x: f64, y: f64| picture.pixel(40 + (x * zoom) as u32, next + (y * zoom) as u32);
+    let on_next = |x: f64, y: f64| picture.pixel(40 + pixels(x * zoom), next + pixels(y * zoom));
     assert_eq!(on_next(200.0, 200.0), Some([0xF2, 0xB1, 0x34, 255]));
     let last = talk.picture(2, 0.0, 0.0, 5.0);
     assert_eq!(last.pixel(PICTURE / 2, PICTURE - 1), desk);
@@ -680,9 +792,45 @@ fn a_file_cut_short_or_scrambled_never_crashes_the_opening() {
             scrambled[at] ^= 0x55;
             for bytes in [&whole[..at], &scrambled[..]] {
                 if let Ok(view) = view_of(name, bytes, Limits::for_memory(0)) {
-                    view.paint(0, 0.5, Tile { column: 0, row: 0 });
+                    drop(view.paint(0, 0.5, Tile { column: 0, row: 0 }));
                 }
             }
         }
     }
+}
+
+#[test]
+fn copied_text_holds_the_results_of_what_was_typed_before() {
+    let desk = Desk::open(sample("budget.xlsx"));
+    desk.view();
+    let typed = Change::Cell {
+        page: 0,
+        cell: "B3".to_owned(),
+        input: "1000".to_owned(),
+    };
+    let copy = |area: &str| Change::Area {
+        page: 0,
+        area: area.to_owned(),
+        tool: "copy".to_owned(),
+        value: String::new(),
+    };
+    for (number, change) in [typed, copy("D3"), copy("nowhere"), copy("B3")]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(desk.engine.send(Job::Step(number as u64 + 1, change)));
+    }
+    let mut heard = Vec::new();
+    while !matches!(heard.last(), Some((4, None))) {
+        match desk.next() {
+            News::CellsCopied(step, text) => heard.push((step, Some(text))),
+            News::Answered(step, _) => heard.push((step, None)),
+            _ => {}
+        }
+    }
+    let copied: Vec<_> = heard
+        .iter()
+        .filter_map(|(step, text)| Some((*step, text.as_deref()?)))
+        .collect();
+    assert_eq!(copied, [(2, "1,820.00 €\n"), (4, "1,000.00 €\n")]);
 }

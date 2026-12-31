@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import QtQuick.Window 2.2
-import Kirjo 1.0
+import Alcedo 1.0
 
 Window {
     id: root
@@ -135,7 +135,54 @@ Window {
         function() {
             if (Recent.latest.page !== 1)
                 return false
-            same(Recent.latest.place, "Budget", "name kept while there are unsaved changes")
+            same(Recent.latest.place, "Rows", "sheet in sight while there are unsaved changes")
+            sheet.changeSheets(1, "rename", "Secret")
+            return true
+        },
+        function() {
+            if (sheet.working)
+                return false
+            same(sheet.pageName(1), "Secret", "new name of the sheet")
+            sheet.remember(1, 0, 9)
+            return true
+        },
+        function() {
+            var at = sheet.recall()
+            if (at.y !== 9)
+                return false
+            same(Recent.latest.place + Recent.latest.page, "1", "place while the new name is not saved")
+            sheet.changeSheets(0, "add", "")
+            return true
+        },
+        function() {
+            if (sheet.working)
+                return false
+            same(sheet.pageName(2), "Secret", "sheet moved by a new one")
+            sheet.remember(2, 0, 11)
+            return true
+        },
+        function() {
+            if (Recent.latest.page !== 2)
+                return false
+            same(Recent.latest.place + sheet.recall().page + " " + sheet.recall().y, "2 11", "place of a moved sheet")
+            sheet.remember(1, 0, 13)
+            sheet.changeCell(1, "A1", "1")
+            return true
+        },
+        function() {
+            if (sheet.working)
+                return false
+            same(Recent.latest.place + sheet.recall().page + " " + sheet.recall().y, "1 13", "place in a sheet not yet saved")
+            sheet.remember(0, 0, 0)
+            return true
+        },
+        function() {
+            if (Recent.latest.page !== 0)
+                return false
+            same(Recent.latest.place, "Budget", "a sheet with its saved name beside ones not yet saved")
+            sheet.undo()
+            sheet.undo()
+            sheet.undo()
             sheet.undo()
             return true
         },

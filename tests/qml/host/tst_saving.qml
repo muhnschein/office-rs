@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
-import Kirjo 1.0
+import Alcedo 1.0
 
 QtObject {
     id: root
@@ -36,7 +36,7 @@ QtObject {
             root.same(saving, false, "saving after save " + root.rounds)
             if (root.rounds === 1) {
                 root.same(lost.length + " " + lost[0].kind + " " + lost[0].count, "1 signatures 1", "losses asked about")
-                root.same(place(0, 0, 0, 150, 45).text, "1\u00a0000,00 €", "rent in the save")
+                root.same(place(0, 0, 0, 150, 45).text, "2\u00a0000,00 €", "rent typed during the save")
                 saveOver()
                 changeCell(0, "B3", "2500")
             } else {

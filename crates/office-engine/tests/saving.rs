@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::panic_in_result_fn)]
 use office_core::recent::Stamp;
 use office_core::typing::Edit;
 use office_core::Limits;
@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 
 type Outcome = Result<(), SaveProblem>;
 
@@ -55,15 +55,15 @@ fn view_of(news: News) -> Arc<View> {
 }
 
 impl Desk {
-    fn open(path: PathBuf) -> Desk {
-        Desk::open_with(path, || 0)
+    fn open(path: PathBuf) -> Self {
+        Self::open_with(path, || 0)
     }
 
-    fn open_with(path: PathBuf, heap_used: fn() -> u64) -> Desk {
-        Desk::open_counting(path, heap_used, || 0)
+    fn open_with(path: PathBuf, heap_used: fn() -> u64) -> Self {
+        Self::open_counting(path, heap_used, || 0)
     }
 
-    fn open_counting(path: PathBuf, heap_used: fn() -> u64, heap_taken_here: fn() -> i64) -> Desk {
+    fn open_counting(path: PathBuf, heap_used: fn() -> u64, heap_taken_here: fn() -> i64) -> Self {
         let (tell, news) = channel();
         let request = Request {
             path,
@@ -77,15 +77,18 @@ impl Desk {
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let shown = view_of(news.recv_timeout(HANG).unwrap());
-        Desk { engine, news, shown }
+        Self { engine, news, shown }
     }
 
     fn step(&mut self, change: Change) {
         assert!(self.engine.send(Job::Step(1, change)));
         self.shown = view_of(self.news.recv_timeout(HANG).unwrap());
-        match self.news.recv_timeout(HANG).unwrap() {
-            News::Answered(1, Ok(())) => {}
-            _ => panic!("expected the step to be done"),
+        loop {
+            match self.news.recv_timeout(HANG).unwrap() {
+                News::Shown(view) => self.shown = view,
+                News::Answered(1, Ok(())) => return,
+                _ => panic!("expected the step to be done"),
+            }
         }
     }
 
@@ -96,9 +99,9 @@ impl Desk {
     fn save_with(&mut self, accepted: Accepted) -> Outcome {
         assert!(self.engine.send(Job::Save(accepted)));
         loop {
-            match self.news.recv_timeout(HANG).unwrap() {
-                News::Shown(view) => self.shown = view,
-                News::Saved(outcome) => return outcome,
+            match self.news.recv_timeout(HANG) {
+                Ok(News::Shown(view)) => self.shown = view,
+                Ok(News::Saved(outcome)) => return outcome,
                 _ => panic!("expected the save to end"),
             }
         }
@@ -144,6 +147,83 @@ fn a_saved_change_is_there_when_the_file_is_opened_again() {
     assert_eq!(desk.save(), Ok(()));
     assert_eq!(rent_on_disk(path), "1001");
     assert_eq!(names_in(&folder), ["budget.xlsx"]);
+}
+
+fn sheets(page: usize, tool: &str, value: &str) -> Change {
+    Change::Sheets {
+        page,
+        tool: tool.to_owned(),
+        value: value.to_owned(),
+    }
+}
+
+fn sheet_names(view: &View) -> Vec<String> {
+    (0..view.page_count())
+        .map(|page| view.page_name(page).to_owned())
+        .collect()
+}
+
+#[test]
+fn sheets_added_renamed_and_deleted_are_so_in_the_file() {
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("budget.xlsx");
+    let on_disk = || Desk::open(path.clone()).shown;
+    let mut desk = Desk::open(path.clone());
+    let rent = rent_in(&desk.shown);
+    for (change, names) in [
+        (sheets(0, "add", ""), vec!["Budget", "Sheet1", "Rows"]),
+        (
+            sheets(1, "rename", "Notes & more"),
+            vec!["Budget", "Notes & more", "Rows"],
+        ),
+        (sheets(2, "delete", ""), vec!["Budget", "Notes & more"]),
+        (Change::Undo, vec!["Budget", "Notes & more", "Rows"]),
+        (sheets(0, "rename", "2027"), vec!["2027", "Notes & more", "Rows"]),
+    ] {
+        desk.step(change);
+        assert!(desk.shown.unsaved);
+        assert_eq!(desk.save(), Ok(()), "{names:?}");
+        assert_eq!(sheet_names(&on_disk()), names);
+        assert_eq!(rent_in(&on_disk()), rent, "{names:?}");
+    }
+    let rows = |view: &View| view.page_size(2);
+    assert_eq!(rows(&on_disk()), rows(&desk.shown));
+}
+
+#[test]
+fn frozen_panes_stay_in_the_file_until_they_are_unfrozen() {
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("budget.xlsx");
+    let on_disk = || Desk::open(path.clone()).shown.frozen(0);
+    let panes = |tool: &str| Change::Area {
+        page: 0,
+        area: "B3".to_owned(),
+        tool: tool.to_owned(),
+        value: "B3".to_owned(),
+    };
+    let mut desk = Desk::open(path.clone());
+    let cell = desk.shown.block(0, "B3", "B3").unwrap().area;
+    assert_eq!(on_disk(), None);
+    desk.step(panes("freezePanes"));
+    assert!(desk.shown.unsaved);
+    assert_eq!(desk.save(), Ok(()));
+    assert_eq!(on_disk(), Some((cell.x, cell.y)));
+    let mut desk = Desk::open(path.clone());
+    desk.set_rent("1000");
+    assert_eq!(desk.save(), Ok(()));
+    assert_eq!(on_disk(), Some((cell.x, cell.y)));
+    desk.step(Change::Area {
+        page: 0,
+        area: "A1".to_owned(),
+        tool: "insertRows".to_owned(),
+        value: String::new(),
+    });
+    assert_eq!(desk.save(), Ok(()));
+    let moved = desk.shown.block(0, "B4", "B4").unwrap().area;
+    assert_eq!(on_disk(), Some((moved.x, moved.y)));
+    desk.step(panes("unfreezePanes"));
+    assert_eq!(desk.save(), Ok(()));
+    assert_eq!(on_disk(), None);
 }
 
 #[test]
@@ -235,15 +315,11 @@ fn a_change_made_while_a_save_waits_is_not_taken_for_saved() {
             _ => panic!("unexpected news"),
         }
     }
-    let wanted = [
-        "rent 1 unsaved true",
-        "answer 1",
-        "rent 1 unsaved false",
-        "saved",
-        "rent 2 unsaved true",
-        "answer 2",
-    ];
-    assert_eq!(told, wanted);
+    let (views, ends): (Vec<String>, Vec<String>) =
+        told.into_iter().partition(|event| event.starts_with("rent"));
+    assert_eq!(ends, ["answer 1", "saved", "answer 2"]);
+    assert!(!views.contains(&"rent 2 unsaved false".to_owned()));
+    assert_eq!(views.last().unwrap(), "rent 2 unsaved true");
     assert_eq!(rent_on_disk(path), "1");
 }
 
@@ -270,7 +346,7 @@ fn a_change_that_keeps_the_length_is_noticed_and_a_new_date_alone_is_none() {
     let path = folder.path().join("budget.xlsx");
     let mut desk = Desk::open(path.clone());
     desk.set_rent("1000");
-    let later = SystemTime::now() + Duration::from_secs(60);
+    let later = SystemTime::now() + Duration::from_mins(1);
     let touch = || {
         let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(later).unwrap();
@@ -352,7 +428,7 @@ fn a_link_stays_a_link_and_its_target_gets_the_change() {
 #[test]
 fn what_an_interrupted_save_left_behind_goes_with_the_next_one() {
     let folder = folder_with(&["budget.xlsx"]);
-    fs::write(folder.path().join(".kirjo-saving"), "half a file").unwrap();
+    fs::write(folder.path().join(".alcedo-saving"), "half a file").unwrap();
     let mut desk = Desk::open(folder.path().join("budget.xlsx"));
     desk.set_rent("1000");
     assert_eq!(desk.save(), Ok(()));
@@ -476,30 +552,71 @@ fn text_written_since_the_opening_counts_as_memory_needed() {
     assert_eq!(desk.save_with(accepted), Ok(()));
 }
 
-fn make_strict(from: &Path, to: &Path) {
+fn rewrite(from: &Path, to: &Path, change: impl Fn(&str, String) -> String) {
     let mut usual = ZipArchive::new(File::open(from).unwrap()).unwrap();
-    let mut strict = ZipWriter::new(File::create(to).unwrap());
+    let mut changed = ZipWriter::new(File::create(to).unwrap());
     for index in 0..usual.len() {
         let mut part = usual.by_index(index).unwrap();
         let mut bytes = Vec::new();
         part.read_to_end(&mut bytes).unwrap();
-        if let Ok(text) = std::str::from_utf8(&bytes) {
-            let text = text
-                .replace(
-                    "http://schemas.openxmlformats.org/officeDocument/2006/",
-                    "http://purl.oclc.org/ooxml/officeDocument/",
-                )
-                .replace(
-                    "http://schemas.openxmlformats.org/spreadsheetml/2006/",
-                    "http://purl.oclc.org/ooxml/spreadsheetml/",
-                );
-            bytes = text.into_bytes();
-        }
         let name = part.name().unwrap().to_string();
-        strict.start_file(name, SimpleFileOptions::default()).unwrap();
-        strict.write_all(&bytes).unwrap();
+        if let Ok(text) = String::from_utf8(bytes.clone()) {
+            bytes = change(&name, text).into_bytes();
+        }
+        changed.start_file(name, SimpleFileOptions::default()).unwrap();
+        changed.write_all(&bytes).unwrap();
     }
-    strict.finish().unwrap();
+    changed.finish().unwrap();
+}
+
+fn make_strict(from: &Path, to: &Path) {
+    rewrite(from, to, |_, text| {
+        text.replace(
+            "http://schemas.openxmlformats.org/officeDocument/2006/",
+            "http://purl.oclc.org/ooxml/officeDocument/",
+        )
+        .replace(
+            "http://schemas.openxmlformats.org/spreadsheetml/2006/",
+            "http://purl.oclc.org/ooxml/spreadsheetml/",
+        )
+    });
+}
+
+fn texts_in(path: &Path) -> String {
+    let mut parts = ZipArchive::new(File::open(path).unwrap()).unwrap();
+    let mut all = String::new();
+    for index in 0..parts.len() {
+        parts
+            .by_index(index)
+            .unwrap()
+            .read_to_string(&mut all)
+            .unwrap_or_default();
+    }
+    all
+}
+
+#[test]
+fn a_new_sheet_holds_nothing_of_a_deleted_one_with_the_same_name() {
+    const LEFT: &str = "<cellWatches><cellWatch r=\"B7\"/></cellWatches>";
+    let folder = folder_with(&["budget.xlsx"]);
+    let path = folder.path().join("watched.xlsx");
+    rewrite(&folder.path().join("budget.xlsx"), &path, |name, text| {
+        if name == "xl/worksheets/sheet3.xml" {
+            text.replace("</worksheet>", &format!("{LEFT}</worksheet>"))
+        } else {
+            text
+        }
+    });
+    let mut desk = Desk::open(path.clone());
+    desk.set_rent("1000");
+    assert_eq!(desk.save(), Ok(()));
+    assert!(texts_in(&path).contains("cellWatch "));
+    desk.step(sheets(1, "delete", ""));
+    desk.step(sheets(0, "add", ""));
+    desk.step(sheets(1, "rename", "Rows"));
+    assert_eq!(desk.save(), Ok(()));
+    assert!(!texts_in(&path).contains("cellWatch "));
+    assert_eq!(sheet_names(&Desk::open(path).shown), ["Budget", "Rows"]);
 }
 
 #[test]
@@ -649,7 +766,7 @@ static HEAP_TAKEN: AtomicI64 = AtomicI64::new(0);
 fn memory_freed_by_another_document_does_not_hide_what_this_one_took() {
     let folder = folder_with(&["letter.docx"]);
     let used = || HEAP_LEFT_BY_OTHERS.fetch_min(100 * MIB, Ordering::Relaxed);
-    let taken = || HEAP_TAKEN.fetch_add(50 * MIB as i64, Ordering::Relaxed);
+    let taken = || HEAP_TAKEN.fetch_add(50 * MIB.cast_signed(), Ordering::Relaxed);
     let mut desk = Desk::open_counting(folder.path().join("letter.docx"), used, taken);
     write_at_the_top(&mut desk, "Our ");
     used();

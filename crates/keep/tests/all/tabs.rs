@@ -43,12 +43,12 @@ fn tabs(all: &[(&str, &str)]) -> String {
 }
 
 fn part_of(parts: &Parts, tab: &str) -> String {
-    let after = |text: &str, from: &str| text.split_once(from).unwrap().1.to_string();
+    let after = |text: &str, from: &str| text.split_once(from).unwrap().1.to_owned();
     let own = after(text_of(parts, BOOK), &format!("name=\"{tab}\""));
-    let id = after(&own, "r:id=\"").split('"').next().unwrap().to_string();
+    let id = after(&own, "r:id=\"").split('"').next().unwrap().to_owned();
     let link = after(text_of(parts, BOOK_RELS), &format!("Id=\"{id}\""));
-    let target = after(&link, "Target=\"").split('"').next().unwrap().to_string();
-    text_of(parts, &format!("xl/{target}")).to_string()
+    let target = after(&link, "Target=\"").split('"').next().unwrap().to_owned();
+    text_of(parts, &format!("xl/{target}")).to_owned()
 }
 
 fn forgetful() -> Engine {

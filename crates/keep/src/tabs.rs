@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use std::collections::HashMap;
 
-use crate::book::Looks;
+use crate::book::{main_part, Looks};
 use crate::package::Package;
 use crate::parts::RELATIONSHIPS;
 use crate::xml::{hash_of, Id, Tree, ROOT};
@@ -26,10 +26,10 @@ fn listed(package: &Package, book: &str) -> Vec<Tab> {
     let read = |id: Id| {
         let link = |a: &&_| tree.attr_key(a).0 == hash_of(RELATIONSHIPS);
         let wanted = tree.attr_value(tree.attrs(id).iter().find(link)?);
-        let link = rels.iter().position(|r| r.id == wanted)?;
+        let (link, rel) = rels.iter().enumerate().find(|(_, r)| r.id == wanted)?;
         Some(Tab {
             link,
-            part: rels[link].part.clone()?,
+            part: rel.part.clone()?,
             name: tree.get(id, "name")?.into_owned(),
             number: tree.get(id, "sheetId")?.into_owned(),
         })
@@ -38,10 +38,17 @@ fn listed(package: &Package, book: &str) -> Vec<Tab> {
     list.flat_map(|list| tree.kids(list)).filter_map(read).collect()
 }
 
+pub fn highest_number(package: &Package) -> u32 {
+    let tabs = main_part(package).map_or_else(Vec::new, |book| listed(package, &book));
+    let numbers = tabs.iter().filter_map(|tab| tab.number.parse().ok());
+    numbers.max().unwrap_or_default()
+}
+
 fn contents(tree: &Tree, looks: &Looks) -> HashMap<u64, usize> {
     let mut out = HashMap::new();
     for value in (0..tree.len()).filter_map(|id| looks.value(tree, id)) {
-        *out.entry(value).or_default() += 1;
+        let count: &mut usize = out.entry(value).or_default();
+        *count = count.saturating_add(1);
     }
     out
 }
@@ -49,7 +56,7 @@ fn contents(tree: &Tree, looks: &Looks) -> HashMap<u64, usize> {
 fn alike(old: &HashMap<u64, usize>, new: &HashMap<u64, usize>) -> bool {
     let left = |(key, count): (&u64, &usize)| new.get(key).map_or(0, |other| *count.min(other));
     let shared: usize = old.iter().map(left).sum();
-    shared * 2 >= old.values().sum()
+    shared.saturating_mul(2) >= old.values().sum()
 }
 
 fn matched(ours: &[Tab], theirs: &[Tab], alike: impl Fn(&Tab, &Tab) -> bool) -> Vec<(usize, usize)> {
@@ -104,11 +111,11 @@ mod tests {
         let main = [("officeDocument", "book.xml")];
         let mut list = String::new();
         let mut own = Vec::new();
-        let mut parts = vec![("_rels/.rels".to_string(), links(&main))];
+        let mut parts = vec![("_rels/.rels".to_owned(), links(&main))];
         for (at, (name, number)) in sheets.iter().enumerate() {
-            list.push_str(&format!(
+            list.extend([format!(
                 "<sheet name=\"{name}\" sheetId=\"{number}\" r:id=\"r{at}\"/>"
-            ));
+            )]);
             own.push(("worksheet", format!("s{at}.xml")));
             let table = format!("t{at}.xml");
             let cache = format!("c{at}.xml");
@@ -122,21 +129,30 @@ mod tests {
             ));
             parts.push((
                 format!("s{at}.xml"),
-                "<worksheet><c><v>1</v></c></worksheet>".to_string(),
+                "<worksheet><c><v>1</v></c></worksheet>".to_owned(),
             ));
-            parts.push((table, "<table/>".to_string()));
-            parts.push((cache, "<cache/>".to_string()));
+            parts.push((table, "<table/>".to_owned()));
+            parts.push((cache, "<cache/>".to_owned()));
         }
         own.extend((0..sheets.len()).map(|at| ("pivotCacheDefinition", format!("c{at}.xml"))));
         let own: Vec<(&str, &str)> = own.iter().map(|(kind, part)| (*kind, part.as_str())).collect();
-        parts.push(("_rels/book.xml.rels".to_string(), links(&own)));
+        parts.push(("_rels/book.xml.rels".to_owned(), links(&own)));
         parts.push((
-            "book.xml".to_string(),
+            "book.xml".to_owned(),
             format!("<workbook xmlns:r=\"{RELATIONSHIPS}\"><sheets>{list}</sheets></workbook>"),
         ));
-        parts.push(("[Content_Types].xml".to_string(), "<Types/>".to_string()));
+        parts.push(("[Content_Types].xml".to_owned(), "<Types/>".to_owned()));
         let parts: Vec<(&str, &str)> = parts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
         zipped(&parts)
+    }
+
+    #[test]
+    fn the_highest_number_of_a_sheet_is_told() {
+        let highest = |sheets: &[(&str, &str)]| crate::highest_sheet_id(&book(sheets));
+        assert_eq!(highest(&[("One", "3"), ("Two", "12"), ("Three", "9")]), 12);
+        assert_eq!(highest(&[("One", "x"), ("Two", "2")]), 2);
+        assert_eq!(highest(&[]), 0);
+        assert_eq!(crate::highest_sheet_id(b"no package"), 0);
     }
 
     #[test]

@@ -36,10 +36,11 @@ pub fn sheets(package: &Package, part: &str, tree: &Tree) -> Vec<Sheet> {
 pub fn relocated(tree: &Tree, old: &[Sheet], new: &[Sheet]) -> Result<Option<Tree>, Error> {
     let home = |at: &str| {
         let sheet = old.get(at.parse::<usize>().ok()?)?;
-        let twin = new
+        let (at, twin) = new
             .iter()
-            .position(|s| s.part.is_some() && s.part == sheet.part)?;
-        Some((twin, sheet.name == new[twin].name))
+            .enumerate()
+            .find(|(_, s)| s.part.is_some() && s.part == sheet.part)?;
+        Some((at, sheet.name == twin.name))
     };
     let mut edits = Edits::new();
     let mut settle = |id: Id, a: &Attr, whole: bool| {
@@ -160,9 +161,11 @@ fn follow(old: &Lines, new: &Lines, along: &mut Moves, across: &mut Moves) {
     let keys = |lines: &Lines| -> Vec<u64> { lines.values().map(key).collect() };
     let (old_lines, new_lines): (Vec<_>, Vec<_>) = (old.iter().collect(), new.iter().collect());
     for (i, j) in align(&keys(old), &keys(new), &|_, _| 0) {
-        let ((was, before), (now, after)) = (old_lines[i], new_lines[j]);
-        along.insert((*was, *now));
-        across.extend(before.iter().zip(after).map(|((was, _), (now, _))| (*was, *now)));
+        let Some(((was, before), (now, after))) = old_lines.get(i).zip(new_lines.get(j)) else {
+            continue;
+        };
+        along.insert((**was, **now));
+        across.extend(before.iter().zip(*after).map(|((was, _), (now, _))| (*was, *now)));
     }
 }
 
@@ -205,13 +208,13 @@ pub struct SheetAfter {
 }
 
 impl SheetAfter {
-    pub fn of(o: &Tree, b: (&Tree, &dyn Meaning), n: (&Tree, &dyn Meaning)) -> SheetAfter {
+    pub fn of(o: &Tree, b: (&Tree, &dyn Meaning), n: (&Tree, &dyn Meaning)) -> Self {
         let place = |p: Placed| n.0.leaf_text(p.at);
         let own = |id: Id| Some(n.0.get(id, "ref")?.into_owned());
         let linked = (0..n.0.len())
             .filter(|id| matches!(n.0.local(*id), "hyperlink" | "sortState" | "sortCondition"))
             .filter_map(own);
-        SheetAfter {
+        Self {
             paired: main_rules(o).into_keys().collect(),
             known: placed(n.0).into_iter().map(place).chain(linked).collect(),
             ranks: priorities(n.0).into_iter().map(|(_, rank)| rank).collect(),
@@ -267,7 +270,7 @@ impl SheetAfter {
         let ours = priorities(new);
         let order = |ranks: &[i64]| {
             let mut order: Vec<usize> = (0..ranks.len()).collect();
-            order.sort_by_key(|i| ranks[*i]);
+            order.sort_by_key(|i| ranks.get(*i));
             order
         };
         let own: Vec<i64> = ours.iter().map(|(_, rank)| *rank).collect();
@@ -304,7 +307,7 @@ type Counts = HashMap<(bool, String), usize>;
 
 fn add(counts: &mut Counts, key: (bool, String)) -> usize {
     let count = counts.entry(key).or_default();
-    *count += 1;
+    *count = count.saturating_add(1);
     *count
 }
 
@@ -331,9 +334,9 @@ pub struct WordAfter {
 }
 
 impl WordAfter {
-    pub fn of(o: &Tree) -> WordAfter {
+    pub fn of(o: &Tree) -> Self {
         let mut met = HashSet::new();
-        WordAfter {
+        Self {
             marks: marks(o),
             single: paragraphs(o).into_iter().all(|(_, number)| met.insert(number)),
         }
@@ -364,7 +367,7 @@ impl WordAfter {
             if !kept {
                 edits.push((new.whole(id), String::new()));
             } else if starts {
-                *left += 1;
+                *left = left.saturating_add(1);
             } else {
                 *left = left.saturating_sub(1);
             }
@@ -396,8 +399,8 @@ pub struct DeckAfter {
 }
 
 impl DeckAfter {
-    pub fn of(o: &Tree) -> DeckAfter {
-        DeckAfter { slides: slides(o) }
+    pub fn of(o: &Tree) -> Self {
+        Self { slides: slides(o) }
     }
 
     pub fn settle(&self, new: Tree) -> Result<Tree, Error> {
@@ -422,10 +425,10 @@ pub enum After {
 impl After {
     pub fn settle(&self, new: Tree) -> Result<Tree, Error> {
         match self {
-            After::Sheet(sheet) => sheet.settle(new),
-            After::Word(word) => word.settle(new),
-            After::Deck(deck) => deck.settle(new),
-            After::Rest => Ok(new),
+            Self::Sheet(sheet) => sheet.settle(new),
+            Self::Word(word) => word.settle(new),
+            Self::Deck(deck) => deck.settle(new),
+            Self::Rest => Ok(new),
         }
     }
 }
@@ -463,7 +466,7 @@ mod tests {
             )
         };
         let all: String = priorities.iter().map(own).collect();
-        Tree::parse(format!("<worksheet>{all}</worksheet>").into_bytes()).unwrap_or_else(|_| unreachable!())
+        parsed(&format!("<worksheet>{all}</worksheet>"))
     }
 
     fn settled(ours: &[i64], wanted: &[i64]) -> Vec<i64> {
@@ -476,12 +479,14 @@ mod tests {
                 column: usize::MAX,
             },
         };
-        let tree = sheet.settle(ruled(ours)).unwrap_or_else(|_| unreachable!());
+        let tree = sheet
+            .settle(ruled(ours))
+            .unwrap_or_else(|error| panic!("{error:?}"));
         priorities(&tree).into_iter().map(|(_, rank)| rank).collect()
     }
 
     fn parsed(source: &str) -> Tree {
-        Tree::parse(source.into()).unwrap_or_else(|_| unreachable!("{source}"))
+        Tree::parse(source.into()).unwrap_or_else(|_| panic!("{source}"))
     }
 
     #[test]
@@ -494,7 +499,7 @@ mod tests {
                 "<workbook><definedNames>{}</definedNames></workbook>",
                 all.concat()
             );
-            let tree = Tree::parse(source.into()).unwrap_or_else(|_| unreachable!());
+            let tree = parsed(&source);
             splice(tree.src(), unfiltered(&tree, &[1])).unwrap_or_default()
         };
         let (area, other, own) = (name("Area", 1), name(FILTER, 0), name(FILTER, 1));
@@ -525,8 +530,8 @@ mod tests {
     #[test]
     fn places_of_a_removed_sheet_go_but_the_window_stays() {
         let sheet = |part: &str| Sheet {
-            part: Some(part.to_string()),
-            name: part.to_string(),
+            part: Some(part.to_owned()),
+            name: part.to_owned(),
         };
         let book = parsed(
             "<workbook><bookViews><workbookView firstSheet=\"0\" activeTab=\"0\"/></bookViews><definedNames>\
@@ -534,7 +539,7 @@ mod tests {
              </definedNames></workbook>",
         );
         let new = relocated(&book, &[sheet("one"), sheet("two")], &[sheet("two")]);
-        let new = new.ok().flatten().map(|t| t.src().to_string());
+        let new = new.ok().flatten().map(|t| t.src().to_owned());
         let wanted = "<workbook><bookViews><workbookView  activeTab=\"0\"/></bookViews><definedNames>\
              <definedName name=\"b\" localSheetId=\"0\"/></definedNames></workbook>";
         assert_eq!(new.as_deref(), Some(wanted));
@@ -560,12 +565,12 @@ mod tests {
 
     fn body(all: &[&str]) -> Tree {
         let source = format!("<body>{}</body>", all.concat());
-        Tree::parse(source.into_bytes()).unwrap_or_else(|_| unreachable!())
+        parsed(&source)
     }
 
     fn tidied(old: &[&str], new: &[&str], wanted: &[&str]) {
         let got = WordAfter::of(&body(old)).settle(body(new));
-        let got = got.unwrap_or_else(|_| unreachable!());
+        let got = got.unwrap_or_else(|error| panic!("{error:?}"));
         assert_eq!(got.src(), body(wanted).src());
     }
 

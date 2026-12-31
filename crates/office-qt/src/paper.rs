@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(unsafe_code)]
 use cpp::cpp;
 use office_core::layers::Shown;
 use office_core::tiles::{Area, Tile};
@@ -50,11 +51,12 @@ fn rect(area: &Area) -> QRectF {
 impl Paper {
     /// # Safety
     /// `node` must be null or a node that `Paper` made for the same item.
-    pub unsafe fn on(node: *mut c_void) -> Paper {
-        let node = cpp!([node as "QSGNode *"] -> *mut c_void as "QSGNode *" {
+    pub unsafe fn on(node: *mut c_void) -> Self {
+        // SAFETY: the caller promises a node of the right kind, and null gets a new one.
+        let node = cpp!(unsafe [node as "QSGNode *"] -> *mut c_void as "QSGNode *" {
             return node ? node : new OfficePaper;
         });
-        Paper { node }
+        Self { node }
     }
 
     pub fn into_raw(self) -> *mut c_void {
@@ -62,10 +64,11 @@ impl Paper {
     }
 
     pub fn put(&mut self, item: *mut c_void, at: (u32, Tile), size: (u32, u32), pixels: &[u32]) {
-        let fits = pixels.len() == size.0 as usize * size.1 as usize;
+        let fits = u64::try_from(pixels.len()) == Ok(u64::from(size.0).saturating_mul(size.1.into()));
         let (width, height) = if fits { size } else { (0, 0) };
         let (node, [layer, tile]) = (self.node, key(at.0, at.1));
         let pixels = pixels.as_ptr();
+        // SAFETY: `on` vouches for `node`, `item` is that of its view, and Qt copies the pixels counted above.
         unsafe {
             cpp!([node as "OfficePaper *", item as "QQuickItem *", layer as "quint64", tile as "quint64",
                   width as "int", height as "int", pixels as "const uchar *"] {
@@ -90,6 +93,7 @@ impl Paper {
     pub fn keep(&mut self, tiles: &[(u32, Tile)]) {
         let keys: Vec<[u64; 2]> = tiles.iter().map(|(layer, tile)| key(*layer, *tile)).collect();
         let (node, keys, count) = (self.node, keys.as_ptr(), keys.len());
+        // SAFETY: `on` vouches for `node`, and `keys` holds `count` pairs until the call ends.
         unsafe {
             cpp!([node as "OfficePaper *", keys as "const quint64 *", count as "size_t"] {
                 QSet<OfficeTile> kept;
@@ -108,11 +112,12 @@ impl Paper {
     }
 
     pub fn show(&mut self, pieces: &[Shown]) {
-        let mut shown = 0;
+        let mut shown: i32 = 0;
         for piece in pieces {
-            shown += self.place(shown, piece);
+            shown = shown.saturating_add(self.place(shown, piece));
         }
         let node = self.node;
+        // SAFETY: `on` vouches for `node`, which owns its children and the replaced textures.
         unsafe {
             cpp!([node as "OfficePaper *", shown as "int"] {
                 while (node->childCount() > shown) {
@@ -130,6 +135,7 @@ impl Paper {
         let (node, [layer, tile]) = (self.node, key(shown.layer, shown.piece.tile));
         let (source, target) = (rect(&shown.piece.source), rect(&shown.piece.target));
         let stretched = shown.stretched;
+        // SAFETY: `on` vouches for `node`, whose children are all made here.
         unsafe {
             cpp!([node as "OfficePaper *", at as "int", layer as "quint64", tile as "quint64",
                   source as "QRectF", target as "QRectF", stretched as "bool"] -> i32 as "int" {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::panic_in_result_fn)]
 use office_core::drafts::{Draft, Drafts};
 use office_core::{DocumentKind, Limits};
 use office_engine::{
@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 
 const MIB: u64 = 1024 * 1024;
 const NO_ROOM: u64 = 4096 * MIB;
@@ -33,7 +33,7 @@ struct Place {
 }
 
 impl Place {
-    fn with(names: &[&str]) -> Place {
+    fn with(names: &[&str]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents");
         for name in names {
@@ -41,7 +41,7 @@ impl Place {
         }
         let (mut drafts, _) = Drafts::load(Some(folder.path()));
         let draft = drafts.place("").unwrap();
-        Place { folder, draft }
+        Self { folder, draft }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -111,14 +111,14 @@ impl Desk {
         (engine.unwrap(), news)
     }
 
-    fn open(request: Request) -> Desk {
-        let (engine, news) = Desk::start(request);
+    fn open(request: Request) -> Self {
+        let (engine, news) = Self::start(request);
         let shown = match news.recv_timeout(HANG).unwrap() {
             News::Shown(shown) => shown,
             News::Failed(failure) => panic!("{failure:?}"),
             _ => panic!("expected a view"),
         };
-        Desk { engine, news, shown }
+        Self { engine, news, shown }
     }
 
     fn next(&mut self) -> News {
@@ -290,9 +290,9 @@ fn a_copy_that_cannot_be_written_leaves_nothing_behind() {
     assert_eq!(desk.copy_to(&gone), Err(SaveProblem::Unwritable));
     let long = place.path(&"a".repeat(300));
     assert_eq!(desk.copy_to(&long), Err(SaveProblem::Name));
-    fs::create_dir(place.path(".kirjo-saving")).unwrap();
+    fs::create_dir(place.path(".alcedo-saving")).unwrap();
     assert!(desk.copy_to(&place.path("a.xlsx")).is_err());
-    assert_eq!(place.names(), [".kirjo-saving", "budget.xlsx", "closed"]);
+    assert_eq!(place.names(), [".alcedo-saving", "budget.xlsx", "closed"]);
 }
 
 #[test]
@@ -467,7 +467,7 @@ fn a_file_being_made_is_waited_for() {
     assert!(!finish_owed_work(Duration::ZERO));
     go_on.send(()).unwrap();
     assert!(finish_owed_work(HANG));
-    assert!(told.try_recv().is_ok());
+    told.try_recv().unwrap();
 }
 
 #[test]
@@ -514,7 +514,9 @@ fn a_new_file_has_the_paper_and_the_language_of_the_phone() {
         let spoken = format!(r#"<w:lang w:val="{language}"/>"#);
         assert!(part(&text, "word/styles.xml").contains(&spoken), "{locale}");
         let sheet = part(&named("xlsx"), "xl/worksheets/sheet1.xml");
-        let found = sheet.split_once("paperSize=\"").map(|(_, rest)| &rest[..1]);
+        let found = sheet
+            .split_once("paperSize=\"")
+            .and_then(|(_, rest)| rest.get(..1));
         assert_eq!(found, paper, "{locale}");
         let slides = part(&named("pptx"), "ppt/presentation.xml");
         let spoken = format!(r#"<a:defRPr lang="{language}""#);
@@ -535,9 +537,9 @@ fn a_new_text_names_its_language_where_word_looks_for_it() {
         let path = place.path(&format!("{locale}.docx"));
         create_blank(&path, DocumentKind::Text, locale).unwrap();
         let styles = part(&path, "word/styles.xml");
-        let from = styles.find("<w:lang").unwrap();
-        let end = from + styles[from..].find("/>").unwrap() + 2;
-        assert_eq!(&styles[from..end], wanted);
+        let (_, rest) = styles.split_once("<w:lang").unwrap();
+        let (language, _) = rest.split_once("/>").unwrap();
+        assert_eq!(format!("<w:lang{language}/>"), wanted);
     }
 }
 

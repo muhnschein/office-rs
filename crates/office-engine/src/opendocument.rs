@@ -60,7 +60,8 @@ pub fn save(document: &Document, original: &[u8]) -> Option<Written> {
         Some(Written { missing, ..plain })
     };
     let mut best = least_missing(kept, without_kept_markup)?;
-    best.missing += lost_on_reading(original).unwrap_or_default();
+    let lost = lost_on_reading(original).unwrap_or_default();
+    best.missing = best.missing.saturating_add(lost);
     best.signatures = signatures_in(original).saturating_sub(signatures_in(&best.bytes));
     Some(best)
 }
@@ -99,12 +100,14 @@ fn signatures_in(odt: &[u8]) -> usize {
     let is_signed = |name: &&str| name.starts_with("META-INF/") && name.contains("signatures");
     let parts: Vec<String> = package.names().filter(is_signed).map(str::to_owned).collect();
     let mut count = |part: &String| {
-        let mut signatures = 0;
+        let mut signatures = 0_usize;
         let Some(bytes) = package.read(part).ok().flatten() else {
             return 1;
         };
         let whole = each_element(&bytes, |name| {
-            signatures += usize::from(name.rsplit(':').next() == Some("Signature"));
+            if name.rsplit(':').next() == Some("Signature") {
+                signatures = signatures.saturating_add(1);
+            }
         });
         if whole {
             signatures
@@ -137,9 +140,9 @@ struct Markup {
 }
 
 impl Markup {
-    fn of(odt: &[u8]) -> Option<Markup> {
+    fn of(odt: &[u8]) -> Option<Self> {
         let mut package = Package::open(odt, &Limits::default()).ok()?;
-        let mut markup = Markup::default();
+        let mut markup = Self::default();
         for part in PARTS {
             markup.add(&package.read(part).ok()?.unwrap_or_default());
         }
@@ -148,17 +151,18 @@ impl Markup {
 
     fn add(&mut self, part: &[u8]) {
         let whole = each_element(part, |name| {
-            if let Some(at) = ELEMENTS.iter().position(|element| *element == name) {
-                self.elements[at] += 1;
+            let mut counts = ELEMENTS.iter().zip(&mut self.elements);
+            if let Some((_, count)) = counts.find(|(element, _)| **element == name) {
+                *count = count.saturating_add(1);
             }
         });
-        self.broken_parts += usize::from(!whole);
+        self.broken_parts = self.broken_parts.saturating_add(usize::from(!whole));
     }
 
-    fn missing_from(&self, wanted: &Markup) -> usize {
+    fn missing_from(&self, wanted: &Self) -> usize {
         let elements = wanted.elements.iter().zip(self.elements);
         let missing: usize = elements.map(|(had, has)| had.saturating_sub(has)).sum();
-        missing + wanted.broken_parts
+        missing.saturating_add(wanted.broken_parts)
     }
 }
 
@@ -170,8 +174,8 @@ struct Contents {
 }
 
 impl Contents {
-    fn of(document: &Document) -> Contents {
-        let mut contents = Contents::default();
+    fn of(document: &Document) -> Self {
+        let mut contents = Self::default();
         contents.add_blocks(document, &document.body);
         let sections = paragraphs(&document.body).filter_map(|paragraph| paragraph.section.as_deref());
         let bands: BTreeSet<u32> = sections
@@ -232,10 +236,11 @@ impl Contents {
     }
 
     fn add(&mut self, thing: String) {
-        *self.things.entry(thing).or_default() += 1;
+        let count = self.things.entry(thing).or_default();
+        *count = count.saturating_add(1);
     }
 
-    fn missing_from(&self, wanted: &Contents) -> Option<usize> {
+    fn missing_from(&self, wanted: &Self) -> Option<usize> {
         let missing = |(thing, count): (&String, &usize)| {
             count.saturating_sub(self.things.get(thing).copied().unwrap_or_default())
         };
@@ -243,14 +248,18 @@ impl Contents {
     }
 }
 
-fn paragraphs(blocks: &Blocks) -> Box<dyn Iterator<Item = &Paragraph> + '_> {
-    Box::new(blocks.iter().flat_map(|block| match &**block {
+fn paragraphs(blocks: &Blocks) -> impl Iterator<Item = &Paragraph> {
+    blocks.iter().flat_map(|block| paragraphs_in(block))
+}
+
+fn paragraphs_in(block: &Block) -> Box<dyn Iterator<Item = &Paragraph> + '_> {
+    match block {
         Block::Para(paragraph) => Box::new(std::iter::once(paragraph)),
         Block::Table(table) => {
             let cells = table.rows.iter().flat_map(|row| &row.cells);
-            Box::new(cells.flat_map(|cell| paragraphs(&cell.blocks))) as Box<dyn Iterator<Item = &Paragraph>>
+            Box::new(cells.flat_map(|cell| paragraphs(&cell.blocks)))
         }
-    }))
+    }
 }
 
 fn bands_of(section: &SectionProps) -> impl Iterator<Item = u32> {
@@ -329,8 +338,7 @@ mod tests {
 
     #[test]
     fn a_time_that_moves_on_does_not_stop_the_save() {
-        let document = open_bytes(NAME, FIGURES).unwrap();
-        let mut later = document.clone();
+        let mut later = open_bytes(NAME, FIGURES).unwrap();
         let changed = later.body.iter_mut().any(|block| {
             let Block::Para(paragraph) = std::sync::Arc::make_mut(block) else {
                 return false;
@@ -492,7 +500,7 @@ mod tests {
             ("review.trackChanges", json!({"value": true})),
             ("text.insert", json!({"text": "Our "})),
         ];
-        let mut document = edited(NOTES, &steps).doc.clone();
+        let mut document = edited(NOTES, &steps).doc;
         document.revisions[0].date_utc = Some("2026-05-01T08:00:00Z".to_owned());
         let dated = "<dc:date>2026-05-01T08:00:00Z</dc:date></office:change-info>";
         assert!(content(&save_bytes(NAME, &document).unwrap()).contains(dated));

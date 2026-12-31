@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Item {
     id: body
 
     property Document document: Document { }
+    property Finder finder: Finder { }
     property string title
     readonly property int heldMark: 0
     property real leastPageWidth
@@ -30,7 +31,7 @@ Item {
     property var heldSpot
     property real pulledFrom
     readonly property bool selecting: document.writing && document.selecting
-    readonly property bool caretTools: (motion.open || motion.next >= 0) && tools.editing && !selecting
+    readonly property bool caretTools: (motion.open || motion.next >= 0) && tools.editing && !selecting && !tale
     readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
     readonly property bool dragging: pulling || pinch.active
     readonly property real band: Screen.height / Math.max(0.01, zoom)
@@ -42,10 +43,26 @@ Item {
     property bool unfolding
     property bool seeking
     property string seen
-    property var topBefore
+    property var tale: null
+    property var shownTale: null
+    readonly property var told: shownTale || ({})
+    property int talePlace
+    property int origin
+    property real originInset
+    property bool kept
+    property bool placing
+    property real insideGap
+    property bool gapWasShown
+    property bool gapWasWhole
+    readonly property real tapReach: Theme.itemSizeExtraSmall / 2
+    readonly property var taleAreas: tale && revision >= 0 ? document.shownAt(talePlace) : []
     readonly property real layoutWidth: document.layoutWidth
+    readonly property bool occupied: writing || selecting || caretTools
+    property bool atHit
+    property bool searching
 
     signal zoomed(real to)
+    signal searchAsked(string words)
 
     function isSame(one, other) {
         return one.x === other.x && one.y === other.y
@@ -55,44 +72,184 @@ Item {
         return { x: px / zoom, y: motion.toPaper(py) / zoom }
     }
 
-    function position() {
-        return { page: 0, x: 0, y: motion.toPaper(flick.contentY) / zoom }
-    }
-
-    function show(y) {
-        scrollTo(motion.toView(y * zoom))
-    }
-
-    function moveTo(page, x, y) {
-        show(y)
-        keep()
-    }
-
-    function keep() {
-        document.keep(0, 0, topBefore === undefined ? position().y : topBefore)
-    }
-
-    function turning() {
-        if (!stretching)
-            topBefore = position().y
-        else if (!pinch.active)
-            pinch.hold(0, 0)
-    }
-
-    function scrolled() {
-        if (stretching && !pinch.active)
-            pinch.hold(width / 2, height / 2)
-        if (stretching)
-            return
-        topBefore = undefined
-        if (!arrived())
-            keep()
-    }
-
     function tap(px, py) {
-        if (waiting || motion.covers(py))
+        if (waiting || motion.covers(py) || pageStack.busy)
             return
-        write(spot(px, py))
+        var at = spot(px, py)
+        if (!writing && !selecting && !caretTools && follows(at))
+            return
+        if (tale) {
+            forget()
+            return
+        }
+        write(at)
+    }
+
+    function follows(at) {
+        var name = spareMark()
+        var found = document.target(name, at.x, at.y, tapReach / zoom)
+        if (!found.kind)
+            return false
+        if (found.kind !== "note")
+            open(found, name)
+        else if (tale && tale.kind === "note" && isSame(document.shownAt(name)[0], taleAreas[0]))
+            forget()
+        else
+            tell(found, name)
+        return true
+    }
+
+    function spareMark() {
+        return [2, 3, 4].filter(function(name) { return name !== talePlace && name !== origin })[0]
+    }
+
+    function open(link, from) {
+        if (link.kind !== "place") {
+            pageStack.push(Qt.resolvedUrl("../pages/LinkDialog.qml"), { link: link })
+            return
+        }
+        var start = document.shownAt(from)[0]
+        var name = [2, 3, 4].filter(function(name) { return name !== from && name !== talePlace })[0]
+        if (!document.bookmark(name, link.place)) {
+            //% "This link leads to a place that isn't in the document"
+            Notices.show(qsTrId("office-link-lost"), Notice.Long)
+            return
+        }
+        origin = from
+        originInset = start ? Math.max(0, motion.toView(start.y * zoom) - flick.contentY) : 0
+        forgetAtOnce()
+        show(name, motion.inset)
+        tell({ kind: "back", title: document.titleAbove(from) }, name)
+    }
+
+    function goBack() {
+        forgetAtOnce()
+        show(origin, originInset)
+    }
+
+    function show(name, inset) {
+        var place = document.shownAt(name)[0]
+        if (!place)
+            return
+        leaveHit(place.y)
+        scrollTo(place.y * zoom - inset)
+    }
+
+    function searchFrom() {
+        if (!selecting)
+            return position()
+        return { page: 0, x: document.start.x, y: document.start.y + document.start.height / 2 }
+    }
+
+    function makeRoom() {
+        rest()
+        if (selecting)
+            document.tap(document.start.x, document.start.y)
+        if (caretTools)
+            motion.close()
+        tools.editing = false
+        return true
+    }
+
+    function goToHit() {
+        var area = finder.hit.areas[0]
+        atHit = true
+        if (finder.hit.inNote && openFoundNote(area))
+            return
+        forgetFound()
+        bring(area.y, area.height)
+    }
+
+    function keepHit() {
+        if (atHit && !occupied && finder.fresh && finder.count > 0)
+            goToHit()
+    }
+
+    function openFoundNote(area) {
+        var name = spareMark()
+        var note = document.target(name, area.x + area.width / 2, area.y + area.height / 2, tapReach / zoom)
+        if (note.kind !== "note")
+            return false
+        note.found = true
+        note.paragraphs = finder.noteTexts()
+        if (tale && tale.found && isSame(area, taleAreas[0])) {
+            tale = note
+            talePlace = name
+            shownTale = note
+            bringFound()
+            return true
+        }
+        if (tale)
+            forgetAtOnce()
+        bring(area.y, area.height)
+        tell(note, name)
+        return true
+    }
+
+    function forgetFound() {
+        if (tale && tale.found)
+            forgetAtOnce()
+    }
+
+    function bring(y, height) {
+        bringTo(motion.toView(y * zoom), motion.toView((y + height) * zoom))
+    }
+
+    function bringTo(top, bottom) {
+        if (top < flick.contentY + Theme.paddingLarge || bottom > flick.contentY + flick.height - Theme.paddingLarge)
+            scrollTo(top - flick.height / 3)
+    }
+
+    function bringFound() {
+        if (!atHit || !tale || !tale.found || shownTale !== tale || !motion.open || motion.moving)
+            return
+        var line = gap.y + taleLoader.mapToItem(gap, 0, taleLoader.item.placeOf(finder.hit.paragraph, finder.hit.share)).y
+        bringTo(line, line + Theme.itemSizeExtraSmall)
+    }
+
+    function goToTitle(index) {
+        var title = titles()[index]
+        rest()
+        if (tale)
+            forgetAtOnce()
+        if (!title)
+            return
+        leaveHit(title.y)
+        scrollTo(motion.toView(title.y * zoom) - motion.inset)
+    }
+
+    function leaveHit(y) {
+        atHit = false
+        finder.goOnFrom(0, 0, y)
+    }
+
+    function titles() {
+        return document.titles()
+    }
+
+    function titleInView(titles) {
+        var top = position().y + document.headroom
+        return titles.filter(function(title) { return title.y <= top }).length - 1
+    }
+
+    function tell(wanted, name) {
+        tale = wanted
+        talePlace = name
+        var cut = gapPlace()
+        if (motion.size === 0 || Math.abs(cut - motion.at) < 1)
+            shownTale = tale
+        motion.openAt(cut)
+    }
+
+    function forget() {
+        tale = null
+        motion.close()
+    }
+
+    function forgetAtOnce() {
+        tale = null
+        motion.reset()
+        shownTale = null
     }
 
     function write(at) {
@@ -110,6 +267,7 @@ Item {
         warned = false
         rest()
         tools.editing = editing
+        tale = null
         motion.close(py > motion.at)
         pullFrom(py)
         document.holdWord(at.x, at.y)
@@ -160,7 +318,7 @@ Item {
     }
 
     function type() {
-        motion.close()
+        forget()
         keys.forceActiveFocus()
         Qt.inputMethod.show()
     }
@@ -214,14 +372,16 @@ Item {
         return selecting && !/^\s+$/.test(document.selectedText())
     }
 
+    function bottomOf(areas) {
+        return areas.reduce(function(lowest, area) { return Math.max(lowest, area.y + area.height) }, 0)
+    }
+
     function lowest() {
+        if (tale)
+            return bottomOf(taleAreas)
         var end = selecting ? document.end : document.caret
         var bottom = end.y + end.height
-        if (!selecting)
-            return bottom
-        return document.marks(document.end.y, bottom).reduce(function(lowest, area) {
-            return Math.max(lowest, area.y + area.height)
-        }, bottom)
+        return selecting ? Math.max(bottom, bottomOf(document.marks(end.y, bottom))) : bottom
     }
 
     function gapPlace() {
@@ -240,7 +400,9 @@ Item {
             write(held)
             return
         }
-        if (!selecting && (writing || !caretTools)) {
+        if (tale && (selecting || taleAreas.length === 0))
+            forget()
+        if (!selecting && !tale && (writing || !caretTools)) {
             motion.close()
             return
         }
@@ -272,9 +434,7 @@ Item {
 
     function wrapped(width, before) {
         pageWidth = width
-        topBefore = undefined
-        var place = document.kept()
-        if (!stretching && !arrived() && pinch.held && place.y === undefined) {
+        if (!stretching && !arrived() && pinch.held) {
             stretchedZoom = asked
             stretching = true
             pinch.seenAt = pinch.toContent(pinch.held).y - flick.contentY
@@ -283,15 +443,16 @@ Item {
         var viewBefore = stretching ? pinch.toContent(pinch.held).y - pinch.seenAt : flick.contentY
         oldGapAt = gapBefore / zoom
         waiting = !undrawn
-        if (selecting || caretTools)
-            motion.cut = gapPlace() / zoom
         if (!stretching) {
-            if (place.y !== undefined)
-                show(place.y)
-            motion.show()
+            motion.arrive()
+            if (motion.open)
+                motion.cut = gapPlace() / zoom
+            putBack(document.kept())
             oldGapAt = (gapBefore - viewBefore + flick.contentY) / zoom
             return
         }
+        if (selecting || caretTools || taleAreas.length > 0)
+            motion.cut = gapPlace() / zoom
         if (seen === stamp(before))
             seen = stamp(revision)
         var spot = document.marked(heldMark)
@@ -304,9 +465,57 @@ Item {
             settle()
     }
 
+    function position() {
+        return { page: 0, x: 0, y: motion.toPaper(flick.contentY) / zoom }
+    }
+
+    function moveTo(page, x, y) {
+        scrollTo(motion.toView(y * zoom))
+        keep()
+    }
+
+    function turning() {
+        if (!stretching)
+            keep()
+        else if (!pinch.active)
+            pinch.hold(0, 0)
+    }
+
+    function putBack(place) {
+        if (place.y !== undefined)
+            scrollTo(insideGap > 0 ? motion.at + Math.min(insideGap, motion.size) : motion.toView(place.y * zoom))
+        if (gapWasShown && motion.open && !(tale && motion.inSight()))
+            scrollTo(motion.shownFrom(flick.contentY))
+        else if (gapWasWhole && motion.open)
+            scrollTo(Math.max(flick.contentY, motion.lowestView()))
+        kept = true
+    }
+
+    function keep() {
+        if (stretching || kept)
+            return
+        document.keep(0, 0, position().y)
+        insideGap = motion.covers(flick.contentY) ? flick.contentY - motion.at : 0
+        gapWasShown = motion.inSight()
+        gapWasWhole = motion.isWhole()
+        kept = true
+    }
+
+    function noticeScroll() {
+        var end = Math.max(0, flick.contentHeight - flick.height)
+        if (placing || motion.fitting || Math.abs(flick.contentY - end) < 1)
+            return
+        kept = false
+        if (!arrived())
+            keep()
+    }
+
     function scrollTo(y) {
         var end = Math.max(flick.height, Math.ceil(document.pageHeight(0) * zoom)) + motion.reserved - flick.height
+        kept = false
+        placing = true
         flick.contentY = Math.max(0, Math.min(end, Math.round(y)))
+        placing = false
     }
 
     function settle() {
@@ -318,6 +527,12 @@ Item {
     onLayoutWidthChanged: if (!stretching) keep()
     onWaitingChanged: refold()
     onWritingChanged: editing = writing || resting
+    onWidthChanged: {
+        if (!stretching)
+            pinch.held = undefined
+        keep()
+        turned.restart()
+    }
     onPullingChanged: {
         if (pulling)
             motion.close()
@@ -354,6 +569,18 @@ Item {
         }
         onAnswered: body.refuse(problem)
     }
+    Connections {
+        target: body.finder
+        onChosen: body.goToHit()
+        onChanged: {
+            if (body.finder.active && body.finder.fresh && body.finder.count === 0)
+                body.forgetFound()
+        }
+        onActiveChanged: {
+            if (!body.finder.active && body.tale && body.tale.found)
+                body.forget()
+        }
+    }
 
     SilicaFlickable {
         objectName: "pulley"
@@ -362,7 +589,10 @@ Item {
         contentWidth: width
         contentHeight: height
 
-        SaveMenu { document: body.document }
+        SaveMenu {
+            document: body.document
+            onSearch: body.searchAsked("")
+        }
         NotedHeader {
             id: header
 
@@ -370,6 +600,8 @@ Item {
             leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
             title: body.title
             note: body.document.note
+            yields: body.searching
+            space: body.height
         }
         EditStrip {
             id: strip
@@ -377,9 +609,14 @@ Item {
             objectName: "strip"
             x: Theme.itemSizeSmall
             y: header.topMargin + (header.titleHeight - height) / 2
+            visible: shown && !header.folded
             document: body.document
             writing: body.writing
-            onUsed: body.seeking = true
+            onUsed: {
+                if (body.tale)
+                    body.forget()
+                body.seeking = true
+            }
         }
         Paper {
             id: paper
@@ -415,8 +652,18 @@ Item {
             flickableDirection: Flickable.VerticalFlick
             contentWidth: body.stretching ? paper.fullWidth : width
             contentHeight: paper.fullHeight + motion.reserved
-            onHeightChanged: body.reveal()
-            onContentYChanged: if (moving) body.scrolled()
+            onMovementStarted: body.atHit = false
+            onHeightChanged: {
+                body.keep()
+                turned.restart()
+                body.reveal()
+                body.keepHit()
+            }
+            onContentYChanged: {
+                body.noticeScroll()
+                if (body.stretching && moving && !pinch.active)
+                    pinch.hold(width / 2, height / 2)
+            }
 
             Item {
                 id: space
@@ -433,10 +680,26 @@ Item {
                     onHeld: holding = body.hold(px, py)
                     onDragged: body.pull(px, py)
                 }
+                SearchMarks {
+                    finder: body.finder
+                    within: Qt.rect(0, body.firstBand * body.band, paper.fullWidth / body.zoom, 3 * body.band)
+                    zoom: body.zoom
+                    motion: motion
+                    paper: paper
+                    shown: !body.waiting
+                }
                 Areas {
                     objectName: "marks"
                     shown: !body.waiting
                     list: body.marks
+                    zoom: body.zoom
+                    motion: motion
+                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+                }
+                Areas {
+                    objectName: "taleMarks"
+                    shown: !body.waiting
+                    list: body.taleAreas
                     zoom: body.zoom
                     motion: motion
                     color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
@@ -492,8 +755,23 @@ Item {
 
                         objectName: "tools"
                         width: parent.width
+                        height: body.shownTale ? 0 : implicitHeight
+                        visible: !body.shownTale
                         document: body.document
                         onWrite: body.type()
+                        onSearch: body.searchAsked(words)
+                    }
+                    Item {
+                        width: parent.width
+                        height: taleLoader.item ? taleLoader.item.height : 0
+
+                        Loader {
+                            id: taleLoader
+
+                            objectName: "tale"
+                            width: parent.width
+                            sourceComponent: ({ note: noteTools, back: backTools })[body.told.kind] || null
+                        }
                     }
                 }
                 Handle {
@@ -593,6 +871,12 @@ Item {
         }
     }
 
+    Binding {
+        target: body.document
+        property: "headroom"
+        value: (motion.inset + Theme.paddingLarge) / body.zoom
+    }
+
     GapMotion {
         id: motion
 
@@ -602,7 +886,45 @@ Item {
         inset: Theme.itemSizeMedium
         room: Math.max(flick.height, (body.width > Screen.width ? Screen.width : Screen.height) - header.height)
         paperHeight: paper.fullHeight
-        onMovingChanged: body.reveal()
+        onOpenChanged: body.kept = false
+        onMovingChanged: {
+            body.reveal()
+            body.bringFound()
+        }
+        onSizeChanged: {
+            if (size === 0)
+                body.shownTale = body.tale
+        }
+    }
+    Component {
+        id: noteTools
+
+        NoteTools {
+            label: body.told.label || ""
+            paragraphs: body.told.paragraphs || []
+            links: body.told.links || []
+            found: !!body.told.found
+            onOpened: body.open(link, body.talePlace)
+        }
+    }
+    Component {
+        id: backTools
+
+        BackTools {
+            title: body.told.title || ""
+            onClicked: body.goBack()
+        }
+    }
+    Timer {
+        id: turned
+
+        interval: 1
+        onTriggered: {
+            if (!body.kept || body.stretching || !body.arrived())
+                return
+            motion.arrive()
+            body.putBack(body.document.kept())
+        }
     }
     Timer {
         id: scroller

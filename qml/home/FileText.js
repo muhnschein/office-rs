@@ -86,7 +86,7 @@ function longLine(file, now, place) {
     if (file.kind === "slides")
         //% "Continue at slide %1, %2"
         return fill(qsTrId("office-recent-slide"), file.page + 1, time)
-    if (file.kind === "sheet")
+    if (file.kind === "sheet" && file.place)
         //% "Continue at sheet “%1”, %2"
         return fill(qsTrId("office-recent-sheet"), place, time)
     if (file.place)

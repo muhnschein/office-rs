@@ -2,7 +2,7 @@
 use crate::heap::{self, Exhausted};
 use crate::{document, page_view};
 use office_core::Limits;
-use office_engine::{Drawn, Painter, View};
+use office_engine::{Drawn, Found, Painter, View};
 use qmetaobject::queued_callback;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -11,12 +11,15 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 const DRAWING_THREADS: usize = 2;
 
 static VIEWS: Mutex<BTreeMap<i32, Arc<View>>> = Mutex::new(BTreeMap::new());
+static FOUND: Mutex<BTreeMap<i32, Seen>> = Mutex::new(BTreeMap::new());
 static PAINTER: OnceLock<Option<Painter>> = OnceLock::new();
 static LIMITS: OnceLock<Limits> = OnceLock::new();
 static LAST_NUMBER: AtomicI32 = AtomicI32::new(0);
 
+pub type Seen = (Arc<Found>, usize);
+
 pub fn next_number() -> i32 {
-    LAST_NUMBER.fetch_add(1, Ordering::Relaxed) + 1
+    LAST_NUMBER.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
 }
 
 fn views() -> MutexGuard<'static, BTreeMap<i32, Arc<View>>> {
@@ -35,6 +38,24 @@ pub fn withdraw(document: i32) {
 
 pub fn view(document: i32) -> Option<Arc<View>> {
     views().get(&document).cloned()
+}
+
+fn all_found() -> MutexGuard<'static, BTreeMap<i32, Seen>> {
+    FOUND.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn publish_found(finder: i32, seen: Seen) {
+    let old = all_found().insert(finder, seen);
+    drop(old);
+}
+
+pub fn withdraw_found(finder: i32) {
+    let old = all_found().remove(&finder);
+    drop(old);
+}
+
+pub fn found(finder: i32) -> Option<Seen> {
+    all_found().get(&finder).cloned()
 }
 
 pub fn painter() -> Option<&'static Painter> {

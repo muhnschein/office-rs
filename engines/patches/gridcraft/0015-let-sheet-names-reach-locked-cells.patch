@@ -1,0 +1,22 @@
+diff --git a/crates/engine/src/cmd/sheet/tabs.rs b/crates/engine/src/cmd/sheet/tabs.rs
+index 0c02c1a..4e759f1 100644
+--- a/crates/engine/src/cmd/sheet/tabs.rs
++++ b/crates/engine/src/cmd/sheet/tabs.rs
+@@ -49,6 +49,8 @@ pub(super) fn delete_sheet(s: &mut Session, p: &Json) -> Result<Json> {
+     let order: Vec<String> = d.wb.sheets.iter().map(|s| s.name.clone()).collect();
+     let d = s.doc_mut()?;
+     edit_doc(d, |cx| {
++        // Formulas in locked cells follow the sheet, as in Excel.
++        cx.protection_checked = true;
+         cx.wb.sheets.remove(i);
+         cx.wb.names_mut().retain(|n| n.scope != Some(i));
+         // Every reference into the deleted sheet becomes #REF!.
+@@ -83,6 +85,8 @@ pub(super) fn rename_sheet(s: &mut Session, p: &Json) -> Result<Json> {
+     s.doc()?.wb.check_sheet_name(&name, Some(i)).map_err(EngineError::Other)?;
+     edit(s, |cx| {
+         let old = cx.wb.sheet(i).map(|s| s.name.clone()).unwrap_or_default();
++        // Formulas in locked cells follow the sheet, as in Excel.
++        cx.protection_checked = true;
+         cx.sheet_mut(i)?.name = name.clone();
+         // Every reference the workbook holds follows the sheet.
+         cx.wb.rewrite_references(&|_, e| gridcraft_formula::adjust::rename_sheet(e, &old, &name));

@@ -129,7 +129,7 @@ Dialog {
                 bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                //% "Kirjo can't keep everything in %1. The saved file would no longer have:"
+                //% "Alcedo can't keep everything in %1. The saved file would no longer have:"
                 text: qsTrId("office-lossy-text").arg(question.fileName)
             }
         }

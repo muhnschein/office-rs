@@ -10,8 +10,12 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    fn same_place(&self, other: &Stamp) -> bool {
-        self.page == other.page && self.zoom == other.zoom
+    pub(crate) fn same_place(&self, other: &Self) -> bool {
+        let same_revision = Self {
+            revision: other.revision,
+            ..*self
+        };
+        same_revision == *other
     }
 }
 
@@ -23,7 +27,7 @@ pub struct TileStore<T> {
 
 impl<T> Default for TileStore<T> {
     fn default() -> Self {
-        TileStore {
+        Self {
             stamp: Stamp::default(),
             tiles: HashMap::new(),
         }
@@ -31,6 +35,7 @@ impl<T> Default for TileStore<T> {
 }
 
 impl<T> TileStore<T> {
+    #[must_use]
     pub fn stamp(&self) -> Stamp {
         self.stamp
     }
@@ -42,6 +47,7 @@ impl<T> TileStore<T> {
         self.stamp = stamp;
     }
 
+    #[must_use]
     pub fn missing(&self, wanted: &[Tile]) -> Vec<Tile> {
         let current = |tile: &Tile| {
             self.tiles
@@ -67,6 +73,7 @@ impl<T> TileStore<T> {
         self.tiles.retain(|tile, _| wanted.contains(tile));
     }
 
+    #[must_use]
     pub fn get(&self, tile: Tile) -> Option<&T> {
         self.tiles.get(&tile).map(|(_, picture)| picture)
     }
@@ -75,6 +82,7 @@ impl<T> TileStore<T> {
         self.tiles.keys().copied()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.tiles.is_empty()
     }
@@ -112,7 +120,7 @@ pub struct Wishes<S> {
 
 impl<S> Default for Wishes<S> {
     fn default() -> Self {
-        Wishes {
+        Self {
             waiting: VecDeque::new(),
             under_way: Vec::new(),
         }
@@ -125,7 +133,7 @@ impl<S: Clone> Wishes<S> {
         let started = |tile: &Tile| self.under_way.contains(&(viewer, stamp, *tile));
         let tiles: VecDeque<Tile> = tiles.into_iter().filter(|tile| !started(tile)).collect();
         let to_start: usize = self.waiting.iter().map(|wish| wish.tiles.len()).sum();
-        self.under_way.reserve(to_start + tiles.len());
+        self.under_way.reserve(to_start.saturating_add(tiles.len()));
         if !tiles.is_empty() {
             self.waiting.push_back(Wish {
                 viewer,

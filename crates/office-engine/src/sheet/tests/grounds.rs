@@ -4,8 +4,8 @@ use gridcraft_engine::model::{
     Borders, Fill, Gradient, PatternType, Table, TableColumn, TotalsFn, Underline,
 };
 
-const RED: Color = Color::Rgb(0xFF0000);
-const BLUE: Color = Color::Rgb(0x0000FF);
+const RED: Color = Color::Rgb(0x00FF_0000);
+const BLUE: Color = Color::Rgb(0x0000_00FF);
 
 fn fill(book: &mut Workbook, cell: &str, fill: Fill) {
     let style = book.styles.intern(Style {
@@ -45,11 +45,11 @@ fn neighbouring_fills_meet_without_a_seam_or_a_grid_line() {
     });
     for zoom in [1.37, 2.11] {
         let raster = book.paint(0, zoom, &Tile { column: 0, row: 0 }.area());
-        let start = ((37.3 * zoom).ceil() as u32 + 1, (15.7 * zoom).ceil() as u32 + 1);
-        let end = |size: f64| ((size * zoom).floor() as u32 - 1).min(TILE);
+        let start = [37.3, 15.7].map(|size: f64| numbers::pixels((size * zoom).ceil()) + 1);
+        let end = |size: f64| (numbers::pixels((size * zoom).floor()) - 1).min(TILE);
         let (right, bottom) = (end(10.0 * 37.3), end(29.0 * 15.7));
-        let odd = (start.0..right)
-            .flat_map(|x| (start.1..bottom).map(move |y| (x, y)))
+        let odd = (start[0]..right)
+            .flat_map(|x| (start[1]..bottom).map(move |y| (x, y)))
             .map(|(x, y)| raster.pixel(x, y).unwrap())
             .filter(|pixel| ![[255, 0, 0, 255], [0, 0, 255, 255]].contains(pixel))
             .count();
@@ -363,7 +363,8 @@ fn lines_of_a_table_style_run_around_and_inside_its_parts() {
         let lines: String = lines
             .iter()
             .map(|(side, style)| format!(r#"<{side} style="{style}"/>"#))
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         format!("<dxf><border>{lines}</border></dxf>")
     };
     let formats = [

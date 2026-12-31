@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+use office_core::numbers::whole;
 use office_core::tiles::Tile;
 use office_core::Limits;
 use office_engine::{Change, Engine, Job, Locale, News, Request, View};
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const HANG: Duration = Duration::from_secs(60);
+const HANG: Duration = Duration::from_mins(1);
 const DAYS_TO_1970: f64 = 25_569.0;
 const ROUNDING: f64 = 1e-6;
 const MARKED: [u8; 4] = [200, 30, 30, 255];
@@ -16,32 +23,40 @@ const MARKED: [u8; 4] = [200, 30, 30, 255];
 struct Clock {
     engine: Engine,
     news: Receiver<News>,
+    steps: Cell<u64>,
 }
 
 impl Clock {
-    fn open() -> Clock {
+    fn open() -> Self {
         let (tell, news) = channel();
         let request = Request {
             path: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents/clock.xlsx"),
             width: 400.0,
             limits: Limits::for_memory(0),
-            locale: Locale::default(),
             on_start: || {},
             heap_used: || 0,
             drafting: None,
             heap_taken_here: || 0,
+            locale: Locale::default(),
         };
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
-        let clock = Clock { engine, news };
-        clock.view();
-        clock
+        let steps = Cell::new(0);
+        assert!(matches!(news.recv_timeout(HANG).unwrap(), News::Shown(_)));
+        Self { engine, news, steps }
     }
 
-    fn view(&self) -> Arc<View> {
+    fn view_after(&self, step: u64) -> Arc<View> {
+        let mut shown = None;
         loop {
             match self.news.recv_timeout(HANG).unwrap() {
-                News::Shown(view) => return view,
-                News::Answered(_, outcome) => outcome.unwrap(),
+                News::Shown(view) => shown = Some(view),
+                News::Answered(answered, outcome) => {
+                    outcome.unwrap();
+                    if answered == step {
+                        return shown.unwrap();
+                    }
+                }
+                News::Told(..) | News::Copied(..) | News::CellsCopied(..) => panic!("nothing was asked"),
                 News::Failed(failure) => panic!("{failure:?}"),
                 _ => panic!("unexpected news"),
             }
@@ -49,18 +64,21 @@ impl Clock {
     }
 
     fn set(&self, cell: &str, input: String) -> Arc<View> {
+        let step = self.steps.get() + 1;
+        self.steps.set(step);
         assert!(self.engine.send(Job::Step(
-            1,
+            step,
             Change::Cell {
                 page: 0,
                 cell: cell.to_owned(),
                 input,
             }
         )));
-        self.view()
+        self.view_after(step)
     }
 
     fn result(&self, formula: &str) -> f64 {
+        self.set("A2", String::new());
         let view = self.set("A2", formula.to_owned());
         let (x, y) = (middle(&view, "A", true), middle(&view, "2", false));
         view.place(0, (x, y), (x, y)).unwrap().text.parse().unwrap()
@@ -80,10 +98,7 @@ fn middle(view: &View, name: &str, across: bool) -> f64 {
 
 fn is_marked(view: &View) -> bool {
     let raster = view.paint(0, 1.0, Tile { column: 0, row: 0 });
-    let (x, y) = (
-        middle(view, "B", true) as usize,
-        middle(view, "1", false) as usize,
-    );
+    let (x, y) = (whole(middle(view, "B", true)), whole(middle(view, "1", false)));
     raster.rgba[(y * raster.width as usize + x) * 4..][..4] == MARKED
 }
 

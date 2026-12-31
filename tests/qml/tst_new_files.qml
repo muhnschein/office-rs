@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "find.js" as Find
 
 PassedOnFile {
@@ -56,7 +56,7 @@ PassedOnFile {
         Find.same(current.canAccept + " " + Find.named(current, "name").errorHighlight, "false false", "empty name")
         rename("Minutes")
         fields.folder = "/dev/shm"
-        Find.same(current.canAccept + " " + Find.named(current, "folder").description, "false Kirjo can only keep files in Documents, in Downloads and on memory cards", "folder that goes with the app")
+        Find.same(current.canAccept + " " + Find.named(current, "folder").description, "false Alcedo can only keep files in Documents, in Downloads and on memory cards", "folder that goes with the app")
         fields.folder = "/nowhere"
         Find.same(current.canAccept + " " + Find.named(current, "folder").description, "false This folder can't be changed", "folder that can't be changed")
         fields.folder = folder.slice(0, -1)

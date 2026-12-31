@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#![allow(unsafe_code)]
 use crate::c_string;
 use cpp::cpp;
 use std::ffi::CStr;
@@ -104,18 +105,23 @@ cpp! {{
     }
 }}
 
-pub(crate) unsafe fn qml_check_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
-    cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeQmlCheck(argc, argv); })
+pub(crate) unsafe fn qml_check_main(count: c_int, arguments: *mut *mut c_char) -> c_int {
+    // SAFETY: the caller promises `count` arguments that outlive the call.
+    cpp!(unsafe [count as "int", arguments as "char**"] -> c_int as "int" {
+        return officeQmlCheck(count, arguments);
+    })
 }
 
+#[must_use]
 pub fn qml_check(files: &[&str]) -> c_int {
     crate::register_types();
-    let owned: Vec<_> = std::iter::once(c"harbour-kirjo".to_owned())
+    let owned: Vec<_> = std::iter::once(c"harbour-alcedo".to_owned())
         .chain(std::iter::once(CHECK_FLAG.to_owned()))
         .chain(files.iter().map(|file| c_string(file)))
         .collect();
     let mut arguments: Vec<*mut c_char> = owned.iter().map(|text| text.as_ptr().cast_mut()).collect();
-    let argc = c_int::try_from(arguments.len()).unwrap_or(c_int::MAX);
+    let count = c_int::try_from(arguments.len()).unwrap_or(c_int::MAX);
     arguments.push(std::ptr::null_mut());
-    unsafe { qml_check_main(argc, arguments.as_mut_ptr()) }
+    // SAFETY: `arguments` ends with null and points into `owned`, and both outlive the call.
+    unsafe { qml_check_main(count, arguments.as_mut_ptr()) }
 }

@@ -91,6 +91,7 @@ fn read(locale: &QString) -> Locale {
 
 fn text(locale: &QString, what: Text) -> String {
     let what = what as c_int;
+    // SAFETY: the call only reads the borrowed `locale` and answers with a value of its own.
     cpp!(unsafe [locale as "const QString *", what as "int"] -> QString as "QString" {
         return officeLocaleText(officeLocale(*locale), what);
     })
@@ -99,6 +100,7 @@ fn text(locale: &QString, what: Text) -> String {
 
 fn name(locale: &QString, what: Names, number: c_int) -> String {
     let what = what as c_int;
+    // SAFETY: the call only reads the borrowed `locale` and answers with a value of its own.
     cpp!(unsafe [locale as "const QString *", what as "int", number as "int"] -> QString as "QString" {
         return officeLocaleName(officeLocale(*locale), what, number);
     })
@@ -106,12 +108,14 @@ fn name(locale: &QString, what: Names, number: c_int) -> String {
 }
 
 fn decimal(locale: &QString) -> char {
+    // SAFETY: the call only reads the borrowed `locale` and answers with a value of its own.
     mark(cpp!(unsafe [locale as "const QString *"] -> u16 as "ushort" {
         return QChar(officeLocale(*locale).decimalPoint()).unicode();
     }))
 }
 
 fn group(locale: &QString) -> char {
+    // SAFETY: the call only reads the borrowed `locale` and answers with a value of its own.
     mark(cpp!(unsafe [locale as "const QString *"] -> u16 as "ushort" {
         return QChar(officeLocale(*locale).groupSeparator()).unicode();
     }))

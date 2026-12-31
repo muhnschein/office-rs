@@ -31,15 +31,15 @@ enum Work {
 impl Work {
     fn is_over(self, used: i64, budget: i64) -> bool {
         match self {
-            Work::App => false,
-            Work::Document => used > budget,
-            Work::Drawing => used > drawing_share(budget),
+            Self::App => false,
+            Self::Document => used > budget,
+            Self::Drawing => used > drawing_share(budget),
         }
     }
 }
 
 fn drawing_share(budget: i64) -> i64 {
-    budget - budget / 8
+    budget.saturating_sub(budget / 8)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,26 +48,31 @@ pub struct Exhausted {
     pub drawing: bool,
 }
 
+#[derive(Debug)]
 pub struct CountingHeap;
 
+// SAFETY: all memory comes from `System`, null means refused, and counting neither allocates nor panics.
 unsafe impl GlobalAlloc for CountingHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        counted(size(layout.size()), || System.alloc(layout))
+        // SAFETY: the caller keeps the contract of `alloc`, which `System` shares.
+        counted(size(layout.size()), || unsafe { System.alloc(layout) })
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        counted(size(layout.size()), || System.alloc_zeroed(layout))
+        // SAFETY: the caller keeps the contract of `alloc_zeroed`, which `System` shares.
+        counted(size(layout.size()), || unsafe { System.alloc_zeroed(layout) })
     }
 
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
-        count(-size(layout.size()));
-        System.dealloc(at, layout);
+        count(size(layout.size()).wrapping_neg());
+        // SAFETY: `at` came from `System` with this `layout`, as all memory here does.
+        unsafe { System.dealloc(at, layout) }
     }
 
     unsafe fn realloc(&self, at: *mut u8, layout: Layout, new: usize) -> *mut u8 {
-        counted(size(new) - size(layout.size()), || {
-            System.realloc(at, layout, new)
-        })
+        let change = size(new).wrapping_sub(size(layout.size()));
+        // SAFETY: `at` came from `System` with this `layout`, and the caller vouches for `new`.
+        counted(change, || unsafe { System.realloc(at, layout, new) })
     }
 }
 
@@ -92,6 +97,7 @@ pub fn has_drawing_room(bytes: i64) -> bool {
     used().saturating_add(bytes) <= drawing_share(BUDGET.load(Ordering::Relaxed))
 }
 
+#[must_use]
 pub fn used_bytes() -> u64 {
     u64::try_from(used()).unwrap_or(0)
 }
@@ -113,7 +119,7 @@ pub fn wait_until_exhausted(beyond: Exhausted) -> Exhausted {
 }
 
 fn size(bytes: usize) -> i64 {
-    i64::try_from(bytes).unwrap_or(i64::MAX / 4)
+    i64::try_from(bytes).unwrap_or(i64::MAX).min(i64::MAX / 4)
 }
 
 fn counted(change: i64, allocate: impl FnOnce() -> *mut u8) -> *mut u8 {
@@ -123,26 +129,28 @@ fn counted(change: i64, allocate: impl FnOnce() -> *mut u8) -> *mut u8 {
         std::ptr::null_mut()
     };
     if at.is_null() {
-        count(-change);
+        count(change.wrapping_neg());
     }
     at
 }
 
 fn count(change: i64) -> bool {
-    TAKEN_HERE.with(|taken| taken.set(taken.get() + change));
-    let uncounted = UNCOUNTED.with(Cell::get) + change;
+    TAKEN_HERE.with(|taken| taken.set(taken.get().wrapping_add(change)));
+    let uncounted = UNCOUNTED.with(Cell::get).wrapping_add(change);
     if uncounted.abs() < BATCH {
         UNCOUNTED.with(|cell| cell.set(uncounted));
         return true;
     }
     let budget = BUDGET.load(Ordering::Relaxed);
     let work = WORK.with(Cell::get);
-    if uncounted > 0 && work.is_over(used() + uncounted, budget) {
+    if uncounted > 0 && work.is_over(used().saturating_add(uncounted), budget) {
         stop_for_good(work);
     }
     UNCOUNTED.with(|cell| cell.set(0));
-    let used = USED.fetch_add(uncounted, Ordering::Relaxed) + uncounted;
-    uncounted < 0 || used <= budget + budget / 2
+    let used = USED
+        .fetch_add(uncounted, Ordering::Relaxed)
+        .saturating_add(uncounted);
+    uncounted < 0 || used <= budget.saturating_add(budget / 2)
 }
 
 fn stop_for_good(work: Work) -> ! {

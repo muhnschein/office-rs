@@ -10,7 +10,7 @@ use kurbo::{BezPath, Point, Rect, Vec2};
 
 const SAME_PLACE: f64 = 1e-3;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
@@ -49,20 +49,21 @@ fn line_of(borders: &mut Borders, side: Side) -> &mut BorderLine {
 }
 
 impl Slots {
-    pub fn new(rows: Vec<u32>, columns: Vec<u32>, merges: &[RangeRef]) -> Slots {
-        let count = rows.len() * columns.len();
-        let mut slots = Slots {
+    pub fn new(rows: Vec<u32>, columns: Vec<u32>, merges: &[RangeRef]) -> Self {
+        let across = columns.len().max(1);
+        let count = rows.len().saturating_mul(columns.len());
+        let mut slots = Self {
             rows,
             columns,
             merges: vec![None; count],
             borders: vec![Borders::default(); count],
         };
         for merge in merges {
-            for row in inside(&slots.rows, merge.start.row, merge.end.row) {
-                for column in inside(&slots.columns, merge.start.col, merge.end.col) {
-                    let slot = row * slots.columns.len() + column;
-                    slots.merges[slot].get_or_insert(*merge);
-                }
+            let rows = inside(&slots.rows, merge.start.row, merge.end.row);
+            let columns = inside(&slots.columns, merge.start.col, merge.end.col);
+            let covered = slots.merges.chunks_mut(across).skip(rows.start).take(rows.len());
+            for slot in covered.filter_map(|row| row.get_mut(columns.clone())).flatten() {
+                slot.get_or_insert(*merge);
             }
         }
         slots
@@ -71,25 +72,40 @@ impl Slots {
     pub fn state(&mut self, at: CellRef, borders: Borders) {
         let row = self.rows.binary_search(&at.row);
         if let (Ok(row), Ok(column)) = (row, self.columns.binary_search(&at.col)) {
-            self.borders[row * self.columns.len() + column] = borders;
+            let mut rows = self.borders.chunks_mut(self.columns.len().max(1));
+            if let Some(slot) = rows.nth(row).and_then(|row| row.get_mut(column)) {
+                *slot = borders;
+            }
         }
+    }
+
+    fn borders(&self, row: usize, column: usize) -> Option<&Borders> {
+        let mut rows = self.borders.chunks(self.columns.len().max(1));
+        rows.nth(row)?.get(column)
     }
 
     pub fn state_outline(&mut self, outline: &Outline, mut borders: Borders) {
         let line = *line_of(&mut borders, outline.side);
-        *line_of(&mut self.borders[outline.slot], outline.side) = line;
+        if let Some(slot) = self.borders.get_mut(outline.slot) {
+            *line_of(slot, outline.side) = line;
+        }
     }
 
     pub fn merge_outlines(&self, axes: &Axes) -> Vec<Outline> {
         let across = |column: u32| axes.columns.start(column);
         let down = |row: u32| axes.rows.start(row);
+        let after_column = |column: u32| across(column.saturating_add(1));
+        let after_row = |row: u32| down(row.saturating_add(1));
         let mut outlines = Vec::new();
-        for (slot, merge) in self.merges.iter().enumerate() {
+        let across_row = |row: &u32| {
+            let row = *row;
+            self.columns.iter().map(move |column| (row, *column))
+        };
+        let places = self.rows.iter().flat_map(across_row);
+        for ((slot, merge), (row, column)) in self.merges.iter().enumerate().zip(places) {
             let Some(RangeRef { start, end }) = *merge else {
                 continue;
             };
-            let row = self.rows[slot / self.columns.len()];
-            let column = self.columns[slot % self.columns.len()];
             for (side, from, on_edge) in [
                 (
                     Side::Left,
@@ -99,7 +115,7 @@ impl Slots {
                 (
                     Side::Right,
                     CellRef::new(row, end.col),
-                    same(across(end.col + 1), across(column + 1)),
+                    same(after_column(end.col), after_column(column)),
                 ),
                 (
                     Side::Top,
@@ -109,7 +125,7 @@ impl Slots {
                 (
                     Side::Bottom,
                     CellRef::new(end.row, column),
-                    same(down(end.row + 1), down(row + 1)),
+                    same(after_row(end.row), after_row(row)),
                 ),
             ] {
                 if on_edge {
@@ -123,18 +139,16 @@ impl Slots {
     pub fn net(&self, pixels: &Pixels, axes: &Axes, theme: &Theme) -> Net {
         let (across, down) = (self.columns.len(), self.rows.len());
         let level = Lines::between(down, across, theme, |edge, segment| {
-            let slot = |row: usize| &self.borders[row * across + segment];
-            (
-                (edge > 0).then(|| slot(edge - 1).bottom),
-                (edge < down).then(|| slot(edge).top),
-            )
+            let above = edge.checked_sub(1).and_then(|row| self.borders(row, segment));
+            let below = self.borders(edge, segment);
+            (above.map(|slot| slot.bottom), below.map(|slot| slot.top))
         });
         let upright = Lines::between(across, down, theme, |edge, segment| {
-            let slot = |column: usize| &self.borders[segment * across + column];
-            (
-                (edge > 0).then(|| slot(edge - 1).right),
-                (edge < across).then(|| slot(edge).left),
-            )
+            let before = edge
+                .checked_sub(1)
+                .and_then(|column| self.borders(segment, column));
+            let after = self.borders(segment, edge);
+            (before.map(|slot| slot.right), after.map(|slot| slot.left))
         });
         let xs = ends(&self.columns).map(|column| pixels.x(axes.columns.start(column)));
         let ys = ends(&self.rows).map(|row| pixels.y(axes.rows.start(row)));
@@ -156,7 +170,7 @@ impl Slots {
 }
 
 fn ends(lines: &[u32]) -> impl Iterator<Item = u32> + '_ {
-    let last = lines.last().map(|line| line + 1);
+    let last = lines.last().map(|line| line.saturating_add(1));
     lines.iter().copied().chain(last)
 }
 
@@ -205,15 +219,12 @@ fn hidden_grid<'a>(
     across: &'a Along,
     grid: f64,
 ) -> impl Iterator<Item = Rect> + 'a {
-    let stated = lines.lines.iter().enumerate().filter(|(_, line)| line.is_some());
-    stated.map(move |(i, _)| {
-        let (edge, segment) = (i / lines.segments, i % lines.segments);
-        let (place, start, end) = (
-            across.places[edge],
-            along.places[segment],
-            along.places[segment + 1],
-        );
-        Rect::new(start, place - grid, end, place)
+    let edges = lines.stated.chunks(lines.segments.max(1)).zip(&across.places);
+    edges.flat_map(move |(line, place)| {
+        let segments = line.iter().zip(along.places.array_windows());
+        segments
+            .filter(|(line, _)| line.is_some())
+            .map(move |(_, [start, end])| Rect::new(*start, place - grid, *end, *place))
     })
 }
 
@@ -224,9 +235,8 @@ struct Edge {
 }
 
 struct Lines {
-    edges: usize,
     segments: usize,
-    lines: Vec<Option<Edge>>,
+    stated: Vec<Option<Edge>>,
 }
 
 impl Lines {
@@ -235,9 +245,9 @@ impl Lines {
         segments: usize,
         theme: &Theme,
         stated: impl Fn(usize, usize) -> (Option<BorderLine>, Option<BorderLine>),
-    ) -> Lines {
-        let edges = cells + 1;
-        let mut lines = Vec::with_capacity(edges * segments);
+    ) -> Self {
+        let edges = cells.saturating_add(1);
+        let mut lines = Vec::with_capacity(edges.saturating_mul(segments));
         for edge in 0..edges {
             for segment in 0..segments {
                 let (before, after) = stated(edge, segment);
@@ -247,16 +257,15 @@ impl Lines {
                 }));
             }
         }
-        Lines {
-            edges,
+        Self {
             segments,
-            lines,
+            stated: lines,
         }
     }
 
     fn at(&self, edge: usize, segment: Option<usize>) -> Option<Edge> {
-        let segment = segment.filter(|segment| *segment < self.segments)?;
-        self.lines.get(edge * self.segments + segment).copied().flatten()
+        let mut edges = self.stated.chunks(self.segments.max(1));
+        edges.nth(edge)?.get(segment?).copied().flatten()
     }
 }
 
@@ -286,14 +295,19 @@ struct Junction {
 }
 
 impl Junction {
-    fn of(crossing: &Lines, edge: usize, segment: usize, along: &Along, pixels: &Pixels) -> Junction {
-        let place = along.places[edge];
+    fn of(
+        crossing: &Lines,
+        (edge, place): (usize, f64),
+        segment: usize,
+        along: &Along,
+        pixels: &Pixels,
+    ) -> Self {
         let before = crossing.at(edge, segment.checked_sub(1));
         let after = crossing.at(edge, Some(segment));
         let pens = [before, after].map(|line| line.map(|line| Pen::of(line.style, pixels)));
         let widest = pens.iter().flatten().max_by(|a, b| a.width.total_cmp(&b.width));
         let Some(widest) = widest else {
-            return Junction {
+            return Self {
                 low: place,
                 high: place,
                 thin: 0.0,
@@ -303,7 +317,7 @@ impl Junction {
         };
         let (low, high) = span(place, widest.width, along.sheet);
         let splits = |pen: &Option<Pen>| widest.splits() && pen.as_ref().is_some_and(Pen::splits);
-        Junction {
+        Self {
             low,
             high,
             thin: widest.thin(),
@@ -339,18 +353,18 @@ impl Junction {
 
 fn strokes(lines: &Lines, crossing: &Lines, along: &Along, across: &Along, pixels: &Pixels) -> Vec<Stroke> {
     let mut strokes = Vec::new();
-    for edge in 0..lines.edges {
-        for segment in 0..lines.segments {
+    for (edge, place) in across.places.iter().enumerate() {
+        for (segment, [from, to]) in along.places.array_windows().enumerate() {
             let Some(line) = lines.at(edge, Some(segment)) else {
                 continue;
             };
             let pen = Pen::of(line.style, pixels);
-            let (low, _) = span(across.places[edge], pen.width, across.sheet);
+            let (low, _) = span(*place, pen.width, across.sheet);
             if low >= across.end || low + pen.width <= 0.0 {
                 continue;
             }
-            let start = Junction::of(crossing, segment, edge, along, pixels);
-            let end = Junction::of(crossing, segment + 1, edge, along, pixels);
+            let start = Junction::of(crossing, (segment, *from), edge, along, pixels);
+            let end = Junction::of(crossing, (segment.saturating_add(1), *to), edge, along, pixels);
             for strand in &pen.strands {
                 let from = start.start(strand).max(0.0);
                 let to = end.end(strand).min(along.end);
@@ -387,6 +401,7 @@ impl Cell {
     }
 }
 
+#[allow(clippy::arithmetic_side_effects)]
 fn slanted(from: Point, to: Point, pen: &Pen, tile: Rect) -> BezPath {
     let length = from.distance(to);
     let way = (to - from) / length;

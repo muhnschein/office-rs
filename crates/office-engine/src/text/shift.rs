@@ -29,17 +29,18 @@ fn moved(
     if let Some(kept) = now.iter().position(|other| Arc::ptr_eq(block, other)) {
         return Some((joined_path(&[kept], inner), at.1));
     }
-    if let [row, cell, ..] = inner {
+    if let [row, cell, deeper @ ..] = inner {
         let place = [*row as usize, *cell as usize];
         let (then, now) = (cell_blocks(block, place)?, cell_blocks(now.get(index)?, place)?);
-        let caret = caret.and_then(|(path, off)| Some((path.strip_prefix(&at.0[..3])?, off)));
-        let (path, off) = moved(then, now, caret, (&inner[2..], at.1))?;
+        let caret = caret.and_then(|(path, off)| Some((path.strip_prefix(&[*first, *row, *cell])?, off)));
+        let (path, off) = moved(then, now, caret, (deeper, at.1))?;
         return Some((joined_path(&[index, place[0], place[1]], &path), off));
     }
     let (old, new) = changed(then, now);
-    let caret = caret
-        .filter(|(path, _)| path.len() == 1)
-        .and_then(|(path, off)| Run::new(then, old.clone()).offset(path[0] as usize, off));
+    let caret = caret.and_then(|(path, off)| match path {
+        [block] => Run::new(then, old.clone()).offset(*block as usize, off),
+        _ => None,
+    });
     let run = Run::new(now, new);
     let was = Run::new(then, old);
     let (block, off) = run.block_at(moved_in_text(
@@ -64,9 +65,12 @@ fn cell_blocks(block: &Block, [row, cell]: [usize; 2]) -> Option<&[Arc<Block>]> 
 fn changed(then: &[Arc<Block>], now: &[Arc<Block>]) -> (Range<usize>, Range<usize>) {
     let same = |(a, b): &(&Arc<Block>, &Arc<Block>)| Arc::ptr_eq(a, b);
     let head = then.iter().zip(now).take_while(same).count();
-    let ends = then[head..].iter().rev().zip(now[head..].iter().rev());
+    let ends = then.iter().skip(head).rev().zip(now.iter().skip(head).rev());
     let tail = ends.take_while(same).count();
-    (head..then.len() - tail, head..now.len() - tail)
+    (
+        head..then.len().saturating_sub(tail),
+        head..now.len().saturating_sub(tail),
+    )
 }
 
 struct Run {
@@ -76,14 +80,14 @@ struct Run {
 }
 
 impl Run {
-    fn new(blocks: &[Arc<Block>], range: Range<usize>) -> Run {
+    fn new(blocks: &[Arc<Block>], range: Range<usize>) -> Self {
         let (mut text, mut starts) = (String::new(), Vec::new());
-        for block in &blocks[range.clone()] {
+        for block in blocks.get(range.clone()).unwrap_or_default() {
             starts.push(text.len());
             text.push_str(block.as_para().map_or("", |paragraph| &paragraph.text));
             text.push('\r');
         }
-        Run {
+        Self {
             text,
             first: range.start,
             starts,
@@ -91,14 +95,16 @@ impl Run {
     }
 
     fn offset(&self, block: usize, off: usize) -> Option<usize> {
-        let start = self.starts.get(block.checked_sub(self.first)?)?;
-        Some(start + off)
+        self.starts.get(block.checked_sub(self.first)?)?.checked_add(off)
     }
 
     fn block_at(&self, offset: usize) -> (usize, usize) {
-        let block = self.starts.partition_point(|start| *start <= offset).max(1) - 1;
+        let block = self
+            .starts
+            .partition_point(|start| *start <= offset)
+            .saturating_sub(1);
         let start = self.starts.get(block).copied().unwrap_or(0);
-        (self.first + block, offset - start)
+        (self.first.saturating_add(block), offset.saturating_sub(start))
     }
 }
 
@@ -108,12 +114,15 @@ fn shared<'a>(a: impl Iterator<Item = &'a u8>, b: impl Iterator<Item = &'a u8>) 
 
 pub fn moved_in_text(then: &str, now: &str, caret: Option<usize>, at: usize) -> usize {
     let (then, now) = (then.as_bytes(), now.as_bytes());
-    let after_caret = then.len() - caret.unwrap_or(0).min(then.len());
-    let tail = shared(then.iter().rev(), now.iter().rev()).min(after_caret);
-    let head = shared(then[..then.len() - tail].iter(), now[..now.len() - tail].iter());
-    let tail = shared(then[head..].iter().rev(), now[head..].iter().rev());
-    if at >= then.len() - tail {
-        return at + now.len() - then.len();
+    let shorter = then.len().min(now.len());
+    let ends_alike = shared(then.iter().rev(), now.iter().rev());
+    let after_caret = then.len().saturating_sub(caret.unwrap_or(0));
+    let tail = ends_alike.min(after_caret);
+    let head = shared(then.iter(), now.iter()).min(shorter.saturating_sub(tail));
+    let tail = ends_alike.min(shorter.saturating_sub(head));
+    let (old_tail, new_tail) = (then.len().saturating_sub(tail), now.len().saturating_sub(tail));
+    if let Some(inside) = at.checked_sub(old_tail) {
+        return new_tail.saturating_add(inside);
     }
-    at.min(now.len() - tail)
+    at.min(new_tail)
 }

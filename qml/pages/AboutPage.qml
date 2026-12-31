@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 
 Page {
     id: page
@@ -87,7 +87,7 @@ Page {
                 bottomPadding: Theme.paddingLarge
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                //% "Touch and hold a word, or tap a cell, to open its tools."
+                //% "Touch and hold a word or a cell to open its tools."
                 text: qsTrId("office-about-hint")
             }
 

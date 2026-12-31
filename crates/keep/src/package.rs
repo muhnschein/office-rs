@@ -54,8 +54,8 @@ struct Types {
 }
 
 impl Types {
-    fn read(tree: &Tree) -> Types {
-        let mut types = Types::default();
+    fn read(tree: &Tree) -> Self {
+        let mut types = Self::default();
         for k in tree.kids(ROOT) {
             let kind = tree.get(k, "ContentType").unwrap_or_default().into_owned();
             if let Some(ext) = tree.get(k, "Extension") {
@@ -76,8 +76,12 @@ impl Types {
     }
 }
 
+pub fn extension(part: &str) -> &str {
+    part.rsplit_once('.').map_or("", |(_, extension)| extension)
+}
+
 pub fn is_xml(part: &str) -> bool {
-    part.ends_with(".xml") || part.ends_with(".vml")
+    matches!(extension(part), "xml" | "vml")
 }
 
 pub fn folder(part: &str) -> &str {
@@ -113,25 +117,25 @@ pub fn relative(from: &str, to: &str) -> String {
         .zip(&to)
         .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
         .count();
-    let mut out = vec![".."; from.len() - shared];
-    out.extend(&to[shared..]);
+    let mut out: Vec<&str> = from.iter().skip(shared).map(|_| "..").collect();
+    out.extend(to.iter().skip(shared));
     out.join("/")
 }
 
 impl<'a> Package<'a> {
-    pub fn open(bytes: &'a [u8], most: usize) -> Result<Package<'a>, Error> {
-        let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| Error::NotAPackage)?;
+    pub fn open(bytes: &'a [u8], most: usize) -> Result<Self, Error> {
+        let mut zip = ZipArchive::new(Cursor::new(bytes)).or(Err(Error::NotAPackage))?;
         let mut stored = HashMap::new();
         for index in 0..zip.len() {
-            let file = zip.by_index_raw(index).map_err(|_| Error::NotAPackage)?;
+            let file = zip.by_index_raw(index).or(Err(Error::NotAPackage))?;
             if file.is_dir() {
                 continue;
             }
             let name = file
                 .name()
-                .map_err(|_| Error::NotAPackage)?
+                .or(Err(Error::NotAPackage))?
                 .trim_start_matches('/')
-                .to_string();
+                .to_owned();
             let print = (file.crc32(), file.size());
             if stored
                 .insert(
@@ -150,7 +154,10 @@ impl<'a> Package<'a> {
             types: Types::default(),
             most,
         };
-        let links = package.stored.iter().filter(|(name, _)| name.ends_with(".rels"));
+        let links = package
+            .stored
+            .iter()
+            .filter(|(name, _)| extension(name) == "rels");
         let links = links.fold(0, |all: u64, (_, own)| all.saturating_add(own.print.1));
         if links > most as u64 {
             return Err(Error::TooLarge);
@@ -189,11 +196,11 @@ impl<'a> Package<'a> {
             return Err(Error::TooLarge);
         }
         let mut zip = self.zip.borrow_mut();
-        let file = zip.by_index(stored.index).map_err(|_| Error::NotAPackage)?;
+        let file = zip.by_index(stored.index).or(Err(Error::NotAPackage))?;
         let mut out = Vec::new();
         file.take(stored.print.1.saturating_add(1))
             .read_to_end(&mut out)
-            .map_err(|_| Error::NotAPackage)?;
+            .or(Err(Error::NotAPackage))?;
         if out.len() as u64 == stored.print.1 {
             Ok(out)
         } else {
@@ -211,10 +218,10 @@ impl<'a> Package<'a> {
 
     pub fn rels(&self, part: &str) -> Rc<Vec<Rel>> {
         if let Some(known) = self.rels.borrow().get(part) {
-            return known.clone();
+            return Rc::clone(known);
         }
         let read = Rc::new(self.read_rels(part).unwrap_or_default());
-        self.rels.borrow_mut().insert(part.to_string(), read.clone());
+        self.rels.borrow_mut().insert(part.to_owned(), Rc::clone(&read));
         read
     }
 
@@ -226,7 +233,7 @@ impl<'a> Package<'a> {
                 let Some(target) = rel.part.as_ref().filter(|p| !seen.contains_key(*p)) else {
                     continue;
                 };
-                seen.insert(target.clone(), rel.short().to_string());
+                seen.insert(target.clone(), rel.short().to_owned());
                 todo.push(target.clone());
             }
         }
@@ -264,20 +271,20 @@ impl<'a> Package<'a> {
         let mut order: Vec<_> = self.stored.iter().collect();
         order.sort_by_key(|(_, s)| s.index);
         let mut parts = changes.parts;
-        parts.insert(TYPES.to_string(), self.retype(&changes.types, &changes.gone)?);
+        parts.insert(TYPES.to_owned(), self.retype(&changes.types, &changes.gone)?);
         for (part, stored) in order {
             if let Some(new) = parts.remove(part) {
                 write(&mut out, &stored.name, &new)?;
             } else if !changes.gone.contains(part) {
                 let mut zip = self.zip.borrow_mut();
-                let file = zip.by_index_raw(stored.index).map_err(|_| Error::NotAPackage)?;
-                out.raw_copy_file(file).map_err(|_| Error::Write)?;
+                let file = zip.by_index_raw(stored.index).or(Err(Error::NotAPackage))?;
+                out.raw_copy_file(file).or(Err(Error::Write))?;
             }
         }
         for (name, new) in &parts {
             write(&mut out, changes.names.get(name).unwrap_or(name), new)?;
         }
-        Ok(out.finish().map_err(|_| Error::Write)?.into_inner())
+        Ok(out.finish().or(Err(Error::Write))?.into_inner())
     }
 
     fn retype(&self, new: &BTreeMap<String, String>, gone: &BTreeSet<String>) -> Result<Vec<u8>, Error> {
@@ -296,7 +303,7 @@ impl<'a> Package<'a> {
             let at = tree
                 .kids(ROOT)
                 .next()
-                .map_or(tree.inside(ROOT).start, |k| tree.whole(k).start);
+                .map_or_else(|| tree.inside(ROOT).start, |k| tree.whole(k).start);
             let links = format!("<{prefix}Default Extension=\"rels\" ContentType=\"{LINKS}\"/>");
             edits.push((at..at, links));
         }
@@ -315,8 +322,8 @@ impl<'a> Package<'a> {
 
 fn write(out: &mut ZipWriter<Cursor<Vec<u8>>>, name: &str, bytes: &[u8]) -> Result<(), Error> {
     out.start_file(name, SimpleFileOptions::default())
-        .map_err(|_| Error::Write)?;
-    out.write_all(bytes).map_err(|_| Error::Write)
+        .or(Err(Error::Write))?;
+    out.write_all(bytes).or(Err(Error::Write))
 }
 
 #[derive(Default)]
@@ -340,7 +347,7 @@ pub mod tests {
     }
 
     pub fn opened(bytes: &[u8]) -> Package<'_> {
-        Package::open(bytes, usize::MAX).unwrap_or_else(|error| unreachable!("{error:?}"))
+        Package::open(bytes, usize::MAX).unwrap_or_else(|error| panic!("{error:?}"))
     }
 
     const NO_TYPES: (&str, &str) = ("[Content_Types].xml", "<Types/>");
@@ -421,8 +428,8 @@ pub mod tests {
             <x:Override PartName=\"/b.xml\" ContentType=\"b\"/>\
             <x:Override PartName=\"/c.xml\" ContentType=\"c\"/></x:Types>";
         let bytes = zipped(&[("[Content_Types].xml", types)]);
-        let new = BTreeMap::from([("a.xml".to_string(), "new".to_string())]);
-        let gone = BTreeSet::from(["c.xml".to_string()]);
+        let new = BTreeMap::from([("a.xml".to_owned(), "new".to_owned())]);
+        let gone = BTreeSet::from(["c.xml".to_owned()]);
         let got = opened(&bytes).retype(&new, &gone).unwrap_or_default();
         let wanted = "<x:Types xmlns:x=\"x\"><x:Default Extension=\"rels\" ContentType=\"r\"/>\
             <x:Override PartName=\"/b.xml\" ContentType=\"b\"/>\

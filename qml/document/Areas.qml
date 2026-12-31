@@ -13,7 +13,7 @@ Repeater {
     property bool shown: true
 
     model: most
-    onListChanged: most = Math.max(most, list.length)
+    onListChanged: most = list.length > 0 ? Math.max(most, list.length) : 0
 
     Rectangle {
         readonly property var area: areas.list[index]
