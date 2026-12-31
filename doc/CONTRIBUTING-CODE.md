@@ -1,6 +1,6 @@
 # Code conventions
 
-What Kirjo is: `PROJECT.md`.
+What Alcedo is: `PROJECT.md`.
 
 ## Toolchain
 
@@ -22,7 +22,7 @@ What Kirjo is: `PROJECT.md`.
 ## Rules
 
 - No `unwrap()`/`expect()`/`panic!` outside tests (clippy denies). One that cannot fire: `expect()` whose message says why, `#[allow(clippy::expect_used)]` on its function.
-- `unsafe` only in `office-qt` and `harbour-kirjo`; `realfiles` compiles `office-qt`'s `heap.rs` to count memory as app does.
+- `unsafe` only in `office-qt` and `harbour-alcedo`; `realfiles` compiles `office-qt`'s `heap.rs` to count memory as app does.
 - Logic in `office-core`, `keep`, without Qt: CI runs `cargo-mutants` on their changed lines (nextest profile `mutants` ends a hanging mutant early). New code ≥ 90 % line coverage (Sonar gates 80 %).
 - Reader of file bytes → cargo-fuzz target in same PR. `open`: opens every format, writes odt again, paints first and last page, changes XML parts inside package. `recent`: stored list of recent files. `save`: feeds `keep` broken packages. `make fuzz` runs every target 60 s (`FUZZ_SECONDS`); one target longer: `./tools/ci/fuzz.sh SECONDS TARGET`. `tools/ci/fuzz.sh` pins nightly and `cargo-fuzz`; no sanitizer and same checks as app's release build; whole-program linking off (needs over 15 GB with fuzzing hooks). CI (`fuzz.yml`): twice a week 30 min per target; found inputs = artifact `fuzz-reproducers`.
 - Real files: `make realfiles` fetches public files named in `tests/realfiles/manifest.tsv` (name, expected result, sha256, source's licence, URL, what it shows; files never in git), opens and paints each in own process like app, with app's fonts (installed package's, else `third_party/fonts`), exits 1 when one differs. `shown` = painted without crash, hole or refusal; says nothing about looks (a sheet's grid alone counts): look at pictures in `target/realfiles/pictures`. `make realfiles-phone` → same tool for phone (`prebuilt/realfiles`; artifact `realfiles-aarch64` of a hand-started CI run): on phone `realfiles all manifest.tsv FILES PICTURES`. New file: pinned-commit URL, no names with contact details, no private letters.
@@ -41,7 +41,7 @@ crates/keep                  saves an edit into the original file, engine-free
 crates/office-engine         engines behind one interface: open, view, paint, change, save
 crates/office-qt             qmetaobject types, start-up, --qml-check
 crates/office-qt/tests/keyboard  test only: QML type that sends key and input method events
-crates/harbour-kirjo         binary (exported C main)
+crates/harbour-alcedo        binary (exported C main)
 crates/stop                  ends work nobody wants any more; engines call it
 crates/realfiles             opens the real-files set; not shipped
 qml/                         pages/, home/ (start page: large file, grid, selecting), icons/, document/ (bodies of a document page, gap), files/ (sharing, name and folder of a file), cover/
@@ -53,4 +53,4 @@ tests/qml/host               QML tests without Silica (make check)
 tests/qml                    QML tests on SDK target (make check-rpm)
 ```
 
-`harbour-kirjo --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`; a page test that comes near it is split).
+`harbour-alcedo --qml-check FILE...` loads QML files, exits 1 on any warning that comes from or names a file of ours. Warnings from Silica's own files = notes only (pages load without a window here). A `tst_*.qml` must also set root `reachedEnd: true` once all its checks ran; check waits 20 s for it (`OFFICE_QML_CHECK_SECONDS`; a page test that comes near it is split).

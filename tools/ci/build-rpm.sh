@@ -25,7 +25,7 @@ sdk=${SDK_CROSS_DIR:-$root/build-sdk-cross}
 "$root/tools/ci/cross-build.sh" "$sdk" "$root/prebuilt"
 mkdir -p "$src/prebuilt"
 (cd "$root" && python3 tools/third_party_notices.py)
-cp -r "$root/prebuilt/harbour-kirjo" "$root/prebuilt/licenses" "$src/prebuilt/"
+cp -r "$root/prebuilt/harbour-alcedo" "$root/prebuilt/licenses" "$src/prebuilt/"
 chmod -R a+rwX "$work"
 set --
 for arg in ${DOCKER_ARGS:-}; do set -- "$@" "$arg"; done

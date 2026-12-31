@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const DRAWING_THREADS: usize = 2;
-const INSTALLED_FONTS: &str = "/usr/share/harbour-kirjo/fonts";
+const INSTALLED_FONTS: &str = "/usr/share/harbour-alcedo/fonts";
 const REPOSITORY_FONTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/fonts");
 
 pub const SHOWN: &str = "shown";
@@ -70,7 +70,7 @@ pub fn use_the_apps_fonts() -> std::io::Result<()> {
     if folder.is_some_and(office_engine::add_fonts) {
         return Ok(());
     }
-    let message = format!("the app's fonts are not in {INSTALLED_FONTS}: install Kirjo first");
+    let message = format!("the app's fonts are not in {INSTALLED_FONTS}: install Alcedo first");
     Err(std::io::Error::other(message))
 }
 

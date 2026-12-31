@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
-const DRAFT: &str = ".kirjo-saving";
+const DRAFT: &str = ".alcedo-saving";
 const OWNER_ONLY: u32 = 0o600;
 const AS_USUAL: u32 = 0o666;
 

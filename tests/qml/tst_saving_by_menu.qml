@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Kirjo 1.0
+import Alcedo 1.0
 import "find.js" as Find
 
 EditedSheet {
@@ -27,10 +27,10 @@ EditedSheet {
         var body = sheet()
         if (!body)
             return false
-        Find.same(Find.named(body, "grid").pullDownMenu.busy, false, "sign of a save before it")
+        Find.same(Find.named(body, "pulley").pullDownMenu.busy, false, "sign of a save before it")
         Find.named(body, "save").clicked()
         Find.same(Find.named(body, "save").enabled, false, "Save in the menu during a save")
-        Find.same(Find.named(body, "grid").pullDownMenu.busy, true, "sign of a save during it")
+        Find.same(Find.named(body, "pulley").pullDownMenu.busy, true, "sign of a save during it")
         Find.same(current.backNavigation, false, "way back during a save")
         return true
     }

@@ -43,7 +43,7 @@ docker info > /dev/null 2>&1 || fail "Docker is not running, or not for this use
 command -v rustup > /dev/null || fail "needs rustup"
 [ -e /lib/ld-linux.so.2 ] || fail "needs the i386 C library for the SDK's compiler (Ubuntu: libc6-i386)"
 need_gb=5
-parent=${REBUILD_WORKDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/kirjo-verify}
+parent=${REBUILD_WORKDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alcedo-verify}
 mkdir -p "$parent" || fail "can't create $parent"
 free_gb=$(df -Pk "$parent" | awk 'NR == 2 { print int($4 / 1048576) }')
 [ "${free_gb:-0}" -ge "$need_gb" ] ||

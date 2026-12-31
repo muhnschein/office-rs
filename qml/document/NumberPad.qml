@@ -34,6 +34,7 @@ Rectangle {
     property real shown: open ? 1 : 0
     property var fingers: ({})
     property var pressed: []
+    property bool touched
     readonly property bool repeating: pressed.length === 1 && names[pressed[0]] === "delete"
     property int pause: 500
 
@@ -64,6 +65,7 @@ Rectangle {
     }
 
     function show() {
+        touched = Object.keys(fingers).length > 0
         var keys = []
         for (var id in fingers) {
             if (fingers[id].inside)

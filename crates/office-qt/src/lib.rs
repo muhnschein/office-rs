@@ -27,7 +27,7 @@ pub use start::run;
 
 use std::ffi::{CStr, CString};
 
-const QML_URI: &CStr = c"Kirjo";
+const QML_URI: &CStr = c"Alcedo";
 
 pub fn register_types() {
     qmetaobject::qml_register_singleton_type::<app::App>(QML_URI, 1, 0, c"App");

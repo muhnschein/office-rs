@@ -3,7 +3,7 @@
 set -eu
 : "${SDK_IMAGE:?}" "${TARGET:?}"
 VALIDATOR_COMMIT=f4f085718c419cae10a1102f9e6b9894fcc25f29
-name=harbour-kirjo
+name=harbour-alcedo
 
 if [ "${1:-}" != --in-sdk ]; then
     root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -88,7 +88,7 @@ qml_check() {
     sb2 -t "$TARGET" env HOME="$PWD/.home" QT_QPA_PLATFORM=minimal \
         dbus-run-session "/usr/bin/$name" --qml-check "$@"
 }
-data=$PWD/.home/.local/share/io.github.muhnschein/kirjo
+data=$PWD/.home/.local/share/io.github.muhnschein/alcedo
 mkdir -p "$data"
 cp tests/documents/letter.docx .home/replaced.docx
 cp -r tests/documents .home/documents

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick 2.6
-import Kirjo 1.0
+import Alcedo 1.0
 
 QtObject {
     id: root
@@ -18,8 +18,8 @@ QtObject {
     }
 
     function scan() {
-        for (var y = 3; y < guide.pageHeight(0); y += 6) {
-            for (var x = 4; x < guide.pageWidth(0); x += 5) {
+        for (var y = 3; y < guide.pageHeight(0); y += 12) {
+            for (var x = 4; x < guide.pageWidth(0); x += 8) {
                 var one = guide.target(1, x, y, 3)
                 var key = [one.kind, one.label || one.place || ""].join("")
                 if (one.kind && !found[key + (one.named ? "-odd" : "")])

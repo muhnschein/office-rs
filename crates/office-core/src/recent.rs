@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::drafts::{Draft, Drafts, Unsaved};
+use crate::kind::DocumentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, DirBuilder, Metadata, OpenOptions};
@@ -10,7 +11,7 @@ use std::time::SystemTime;
 
 pub const MOST_FILES: usize = 50;
 const CUTS: usize = 200;
-const FOLDER: &str = "io.github.muhnschein/kirjo";
+const FOLDER: &str = "io.github.muhnschein/alcedo";
 const FILE: &str = "recent.json";
 const PICTURES: &str = "pictures";
 const CARDS: &str = "/run/media";
@@ -198,14 +199,33 @@ impl RecentFiles {
         }
     }
 
-    pub fn discard_draft(&mut self, path: &str) -> bool {
-        if self.drafts.discard(path).is_err() {
-            eprintln!("a draft could not be removed");
-            return false;
+    pub fn name_place(&mut self, path: &str, name: String) {
+        if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
+            file.spot.name = name;
+            self.save();
         }
+    }
+
+    pub fn discard_draft(&mut self, path: &str) -> bool {
+        let mut before = self.files.clone();
         if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
             file.picture = 0;
+            if DocumentKind::of_file_name(path) != Some(DocumentKind::Sheet) {
+                file.spot.name.clear();
+            }
+        }
+        if !self.save() {
+            self.files = before;
+            return false;
+        }
+        if self.drafts.discard(path).is_err() {
+            eprintln!("a draft could not be removed");
+            if let Some(file) = before.iter_mut().find(|file| file.path == path) {
+                file.picture = 0;
+            }
+            self.files = before;
             self.save();
+            return false;
         }
         true
     }
@@ -611,19 +631,19 @@ mod tests {
     #[test]
     fn the_list_lies_in_the_apps_own_data_folder() {
         let some = |path: &str| Some(PathBuf::from(path));
-        let default = some("/home/u/.local/share/io.github.muhnschein/kirjo");
+        let default = some("/home/u/.local/share/io.github.muhnschein/alcedo");
         assert_eq!(data_folder(None, some("/home/u")), default);
         assert_eq!(data_folder(some("data"), some("/home/u")), default);
         assert_eq!(
             data_folder(some("/data"), some("/home/u")),
-            some("/data/io.github.muhnschein/kirjo")
+            some("/data/io.github.muhnschein/alcedo")
         );
         assert_eq!(data_folder(None, None), None);
     }
 
     #[test]
     fn the_data_folder_is_the_one_the_sandbox_opens() {
-        let desktop = include_str!("../../../harbour-kirjo.desktop");
+        let desktop = include_str!("../../../harbour-alcedo.desktop");
         let value = |key: &str| desktop.lines().find_map(|line| line.strip_prefix(key)).unwrap();
         let folder = format!("{}/{}", value("OrganizationName="), value("ApplicationName="));
         assert_eq!(folder, FOLDER);
@@ -765,6 +785,7 @@ mod tests {
         recent.remember(file("/draft", 1));
         put_draft(&mut recent, "/draft");
         assert!(recent.put_picture("/draft", 5, b"picture"));
+        recent.name_place("/draft", "New heading".to_owned());
         for number in 0..=MOST_FILES {
             recent.remember(file(&format!("/{number}"), 1));
         }
@@ -776,14 +797,29 @@ mod tests {
         assert!(recent.clear());
         assert_eq!(paths(recent.files()), ["/draft"]);
         assert_eq!(recent.files()[0].picture, 5);
+        assert_eq!(recent.files()[0].spot.name, "New heading");
         assert!(recent.is_unsaved("/draft"));
 
         assert!(recent.discard_draft("/draft"));
         assert!(!recent.is_unsaved("/draft"));
         assert_eq!(recent.files()[0].picture, 0);
+        assert_eq!(load().files()[0].spot.name, "");
         assert_eq!(on_disk(folder.path()), [""; 0]);
         recent.clear();
         assert_eq!(load().files(), []);
+    }
+
+    #[test]
+    fn a_discarded_sheet_is_found_again_by_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut recent = RecentFiles::load(Some(folder.path().to_owned()));
+        for (path, left) in [("/budget.xlsx", "Rows"), ("/letter.docx", "")] {
+            recent.remember(file(path, 1));
+            recent.name_place(path, "Rows".to_owned());
+            put_draft(&mut recent, path);
+            assert!(recent.discard_draft(path));
+            assert_eq!(recent.files()[0].spot.name, left);
+        }
     }
 
     #[test]
@@ -804,7 +840,11 @@ mod tests {
     fn a_draft_that_can_not_be_removed_stays_unsaved() {
         let folder = tempfile::tempdir().unwrap();
         let load = || RecentFiles::load(Some(folder.path().to_owned()));
-        put_draft(&mut load(), "/a");
+        let mut recent = load();
+        recent.remember(file("/a", 1));
+        put_draft(&mut recent, "/a");
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        recent.name_place("/a", "New heading".to_owned());
         let drafts = folder.path().join("drafts");
         let draft = std::fs::read_dir(&drafts)
             .unwrap()
@@ -817,8 +857,33 @@ mod tests {
         let mut recent = load();
         assert!(!recent.discard_draft("/a"));
         assert!(recent.is_unsaved("/a"));
+        assert_eq!(recent.files()[0].picture, 0);
+        assert_eq!(load().files()[0].spot.name, "New heading");
         std::fs::rename(&too_long_to_rename, &draft).unwrap();
         assert!(load().discard_draft("/a"));
+    }
+
+    #[test]
+    fn a_draft_stays_when_its_heading_can_not_be_taken_off_the_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let load = || RecentFiles::load(Some(folder.path().to_owned()));
+        let mut recent = load();
+        recent.remember(file("/a", 1));
+        put_draft(&mut recent, "/a");
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        recent.name_place("/a", "Private heading".to_owned());
+        let blocker = folder.path().join("recent.json.new");
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(!recent.discard_draft("/a"));
+        assert!(recent.is_unsaved("/a"));
+        assert_eq!(recent.files(), load().files());
+        assert_eq!(recent.files()[0].picture, 5);
+        assert_eq!(on_disk(folder.path()), ["5.jpg"]);
+
+        std::fs::remove_dir(&blocker).unwrap();
+        assert!(recent.discard_draft("/a"));
+        assert!(!load().is_unsaved("/a"));
+        assert_eq!(load().files()[0].spot.name, "");
     }
 
     #[test]

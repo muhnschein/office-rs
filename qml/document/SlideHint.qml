@@ -34,7 +34,7 @@ InteractionHintLabel {
     FirstTimeUseCounter {
         id: counter
 
-        key: "/apps/harbour-kirjo/hints/slides"
+        key: "/apps/harbour-alcedo/hints/slides"
         limit: 2
     }
 }

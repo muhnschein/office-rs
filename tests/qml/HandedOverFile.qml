@@ -84,7 +84,7 @@ Item {
     }
 
     Component.onCompleted: {
-        var made = Qt.createComponent(Qt.resolvedUrl("../../qml/harbour-kirjo.qml"))
+        var made = Qt.createComponent(Qt.resolvedUrl("../../qml/harbour-alcedo.qml"))
         window = made.createObject(root)
         if (!window)
             console.error("FAILED: " + made.errorString())

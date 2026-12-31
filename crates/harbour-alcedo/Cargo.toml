@@ -1,5 +1,5 @@
 [package]
-name = "harbour-kirjo"
+name = "harbour-alcedo"
 description = "An office suite for Sailfish OS"
 version.workspace = true
 edition.workspace = true
@@ -17,7 +17,7 @@ expect_used = "deny"
 panic = "deny"
 
 [[bin]]
-name = "harbour-kirjo"
+name = "harbour-alcedo"
 path = "src/main.rs"
 test = false
 
