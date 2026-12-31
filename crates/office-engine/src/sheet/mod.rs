@@ -7,6 +7,7 @@ pub(crate) mod edit;
 mod fills;
 mod icons;
 mod ink;
+pub(crate) mod loan;
 mod look;
 mod marks;
 mod objects;
@@ -672,6 +673,8 @@ mod drawn_tests;
 mod edit_tests;
 #[cfg(test)]
 mod frozen_tests;
+#[cfg(test)]
+mod loan_tests;
 #[cfg(test)]
 mod select_tests;
 #[cfg(test)]

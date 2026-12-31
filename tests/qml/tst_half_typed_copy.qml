@@ -9,7 +9,7 @@ PassedOnFile {
 
     fileName: "budget.xlsx"
     stages: [
-        openSheet, meetMistake, shareTyped, seeQuestion, copyTyped, nameCopy, seeCopy, backHome, openSheet, seeOriginal
+        openSheet, meetMistake, shareTyped, seeQuestion, cancelTyped, seeCancelled, copyTyped, nameCopy, seeCopy, backHome, openSheet, seeOriginal
     ]
     property string rentBefore
     property int shared
@@ -56,9 +56,21 @@ PassedOnFile {
         return true
     }
 
-    function copyTyped() {
+    function cancelTyped() {
         if (!sheet())
             return false
+        Find.named(sheet(), "field").cancelled()
+        return true
+    }
+
+    function seeCancelled() {
+        if (!sheet())
+            return false
+        Find.same(rent(sheet()) + " " + sheet().document.unsaved, rentBefore + " false", "value after not sharing and the cross")
+        return true
+    }
+
+    function copyTyped() {
         type("4321")
         choose("saveCopy")
         return true

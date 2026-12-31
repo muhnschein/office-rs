@@ -61,7 +61,7 @@ impl Scratch {
             return false;
         }
         match change {
-            Change::Cell { page, cell, input } => {
+            Change::Cell { page, cell, input } | Change::Lend { page, cell, input } => {
                 self.edit(|session| edit::set_cell(session, *page, cell, input))
             }
             Change::Area {

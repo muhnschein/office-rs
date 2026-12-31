@@ -15,7 +15,8 @@ GuideWindow {
         { until: found, check: firstCell },
         { until: found, check: wholeCell },
         { until: found, check: otherSheet },
-        { until: found, check: typingEndsTheSearch }
+        { until: found, check: typingEndsTheSearch },
+        { until: answered, check: lentValueStays }
     ]
 
     function found() {
@@ -88,5 +89,19 @@ GuideWindow {
         Find.named(body, "field").put("=SUM(", 5)
         named("search").clicked()
         Find.same([body.mode, bar.visible].join(), "typing,false", "search with a mistake in a cell")
+        Find.named(body, "field").put("77", 2)
+        page.goAway()
+        Find.same(body.lent > 0, true, "value lent while the app is in the background")
+        named("search").clicked()
+        Find.same([body.mode, body.lent, bar.visible].join(), ",0,true", "search asked for once the app is back")
+        body.cancel()
+    }
+
+    function answered() {
+        return !file.working && !page.drafting && !body.blocked
+    }
+
+    function lentValueStays() {
+        Find.same(body.inputOf("A2"), "77", "lent value once search was opened")
     }
 }

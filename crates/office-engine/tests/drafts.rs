@@ -189,6 +189,40 @@ fn nothing_is_kept_of_a_document_without_changes() {
     assert!(!place.draft.exists());
 }
 
+fn lent_rent(input: &str) -> Change {
+    Change::Lend {
+        page: 0,
+        cell: "B3".to_owned(),
+        input: input.to_owned(),
+    }
+}
+
+#[test]
+fn a_lent_value_is_in_the_draft_until_it_is_taken_back() {
+    let place = Place::new();
+    let mut desk = place.open("budget.xlsx");
+    let before = rent_in(&desk.shown);
+    desk.step(lent_rent("1000"));
+    assert!(desk.keep_draft());
+    assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
+    desk.step(Change::TakeBack);
+    assert!(desk.keep_draft());
+    assert!(!place.draft.exists() && !desk.shown.unsaved);
+    assert_eq!(rent_in(&place.open("budget.xlsx").shown), before);
+}
+
+#[test]
+fn a_lent_value_that_was_saved_stays() {
+    let place = Place::new();
+    let mut desk = place.open("budget.xlsx");
+    desk.step(lent_rent("1000"));
+    assert_eq!(desk.save(Accepted::default()), Ok(()));
+    desk.step(Change::TakeBack);
+    assert!(desk.keep_draft());
+    assert_eq!(rent_in(&desk.shown), "1000");
+    assert!(!desk.shown.unsaved);
+}
+
 #[test]
 fn another_width_is_no_change_to_keep() {
     let place = Place::new();

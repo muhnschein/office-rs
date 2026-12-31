@@ -77,6 +77,8 @@ pub struct Document {
     undo: qt_method!(fn(&self) -> i32),
     redo: qt_method!(fn(&self) -> i32),
     changeCell: qt_method!(fn(&self, page: i32, cell: QString, input: QString) -> i32),
+    lendCell: qt_method!(fn(&self, page: i32, cell: QString, input: QString) -> i32),
+    takeBack: qt_method!(fn(&self) -> i32),
     tap: qt_method!(fn(&self, x: f64, y: f64)),
     holdWord: qt_method!(fn(&self, x: f64, y: f64)),
     stretch: qt_method!(fn(&self, x: f64, y: f64)),
@@ -275,6 +277,18 @@ impl Document {
             cell: cell.to_string(),
             input: input.to_string(),
         })
+    }
+
+    fn lendCell(&self, page: i32, cell: QString, input: QString) -> i32 {
+        self.send(Change::Lend {
+            page: index(page),
+            cell: cell.to_string(),
+            input: input.to_string(),
+        })
+    }
+
+    fn takeBack(&self) -> i32 {
+        self.send(Change::TakeBack)
     }
 
     fn changeArea(&self, page: i32, area: QString, tool: QString, value: QString) -> i32 {

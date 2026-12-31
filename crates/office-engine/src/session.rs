@@ -7,6 +7,7 @@ use crate::pictures::Pictures;
 use crate::printed::PrintedPages;
 use crate::region::Locale;
 use crate::saving::{quietly, Accepted, Saver};
+use crate::sheet::loan::Lender;
 use crate::sheet::{edit, BookView};
 use crate::slides::{self, Deck, SlideStep, SlidesView};
 use crate::text::{Passage, TextStep, TextView, Writer};
@@ -110,6 +111,12 @@ pub enum Change {
         cell: String,
         input: String,
     },
+    Lend {
+        page: usize,
+        cell: String,
+        input: String,
+    },
+    TakeBack,
     Area {
         page: usize,
         area: String,
@@ -133,12 +140,16 @@ pub struct Refusal(pub String);
 impl Change {
     fn alters(&self) -> bool {
         match self {
-            Change::Cell { .. } | Change::Sheets { .. } => true,
+            Change::Cell { .. } | Change::Lend { .. } | Change::Sheets { .. } => true,
             Change::Area { tool, .. } => tool != edit::COPY,
-            Change::Undo | Change::Redo => false,
+            Change::TakeBack | Change::Undo | Change::Redo => false,
             Change::Text(step) => step.alters(),
             Change::Slide(step) => step.alters(),
         }
+    }
+
+    fn is_typed(&self) -> bool {
+        matches!(self, Change::Cell { .. } | Change::Lend { .. } | Change::TakeBack)
     }
 }
 
@@ -394,6 +405,7 @@ pub(crate) struct Session {
     revision: u64,
     last_step: u64,
     highest_sheet_id: u32,
+    lender: Lender,
     stamp: Option<Stamp>,
     printed: Option<(u64, Arc<PrintedPages>)>,
 }
@@ -480,6 +492,7 @@ impl Session {
             saved: open.version()?,
             highest_sheet_id: open.highest_sheet_id(),
             open,
+            lender: Lender::default(),
             writer: Writer::default(),
             format,
             note,
@@ -540,7 +553,10 @@ impl Session {
             }
         };
         self.shown = Some((mark, Arc::clone(&content)));
-        let (can_undo, can_redo) = self.open.history();
+        let (can_undo, can_redo) = match self.open.history() {
+            _ if self.lender.has_lent() => (true, false),
+            history => history,
+        };
         let writing = match (&self.open, content.as_ref()) {
             (Open::Text(session), Content::Text(text)) => {
                 Written::Text(Box::new(Passage::new(session, text, self.writer.composed())))
@@ -599,10 +615,19 @@ impl Session {
         if change.alters() && !self.is_saved_as_itself() {
             return Err(Refusal(OTHER_FORMAT.to_owned()));
         }
+        if !change.is_typed() {
+            self.settle();
+        }
         match change {
             Change::Cell { page, cell, input } => {
-                edit::set_cell(self.open.book()?, *page, cell, input).map_err(Refusal)
+                let entered = self.lender.enter(self.open.book()?, *page, cell, input);
+                entered.map_err(Refusal)
             }
+            Change::Lend { page, cell, input } => {
+                let lent = self.lender.lend(self.open.book()?, *page, cell, input);
+                lent.map_err(Refusal)
+            }
+            Change::TakeBack => self.lender.take_back(self.open.book()?).map_err(Refusal),
             Change::Area {
                 page,
                 area,
@@ -624,6 +649,12 @@ impl Session {
                 Open::Slides(deck) => deck.change(step),
                 Open::Text(_) | Open::Book(_) => Err(Refusal::default()),
             },
+        }
+    }
+
+    fn settle(&mut self) {
+        if let Open::Book(session) = &mut self.open {
+            self.lender.settle(session);
         }
     }
 
@@ -652,6 +683,7 @@ impl Session {
         saver.save(edited, grown, accepted)?;
         self.saved = version;
         self.stamp = Some(saver.stamp());
+        self.settle();
         Ok(())
     }
 

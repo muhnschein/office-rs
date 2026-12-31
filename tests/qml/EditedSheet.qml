@@ -37,6 +37,20 @@ ApplicationWindow {
         return body.document.place(0, 0, 0, 150, 45).input
     }
 
+    function typeInto(body, name, text) {
+        var field = Find.named(body, "field")
+        body.type(name)
+        field.put(text, text.length)
+        Find.same(body.pending + " " + current.unsaved, "true true", "value still to be taken counts as unsaved")
+    }
+
+    function leaveFormula() {
+        if (current.accept === undefined)
+            return false
+        current.accept()
+        return true
+    }
+
     function openSheet() {
         home = home || current
         if (current !== home)
