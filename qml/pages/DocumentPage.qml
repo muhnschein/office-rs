@@ -140,8 +140,12 @@ Page {
     }
 
     function saveAndLeave() {
-        if (!body.item || !body.item.commit || body.item.commit())
+        if (enterTyped())
             saver.saveAndLeave()
+    }
+
+    function enterTyped() {
+        return !body.item || !body.item.commit || body.item.commit()
     }
 
     function begin() {
@@ -152,7 +156,13 @@ Page {
             body.item.write({ x: 0, y: 0 })
     }
 
+    function lendTyped() {
+        return !body.item || !body.item.lendOut || body.item.lendOut()
+    }
+
     function share() {
+        if (!lendTyped())
+            return
         if (!file.unsaved) {
             shareSaved()
             return
@@ -167,7 +177,10 @@ Page {
             //% "Share without the changes"
             otherText: qsTrId("office-share-save-other")
         })
-        question.accepted.connect(saver.saveAndShare)
+        question.accepted.connect(function() {
+            enterTyped()
+            saver.saveAndShare()
+        })
         question.otherChosen.connect(function() {
             pageStack.pop(documentPage)
             shareSaved()
@@ -187,6 +200,8 @@ Page {
     }
 
     function saveCopy() {
+        if (!lendTyped())
+            return
         var dialog = pageStack.push(Qt.resolvedUrl("CopyDialog.qml"), { path: path, unsaved: file.unsaved })
         dialog.chosen.connect(saver.saveCopy)
     }

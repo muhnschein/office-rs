@@ -27,13 +27,13 @@ PullDownMenu {
         objectName: "share"
         text: qsTrId("office-select-share")
         enabled: !menu.document.saving
-        onClicked: if (menu.ready()) pageStack.currentPage.share()
+        onClicked: pageStack.currentPage.share()
     }
     MenuItem {
         objectName: "saveCopy"
         text: qsTrId("office-copy-accept")
         enabled: !menu.document.saving
-        onClicked: if (menu.ready()) pageStack.currentPage.saveCopy()
+        onClicked: pageStack.currentPage.saveCopy()
     }
     MenuItem {
         objectName: "save"

@@ -19,9 +19,7 @@ Item {
     property string from
     property string to
     property int blockedBy
-    property var lent: []
-    property int taken
-    property bool takingBack
+    property int lent
     property int question
     property string held
     property bool plain
@@ -38,7 +36,7 @@ Item {
     property real touchedAt: -1
     readonly property bool typing: mode === "typing"
     readonly property bool selecting: mode === "selecting"
-    readonly property bool blocked: blockedBy > 0 || takingBack
+    readonly property bool blocked: blockedBy > 0
     readonly property var block: revision > 0 && selecting ? document.block(page, from, to) : ({})
     readonly property var cellArea: areaOf(typing ? cell : "", revision)
     readonly property string current: typing ? cell : selecting && block.first ? block.first : ""
@@ -152,6 +150,7 @@ Item {
         tools.wanted = false
         cell = name
         original = inputOf(name)
+        lent = 0
         pointed = -1
         pointedCell = ""
         field.problem = ""
@@ -184,19 +183,22 @@ Item {
         return plain ? "" : Formula.problem(field.text)
     }
 
-    function commit() {
+    function offer() {
         if (!typing || !field.editing)
             return true
         Qt.inputMethod.commit()
         var problem = field.text === original ? "" : mistake()
-        if (problem !== "") {
+        if (problem !== "")
             field.problem = explain(problem)
+        return problem === ""
+    }
+
+    function commit() {
+        if (!offer())
             return false
-        }
-        lent = []
-        taken = 0
-        if (field.text === original)
+        if (!typing || !field.editing || !lent && !pending)
             return true
+        lent = 0
         var step = document.changeCell(page, cell, field.text)
         typed[page + "!" + cell] = { step: step, input: field.text }
         original = field.text
@@ -204,27 +206,33 @@ Item {
     }
 
     function lend() {
+        Qt.inputMethod.commit()
         if (!pending || mistake() !== "")
             return
-        var before = lent
-        var count = taken
-        commit()
-        lent = before.concat(typed[page + "!" + cell].step)
-        taken = count
+        lent = document.lendCell(page, cell, field.text)
+        original = field.text
+    }
+
+    function lendOut() {
+        if (!offer())
+            return false
+        lend()
+        return true
     }
 
     function cancel() {
-        takingBack = lent.length > 0 || taken > 0
         drop()
-        takeBack()
+        if (!lent)
+            return
+        lent = 0
+        wait(document.takeBack())
     }
 
-    function takeBack() {
-        if (!takingBack || lent.length > 0)
+    function refuse(step) {
+        if (step !== lent)
             return
-        takingBack = false
-        for (; taken > 0; --taken)
-            wait(document.undo())
+        lent = 0
+        original = inputOf(cell)
     }
 
     function explain(problem) {
@@ -494,13 +502,9 @@ Item {
             if (problem !== "") {
                 tools.reset()
                 ownCopy.refuse(step)
+                body.refuse(step)
                 //% "This change is not possible here"
                 Notices.show(qsTrId("office-sheet-refused"))
-            }
-            if (body.lent.indexOf(step) >= 0) {
-                body.lent = body.lent.filter(function(other) { return other !== step })
-                body.taken += problem === "" ? 1 : 0
-                body.takeBack()
             }
         }
     }

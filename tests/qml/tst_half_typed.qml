@@ -11,8 +11,8 @@ EditedSheet {
     stages: [
         openSheet, typeAndLeave, backHome, openSheet, checkTaken, typeMistake, answer, checkMistake,
         leaveFormula, backHome, openSheet, checkKept, answerDiscard, backHome, openSheet, checkDiscarded,
-        addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet, goAway, goAwayAgain, cancel, checkCancelled,
-        backHome, openSheet, checkReopened, leaveLent, dropLent, backHome, openSheet, checkReopened, enterLent, checkEntered
+        addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet, goAway, goAwayAgain, goAwayOnceMore, cancel, checkCancelled,
+        backHome, openSheet, checkReopened, leaveCancelled, backHome, openSheet, checkReopened, leaveLent, dropLent, backHome, openSheet, checkReopened, enterLent, checkEntered
     ]
     property string rentBefore
     readonly property string before: " 7"
@@ -160,10 +160,14 @@ EditedSheet {
     }
 
     function goAwayAgain() {
-        var field = lend("=2+3")
+        return !!lend("1.50")
+    }
+
+    function goAwayOnceMore() {
+        var field = lend("1.5")
         if (!field)
             return false
-        field.put("=2+3+4", 6)
+        field.put("1.55", 4)
         return true
     }
 
@@ -188,6 +192,15 @@ EditedSheet {
         if (!body)
             return false
         Find.same(inputs(body), before, "cells after opening again")
+        return true
+    }
+
+    function leaveCancelled() {
+        var field = lend("=5")
+        if (!field)
+            return false
+        field.cancelled()
+        pageStack.navigateBack()
         return true
     }
 
@@ -218,12 +231,12 @@ EditedSheet {
             return false
         body.cancel()
         Find.same(body.document.working + " " + body.inputOf("A1"), "false =6", "cell after enter and the cross in the next one")
-        var never = 99999
-        body.lent = [never]
+        lend("=8")
+        Find.same(body.pending, false, "value taken over still to be taken")
+        body.document.answered(body.lent, "refused")
+        Find.same(body.pending, true, "refused value still to be taken")
         body.cancel()
-        Find.same(body.blocked, true, "taps held back until the value taken over is answered")
-        body.document.answered(never, "refused")
-        Find.same(body.blocked + " " + body.document.working, "false false", "nothing taken back of a value that was refused")
+        Find.same(body.blocked, false, "something taken back of a value that was refused")
         reachedEnd = true
         return true
     }
