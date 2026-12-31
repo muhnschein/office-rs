@@ -42,6 +42,14 @@ impl Drafter {
         orders.recv_timeout(time_left(pause, self.work, due_for))
     }
 
+    pub fn is_overdue(&mut self, session: &Session, step_began: Instant) -> bool {
+        let Some(pause) = self.pause.filter(|_| self.is_due(session)) else {
+            return false;
+        };
+        let due_for = self.due_since.get_or_insert(step_began).elapsed();
+        is_between_slow_steps(pause, self.work, step_began.elapsed(), due_for)
+    }
+
     pub fn keep(&mut self, session: &mut Session, saver: &mut Saver) -> bool {
         if self.is_due(session) || !self.kept {
             let started = Instant::now();
@@ -64,6 +72,10 @@ impl Drafter {
             (seen, now) => seen.is_some() != now.is_some(),
         }
     }
+}
+
+fn is_between_slow_steps(pause: Duration, work: Duration, step: Duration, due_for: Duration) -> bool {
+    step >= pause && due_for >= work.saturating_mul(REST_PER_WORK)
 }
 
 fn time_left(pause: Duration, work: Duration, due_for: Duration) -> Duration {
@@ -90,5 +102,15 @@ mod tests {
         assert_eq!(time_left(pause, ms(300), ms(65_800)), ms(200));
         assert_eq!(time_left(pause, ms(300), ms(70_000)), ms(0));
         assert_eq!(time_left(pause, Duration::MAX, ms(0)), Duration::MAX);
+    }
+
+    #[test]
+    fn a_draft_comes_between_two_steps_only_if_they_are_slow_and_it_has_rested() {
+        let ms = Duration::from_millis;
+        let pause = ms(1000);
+        assert!(is_between_slow_steps(pause, ms(0), ms(1000), ms(1000)));
+        assert!(!is_between_slow_steps(pause, ms(0), ms(999), ms(90_000)));
+        assert!(is_between_slow_steps(pause, ms(300), ms(6000), ms(6000)));
+        assert!(!is_between_slow_steps(pause, ms(300), ms(5000), ms(5999)));
     }
 }

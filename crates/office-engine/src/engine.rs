@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use stop::{Wanted, Watch};
 
 static OWED: Mutex<usize> = Mutex::new(0);
@@ -198,12 +198,18 @@ fn work(request: &Request, waiting: &Receiver<Order>, tell: &impl Fn(News)) -> R
                     untold.answers.push((number, Ok(())));
                 }
                 Job::Step(number, change) => {
+                    let began = Instant::now();
                     let answer = session.step(number, &change);
                     if let Some(text) = answer.is_ok().then(|| session.copied(&change)).flatten() {
                         tell(News::Copied(number, text));
                     }
                     untold.answers.push((number, answer));
                     untold.stale = true;
+                    if drafter.is_overdue(&session, began) {
+                        untold.tell(&mut session, tell)?;
+                        let kept = drafter.keep(&mut session, &mut saver);
+                        tell(News::Drafted { kept, asked: false });
+                    }
                 }
                 Job::Save(accepted) => {
                     untold.tell(&mut session, tell)?;

@@ -7,10 +7,11 @@ EditedSheet {
     id: window
 
     property string rentBefore
+    property Item slowDraft
 
     stages: [
         openSheet, changeOnce, leave, changeMind, leaveAgain, discard, backHome,
-        openAnother, leaveAnother, checkPictures, openSheet, checkDiscarded, meetSlowDraft, seeItClosed
+        openAnother, leaveAnother, checkPictures, openSheet, checkDiscarded, meetSlowDraft, waitForSlowDraft, seeItClosed
     ]
 
     function changeOnce() {
@@ -94,10 +95,23 @@ EditedSheet {
             return false
         var slow = leftDocument.createObject(home)
         home.document = slow
+        slow.drafting = true
         home.work()
         Find.same(pageStack.busy + " " + (home.document === slow), "false true", "asked or closed before the draft was written")
-        slow.drafted = true
-        slow.drafting = false
+        Find.named(home, "panel").share()
+        home.work()
+        Find.same(home.sharing, undefined, "files shared before the draft was written")
+        home.waiting = undefined
+        slowDraft = slow
+        return true
+    }
+
+    function waitForSlowDraft() {
+        if (!Find.named(home, "busy").running)
+            return false
+        Find.same(home.document === slowDraft, true, "document still there while its draft takes long")
+        slowDraft.drafted = true
+        slowDraft.drafting = false
         return true
     }
 
@@ -115,7 +129,7 @@ EditedSheet {
             property string path: window.folder + window.fileName
             property string fileName: window.fileName
             property bool unsaved: true
-            property bool drafting: true
+            property bool drafting
             property bool drafted
 
             function takeOver() {

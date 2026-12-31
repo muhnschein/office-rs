@@ -982,9 +982,9 @@ Hold it for tools.</source>
     </message>
     <message id="office-sheet-delete-rows" numerus="yes">
         <source>Delete %n rows</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Delete %n row</numerusform>
+            <numerusform>Delete %n rows</numerusform>
         </translation>
     </message>
     <message id="office-sheet-column-width">
@@ -1029,7 +1029,7 @@ Hold it for tools.</source>
     </message>
     <message id="office-sheet-cells" numerus="yes">
         <source>%n cells</source>
-        <translation type="unfinished">
+        <translation>
             <numerusform>%n cell</numerusform>
             <numerusform>%n cells</numerusform>
         </translation>
@@ -1120,6 +1120,18 @@ Hold it for tools.</source>
     </message>
     <message id="office-sheet-width-unit">
         <source>Characters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-formula-title">
+        <source>Leave without this formula?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-formula-text">
+        <source>The formula you are typing has a mistake and can&apos;t be kept. Your other changes are kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="office-leave-formula-accept">
+        <source>Leave</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

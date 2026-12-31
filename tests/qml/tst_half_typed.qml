@@ -10,7 +10,8 @@ EditedSheet {
     fileName: "budget.xlsx"
     stages: [
         openSheet, typeAndLeave, backHome, openSheet, checkTaken, typeMistake, answer, checkMistake,
-        backHomeAsked, openSheet, checkDiscarded, addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet
+        leaveFormula, backHome, openSheet, checkKept, answerDiscard, backHome, openSheet, checkDiscarded,
+        addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet, typeAndQuit
     ]
     property string rentBefore
 
@@ -49,8 +50,7 @@ EditedSheet {
     function answer() {
         if (current.accept === undefined)
             return false
-        Find.same(current.title, "Save changes?", "question about a formula with a mistake")
-        Find.same(home.document.view.document.unsaved, true, "changes from before the mistake")
+        Find.same(current.title, "Leave without this formula?", "question about a formula with a mistake")
         pageStack.navigateBack()
         return true
     }
@@ -65,11 +65,29 @@ EditedSheet {
         return true
     }
 
-    function backHomeAsked() {
+    function leaveFormula() {
         if (current.accept === undefined)
-            return backHome()
+            return false
+        current.accept()
+        return true
+    }
+
+    function checkKept() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(rent(body) + " " + body.document.unsaved, "1234 true", "change from before the formula that was left")
+        type(body, "B4", "=SUM(")
+        leaveWithoutDraft(body)
+        return true
+    }
+
+    function answerDiscard() {
+        if (current.accept === undefined)
+            return false
+        Find.same(current.title, "Save changes?", "question when the other changes are not kept either")
         Find.named(current, "other").clicked(null)
-        return false
+        return true
     }
 
     function checkDiscarded() {
@@ -104,6 +122,14 @@ EditedSheet {
         if (!body)
             return false
         Find.same(body.page + " " + body.document.unsaved, "1 true", "new sheet in sight after opening again")
+        return true
+    }
+
+    function typeAndQuit() {
+        var body = sheet()
+        type(body, "A1", "2")
+        current.quit()
+        Find.same(body.pending + " " + current.drafting, "false true", "value taken over when the app closes")
         reachedEnd = true
         return true
     }

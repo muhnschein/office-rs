@@ -546,6 +546,35 @@ fn a_draft_asked_for_is_written_even_when_the_document_closes_at_once() {
     assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
 }
 
+#[test]
+fn a_draft_is_written_between_slow_steps_that_wait_in_line() {
+    let place = Place::new();
+    let held = HELD.lock().unwrap();
+    let mut request = place.request("budget.xlsx");
+    request.on_start = || drop(HELD.lock().unwrap());
+    if let Some(drafting) = &mut request.drafting {
+        drafting.pause = Duration::ZERO;
+    }
+    let (engine, news) = Desk::start(request);
+    assert!(engine.send(Job::Step(1, rent("1000"))));
+    assert!(engine.send(Job::Step(2, rent("2000"))));
+    drop(held);
+    let mut told = Vec::new();
+    while told.last() != Some(&"answer 2") {
+        match news.recv_timeout(HANG).unwrap() {
+            News::Answered(1, Ok(())) => told.push("answer 1"),
+            News::Answered(2, Ok(())) => told.push("answer 2"),
+            News::Drafted {
+                kept: true,
+                asked: false,
+            } => told.push("draft"),
+            News::Shown(_) => {}
+            _ => panic!("unexpected news"),
+        }
+    }
+    assert_eq!(told, ["answer 1", "draft", "answer 2"]);
+}
+
 fn lost_in(place: &Place) -> Vec<Loss> {
     place.draft.read().unwrap().losses.lost
 }

@@ -3,8 +3,7 @@
 mod saving;
 
 use crate::heap::{self, Exhausted};
-use crate::recent::{self, Paint};
-use crate::{desk, locale, slide, text};
+use crate::{desk, locale, recent, slide, text};
 use office_core::drafts::Draft;
 use office_core::recent::{Spot as Reading, Stamp};
 use office_core::tiles::Area;
@@ -147,7 +146,7 @@ pub struct Document {
     held_save: bool,
     held_draft: bool,
     drafts_asked: usize,
-    held_picture: Option<Paint>,
+    held_picture: Option<(i32, f64, f64, f64)>,
     draft_failed: bool,
     told_undrafted: bool,
     draft: Option<Draft>,
@@ -656,13 +655,11 @@ impl Document {
     }
 
     fn picture(&mut self, page: i32, x: f64, y: f64, width: f64) {
-        if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
-            let paint: Paint = Box::new(move || view.picture(page, x, y, width));
-            if self.drafting {
-                self.held_picture = Some(paint);
-            } else {
-                recent::take_picture(self.path.to_string(), paint);
-            }
+        if self.drafting {
+            self.held_picture = Some((page, x, y, width));
+        } else if let (Some(view), Ok(page)) = (desk::view(self.number), usize::try_from(page)) {
+            let paint = Box::new(move || view.picture(page, x, y, width));
+            recent::take_picture(self.path.to_string(), paint);
         }
     }
 

@@ -11,6 +11,8 @@ Page {
 
     property Item document
     property bool discarding
+    property bool leavingHalfTyped
+    property bool slowDraft
     readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
     property var opening
@@ -32,10 +34,14 @@ Page {
     function work() {
         if (status !== PageStatus.Active || saveQueue.busy || document && document.drafting)
             return
-        if (document && !discarding && document.takeOver())
+        var asking = document && !discarding && !leavingHalfTyped
+        if (asking && document.takeOver())
             return
-        if (document && document.unsaved && !document.drafted && !discarding) {
-            ask()
+        if (asking && document.unsaved && !document.drafted) {
+            if (document.onlyHalfTyped)
+                askAboutHalfTyped()
+            else
+                ask()
             return
         }
         if (document)
@@ -71,6 +77,7 @@ Page {
         if (discarding)
             discardDrafts([closed.path])
         discarding = false
+        leavingHalfTyped = false
         closed.destroy()
     }
 
@@ -91,6 +98,24 @@ Page {
         }])
         question.accepted.connect(document.saveAndLeave)
         question.otherChosen.connect(discard)
+    }
+
+    function askAboutHalfTyped() {
+        var question = pageStack.push([document, {
+            page: Qt.resolvedUrl("QuestionDialog.qml"),
+            properties: {
+                //% "Leave without this formula?"
+                title: qsTrId("office-leave-formula-title"),
+                //% "The formula you are typing has a mistake and can't be kept. Your other changes are kept."
+                text: qsTrId("office-leave-formula-text"),
+                //% "Leave"
+                acceptText: qsTrId("office-leave-formula-accept"),
+                cancelText: qsTrId("office-replace-cancel"),
+                acceptDestination: homePage,
+                acceptDestinationAction: PageStackAction.Pop
+            }
+        }])
+        question.accepted.connect(function() { homePage.leavingHalfTyped = true })
     }
 
     function discard() {
@@ -248,7 +273,11 @@ Page {
 
     Connections {
         target: homePage.document
-        onDraftingChanged: workLater.restart()
+        onDraftingChanged: {
+            homePage.slowDraft = false
+            patience.restart()
+            workLater.restart()
+        }
     }
 
     SaveQueue {
@@ -264,7 +293,8 @@ Page {
         }
     }
     PageBusyIndicator {
-        running: saveQueue.busy || !!(homePage.waiting || homePage.opening) && !!homePage.document && homePage.document.drafting
+        objectName: "busy"
+        running: saveQueue.busy || !!(homePage.waiting || homePage.opening || homePage.slowDraft) && !!homePage.document && homePage.document.drafting
     }
 
     Notice {
@@ -280,6 +310,13 @@ Page {
 
         interval: 0
         onTriggered: homePage.work()
+    }
+
+    Timer {
+        id: patience
+
+        interval: 1000
+        onTriggered: homePage.slowDraft = true
     }
 
     ShareAction {
@@ -481,7 +518,7 @@ Page {
         id: panel
 
         objectName: "panel"
-        onShare: homePage.share()
+        onShare: homePage.onceActive(homePage.share)
         onMore: homePage.showMore()
     }
 }

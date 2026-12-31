@@ -15,6 +15,7 @@ Page {
     readonly property bool unsaved: file.unsaved || halfTyped
     readonly property bool drafting: file.drafting
     readonly property bool drafted: file.drafted && !halfTyped
+    readonly property bool onlyHalfTyped: halfTyped && (file.drafted || !file.unsaved)
     readonly property bool leaving: saver.leaving
     readonly property bool saving: saver.busy
     readonly property bool shown: ready && !leaving
@@ -161,6 +162,11 @@ Page {
         return file.drafting
     }
 
+    function quit() {
+        if (!takeOver())
+            file.keepDraft()
+    }
+
     function warn() {
         if (!warningDue || !Qt.application.active || status !== PageStatus.Active)
             return
@@ -203,10 +209,7 @@ Page {
             else
                 documentPage.leave()
         }
-        onAboutToQuit: {
-            if (!documentPage.takeOver())
-                file.keepDraft()
-        }
+        onAboutToQuit: documentPage.quit()
     }
 
     Document {
