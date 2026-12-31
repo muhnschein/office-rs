@@ -278,8 +278,8 @@ Page {
             leave()
         else if (status === PageStatus.Active && body.item && body.item.wake)
             body.item.wake()
-        begin()
         attachContents()
+        begin()
         warn()
     }
     onFailedChanged: {
@@ -421,8 +421,8 @@ Page {
         sourceComponent: ({ text: textBody, sheet: sheetBody, slides: slidesBody })[file.kind]
         onLoaded: {
             documentPage.recall()
-            documentPage.begin()
             documentPage.attachContents()
+            documentPage.begin()
         }
     }
     Binding {
