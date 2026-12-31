@@ -217,16 +217,25 @@ impl RecentFiles {
 
     #[allow(clippy::print_stderr)]
     pub fn discard_draft(&mut self, path: &str) -> bool {
-        if self.drafts.discard(path).is_err() {
-            eprintln!("a draft could not be removed");
-            return false;
-        }
+        let mut before = self.files.clone();
         if let Some(file) = self.files.iter_mut().find(|file| file.path == path) {
             file.picture = 0;
             if DocumentKind::of_file_name(path) != Some(DocumentKind::Sheet) {
                 file.spot.name.clear();
             }
+        }
+        if !self.save() {
+            self.files = before;
+            return false;
+        }
+        if self.drafts.discard(path).is_err() {
+            eprintln!("a draft could not be removed");
+            if let Some(file) = before.iter_mut().find(|file| file.path == path) {
+                file.picture = 0;
+            }
+            self.files = before;
             self.save();
+            return false;
         }
         true
     }
@@ -848,7 +857,11 @@ mod tests {
     fn a_draft_that_can_not_be_removed_stays_unsaved() {
         let folder = tempfile::tempdir().unwrap();
         let load = || RecentFiles::load(Some(folder.path().to_owned()));
-        put_draft(&mut load(), "/a");
+        let mut recent = load();
+        recent.remember(file("/a", 1));
+        put_draft(&mut recent, "/a");
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        recent.name_place("/a", "New heading".to_owned());
         let drafts = folder.path().join("drafts");
         let draft = fs::read_dir(&drafts).unwrap().next().unwrap().unwrap().path();
         let too_long_to_rename = drafts.join("9".repeat(252));
@@ -856,8 +869,33 @@ mod tests {
         let mut recent = load();
         assert!(!recent.discard_draft("/a"));
         assert!(recent.is_unsaved("/a"));
+        assert_eq!(recent.files()[0].picture, 0);
+        assert_eq!(load().files()[0].spot.name, "New heading");
         fs::rename(&too_long_to_rename, &draft).unwrap();
         assert!(load().discard_draft("/a"));
+    }
+
+    #[test]
+    fn a_draft_stays_when_its_heading_can_not_be_taken_off_the_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let load = || RecentFiles::load(Some(folder.path().to_owned()));
+        let mut recent = load();
+        recent.remember(file("/a", 1));
+        put_draft(&mut recent, "/a");
+        assert!(recent.put_picture("/a", 5, b"picture"));
+        recent.name_place("/a", "Private heading".to_owned());
+        let blocker = folder.path().join("recent.json.new");
+        fs::create_dir(&blocker).unwrap();
+        assert!(!recent.discard_draft("/a"));
+        assert!(recent.is_unsaved("/a"));
+        assert_eq!(recent.files(), load().files());
+        assert_eq!(recent.files()[0].picture, 5);
+        assert_eq!(on_disk(folder.path()), ["5.jpg"]);
+
+        fs::remove_dir(&blocker).unwrap();
+        assert!(recent.discard_draft("/a"));
+        assert!(!load().is_unsaved("/a"));
+        assert_eq!(load().files()[0].spot.name, "");
     }
 
     #[test]
