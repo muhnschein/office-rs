@@ -3,8 +3,8 @@
 use office_core::drafts::{Draft, Drafts, Kept, Losses};
 use office_core::Limits;
 use office_engine::{
-    finish_owed_work, Accepted, Change, Drafting, Engine, Failure, Job, Locale, Loss, News, Request,
-    SaveProblem, SlideStep, TextStep, View,
+    finish_owed_work, Accepted, Change, Drafting, Engine, Failure, Job, Locale, Loss, News, Question,
+    Request, SaveProblem, SlideStep, TextStep, View,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -12,6 +12,7 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 use tempfile::TempDir;
 use zip::ZipArchive;
@@ -578,6 +579,118 @@ fn a_draft_asked_for_is_written_even_when_the_document_closes_at_once() {
     assert!(finish_owed_work(HANG));
     drop(news);
     assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
+}
+
+static CALCULATING: Mutex<()> = Mutex::new(());
+
+fn slow_document() -> u64 {
+    if thread::current().name() == Some("document") {
+        drop(CALCULATING.lock().unwrap());
+    }
+    0
+}
+
+fn put_back(place: &Place, kept: &Kept) {
+    let Kept {
+        source,
+        original,
+        edited,
+        losses,
+        steps,
+    } = kept;
+    let draft = &place.draft;
+    draft
+        .write_with_steps(source, original, edited, losses, steps)
+        .unwrap();
+}
+
+fn question() -> Question {
+    Question {
+        page: 0,
+        cell: "B3".to_owned(),
+        input: "1".to_owned(),
+    }
+}
+
+fn close_while_calculating(place: &Place) -> Kept {
+    let mut request = place.request("budget.xlsx");
+    request.heap_used = slow_document;
+    let (engine, news) = Desk::start(request);
+    assert!(matches!(news.recv_timeout(HANG).unwrap(), News::Shown(_)));
+    let calculating = CALCULATING.lock().unwrap();
+    for (step, change) in [(1, rent("1000")), (2, cell(0, "B4", "2000"))] {
+        assert!(engine.send(Job::Step(step, change)));
+        assert!(engine.send(Job::KeepDraft));
+    }
+    assert!(engine.ask(1, question()));
+    while !matches!(news.recv_timeout(HANG).unwrap(), News::Told(1, _)) {}
+    let kept = place.draft.read().unwrap();
+    drop(calculating);
+    drop(engine);
+    news.iter().for_each(drop);
+    kept
+}
+
+fn open_with_steps(place: &Place) -> (Engine, Receiver<News>, Vec<Change>) {
+    let (engine, news) = Desk::start(place.request("budget.xlsx"));
+    let News::Resumed(steps) = news.recv_timeout(HANG).unwrap() else {
+        panic!("expected steps to do again");
+    };
+    (engine, news, steps)
+}
+
+#[test]
+fn steps_not_calculated_when_the_app_closes_are_done_again_on_opening() {
+    let total = |desk: &Desk| desk.shown.sum(0, "B3:B12").unwrap();
+    let place = Place::new();
+    let kept = close_while_calculating(&place);
+    assert_eq!((kept.steps.len(), kept.edited == kept.original), (2, true));
+    assert_eq!(place.draft.read().unwrap().steps.len(), 0);
+    let calculated = total(&place.open("budget.xlsx"));
+
+    put_back(&place, &kept);
+    let (engine, news, steps) = open_with_steps(&place);
+    for (step, change) in (1..).zip(steps) {
+        assert!(engine.send(Job::Step(step, change)));
+    }
+    let News::Shown(shown) = news.recv_timeout(HANG).unwrap() else {
+        panic!("expected a view");
+    };
+    let mut desk = Desk { engine, news, shown };
+    assert!(desk.shown.unsaved);
+    while !matches!(desk.next(), News::Answered(2, Ok(()))) {}
+    assert_eq!(
+        (rent_in(&desk.shown), total(&desk)),
+        ("1000".to_owned(), calculated.clone())
+    );
+    assert!(desk.save(Accepted::default()).is_ok());
+    assert!(!place.draft.exists());
+    assert_eq!(total(&place.open("budget.xlsx")), calculated);
+}
+
+#[test]
+fn steps_that_made_the_document_fail_are_not_done_again() {
+    let place = with_draft("budget.xlsx", rent("1000"));
+    let mut kept = place.draft.read().unwrap();
+    kept.steps = vec![serde_json::to_value(rent("2000")).unwrap()];
+    put_back(&place, &kept);
+    assert_eq!(open_with_steps(&place).2, [rent("2000")]);
+    place.draft.give_up_steps().unwrap();
+    assert_eq!(rent_in(&place.open("budget.xlsx").shown), "1000");
+}
+
+#[test]
+fn a_refused_step_leaves_no_draft() {
+    let place = Place::new();
+    let mut desk = place.open("budget.xlsx");
+    assert!(desk.engine.send(Job::Step(1, rent("=1+"))));
+    assert!(matches!(desk.next(), News::Answered(1, Err(_))));
+    assert!(desk.engine.send(Job::KeepDraft));
+    assert!(desk.engine.ask(1, question()));
+    let told = [desk.next(), desk.next()];
+    let kept = |news: &News| matches!(news, News::Drafted { kept: true, .. });
+    assert!(told.iter().any(kept) && told.iter().any(|news| matches!(news, News::Told(1, _))));
+    assert!(!place.draft.exists());
 }
 
 #[test]

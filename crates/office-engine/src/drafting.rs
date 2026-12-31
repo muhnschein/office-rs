@@ -57,6 +57,8 @@ impl Drafter {
             self.work = started.elapsed();
             self.due_since = None;
             self.seen = session.mark();
+        } else {
+            saver.settle(session.last_step());
         }
         self.kept
     }

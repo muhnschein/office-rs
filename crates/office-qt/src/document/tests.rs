@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
-use office_core::drafts::Source;
+use office_core::drafts::{Losses, Source};
 use office_core::Limits;
 use office_engine::{view_of, Failure, SaveProblem};
 use qmetaobject::{QObjectBox, QObjectPinned};
@@ -116,6 +116,39 @@ fn a_letter_without_changes_closes_when_it_can_not_be_drawn() {
         (letter.borrow().status.to_string().as_str(), problem.as_str()),
         (FAILED, OUT_OF_MEMORY)
     );
+}
+
+#[test]
+fn a_document_that_fails_at_a_step_gives_up_the_steps_in_its_draft() {
+    for (steps, given_up) in [(0, false), (1, true)] {
+        let letter = open_letter();
+        let letter = letter.pinned();
+        let draft = letter.borrow().draft.clone().unwrap();
+        let (source, losses) = (Source::default(), Losses::default());
+        draft
+            .write_with_steps(&source, LETTER, LETTER, &losses, &["step".into()])
+            .unwrap();
+        letter.borrow_mut().hear(News::Resumed(vec![Change::Undo; steps]));
+        letter.borrow_mut().hear(News::Failed(Failure::Damaged));
+        assert_eq!(draft.has_given_up_steps(), given_up);
+    }
+}
+
+#[test]
+fn steps_left_from_last_time_are_sent_again_and_the_wait_for_them_ends() {
+    let letter = open_letter();
+    let letter = letter.pinned();
+    let cell = Change::Cell {
+        page: 0,
+        cell: "A1".to_owned(),
+        input: "1".to_owned(),
+    };
+    letter.borrow_mut().hear(News::Resumed(vec![cell.clone(), cell]));
+    assert_eq!(letter.borrow().sent.get(), 2);
+    assert!(letter.borrow().isUnsaved());
+    assert!(letter.borrow().isWorking() && letter.borrow().worked.get());
+    letter.borrow_mut().hear(News::Answered(2, Ok(())));
+    assert!(!letter.borrow().isWorking() && !letter.borrow().worked.get());
 }
 
 const KEPT: News = News::Drafted {

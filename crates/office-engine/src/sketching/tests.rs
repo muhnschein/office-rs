@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use super::*;
+use crate::keeping::Keeper;
 use crate::region::Locale;
 use crate::session::{Failure, Refusal, Session};
 use std::cell::RefCell;
@@ -44,9 +45,13 @@ fn told_with(heap_used: fn() -> u64, hints: Vec<Hint>) -> Vec<News> {
         send.send(hint).unwrap();
     }
     drop(send);
-    draw(Limits::for_memory(0), heap_used, &heard, &|news| {
-        told.borrow_mut().push(news)
-    });
+    draw(
+        Limits::for_memory(0),
+        heap_used,
+        Keeper::default(),
+        &heard,
+        &|news| told.borrow_mut().push(news),
+    );
     told.into_inner()
 }
 
@@ -184,6 +189,7 @@ fn desk<T: Fn(News)>(heap_used: fn() -> u64, tell: &T) -> Desk<'_, T> {
         sketch: Sketch::new(limits.cell_characters),
         limits,
         heap_used,
+        keeper: Keeper::default(),
         shown: None,
         revision: 0,
         stamp: None,

@@ -75,6 +75,8 @@ EditedSheet {
 
     function cancel() {
         var body = sheet()
+        if (!body)
+            return false
         Find.named(body, "field").cancelled()
         Find.same(body.typing + " " + body.blocked, "false true", "cell closed and taps held back while the value is taken back")
         return true
