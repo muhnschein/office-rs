@@ -2,9 +2,10 @@
 use super::{whole, Document, OUT_OF_MEMORY, READY};
 use crate::{desk, recent};
 use office_core::drafts::Draft;
-use office_engine::{Accepted, Job, Loss, SaveProblem};
+use office_engine::{Accepted, Engine, Job, Loss, SaveProblem};
 use qmetaobject::prelude::*;
 use qttypes::{QVariantList, QVariantMap};
+use std::path::{Path, PathBuf};
 
 impl Document {
     pub(super) fn save(&mut self) {
@@ -26,6 +27,40 @@ impl Document {
         self.savingChanged();
     }
 
+    pub(super) fn saveCopy(&mut self, path: QString) {
+        self.start_copying(path, Accepted::default());
+    }
+
+    pub(super) fn saveCopyOver(&mut self, path: QString) {
+        self.start_copying(path, self.accepted.clone());
+    }
+
+    fn start_copying(&mut self, path: QString, accepted: Accepted) {
+        if self.saving || self.engine.is_none() {
+            return;
+        }
+        self.accepted = accepted;
+        self.saving = true;
+        self.held_copy = Some(PathBuf::from(path.to_string()));
+        self.send_held();
+        self.savingChanged();
+    }
+
+    pub(super) fn checkFile(&mut self) {
+        if self.checking {
+            return;
+        }
+        let sent = |engine: &Engine| engine.send(Job::CheckFile);
+        self.checking = self.engine.as_ref().is_some_and(sent);
+        self.savingChanged();
+    }
+
+    pub(super) fn end_checking(&mut self, as_read: bool) {
+        self.checking = false;
+        self.savingChanged();
+        self.checked(as_read);
+    }
+
     pub(super) fn keepDraft(&mut self) {
         let ready = self.engine.is_some() && self.status.to_string() == READY;
         if !ready || !(self.isUnsaved() || self.has_draft()) {
@@ -44,6 +79,9 @@ impl Document {
         };
         if std::mem::take(&mut self.held_save) {
             engine.send(Job::Save(self.accepted.clone()));
+        }
+        if let Some(path) = self.held_copy.take() {
+            engine.send(Job::SaveCopy(path, self.accepted.clone()));
         }
         if std::mem::take(&mut self.held_draft) {
             self.ask_for_draft();
@@ -98,24 +136,41 @@ impl Document {
                 self.saved(QString::default(), QVariantList::default());
             }
             Err(problem) => {
-                let lost = match &problem {
-                    SaveProblem::Lossy(lost) => losses(lost),
-                    _ => QVariantList::default(),
-                };
-                let name = problem.name().into();
-                self.accepted = std::mem::take(&mut self.accepted).and(problem);
+                let (name, lost) = self.note_problem(problem);
                 self.saved(name, lost);
             }
         }
     }
 
+    pub(super) fn end_copying(&mut self, path: &Path, outcome: Result<(), SaveProblem>) {
+        self.saving = false;
+        self.savingChanged();
+        let path = QString::from(path.to_string_lossy().as_ref());
+        let (problem, lost) = outcome
+            .err()
+            .map_or_else(Default::default, |problem| self.note_problem(problem));
+        self.copied(path, problem, lost);
+    }
+
+    fn note_problem(&mut self, problem: SaveProblem) -> (QString, QVariantList) {
+        let lost = match &problem {
+            SaveProblem::Lossy(lost) => losses(lost),
+            _ => QVariantList::default(),
+        };
+        let name = problem.name().into();
+        self.accepted = std::mem::take(&mut self.accepted).and(problem);
+        (name, lost)
+    }
+
     pub(super) fn give_up_saving(&mut self) {
         self.edited = false;
         self.held_save = false;
+        self.held_copy = None;
         self.held_draft = false;
         self.held_picture = None;
         self.drafts_asked = 0;
         self.drafting = false;
+        self.checking = false;
         self.tell_unsaved();
         self.savingChanged();
         if self.saving {
