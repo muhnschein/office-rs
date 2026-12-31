@@ -11,9 +11,11 @@ EditedSheet {
     stages: [
         openSheet, typeAndLeave, backHome, openSheet, checkTaken, typeMistake, answer, checkMistake,
         leaveFormula, backHome, openSheet, checkKept, answerDiscard, backHome, openSheet, checkDiscarded,
-        addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet, goAway
+        addSheet, leaveNewSheet, backHome, checkList, openSheet, checkNewSheet, goAway, goAwayAgain, cancel, checkCancelled,
+        backHome, openSheet, checkReopened, leaveLent, dropLent, backHome, openSheet, checkReopened, enterLent, checkEntered
     ]
     property string rentBefore
+    readonly property string before: " 7"
 
     function type(body, name, text) {
         var field = Find.named(body, "field")
@@ -122,11 +124,14 @@ EditedSheet {
         if (!body)
             return false
         Find.same(body.page + " " + body.document.unsaved, "1 true", "new sheet in sight after opening again")
+        body.document.changeCell(1, "A2", "7")
         return true
     }
 
     function goAway() {
         var body = sheet()
+        if (!body)
+            return false
         var field = Find.named(body, "field")
         type(body, "A1", "=SUM(")
         current.goAway()
@@ -135,6 +140,90 @@ EditedSheet {
         current.goAway()
         Find.same(body.pending + " " + current.drafting, "false true", "value taken over when the app goes away")
         Find.same(body.typing + " " + field.text, "true =2", "cell still open when the app comes back")
+        return true
+    }
+
+    function lend(text) {
+        var body = sheet()
+        if (!body || current.drafting)
+            return null
+        var field = Find.named(body, "field")
+        if (!body.typing)
+            body.type("A1")
+        field.put(text, text.length)
+        current.goAway()
+        return field
+    }
+
+    function inputs(body) {
+        return body.inputOf("A1") + " " + body.inputOf("A2")
+    }
+
+    function goAwayAgain() {
+        var field = lend("=2+3")
+        if (!field)
+            return false
+        field.put("=2+3+4", 6)
+        return true
+    }
+
+    function cancel() {
+        var body = sheet()
+        Find.named(body, "field").cancelled()
+        Find.same(body.typing + " " + body.blocked, "false true", "cell closed and taps held back while the value is taken back")
+        return true
+    }
+
+    function checkCancelled() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(inputs(body) + " " + body.blocked, before + " false", "cells after the cross")
+        pageStack.navigateBack()
+        return true
+    }
+
+    function checkReopened() {
+        var body = sheet()
+        if (!body)
+            return false
+        Find.same(inputs(body), before, "cells after opening again")
+        return true
+    }
+
+    function leaveLent() {
+        var field = lend("=5")
+        if (!field)
+            return false
+        field.put("=5+", 3)
+        pageStack.navigateBack()
+        return true
+    }
+
+    function dropLent() {
+        return leaveFormula()
+    }
+
+    function enterLent() {
+        var field = lend("=6")
+        if (!field)
+            return false
+        current.view.accept()
+        return true
+    }
+
+    function checkEntered() {
+        var body = sheet()
+        if (!body)
+            return false
+        body.cancel()
+        Find.same(body.document.working + " " + body.inputOf("A1"), "false =6", "cell after enter and the cross in the next one")
+        var never = 99999
+        body.lent = [never]
+        body.cancel()
+        Find.same(body.blocked, true, "taps held back until the value taken over is answered")
+        body.document.answered(never, "refused")
+        Find.same(body.blocked + " " + body.document.working, "false false", "nothing taken back of a value that was refused")
         reachedEnd = true
         return true
     }

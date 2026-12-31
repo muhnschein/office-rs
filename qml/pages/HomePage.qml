@@ -11,7 +11,6 @@ Page {
 
     property Item document
     property bool discarding
-    property bool leavingHalfTyped
     property bool slowDraft
     readonly property bool reading: !!document && document.status === PageStatus.Active && !document.leaving
     property var waiting
@@ -34,7 +33,7 @@ Page {
     function work() {
         if (status !== PageStatus.Active || saveQueue.busy || document && document.drafting)
             return
-        var asking = document && !discarding && !leavingHalfTyped
+        var asking = document && !discarding
         if (asking && document.takeOver())
             return
         if (asking && document.unsaved && !document.drafted) {
@@ -77,7 +76,6 @@ Page {
         if (discarding)
             discardDrafts([closed.path])
         discarding = false
-        leavingHalfTyped = false
         closed.destroy()
     }
 
@@ -115,7 +113,7 @@ Page {
                 acceptDestinationAction: PageStackAction.Pop
             }
         }])
-        question.accepted.connect(function() { homePage.leavingHalfTyped = true })
+        question.accepted.connect(document.dropHalfTyped)
     }
 
     function discard() {

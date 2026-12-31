@@ -163,8 +163,14 @@ Page {
     }
 
     function goAway() {
-        if (!halfTyped || body.item.mistake() !== "" || !takeOver())
-            leave()
+        if (halfTyped)
+            body.item.lend()
+        leave()
+    }
+
+    function dropHalfTyped() {
+        body.item.cancel()
+        leave()
     }
 
     function warn() {
