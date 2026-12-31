@@ -149,8 +149,8 @@ pub struct KeyTarget {
 struct Filter(*mut c_void);
 
 impl Default for Filter {
-    fn default() -> Filter {
-        Filter(std::ptr::null_mut())
+    fn default() -> Self {
+        Self(std::ptr::null_mut())
     }
 }
 
@@ -183,19 +183,23 @@ impl KeyTarget {
     }
 
     unsafe fn ask<T: Default>(item: *mut c_void, question: impl FnOnce(&Document) -> T) -> T {
-        let target = KeyTarget::get_from_cpp(item);
-        document::with(target.borrow().document, question).unwrap_or_default()
+        unsafe {
+            let target = Self::get_from_cpp(item);
+            document::with(target.borrow().document, question).unwrap_or_default()
+        }
     }
 
     unsafe fn give(item: *mut c_void, input: Input<Change>) -> bool {
-        let target = KeyTarget::get_from_cpp(item);
-        let target = target.borrow();
-        let taken = document::with(target.document, |document| document.write(input)).unwrap_or(false);
-        if taken {
-            target.refresh();
-            target.typed();
+        unsafe {
+            let target = Self::get_from_cpp(item);
+            let target = target.borrow();
+            let taken = document::with(target.document, |document| document.write(input)).unwrap_or(false);
+            if taken {
+                target.refresh();
+                target.typed();
+            }
+            taken
         }
-        taken
     }
 }
 

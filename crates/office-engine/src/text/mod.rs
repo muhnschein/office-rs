@@ -38,8 +38,8 @@ pub struct Mark {
     below: f64,
 }
 impl Mark {
-    fn exactly(at: Pos) -> Mark {
-        Mark { at, below: 0.0 }
+    fn exactly(at: Pos) -> Self {
+        Self { at, below: 0.0 }
     }
 }
 
@@ -51,8 +51,8 @@ pub struct TextView {
 }
 
 impl TextView {
-    pub fn new(document: Document, layout: Arc<DocLayout>, pictures: Option<Arc<Pictures>>) -> TextView {
-        TextView {
+    pub fn new(document: Document, layout: Arc<DocLayout>, pictures: Option<Arc<Pictures>>) -> Self {
+        Self {
             document: Arc::new(document),
             layout,
             headings: OnceLock::new(),
@@ -604,7 +604,7 @@ mod tests {
             };
             let edge = |off| Pos::new(StoryRef::Body, path.clone(), off);
             let paragraph = session.doc.para_at(&edge(0)).unwrap();
-            let text = paragraph.text.trim_end_matches(wordcraft_engine::doc::para::OBJ);
+            let text = paragraph.text.trim_end_matches(OBJ);
             for (_, line) in layout.selection_rects(&session.doc, &edge(0), &edge(text.len()), 0) {
                 assert!(inside(line.x, line.right()), "{text} {line:?}");
                 let inner = shrunk(line, 4.0);

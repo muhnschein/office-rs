@@ -50,11 +50,11 @@ fn rect(area: &Area) -> QRectF {
 impl Paper {
     /// # Safety
     /// `node` must be null or a node that `Paper` made for the same item.
-    pub unsafe fn on(node: *mut c_void) -> Paper {
+    pub unsafe fn on(node: *mut c_void) -> Self {
         let node = cpp!([node as "QSGNode *"] -> *mut c_void as "QSGNode *" {
             return node ? node : new OfficePaper;
         });
-        Paper { node }
+        Self { node }
     }
 
     pub fn into_raw(self) -> *mut c_void {

@@ -45,10 +45,12 @@ pub struct Saved {
     pub lost: Vec<Loss>,
 }
 
+#[must_use]
 pub fn transitional(strict: &[u8]) -> Option<Vec<u8>> {
     strict::loosen(strict).ok().flatten()
 }
 
+#[must_use]
 pub fn highest_sheet_id(book: &[u8]) -> u32 {
     let package = Package::open(book, usize::MAX);
     package.map_or(0, |package| tabs::highest_number(&package))

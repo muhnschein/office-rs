@@ -13,39 +13,47 @@ pub struct Area {
 }
 
 impl Area {
-    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Area {
-        Area { x, y, width, height }
+    #[must_use]
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Self { x, y, width, height }
     }
 
+    #[must_use]
     pub fn right(&self) -> f64 {
         self.x + self.width
     }
 
+    #[must_use]
     pub fn bottom(&self) -> f64 {
         self.y + self.height
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         !(self.width > 0.0 && self.height > 0.0)
     }
 
-    pub fn overlap(&self, other: &Area) -> Area {
+    #[must_use]
+    pub fn overlap(&self, other: &Self) -> Self {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
         let width = (self.right().min(other.right()) - x).max(0.0);
         let height = (self.bottom().min(other.bottom()) - y).max(0.0);
-        Area { x, y, width, height }
+        Self { x, y, width, height }
     }
 
-    pub fn moved(&self, dx: f64, dy: f64) -> Area {
-        Area::new(self.x + dx, self.y + dy, self.width, self.height)
+    #[must_use]
+    pub fn moved(&self, dx: f64, dy: f64) -> Self {
+        Self::new(self.x + dx, self.y + dy, self.width, self.height)
     }
 
-    pub fn scaled(&self, by: f64) -> Area {
-        Area::new(self.x * by, self.y * by, self.width * by, self.height * by)
+    #[must_use]
+    pub fn scaled(&self, by: f64) -> Self {
+        Self::new(self.x * by, self.y * by, self.width * by, self.height * by)
     }
 
-    pub fn grown(&self, across: f64, down: f64) -> Area {
-        Area::new(
+    #[must_use]
+    pub fn grown(&self, across: f64, down: f64) -> Self {
+        Self::new(
             self.x - across,
             self.y - down,
             self.width + 2.0 * across,
@@ -61,6 +69,7 @@ pub struct Tile {
 }
 
 impl Tile {
+    #[must_use]
     pub fn area(self) -> Area {
         Area::new(
             f64::from(self.column) * SIDE,
@@ -78,6 +87,7 @@ pub struct Gap {
 }
 
 impl Gap {
+    #[must_use]
     pub fn to_view(&self, y: f64) -> f64 {
         if y < self.at {
             y
@@ -86,6 +96,7 @@ impl Gap {
         }
     }
 
+    #[must_use]
     pub fn to_paper(&self, y: f64) -> f64 {
         if y < self.at {
             y
@@ -123,6 +134,7 @@ pub struct Sight {
 }
 
 impl Sight {
+    #[must_use]
     pub fn scene(&self, drawn_at: f64) -> Scene {
         let (width, height) = (self.page.0 * drawn_at, self.page.1 * drawn_at);
         if drawn_at == self.zoom {
@@ -150,7 +162,8 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub fn new(width: f64, height: f64, window: Area, gap: Gap) -> Scene {
+    #[must_use]
+    pub fn new(width: f64, height: f64, window: Area, gap: Gap) -> Self {
         let window = Area::new(
             window.x.round(),
             window.y.round(),
@@ -161,7 +174,7 @@ impl Scene {
             at: gap.at.round(),
             height: gap.height.round(),
         };
-        Scene {
+        Self {
             paper: Area::new(0.0, 0.0, width.ceil(), height.ceil()),
             window,
             gap,
@@ -169,6 +182,7 @@ impl Scene {
         }
     }
 
+    #[must_use]
     pub fn pieces(&self) -> Vec<Piece> {
         let mut pieces = Vec::new();
         for (band, shift) in self.gap.bands(&self.paper) {
@@ -187,10 +201,12 @@ impl Scene {
         pieces
     }
 
+    #[must_use]
     pub fn wanted(&self, margin: f64) -> Vec<Tile> {
         self.wanted_around(margin, margin)
     }
 
+    #[must_use]
     pub fn wanted_around(&self, across: f64, down: f64) -> Vec<Tile> {
         let around = self.window.grown(across, down);
         let mut tiles: Vec<(Tile, f64)> = Vec::new();

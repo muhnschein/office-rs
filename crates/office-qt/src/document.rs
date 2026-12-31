@@ -592,7 +592,7 @@ impl Document {
     }
 
     fn pageId(&self, page: i32) -> QString {
-        let id = self.on_page(page, |view, page| view.page_id(page));
+        let id = self.on_page(page, View::page_id);
         id.map_or_else(String::new, |id| id.to_string()).into()
     }
 
@@ -606,12 +606,10 @@ impl Document {
     }
 
     fn frozen(&self, page: i32) -> QVariantMap {
-        self.on_page(page, |view, page| view.frozen(page)).map_or_else(
-            QVariantMap::default,
-            |(width, height)| {
+        self.on_page(page, View::frozen)
+            .map_or_else(QVariantMap::default, |(width, height)| {
                 QVariantMap::from([("width", QVariant::from(width)), ("height", height.into())])
-            },
-        )
+            })
     }
 
     fn columns(&self, page: i32, from: f64, to: f64) -> QVariantList {
@@ -754,11 +752,11 @@ impl Document {
     }
 
     fn hasNotes(&self, page: i32) -> bool {
-        self.on_page(page, |view, page| view.has_notes(page))
+        self.on_page(page, View::has_notes)
     }
 
     fn isHidden(&self, page: i32) -> bool {
-        self.on_page(page, |view, page| view.is_hidden(page))
+        self.on_page(page, View::is_hidden)
     }
 
     fn notes(&self, page: i32) -> QVariantList {

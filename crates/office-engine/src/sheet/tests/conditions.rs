@@ -206,7 +206,7 @@ fn only_a_cell_with_an_icon_gives_up_room() {
 fn every_icon_of_every_set_looks_different() {
     for set in EVERY_SET {
         let count = usize::from(set.as_bytes()[0] - b'0');
-        let pictures: std::collections::HashSet<Vec<u8>> = (0..count)
+        let pictures: HashSet<Vec<u8>> = (0..count)
             .map(|index| {
                 let set = set.to_owned();
                 let mut ink = Ink::new(64, 64, Affine::IDENTITY);

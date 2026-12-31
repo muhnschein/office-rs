@@ -31,7 +31,7 @@ fn moved(ours: &str, theirs: &str, new: &str) -> (keep::Saved, String) {
         swap(parts, MAIN, &format!("{FIRST}{}", held("", theirs)), &after);
     };
     let saved = engine.save(&original, edit);
-    let main = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let main = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     (saved, main)
 }
 
@@ -41,7 +41,7 @@ fn a_drawing_moved_with_a_changed_paragraph_stays_the_original() {
     let placed = |at: &str| theirs.replace("<docPr", &format!("{at}<docPr"));
     for (ours, theirs) in [
         (both(&theirs), theirs.clone()),
-        ("<w:pict><w:t>a</w:t></w:pict>".to_string(), theirs.clone()),
+        ("<w:pict><w:t>a</w:t></w:pict>".to_owned(), theirs.clone()),
         (
             both(&placed(
                 "<pctPosHOffset>7</pctPosHOffset><pctPosVOffset>8</pctPosVOffset>",
@@ -134,7 +134,7 @@ fn a_new_paragraph_takes_no_forgotten_look_from_the_one_after_it() {
     let new = said(BOLD, "new");
     let last = said(BOLD, "last");
     let saved = engine.save(&original, |parts| {
-        swap(parts, MAIN, &last, &format!("{new}{last}"))
+        swap(parts, MAIN, &last, &format!("{new}{last}"));
     });
     let wanted = document(&format!("{}{new}{odd}", said(BOLD, "first")));
     assert_eq!(text_of(&unzip(&saved.bytes), MAIN), wanted);
@@ -154,7 +154,7 @@ fn new_text_takes_no_forgotten_look_from_deep_inside_its_paragraph() {
         swap(parts, MAIN, &format!("<w:p>{plain}"), &format!("{new}{plain}"));
     };
     let saved = engine.save(&word(&format!("<w:p>{odd}")), edit);
-    let main = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let main = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     let new = new.replace("<w:t>", "<w:t xml:space=\"preserve\">");
     assert_eq!(main, document(&format!("{new}{odd}")));
     assert_eq!((saved.how, lost(&saved)), (How::Woven, vec![]));

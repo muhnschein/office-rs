@@ -108,6 +108,7 @@ pub(crate) unsafe fn qml_check_main(argc: c_int, argv: *mut *mut c_char) -> c_in
     cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeQmlCheck(argc, argv); })
 }
 
+#[must_use]
 pub fn qml_check(files: &[&str]) -> c_int {
     crate::register_types();
     let owned: Vec<_> = std::iter::once(c"harbour-kirjo".to_owned())

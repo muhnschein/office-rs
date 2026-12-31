@@ -17,8 +17,10 @@ thread_local! {
 /// Called by C runtime with process arguments.
 #[no_mangle]
 pub unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char) -> c_int {
-    HYBRIS_TLS_GAP.with(|g| {
-        std::hint::black_box(g as *const HybrisTlsGap);
-    });
-    office_qt::run(argc, argv)
+    unsafe {
+        HYBRIS_TLS_GAP.with(|g| {
+            std::hint::black_box(std::ptr::from_ref::<HybrisTlsGap>(g));
+        });
+        office_qt::run(argc, argv)
+    }
 }

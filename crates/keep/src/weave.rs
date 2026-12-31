@@ -275,16 +275,16 @@ const SHIFTING: &[&str] = &[
 ];
 
 fn note_prefixes(tree: &Tree, id: Id, used: &mut HashSet<String>) {
-    used.insert(tree.prefix(id).to_string());
+    used.insert(tree.prefix(id).to_owned());
     if let Some(needs) = tree.get(id, "Requires") {
-        used.extend(needs.split_whitespace().map(str::to_string));
+        used.extend(needs.split_whitespace().map(str::to_owned));
     }
     let names = tree
         .attrs(id)
         .iter()
         .filter(|a| !tree.is_binding(a))
         .map(|a| tree.attr_name(a));
-    used.extend(names.filter_map(|name| Some(name.split_once(':')?.0.to_string())));
+    used.extend(names.filter_map(|name| Some(name.split_once(':')?.0.to_owned())));
 }
 
 fn ordered(a: Option<Place>, b: Option<Place>) -> bool {
@@ -346,7 +346,7 @@ impl<'t> Weave<'t> {
         b_means: &'t dyn Meaning,
         n_means: &'t dyn Meaning,
         refs: &'t mut dyn Refs,
-    ) -> Weave<'t> {
+    ) -> Self {
         let [o, b, n] = trees;
         let (hb, hn) = (b.hashes(b_means), n.hashes(n_means));
         Weave {
@@ -615,7 +615,7 @@ impl<'t> Weave<'t> {
             && self.o.get(o, "space").is_none()
         {
             let at = self.o.name_end(o);
-            self.edits.push((at..at, " xml:space=\"preserve\"".to_string()));
+            self.edits.push((at..at, " xml:space=\"preserve\"".to_owned()));
         }
         self.set_inside(o, raw);
         Ok(())
@@ -682,7 +682,7 @@ impl<'t> Weave<'t> {
         let raw = self
             .refs
             .attr(self.n, n, a)?
-            .unwrap_or_else(|| self.n.attr_raw(a).to_string());
+            .unwrap_or_else(|| self.n.attr_raw(a).to_owned());
         let raw = raw.replace('"', "&quot;");
         let known = self
             .o
@@ -698,7 +698,7 @@ impl<'t> Weave<'t> {
         let name = self.n.attr_name(a);
         let mut new = String::new();
         if let Some((prefix, _)) = name.split_once(':') {
-            new = self.bindings(&HashSet::from([prefix.to_string()]), n, o, false)?;
+            new = self.bindings(&HashSet::from([prefix.to_owned()]), n, o, false)?;
         }
         let at = self.o.name_end(o);
         self.edits.push((at..at, format!("{new} {name}=\"{raw}\"")));
@@ -800,7 +800,7 @@ impl<'t> Weave<'t> {
         edits.extend(controls.map(|id| (self.o.whole(id), String::new())));
         for ((_, old), (id, new)) in ours.into_iter().zip(theirs) {
             let raw = self.refs.attr(self.n, id, new)?;
-            let raw = raw.unwrap_or_else(|| self.n.attr_raw(new).to_string());
+            let raw = raw.unwrap_or_else(|| self.n.attr_raw(new).to_owned());
             let mark = self.o.attr_name(old);
             edits.push((
                 self.o.attr_whole(old),
@@ -1376,7 +1376,7 @@ mod tests {
         let mut used = HashSet::new();
         let inside = "<x:a xmlns:z=\"z\" Requires=\"p q\" y:b=\"1\" c=\"2\"/>";
         note_prefixes(&tree(SLIDES, inside), 1, &mut used);
-        assert_eq!(used, ["x", "p", "q", "y"].map(str::to_string).into());
+        assert_eq!(used, ["x", "p", "q", "y"].map(str::to_owned).into());
     }
 
     #[test]
@@ -1384,7 +1384,7 @@ mod tests {
         let of = |inside: &str| {
             asked(WORD, inside, |t, id| -> Vec<String> {
                 let found = own_numbers(t, id).into_iter();
-                found.map(|(_, a)| t.attr_name(a).to_string()).collect()
+                found.map(|(_, a)| t.attr_name(a).to_owned()).collect()
             })
         };
         assert_eq!(of("<x:docPr id=\"1\" name=\"a\" descr=\"b\"/>"), ["id", "name"]);

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-const LIMIT: Duration = Duration::from_secs(120);
+const LIMIT: Duration = Duration::from_mins(2);
 const USAGE: &str = "usage: realfiles all MANIFEST FILES [PICTURES]\n       realfiles one FILE [PICTURE]";
 
 #[global_allocator]

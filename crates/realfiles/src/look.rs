@@ -29,8 +29,8 @@ pub struct Look {
 }
 
 impl Look {
-    fn at_nothing(result: &str, open: Duration) -> Look {
-        Look {
+    fn at_nothing(result: &str, open: Duration) -> Self {
+        Self {
             result: result.to_owned(),
             pages: 0,
             open,
@@ -39,6 +39,7 @@ impl Look {
         }
     }
 
+    #[must_use]
     pub fn to_line(&self) -> String {
         let (open, paint) = (self.open.as_millis(), self.paint.as_millis());
         format!(

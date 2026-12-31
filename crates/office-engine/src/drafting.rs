@@ -23,8 +23,8 @@ pub(crate) struct Drafter {
 }
 
 impl Drafter {
-    pub fn new(drafting: Option<&Drafting>, session: &Session) -> Drafter {
-        Drafter {
+    pub fn new(drafting: Option<&Drafting>, session: &Session) -> Self {
+        Self {
             pause: drafting.map(|drafting| drafting.pause),
             work: Duration::ZERO,
             seen: session.mark(),

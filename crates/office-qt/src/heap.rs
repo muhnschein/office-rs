@@ -31,9 +31,9 @@ enum Work {
 impl Work {
     fn is_over(self, used: i64, budget: i64) -> bool {
         match self {
-            Work::App => false,
-            Work::Document => used > budget,
-            Work::Drawing => used > drawing_share(budget),
+            Self::App => false,
+            Self::Document => used > budget,
+            Self::Drawing => used > drawing_share(budget),
         }
     }
 }
@@ -52,22 +52,26 @@ pub struct CountingHeap;
 
 unsafe impl GlobalAlloc for CountingHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        counted(size(layout.size()), || System.alloc(layout))
+        unsafe { counted(size(layout.size()), || System.alloc(layout)) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        counted(size(layout.size()), || System.alloc_zeroed(layout))
+        unsafe { counted(size(layout.size()), || System.alloc_zeroed(layout)) }
     }
 
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
-        count(-size(layout.size()));
-        System.dealloc(at, layout);
+        unsafe {
+            count(-size(layout.size()));
+            System.dealloc(at, layout);
+        }
     }
 
     unsafe fn realloc(&self, at: *mut u8, layout: Layout, new: usize) -> *mut u8 {
-        counted(size(new) - size(layout.size()), || {
-            System.realloc(at, layout, new)
-        })
+        unsafe {
+            counted(size(new) - size(layout.size()), || {
+                System.realloc(at, layout, new)
+            })
+        }
     }
 }
 
@@ -92,6 +96,7 @@ pub fn has_drawing_room(bytes: i64) -> bool {
     used().saturating_add(bytes) <= drawing_share(BUDGET.load(Ordering::Relaxed))
 }
 
+#[must_use]
 pub fn used_bytes() -> u64 {
     u64::try_from(used()).unwrap_or(0)
 }

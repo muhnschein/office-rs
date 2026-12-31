@@ -10,7 +10,7 @@ pub struct Worn {
 }
 
 impl Worn {
-    pub fn by_letters(format: &Format, look: &Look) -> Option<Worn> {
+    pub fn by_letters(format: &Format, look: &Look) -> Option<Self> {
         let (command, params) = match format {
             Format::Bold => ("format.bold", json!({"on": !look.bold})),
             Format::Italic => ("format.italic", json!({"on": !look.italic})),
@@ -23,7 +23,7 @@ impl Worn {
             Format::Highlight(color) => ("format.highlight", json!({"color": color})),
             _ => return None,
         };
-        Some(Worn {
+        Some(Self {
             command,
             params,
             format: format.clone(),

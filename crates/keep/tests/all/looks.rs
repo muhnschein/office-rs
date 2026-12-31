@@ -24,7 +24,7 @@ fn relooked(original: &str, edited: &str) -> (Saved, String, String) {
     });
     let got = unzip(&saved.bytes);
     let (styles, cells) = (text_of(&got, STYLES), text_of(&got, SHEET1));
-    let (styles, cells) = (styles.to_string(), cells.to_string());
+    let (styles, cells) = (styles.to_owned(), cells.to_owned());
     (saved, styles, cells)
 }
 

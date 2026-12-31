@@ -55,6 +55,6 @@ mod tests {
 
     #[test]
     fn an_empty_manifest_is_an_error() {
-        assert!(read("").is_err());
+        read("").unwrap_err();
     }
 }

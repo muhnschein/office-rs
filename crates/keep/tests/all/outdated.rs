@@ -71,7 +71,7 @@ fn an_edit_takes_the_old_preview_titles_and_links_along() {
 fn numbered_anew(parts: &Parts) -> Parts {
     let mut out = parts.clone();
     let mut links = text_of(parts, ROOT).split(" Id=\"");
-    let mut new = links.next().unwrap().to_string();
+    let mut new = links.next().unwrap().to_owned();
     for (at, link) in links.enumerate() {
         let (_, rest) = link.split_once('"').unwrap();
         new += &format!(" Id=\"r{at}\"{rest}");

@@ -13,15 +13,16 @@ pub struct Raster {
 }
 
 impl Raster {
-    pub fn filled(width: u32, height: u32, colour: [u8; 4]) -> Raster {
-        Raster {
+    #[must_use]
+    pub fn filled(width: u32, height: u32, colour: [u8; 4]) -> Self {
+        Self {
             width,
             height,
             rgba: colour.repeat(width as usize * height as usize),
         }
     }
 
-    pub fn put(&mut self, piece: &Raster, x: u32, y: u32) {
+    pub fn put(&mut self, piece: &Self, x: u32, y: u32) {
         let (left, across) = (x as usize * 4, self.width as usize * 4);
         let seen = piece.width.min(self.width.saturating_sub(x)) as usize * 4;
         if seen == 0 {
@@ -33,6 +34,7 @@ impl Raster {
         }
     }
 
+    #[must_use]
     pub fn jpeg(&self) -> Option<Vec<u8>> {
         let rgb: Vec<u8> = self
             .rgba
@@ -46,6 +48,7 @@ impl Raster {
         Some(bytes)
     }
 
+    #[must_use]
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
         let at = (y as usize * self.width as usize + x as usize) * 4;
         let inside = x < self.width && y < self.height;

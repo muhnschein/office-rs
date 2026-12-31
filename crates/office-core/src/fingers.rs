@@ -38,10 +38,11 @@ fn apart(a: &Finger, b: &Finger) -> f64 {
 }
 
 fn between(a: &Finger, b: &Finger) -> (f64, f64) {
-    ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+    (f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y))
 }
 
 impl Pinch {
+    #[must_use]
     pub fn has_taken(&self) -> bool {
         self.taken
     }
@@ -58,7 +59,7 @@ impl Pinch {
 
     pub fn cancel(&mut self) -> Heard {
         let held = self.pair.is_some();
-        *self = Pinch::default();
+        *self = Self::default();
         if held {
             Heard::Ended
         } else {

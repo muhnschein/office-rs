@@ -76,14 +76,14 @@ struct Run {
 }
 
 impl Run {
-    fn new(blocks: &[Arc<Block>], range: Range<usize>) -> Run {
+    fn new(blocks: &[Arc<Block>], range: Range<usize>) -> Self {
         let (mut text, mut starts) = (String::new(), Vec::new());
         for block in &blocks[range.clone()] {
             starts.push(text.len());
             text.push_str(block.as_para().map_or("", |paragraph| &paragraph.text));
             text.push('\r');
         }
-        Run {
+        Self {
             text,
             first: range.start,
             starts,

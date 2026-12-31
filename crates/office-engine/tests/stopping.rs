@@ -16,7 +16,7 @@ use std::time::Duration;
 use stop::testing::{at_point, passed, points, points_when_closed_at};
 use wordcraft_engine::doc::Document;
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const CORNER: Tile = Tile { column: 0, row: 0 };
 const BELOW: Tile = Tile { column: 0, row: 1 };
 const PLACES_TO_STOP: u64 = 12;
@@ -31,8 +31,8 @@ static DRAWING: Gate = Gate::new();
 struct Gate(OnceLock<(Sender<()>, Mutex<Receiver<()>>)>);
 
 impl Gate {
-    const fn new() -> Gate {
-        Gate(OnceLock::new())
+    const fn new() -> Self {
+        Self(OnceLock::new())
     }
 
     fn set_up(&self) -> (Receiver<()>, Sender<()>) {
@@ -237,7 +237,7 @@ fn closing_finishes_a_save_with_what_came_before_it_and_nothing_after() {
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Answered(2, Ok(())))));
         assert!(matches!(news.recv_timeout(HANG), Ok(News::Shown(_))));
-        assert!(matches!(news.recv_timeout(HANG), Ok(News::Saved(Ok(_)))));
+        assert!(matches!(news.recv_timeout(HANG), Ok(News::Saved(Ok(())))));
         assert!(ended(&news));
         let mut file = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
         let mut saved = String::new();
@@ -262,14 +262,14 @@ fn closing_a_sheet_finishes_its_save_and_ends_both_of_its_threads() {
     std::fs::copy(sample("budget.xlsx"), &path).unwrap();
     let (tell, news) = channel();
     let engine = Engine::open(request(path.clone(), || {}), move |event| {
-        tell.send(event).unwrap()
+        tell.send(event).unwrap();
     })
     .unwrap();
     assert!(engine.send(change(1, "B3")));
     assert!(engine.send(Job::Save(Accepted::default())));
     drop(engine);
     let told: Vec<News> = std::iter::from_fn(|| news.recv_timeout(HANG).ok()).collect();
-    assert!(matches!(told.last(), Some(News::Saved(Ok(_)))));
+    assert!(matches!(told.last(), Some(News::Saved(Ok(())))));
     assert!(ended(&news));
     let saved = std::fs::read(&path).unwrap();
     let again = view_of("budget.xlsx", &saved, Limits::for_memory(0)).unwrap();

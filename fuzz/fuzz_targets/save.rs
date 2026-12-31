@@ -34,8 +34,8 @@ fn package<'d>(kind: u8, mut next: impl FnMut() -> &'d [u8]) -> Option<Vec<u8>> 
     };
     let main = next();
     let parts = [
-        ("[Content_Types].xml".to_string(), TYPES.to_vec()),
-        ("_rels/.rels".to_string(), list(&root, b"")),
+        ("[Content_Types].xml".to_owned(), TYPES.to_vec()),
+        ("_rels/.rels".to_owned(), list(&root, b"")),
         (format!("{folder}/{main_name}.xml"), main.to_vec()),
         (format!("{folder}/second.xml"), next().to_vec()),
         (format!("{folder}/styles.xml"), next().to_vec()),

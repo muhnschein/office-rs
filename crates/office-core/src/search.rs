@@ -11,11 +11,13 @@ pub struct Query {
 }
 
 impl Query {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.word.trim().is_empty()
     }
 }
 
+#[must_use]
 pub fn plain(letter: char) -> Option<char> {
     match letter {
         '\u{ad}'
@@ -38,8 +40,9 @@ pub struct Letters {
 }
 
 impl Letters {
-    pub fn of(text: &str) -> Letters {
-        let mut letters = Letters::default();
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        let mut letters = Self::default();
         for (at, letter) in text.chars().enumerate() {
             letters.push(letter, at..at + 1);
         }
@@ -53,18 +56,22 @@ impl Letters {
         }
     }
 
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.origins.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.origins.is_empty()
     }
 
+    #[must_use]
     pub fn origin(&self, found: &Range<usize>) -> Option<Range<usize>> {
         let first = self.origins.get(found.start)?;
         let last = self.origins.get(found.end.checked_sub(1)?)?;
@@ -72,6 +79,7 @@ impl Letters {
     }
 }
 
+#[must_use]
 pub fn beside(at: usize, by: i32, count: usize) -> usize {
     let (at, by) = (at as i64, i64::from(by));
     match i64::try_from(count) {
@@ -80,6 +88,7 @@ pub fn beside(at: usize, by: i32, count: usize) -> usize {
     }
 }
 
+#[must_use]
 pub fn marked<'a>(text: &'a str, marks: &[(Range<usize>, bool)]) -> Vec<(&'a str, Option<bool>)> {
     let mut parts = Vec::new();
     let mut done = 0;

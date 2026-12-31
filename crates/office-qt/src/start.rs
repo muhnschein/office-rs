@@ -42,17 +42,19 @@ cpp! {{
 /// # Safety
 /// `argc` and `argv` must be the arguments the C runtime passed to `main`.
 pub unsafe fn run(argc: c_int, argv: *mut *mut c_char) -> c_int {
-    crate::register_types();
-    office_engine::add_fonts(Path::new(FONTS));
-    if argc > 1 && CStr::from_ptr(*argv.add(1)) == CHECK_FLAG {
-        return qml_check_main(argc, argv);
+    unsafe {
+        crate::register_types();
+        office_engine::add_fonts(Path::new(FONTS));
+        if argc > 1 && CStr::from_ptr(*argv.add(1)) == CHECK_FLAG {
+            return qml_check_main(argc, argv);
+        }
+        let _alone = recent::wait_for_the_app_before(LONGEST_GOODBYE + LONGEST_GOODBYE / 5);
+        let ended =
+            cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeShowApp(argc, argv); });
+        let nothing_more_comes = heap::exhausted().documents;
+        if !nothing_more_comes && !office_engine::finish_owed_work(LONGEST_GOODBYE) {
+            eprintln!("closed before everything was written");
+        }
+        ended
     }
-    let _alone = recent::wait_for_the_app_before(LONGEST_GOODBYE + LONGEST_GOODBYE / 5);
-    let ended =
-        cpp!([argc as "int", argv as "char**"] -> c_int as "int" { return officeShowApp(argc, argv); });
-    let nothing_more_comes = heap::exhausted().documents;
-    if !nothing_more_comes && !office_engine::finish_owed_work(LONGEST_GOODBYE) {
-        eprintln!("closed before everything was written");
-    }
-    ended
 }

@@ -24,7 +24,7 @@ struct Header {
 }
 
 impl Buttons {
-    pub fn near(sheet: &Sheet, seen: RangeRef) -> Buttons {
+    pub fn near(sheet: &Sheet, seen: RangeRef) -> Self {
         let row = |range: RangeRef| RangeRef::new(range.start, CellRef::new(range.start.row, range.end.col));
         let own = sheet.autofilter.iter().map(|filter| Header {
             range: row(filter.range),
@@ -36,7 +36,7 @@ impl Buttons {
                 range: row(table.range),
                 filtered: table.filter.iter().map(|(column, _)| *column).collect(),
             });
-        Buttons {
+        Self {
             headers: own
                 .chain(tables)
                 .filter(|header| header.range.intersects(&seen))

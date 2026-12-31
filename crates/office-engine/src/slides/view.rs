@@ -37,9 +37,9 @@ impl SlidesView {
         slides: Arc<Presentation>,
         edited: Option<Edited>,
         revision: u64,
-        before: Option<&SlidesView>,
+        before: Option<&Self>,
         pictures: Option<Arc<Pictures>>,
-    ) -> SlidesView {
+    ) -> Self {
         let draw = |(page, slide): (usize, &Arc<Slide>)| {
             let edited = edited.filter(|edited| edited.page == page);
             let known = before.and_then(|before| before.drawn.get(page));
@@ -51,7 +51,7 @@ impl SlidesView {
                 revision,
             })
         };
-        SlidesView {
+        Self {
             drawn: slides.slides.iter().enumerate().map(draw).collect(),
             slides,
             edited,

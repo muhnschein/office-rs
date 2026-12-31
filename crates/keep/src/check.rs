@@ -47,7 +47,7 @@ fn covers(seen: &Read, wanted: &Read, package: &Package, part: &str) -> Result<b
         match have.get(&entry(&wanted.0, k)) {
             Some(hash) if *hash == wanted.1[k] => {}
             Some(_) => return Ok(false),
-            None => missing.extend(wanted.0.get(k, "styleId").map(|id| id.into_owned())),
+            None => missing.extend(wanted.0.get(k, "styleId").map(std::borrow::Cow::into_owned)),
         }
     }
     let others = package.names().filter(|p| p.ends_with(".xml") && *p != part);
@@ -145,7 +145,7 @@ fn compare(a: &[u8], b: &[u8], most: usize) -> Result<bool, Error> {
         if !is_xml(y) {
             return Ok(false);
         }
-        let seen = read(&a, x, looks.as_ref().map(|l| &l.0), &|p| Some(p.to_string()))?;
+        let seen = read(&a, x, looks.as_ref().map(|l| &l.0), &|p| Some(p.to_owned()))?;
         let wanted = read(&b, y, looks.as_ref().map(|l| &l.1), &|p| {
             parts.b_of_n.get(p).cloned()
         })?;

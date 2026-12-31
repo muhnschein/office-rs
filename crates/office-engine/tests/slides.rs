@@ -21,7 +21,7 @@ use std::time::Duration;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const TITLE: Point = (85.0, 100.0);
 const FIRST_LINE: Point = (85.0, 200.0);
 const NOWHERE: Point = (930.0, 20.0);
@@ -84,15 +84,15 @@ fn typed(text: &str) -> TextStep {
 }
 
 impl Desk {
-    fn open(name: &str) -> Desk {
-        Desk::with(&sample(name), Limits::for_memory(0))
+    fn open(name: &str) -> Self {
+        Self::with(&sample(name), Limits::for_memory(0))
     }
 
-    fn with(bytes: &[u8], limits: Limits) -> Desk {
-        Desk::named("deck.pptx", bytes, limits)
+    fn with(bytes: &[u8], limits: Limits) -> Self {
+        Self::named("deck.pptx", bytes, limits)
     }
 
-    fn named(name: &str, bytes: &[u8], limits: Limits) -> Desk {
+    fn named(name: &str, bytes: &[u8], limits: Limits) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(name);
         std::fs::write(&path, bytes).unwrap();
@@ -111,7 +111,7 @@ impl Desk {
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
             panic!("a deck opens");
         };
-        Desk {
+        Self {
             engine,
             news,
             view,

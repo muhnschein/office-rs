@@ -19,12 +19,14 @@ struct Stopped;
 struct Before(Option<Watch>);
 
 impl Wanted {
+    #[must_use]
     pub fn watch(&self) -> Watch {
         Watch(Some(Arc::downgrade(&self.0)))
     }
 }
 
 impl Watch {
+    #[must_use]
     pub fn is_wanted(&self) -> bool {
         self.0.as_ref().is_none_or(|wanted| wanted.strong_count() > 0)
     }
@@ -63,6 +65,7 @@ pub mod testing {
         static ACTION: RefCell<Option<Action>> = const { RefCell::new(None) };
     }
 
+    #[must_use]
     pub fn passed() -> u64 {
         PASSED.get()
     }

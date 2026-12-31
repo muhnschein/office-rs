@@ -205,13 +205,13 @@ pub struct SheetAfter {
 }
 
 impl SheetAfter {
-    pub fn of(o: &Tree, b: (&Tree, &dyn Meaning), n: (&Tree, &dyn Meaning)) -> SheetAfter {
+    pub fn of(o: &Tree, b: (&Tree, &dyn Meaning), n: (&Tree, &dyn Meaning)) -> Self {
         let place = |p: Placed| n.0.leaf_text(p.at);
         let own = |id: Id| Some(n.0.get(id, "ref")?.into_owned());
         let linked = (0..n.0.len())
             .filter(|id| matches!(n.0.local(*id), "hyperlink" | "sortState" | "sortCondition"))
             .filter_map(own);
-        SheetAfter {
+        Self {
             paired: main_rules(o).into_keys().collect(),
             known: placed(n.0).into_iter().map(place).chain(linked).collect(),
             ranks: priorities(n.0).into_iter().map(|(_, rank)| rank).collect(),
@@ -331,9 +331,9 @@ pub struct WordAfter {
 }
 
 impl WordAfter {
-    pub fn of(o: &Tree) -> WordAfter {
+    pub fn of(o: &Tree) -> Self {
         let mut met = HashSet::new();
-        WordAfter {
+        Self {
             marks: marks(o),
             single: paragraphs(o).into_iter().all(|(_, number)| met.insert(number)),
         }
@@ -396,8 +396,8 @@ pub struct DeckAfter {
 }
 
 impl DeckAfter {
-    pub fn of(o: &Tree) -> DeckAfter {
-        DeckAfter { slides: slides(o) }
+    pub fn of(o: &Tree) -> Self {
+        Self { slides: slides(o) }
     }
 
     pub fn settle(&self, new: Tree) -> Result<Tree, Error> {
@@ -422,10 +422,10 @@ pub enum After {
 impl After {
     pub fn settle(&self, new: Tree) -> Result<Tree, Error> {
         match self {
-            After::Sheet(sheet) => sheet.settle(new),
-            After::Word(word) => word.settle(new),
-            After::Deck(deck) => deck.settle(new),
-            After::Rest => Ok(new),
+            Self::Sheet(sheet) => sheet.settle(new),
+            Self::Word(word) => word.settle(new),
+            Self::Deck(deck) => deck.settle(new),
+            Self::Rest => Ok(new),
         }
     }
 }
@@ -525,8 +525,8 @@ mod tests {
     #[test]
     fn places_of_a_removed_sheet_go_but_the_window_stays() {
         let sheet = |part: &str| Sheet {
-            part: Some(part.to_string()),
-            name: part.to_string(),
+            part: Some(part.to_owned()),
+            name: part.to_owned(),
         };
         let book = parsed(
             "<workbook><bookViews><workbookView firstSheet=\"0\" activeTab=\"0\"/></bookViews><definedNames>\
@@ -534,7 +534,7 @@ mod tests {
              </definedNames></workbook>",
         );
         let new = relocated(&book, &[sheet("one"), sheet("two")], &[sheet("two")]);
-        let new = new.ok().flatten().map(|t| t.src().to_string());
+        let new = new.ok().flatten().map(|t| t.src().to_owned());
         let wanted = "<workbook><bookViews><workbookView  activeTab=\"0\"/></bookViews><definedNames>\
              <definedName name=\"b\" localSheetId=\"0\"/></definedNames></workbook>";
         assert_eq!(new.as_deref(), Some(wanted));

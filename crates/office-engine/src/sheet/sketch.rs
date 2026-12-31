@@ -13,11 +13,11 @@ pub(crate) struct Scratch {
 }
 
 impl Scratch {
-    pub fn new() -> Scratch {
+    pub fn new() -> Self {
         let mut session = Session::new();
         let empty = DocState::from_saved(Workbook::new(), None, String::new(), Trust::FromFile);
         session.add_document(empty);
-        Scratch { session, lost: true }
+        Self { session, lost: true }
     }
 
     pub fn load(&mut self, book: &Workbook) {
@@ -101,8 +101,8 @@ pub(crate) struct Drawn {
 }
 
 impl Sketch {
-    pub fn new(characters: usize) -> Sketch {
-        Sketch {
+    pub fn new(characters: usize) -> Self {
+        Self {
             scratch: Scratch::new(),
             characters,
             pictures: Decoded::default(),

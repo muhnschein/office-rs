@@ -10,7 +10,7 @@ use kurbo::{BezPath, Point, Rect, Vec2};
 
 const SAME_PLACE: f64 = 1e-3;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
@@ -49,9 +49,9 @@ fn line_of(borders: &mut Borders, side: Side) -> &mut BorderLine {
 }
 
 impl Slots {
-    pub fn new(rows: Vec<u32>, columns: Vec<u32>, merges: &[RangeRef]) -> Slots {
+    pub fn new(rows: Vec<u32>, columns: Vec<u32>, merges: &[RangeRef]) -> Self {
         let count = rows.len() * columns.len();
-        let mut slots = Slots {
+        let mut slots = Self {
             rows,
             columns,
             merges: vec![None; count],
@@ -235,7 +235,7 @@ impl Lines {
         segments: usize,
         theme: &Theme,
         stated: impl Fn(usize, usize) -> (Option<BorderLine>, Option<BorderLine>),
-    ) -> Lines {
+    ) -> Self {
         let edges = cells + 1;
         let mut lines = Vec::with_capacity(edges * segments);
         for edge in 0..edges {
@@ -247,7 +247,7 @@ impl Lines {
                 }));
             }
         }
-        Lines {
+        Self {
             edges,
             segments,
             lines,
@@ -286,14 +286,14 @@ struct Junction {
 }
 
 impl Junction {
-    fn of(crossing: &Lines, edge: usize, segment: usize, along: &Along, pixels: &Pixels) -> Junction {
+    fn of(crossing: &Lines, edge: usize, segment: usize, along: &Along, pixels: &Pixels) -> Self {
         let place = along.places[edge];
         let before = crossing.at(edge, segment.checked_sub(1));
         let after = crossing.at(edge, Some(segment));
         let pens = [before, after].map(|line| line.map(|line| Pen::of(line.style, pixels)));
         let widest = pens.iter().flatten().max_by(|a, b| a.width.total_cmp(&b.width));
         let Some(widest) = widest else {
-            return Junction {
+            return Self {
                 low: place,
                 high: place,
                 thin: 0.0,
@@ -303,7 +303,7 @@ impl Junction {
         };
         let (low, high) = span(place, widest.width, along.sheet);
         let splits = |pen: &Option<Pen>| widest.splits() && pen.as_ref().is_some_and(Pen::splits);
-        Junction {
+        Self {
             low,
             high,
             thin: widest.thin(),

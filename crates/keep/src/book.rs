@@ -61,13 +61,13 @@ struct Sheetful {
 }
 
 impl Sheetful {
-    fn read(package: &Package) -> Result<Sheetful, Error> {
+    fn read(package: &Package) -> Result<Self, Error> {
         let part = |kind| book_part(package, kind).map(|p| package.tree(&p)).transpose();
         let styles = part("styles")?;
         let hashes = styles.as_ref().map(|t| t.hashes(&Plain)).unwrap_or_default();
         let strings = part("sharedStrings")?;
         let entries = strings.iter().flat_map(|t| t.kids(ROOT)).collect();
-        let mut out = Sheetful {
+        let mut out = Self {
             styles,
             hashes,
             strings,
@@ -211,7 +211,7 @@ impl Looks {
         Some((look, self.value(tree, cell)?))
     }
 
-    pub fn of(package: &Package) -> Result<Looks, Error> {
+    pub fn of(package: &Package) -> Result<Self, Error> {
         Ok(Sheetful::read(package)?.looks())
     }
 }
@@ -300,12 +300,12 @@ fn graft(n: &Tree, id: Id, o: Option<&Tree>, mut edits: Edits) -> Result<String,
 }
 
 impl Book {
-    pub fn read([o, b, n]: [&Package; 3], looks: Rc<(Looks, Looks)>) -> Result<Book, Error> {
+    pub fn read([o, b, n]: [&Package; 3], looks: Rc<(Looks, Looks)>) -> Result<Self, Error> {
         let (mut old, new) = (texts(b)?, texts(n)?);
         old.remove(&hash_of(""));
         let (o, n) = (Sheetful::read(o)?, Sheetful::read(n)?);
         let known = o.looks();
-        Ok(Book {
+        Ok(Self {
             looks,
             o,
             n,

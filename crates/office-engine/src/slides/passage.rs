@@ -23,14 +23,14 @@ pub struct SlidePassage {
 }
 
 impl SlidePassage {
-    pub fn new(state: &DocState, held: bool, composed: usize, revision: u64) -> SlidePassage {
+    pub fn new(state: &DocState, held: bool, composed: usize, revision: u64) -> Self {
         let page = state.selection.slide;
         let Some(slide) = state.doc.slides.get(page) else {
-            return SlidePassage::default();
+            return Self::default();
         };
         let stage = Stage::of(&state.doc, page).filter(|_| held);
         let edited = state.selection.text.as_ref();
-        let mut passage = SlidePassage {
+        let mut passage = Self {
             slide: OnSlide {
                 page,
                 revision,
@@ -43,7 +43,7 @@ impl SlidePassage {
                     stage.blanks(edited.map(|selected| selected.shape))
                 }),
             },
-            ..SlidePassage::default()
+            ..Self::default()
         };
         if let (Some(stage), Some(selected)) = (&stage, edited) {
             passage.write(stage, selected, page, composed);

@@ -16,7 +16,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 use zip::ZipArchive;
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const MIB: u64 = 1024 * 1024;
 const TITLE: (f64, f64) = (85.0, 100.0);
 const NOWHERE: (f64, f64) = (930.0, 20.0);
@@ -35,7 +35,7 @@ struct Place {
 }
 
 impl Place {
-    fn new() -> Place {
+    fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents");
         for name in [
@@ -50,7 +50,7 @@ impl Place {
         }
         let (mut drafts, _) = Drafts::load(Some(folder.path()));
         let draft = drafts.place("").unwrap();
-        Place { folder, draft }
+        Self { folder, draft }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -89,12 +89,12 @@ impl Desk {
         (engine.unwrap(), news)
     }
 
-    fn open(request: Request) -> Desk {
-        let (engine, news) = Desk::start(request);
+    fn open(request: Request) -> Self {
+        let (engine, news) = Self::start(request);
         let News::Shown(shown) = news.recv_timeout(HANG).unwrap() else {
             panic!("expected a view");
         };
-        Desk { engine, news, shown }
+        Self { engine, news, shown }
     }
 
     fn next(&mut self) -> News {

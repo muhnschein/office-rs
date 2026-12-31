@@ -493,16 +493,16 @@ mod tests {
 
     #[test]
     fn notes_pair_by_their_words() {
-        let entry = |id: &str, words: &str| (id.to_string(), words.to_string());
+        let entry = |id: &str, words: &str| (id.to_owned(), words.to_owned());
         let ours = [entry("1", "a note about the first thing"), entry("2", "zzzz")];
         let theirs = [entry("7", "a note about the first thinge"), entry("8", "qqqqqq")];
         let found = twins(&ours, &theirs, Space::Footnote);
-        assert_eq!(found, HashMap::from([("1".to_string(), "7".to_string())]));
+        assert_eq!(found, HashMap::from([("1".to_owned(), "7".to_owned())]));
     }
 
     #[test]
     fn notes_with_few_words_in_common_are_no_pair() {
-        let entry = |id: &str, words: &str| (id.to_string(), words.to_string());
+        let entry = |id: &str, words: &str| (id.to_owned(), words.to_owned());
         let ours = [entry("1", "abcdefghijklmnopqrst")];
         let theirs = [entry("7", "abc0123456789012345678")];
         let alike = likeness(&ours[0].1, &theirs[0].1);
@@ -539,7 +539,7 @@ mod tests {
         let told: Vec<_> = (1..4)
             .map(|id| ids.translate(&new, id, &new.attrs(id)[0]))
             .collect();
-        assert_eq!(told, ["3", "3", "8"].map(|id| Some(id.to_string())));
+        assert_eq!(told, ["3", "3", "8"].map(|id| Some(id.to_owned())));
     }
 
     #[test]

@@ -21,8 +21,8 @@ struct Field {
 pub struct DrawnFields(Vec<Vec<Field>>);
 
 impl PageFields {
-    pub fn of(deck: &Presentation, page: usize) -> PageFields {
-        PageFields {
+    pub fn of(deck: &Presentation, page: usize) -> Self {
+        Self {
             number: deck.slide_number(page).to_string(),
             footer: deck.header_footer.footer_text.clone(),
             now: DateTime::now_local(),
@@ -46,7 +46,7 @@ impl Fields for PageFields {
 }
 
 impl DrawnFields {
-    pub fn of(ctx: &Ctx, shape: &Shape, body: &TextBody, fields: &dyn Fields) -> DrawnFields {
+    pub fn of(ctx: &Ctx, shape: &Shape, body: &TextBody, fields: &dyn Fields) -> Self {
         let paragraph = |paragraph: &Paragraph| {
             let mut start = 0;
             let mut found = Vec::new();
@@ -62,7 +62,7 @@ impl DrawnFields {
             }
             found
         };
-        DrawnFields(body.paragraphs.iter().map(paragraph).collect())
+        Self(body.paragraphs.iter().map(paragraph).collect())
     }
 
     pub fn drawn(&self, (para, at): Place) -> Place {

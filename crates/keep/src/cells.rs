@@ -11,13 +11,13 @@ type Cell = ((usize, usize), Id);
 pub struct Cells(Vec<Cell>);
 
 impl Cells {
-    pub fn of(tree: &Tree) -> Cells {
+    pub fn of(tree: &Tree) -> Self {
         let all = (0..tree.len()).filter(|id| tree.local(*id) == "c");
         let mut all: Vec<Cell> = all
             .filter_map(|id| Some((corner(&tree.get(id, "r")?)?, id)))
             .collect();
         all.sort_unstable();
-        Cells(all)
+        Self(all)
     }
 
     fn find(&self, place: (usize, usize)) -> Option<Id> {
@@ -25,7 +25,7 @@ impl Cells {
         Some(self.0[i].1)
     }
 
-    pub fn shared<'c>(&'c self, other: &'c Cells) -> impl Iterator<Item = (Id, Id)> + 'c {
+    pub fn shared<'c>(&'c self, other: &'c Self) -> impl Iterator<Item = (Id, Id)> + 'c {
         let mut left = other.0.iter().peekable();
         self.0.iter().filter_map(move |(place, id)| {
             while left.next_if(|(at, _)| at < place).is_some() {}
@@ -59,9 +59,9 @@ pub struct Changed {
 }
 
 impl Changed {
-    pub fn between(b: &Tree, n: &Tree) -> Changed {
+    pub fn between(b: &Tree, n: &Tree) -> Self {
         let differs = |name| sources(b, name) != sources(n, name);
-        Changed {
+        Self {
             rules: differs("conditionalFormatting"),
             choices: differs("dataValidations"),
         }
@@ -241,7 +241,7 @@ impl Weave<'_> {
         let known = self.o.attrs(o).iter().find(|a| self.o.attr_name(a) == "s");
         let edit = match known {
             Some(a) if home == "0" => (self.o.attr_whole(a), String::new()),
-            Some(a) => (self.o.attr_inside(a), home.to_string()),
+            Some(a) => (self.o.attr_inside(a), home.to_owned()),
             None if home == "0" => return,
             None => {
                 let at = self.o.name_end(o);
@@ -331,7 +331,7 @@ mod tests {
 
     fn turned(source: &str, turn: impl Fn(&Tree) -> Result<Option<Tree>, Error>) -> Option<String> {
         let new = turn(&tree(source)).unwrap_or_else(|_| unreachable!("{source}"));
-        new.map(|new| new.src().to_string())
+        new.map(|new| new.src().to_owned())
     }
 
     #[test]

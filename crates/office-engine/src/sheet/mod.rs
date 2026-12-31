@@ -65,11 +65,11 @@ struct Axes {
 }
 
 impl Axes {
-    fn of(sheet: &Sheet) -> Axes {
+    fn of(sheet: &Sheet) -> Self {
         let columns = index(&sheet.cols, sheet.default_col_width, MAX_COLS);
         let rows = index(&sheet.rows, sheet.default_row_height, MAX_ROWS);
         let end = sheet.used_range().map_or(CellRef::new(0, 0), |used| used.end);
-        let mut axes = Axes {
+        let mut axes = Self {
             columns,
             rows,
             column_count: end.col,
@@ -167,15 +167,15 @@ pub struct BookView {
 
 impl BookView {
     #[cfg(test)]
-    pub fn new(book: Arc<Workbook>, characters: usize) -> BookView {
-        BookView::with_pictures(book, characters, Decoded::default())
+    pub fn new(book: Arc<Workbook>, characters: usize) -> Self {
+        Self::with_pictures(book, characters, Decoded::default())
     }
 
     pub fn decoded(&self) -> Decoded {
         Arc::clone(&self.pictures)
     }
 
-    pub fn with_pictures(book: Arc<Workbook>, characters: usize, pictures: Decoded) -> BookView {
+    pub fn with_pictures(book: Arc<Workbook>, characters: usize, pictures: Decoded) -> Self {
         let visible = |(index, sheet): (usize, &Arc<Sheet>)| {
             (sheet.visibility == Visibility::Visible).then(|| Page {
                 index,
@@ -184,7 +184,7 @@ impl BookView {
             })
         };
         let pages = book.sheets.iter().enumerate().filter_map(visible).collect();
-        BookView {
+        Self {
             book,
             pages,
             characters,

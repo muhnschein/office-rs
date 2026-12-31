@@ -216,7 +216,7 @@ impl Parser {
             } else {
                 name.strip_prefix("xmlns:")
             };
-            if let Some(prefix) = prefix.map(str::to_string) {
+            if let Some(prefix) = prefix.map(str::to_owned) {
                 let uri = hash_of(&*unescape(&self.tree.src[self.tree.attrs[i].value()]));
                 let space = self.space_of(uri)?;
                 self.bound.push((prefix, space));
@@ -323,11 +323,11 @@ impl Parser {
 }
 
 impl Tree {
-    pub fn parse(bytes: Vec<u8>) -> Result<Tree, Error> {
-        Tree::within(bytes, usize::MAX)
+    pub fn parse(bytes: Vec<u8>) -> Result<Self, Error> {
+        Self::within(bytes, usize::MAX)
     }
 
-    pub fn within(bytes: Vec<u8>, most: usize) -> Result<Tree, Error> {
+    pub fn within(bytes: Vec<u8>, most: usize) -> Result<Self, Error> {
         let src = String::from_utf8(bytes).map_err(|_| Error::Malformed)?;
         if src.len() >= NONE as usize {
             return malformed();
@@ -339,7 +339,7 @@ impl Tree {
         ];
         let mut uris: Vec<u64> = spaces.iter().map(hash_of).collect();
         uris[usize::from(NO_SPACE)] = 0;
-        let tree = Tree {
+        let tree = Self {
             src,
             uris,
             nodes: Vec::new(),
@@ -348,7 +348,7 @@ impl Tree {
         let mut parser = Parser {
             tree,
             open: Vec::new(),
-            bound: vec![("xml".to_string(), XML_SPACE)],
+            bound: vec![("xml".to_owned(), XML_SPACE)],
             last: Vec::new(),
             at: 0,
             most: most / NODE_WEIGHT,
@@ -837,7 +837,7 @@ mod tests {
 
     #[test]
     fn edits_that_overlap_are_a_conflict() {
-        let edit = |r: Range<usize>, new: &str| (r, new.to_string());
+        let edit = |r: Range<usize>, new: &str| (r, new.to_owned());
         let done = splice(
             "abcdef",
             vec![edit(3..4, "X"), edit(0..1, ""), edit(1..1, "Y"), edit(6..6, "Z")],

@@ -220,7 +220,7 @@ fn a_slide_is_known_by_its_shapes_before_its_words() {
     ] {
         let new = after.each_ref().map(boxed);
         let saved = engine().save(&original, |parts| {
-            listing(parts, &new.each_ref().map(|text| &**text))
+            listing(parts, &new.each_ref().map(|text| &**text));
         });
         let got = unzip(&saved.bytes);
         let ids = numbers(text_of(&got, MAIN));
@@ -296,7 +296,7 @@ fn renumbered_shapes_keep_their_own_numbers_and_the_new_one_gets_a_free_one() {
     let edit = |parts: &mut Parts| swap(parts, path, "</p:spTree>", &format!("{new}</p:spTree>"));
     let wish = shape(13, "Text 3", "new");
     weaves(&engine, &original, edit, |parts| {
-        swap(parts, path, "</p:spTree>", &format!("{wish}</p:spTree>"))
+        swap(parts, path, "</p:spTree>", &format!("{wish}</p:spTree>"));
     });
 }
 
@@ -504,7 +504,7 @@ fn without_second(list: &str) -> String {
             put(parts, LINKS, &rels(&links));
             parts.remove("ppt/slides/slide2.xml");
         });
-    text_of(&unzip(&saved.bytes), MAIN).to_string()
+    text_of(&unzip(&saved.bytes), MAIN).to_owned()
 }
 
 #[test]
@@ -563,7 +563,7 @@ fn a_deleted_effect_leaves_the_others_as_they_were() {
         swap(parts, SLIDE, &effect(2, 2, ""), "");
         swap(parts, SLIDE, &effect(4, 3, ""), &effect(2, 3, ""));
     });
-    let got = text_of(&unzip(&saved.bytes), SLIDE).to_string();
+    let got = text_of(&unzip(&saved.bytes), SLIDE).to_owned();
     assert!(got.contains(&effect(6, 3, &waits(6))), "{got}");
     let kinds = [(keep::Kind::Animations, 1), (keep::Kind::Formatting, 1)];
     assert_eq!(lost(&saved), kinds);
@@ -576,7 +576,7 @@ fn an_effect_that_waits_for_one_elsewhere_is_named_when_it_goes() {
         swap(parts, SLIDE, &effect(2, 2, ""), "");
         swap(parts, SLIDE, &effect(4, 3, ""), &effect(2, 3, ""));
     });
-    let got = text_of(&unzip(&saved.bytes), SLIDE).to_string();
+    let got = text_of(&unzip(&saved.bytes), SLIDE).to_owned();
     assert!(!got.contains("p:tn val"), "{got}");
     let kinds = [(keep::Kind::Animations, 1), (keep::Kind::Formatting, 1)];
     assert_eq!(lost(&saved), kinds);
@@ -663,8 +663,8 @@ fn slides_that_change_places_under_the_same_names_keep_what_is_theirs() {
         .for_each(|name| swap(&mut original, name, FORGOTTEN, &own(name)));
     let turned = |parts: &mut Parts| {
         let (first, last) = (parts[slides[0]].clone(), parts[slides[1]].clone());
-        parts.insert(slides[0].to_string(), last);
-        parts.insert(slides[1].to_string(), first);
+        parts.insert(slides[0].to_owned(), last);
+        parts.insert(slides[1].to_owned(), first);
     };
     let engine = Engine::new(&[FORGOTTEN, &own(slides[0]), &own(slides[1])]);
     let saved = engine.save(&original, turned);
@@ -774,7 +774,7 @@ fn a_new_effect_names_its_shape_by_the_number_it_had() {
 #[test]
 fn a_new_diagram_finds_its_drawing_among_the_links_of_its_slide() {
     let slide_links = "ppt/slides/_rels/slide1.xml.rels";
-    let picture = |id: &str| (id.to_string(), "image", "../media/image1.png");
+    let picture = |id: &str| (id.to_owned(), "image", "../media/image1.png");
     let links = |all: &[(String, &'static str, &'static str)]| {
         let all: Vec<_> = all
             .iter()
@@ -795,8 +795,8 @@ fn a_new_diagram_finds_its_drawing_among_the_links_of_its_slide() {
     let saved = engine.save(&original, |parts| {
         let all = [
             picture("rId1"),
-            ("rId5".to_string(), "diagramData", "../diagrams/data1.xml"),
-            ("rId6".to_string(), "diagramDrawing", "../diagrams/drawing1.xml"),
+            ("rId5".to_owned(), "diagramData", "../diagrams/data1.xml"),
+            ("rId6".to_owned(), "diagramDrawing", "../diagrams/drawing1.xml"),
         ];
         put(parts, slide_links, &links(&all));
         put(parts, "ppt/diagrams/data1.xml", &data("rId6"));

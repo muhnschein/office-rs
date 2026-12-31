@@ -303,7 +303,7 @@ fn region(o_of_b: &[Option<usize>], changed: &Range<usize>, len: usize) -> Range
 
 fn text_item(tree: &Tree, item: Id, tokens: &[&Token]) -> Body {
     Body::Text(
-        tree.qname(item).to_string(),
+        tree.qname(item).to_owned(),
         tokens.iter().filter_map(|t| t.letter).collect(),
     )
 }
@@ -519,7 +519,7 @@ impl Weave<'_> {
         match (twin, wanted) {
             (Some((_, _, i)), _) => {
                 let look = look_of(self.o, at.ours.kids[at.ours.tokens[i].kid]);
-                Ok(look.map_or("", |l| &self.o.src()[self.o.whole(l)]).to_string())
+                Ok(look.map_or("", |l| &self.o.src()[self.o.whole(l)]).to_owned())
             }
             (None, Some(wanted)) => self.emit(wanted, crate::xml::ROOT),
             (None, None) => Ok(String::new()),
@@ -752,9 +752,9 @@ mod tests {
         let run = |look: &str, name: &str, raw: bool| Run {
             raw: raw.then(String::new),
             open: String::new(),
-            look: look.to_string(),
+            look: look.to_owned(),
             close: String::new(),
-            body: vec![Body::Text(name.to_string(), "a".to_string())],
+            body: vec![Body::Text(name.to_owned(), "a".to_owned())],
         };
         let one = run("x", "t", false);
         assert!(matches!(joined(&one, &run("x", "t", true)), Some(Body::Text(_, text)) if text == "aa"));

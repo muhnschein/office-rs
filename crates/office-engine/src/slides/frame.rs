@@ -77,7 +77,7 @@ fn blank_name(kind: PhType) -> &'static str {
 }
 
 impl<'a> Stage<'a> {
-    pub fn of(deck: &'a Presentation, page: usize) -> Option<Stage<'a>> {
+    pub fn of(deck: &'a Presentation, page: usize) -> Option<Self> {
         let slide: &'a Slide = deck.slides.get(page)?;
         let ctx = Ctx::for_slide(deck, slide)?;
         let mut all = Vec::new();

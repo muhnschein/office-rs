@@ -31,7 +31,7 @@ pub struct Drawing {
 }
 
 impl Drawing {
-    pub fn of(sheet: &Sheet, place: impl Fn(&Anchor) -> Rect) -> Option<Drawing> {
+    pub fn of(sheet: &Sheet, place: impl Fn(&Anchor) -> Rect) -> Option<Self> {
         let (kept, places) = kept_objects(sheet, place);
         if kept.is_empty() {
             return None;
@@ -42,7 +42,7 @@ impl Drawing {
             return None;
         }
         let mut next = deck.next_id;
-        let mut drawing = Drawing {
+        let mut drawing = Self {
             deck,
             texts: HashSet::new(),
             objects: Vec::new(),

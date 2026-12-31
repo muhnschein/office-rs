@@ -15,7 +15,7 @@ use wordcraft_engine::doc::{Document, StoryRef};
 use wordcraft_engine::io::{open_bytes, save_bytes};
 use wordcraft_engine::Session;
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const WIDTH: f64 = 400.0;
 
 type Point = (f64, f64);
@@ -95,11 +95,11 @@ fn command(step: TextStep) -> Input<Change> {
 }
 
 impl Desk {
-    fn open(path: PathBuf) -> Desk {
-        Desk::with_bytes(&std::fs::read(path).unwrap())
+    fn open(path: PathBuf) -> Self {
+        Self::with_bytes(&std::fs::read(path).unwrap())
     }
 
-    fn with_bytes(bytes: &[u8]) -> Desk {
+    fn with_bytes(bytes: &[u8]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("made.docx");
         std::fs::write(&path, bytes).unwrap();
@@ -118,7 +118,7 @@ impl Desk {
         let News::Shown(view) = news.recv_timeout(HANG).unwrap() else {
             panic!("expected a view");
         };
-        let mut desk = Desk {
+        let mut desk = Self {
             engine,
             news,
             typing: Typing::default(),
@@ -133,16 +133,16 @@ impl Desk {
         desk
     }
 
-    fn with_document(document: &Document) -> Desk {
-        Desk::with_bytes(&save_bytes("made.docx", document).unwrap())
+    fn with_document(document: &Document) -> Self {
+        Self::with_bytes(&save_bytes("made.docx", document).unwrap())
     }
 
-    fn with_text(text: &str) -> Desk {
-        Desk::with_document(&Document::from_text(text))
+    fn with_text(text: &str) -> Self {
+        Self::with_document(&Document::from_text(text))
     }
 
-    fn at_end_of(text: &str, last: &str) -> Desk {
-        let mut desk = Desk::with_text(text);
+    fn at_end_of(text: &str, last: &str) -> Self {
+        let mut desk = Self::with_text(text);
         desk.tap_after(last);
         desk
     }
@@ -266,7 +266,7 @@ impl Desk {
     fn next_until_saved(&self) -> News {
         match self.news.recv_timeout(HANG).unwrap() {
             News::Saved(Err(problem)) => panic!("{problem:?}"),
-            news @ (News::Shown(_) | News::Saved(Ok(_))) => news,
+            news @ (News::Shown(_) | News::Saved(Ok(()))) => news,
             _ => panic!("expected the end of saving"),
         }
     }
@@ -967,7 +967,7 @@ fn every_place_in_a_letter_can_be_tapped_held_and_typed_at() {
     let (width, height) = desk.view.page_size(0);
     for row in 0..(height / 45.0) as usize {
         for column in 0..4 {
-            let at = (width * column as f64 / 3.0, row as f64 * 45.0);
+            let at = (width * f64::from(column) / 3.0, row as f64 * 45.0);
             desk.tap(at);
             desk.key(written("x", "", 0, 0));
             desk.key(written("", "xy", 0, 0));

@@ -22,7 +22,7 @@ const BLUE: [u8; 3] = [0x3B, 0x7A, 0xC0];
 const WHITE: [u8; 3] = [0xFF; 3];
 const TRAFFIC: [[u8; 3]; 3] = [RED, YELLOW, GREEN];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Icon {
     pub set: String,
     pub index: usize,

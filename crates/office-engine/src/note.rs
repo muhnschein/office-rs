@@ -24,12 +24,13 @@ pub enum Note {
 }
 
 impl Note {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Note::ValuesOnly => "values-only",
-            Note::OldSheet => "old-sheet",
-            Note::PartsMissing => "parts-missing",
-            Note::PartsHidden => "parts-hidden",
+            Self::ValuesOnly => "values-only",
+            Self::OldSheet => "old-sheet",
+            Self::PartsMissing => "parts-missing",
+            Self::PartsHidden => "parts-hidden",
         }
     }
 }

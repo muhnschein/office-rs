@@ -16,13 +16,13 @@ const LONGEST_PLACE_NAME: usize = 80;
 const LINKS_IN_NOTE: usize = 500;
 const LINK_REACH: f64 = 0.3;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Piece {
     pub words: String,
     pub link: Option<Link>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Link(Link),
     Note {

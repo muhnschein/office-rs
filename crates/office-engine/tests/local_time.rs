@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const HANG: Duration = Duration::from_secs(60);
+const HANG: Duration = Duration::from_mins(1);
 const DAYS_TO_1970: f64 = 25_569.0;
 const ROUNDING: f64 = 1e-6;
 const MARKED: [u8; 4] = [200, 30, 30, 255];
@@ -21,7 +21,7 @@ struct Clock {
 }
 
 impl Clock {
-    fn open() -> Clock {
+    fn open() -> Self {
         let (tell, news) = channel();
         let request = Request {
             path: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents/clock.xlsx"),
@@ -36,7 +36,7 @@ impl Clock {
         let engine = Engine::open(request, move |event| tell.send(event).unwrap_or_default()).unwrap();
         let steps = Cell::new(0);
         assert!(matches!(news.recv_timeout(HANG).unwrap(), News::Shown(_)));
-        Clock { engine, news, steps }
+        Self { engine, news, steps }
     }
 
     fn view_after(&self, step: u64) -> Arc<View> {

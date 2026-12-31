@@ -14,7 +14,7 @@ pub struct SlideSpot {
 }
 
 impl PartialEq for SlideSpot {
-    fn eq(&self, other: &SlideSpot) -> bool {
+    fn eq(&self, other: &Self) -> bool {
         (self.page, self.at, self.caret) == (other.page, other.at, other.caret)
             && Arc::ptr_eq(&self.seen, &other.seen)
     }
@@ -31,16 +31,19 @@ impl fmt::Debug for SlideSpot {
 }
 
 impl SlideSpot {
+    #[must_use]
     pub fn page_now(&self, now: &Presentation) -> Option<usize> {
         let id = self.seen.slides.get(self.page)?.id;
         now.slides.iter().position(|slide| slide.id == id)
     }
 
+    #[must_use]
     pub fn hit(&self, now: &Presentation) -> Option<(TextBox, Place)> {
         let (text_box, place) = Stage::of(&self.seen, self.page)?.hit(self.at)?;
         Some((text_box, self.moved(now, text_box, place)?))
     }
 
+    #[must_use]
     pub fn near(&self, now: &Presentation, text_box: TextBox) -> Option<Place> {
         let frame = Stage::of(&self.seen, self.page)?.frame(text_box)?;
         self.moved(now, text_box, frame.place_at(self.at))

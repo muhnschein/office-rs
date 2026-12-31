@@ -22,7 +22,7 @@ pub struct Passage {
 }
 
 impl Passage {
-    pub fn new(session: &Session, text: &TextView, composed: usize) -> Passage {
+    pub fn new(session: &Session, text: &TextView, composed: usize) -> Self {
         let (start, end) = session.sel.ordered();
         let caret = session.sel.focus.clone();
         let composed_from = Pos {
@@ -42,7 +42,7 @@ impl Passage {
             },
             look: look(session),
         };
-        Passage {
+        Self {
             writing,
             caret,
             start,

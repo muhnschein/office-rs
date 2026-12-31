@@ -137,9 +137,9 @@ struct Markup {
 }
 
 impl Markup {
-    fn of(odt: &[u8]) -> Option<Markup> {
+    fn of(odt: &[u8]) -> Option<Self> {
         let mut package = Package::open(odt, &Limits::default()).ok()?;
-        let mut markup = Markup::default();
+        let mut markup = Self::default();
         for part in PARTS {
             markup.add(&package.read(part).ok()?.unwrap_or_default());
         }
@@ -155,7 +155,7 @@ impl Markup {
         self.broken_parts += usize::from(!whole);
     }
 
-    fn missing_from(&self, wanted: &Markup) -> usize {
+    fn missing_from(&self, wanted: &Self) -> usize {
         let elements = wanted.elements.iter().zip(self.elements);
         let missing: usize = elements.map(|(had, has)| had.saturating_sub(has)).sum();
         missing + wanted.broken_parts
@@ -170,8 +170,8 @@ struct Contents {
 }
 
 impl Contents {
-    fn of(document: &Document) -> Contents {
-        let mut contents = Contents::default();
+    fn of(document: &Document) -> Self {
+        let mut contents = Self::default();
         contents.add_blocks(document, &document.body);
         let sections = paragraphs(&document.body).filter_map(|paragraph| paragraph.section.as_deref());
         let bands: BTreeSet<u32> = sections
@@ -235,7 +235,7 @@ impl Contents {
         *self.things.entry(thing).or_default() += 1;
     }
 
-    fn missing_from(&self, wanted: &Contents) -> Option<usize> {
+    fn missing_from(&self, wanted: &Self) -> Option<usize> {
         let missing = |(thing, count): (&String, &usize)| {
             count.saturating_sub(self.things.get(thing).copied().unwrap_or_default())
         };

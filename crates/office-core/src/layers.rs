@@ -75,8 +75,8 @@ struct Layer<T> {
 }
 
 impl<T> Layer<T> {
-    fn numbered(number: u32) -> Layer<T> {
-        Layer {
+    fn numbered(number: u32) -> Self {
+        Self {
             number,
             tiles: TileStore::default(),
             still: None,
@@ -121,7 +121,7 @@ pub struct Layers<T> {
 
 impl<T> Default for Layers<T> {
     fn default() -> Self {
-        Layers {
+        Self {
             front: Layer::numbered(0),
             old: Vec::new(),
             sight: Sight::default(),
@@ -131,10 +131,12 @@ impl<T> Default for Layers<T> {
 }
 
 impl<T> Layers<T> {
+    #[must_use]
     pub fn stamp(&self) -> Stamp {
         self.front.tiles.stamp()
     }
 
+    #[must_use]
     pub fn number(&self) -> u32 {
         self.front.number
     }
@@ -175,10 +177,12 @@ impl<T> Layers<T> {
         }
     }
 
+    #[must_use]
     pub fn wanted(&self, margin: f64) -> Vec<Tile> {
         self.wanted_around(margin, margin)
     }
 
+    #[must_use]
     pub fn wanted_around(&self, across: f64, down: f64) -> Vec<Tile> {
         self.front.scene(&self.sight).wanted_around(across, down)
     }
@@ -187,6 +191,7 @@ impl<T> Layers<T> {
         self.front.tiles.keep(wanted);
     }
 
+    #[must_use]
     pub fn missing(&self, wanted: &[Tile]) -> Vec<Tile> {
         self.front.tiles.missing(wanted)
     }
@@ -215,11 +220,13 @@ impl<T> Layers<T> {
         self.missing(&seen).is_empty() && self.covers(&seen, ready)
     }
 
+    #[must_use]
     pub fn whole(&self) -> Option<u64> {
         let waits = self.old.iter().any(|layer| layer.still.is_some());
         (!waits).then_some(self.stamp().revision)
     }
 
+    #[must_use]
     pub fn held(&self) -> Vec<(u32, Tile)> {
         self.old
             .iter()
@@ -228,6 +235,7 @@ impl<T> Layers<T> {
             .collect()
     }
 
+    #[must_use]
     pub fn shown(&self) -> Vec<Shown> {
         let front = self.whole().map(|_| &self.front);
         let mut shown = Vec::new();

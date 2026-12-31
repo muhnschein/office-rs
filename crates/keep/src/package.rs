@@ -54,8 +54,8 @@ struct Types {
 }
 
 impl Types {
-    fn read(tree: &Tree) -> Types {
-        let mut types = Types::default();
+    fn read(tree: &Tree) -> Self {
+        let mut types = Self::default();
         for k in tree.kids(ROOT) {
             let kind = tree.get(k, "ContentType").unwrap_or_default().into_owned();
             if let Some(ext) = tree.get(k, "Extension") {
@@ -119,7 +119,7 @@ pub fn relative(from: &str, to: &str) -> String {
 }
 
 impl<'a> Package<'a> {
-    pub fn open(bytes: &'a [u8], most: usize) -> Result<Package<'a>, Error> {
+    pub fn open(bytes: &'a [u8], most: usize) -> Result<Self, Error> {
         let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| Error::NotAPackage)?;
         let mut stored = HashMap::new();
         for index in 0..zip.len() {
@@ -131,7 +131,7 @@ impl<'a> Package<'a> {
                 .name()
                 .map_err(|_| Error::NotAPackage)?
                 .trim_start_matches('/')
-                .to_string();
+                .to_owned();
             let print = (file.crc32(), file.size());
             if stored
                 .insert(
@@ -214,7 +214,7 @@ impl<'a> Package<'a> {
             return known.clone();
         }
         let read = Rc::new(self.read_rels(part).unwrap_or_default());
-        self.rels.borrow_mut().insert(part.to_string(), read.clone());
+        self.rels.borrow_mut().insert(part.to_owned(), read.clone());
         read
     }
 
@@ -226,7 +226,7 @@ impl<'a> Package<'a> {
                 let Some(target) = rel.part.as_ref().filter(|p| !seen.contains_key(*p)) else {
                     continue;
                 };
-                seen.insert(target.clone(), rel.short().to_string());
+                seen.insert(target.clone(), rel.short().to_owned());
                 todo.push(target.clone());
             }
         }
@@ -264,7 +264,7 @@ impl<'a> Package<'a> {
         let mut order: Vec<_> = self.stored.iter().collect();
         order.sort_by_key(|(_, s)| s.index);
         let mut parts = changes.parts;
-        parts.insert(TYPES.to_string(), self.retype(&changes.types, &changes.gone)?);
+        parts.insert(TYPES.to_owned(), self.retype(&changes.types, &changes.gone)?);
         for (part, stored) in order {
             if let Some(new) = parts.remove(part) {
                 write(&mut out, &stored.name, &new)?;
@@ -421,8 +421,8 @@ pub mod tests {
             <x:Override PartName=\"/b.xml\" ContentType=\"b\"/>\
             <x:Override PartName=\"/c.xml\" ContentType=\"c\"/></x:Types>";
         let bytes = zipped(&[("[Content_Types].xml", types)]);
-        let new = BTreeMap::from([("a.xml".to_string(), "new".to_string())]);
-        let gone = BTreeSet::from(["c.xml".to_string()]);
+        let new = BTreeMap::from([("a.xml".to_owned(), "new".to_owned())]);
+        let gone = BTreeSet::from(["c.xml".to_owned()]);
         let got = opened(&bytes).retype(&new, &gone).unwrap_or_default();
         let wanted = "<x:Types xmlns:x=\"x\"><x:Default Extension=\"rels\" ContentType=\"r\"/>\
             <x:Override PartName=\"/b.xml\" ContentType=\"b\"/>\

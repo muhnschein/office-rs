@@ -33,7 +33,7 @@ fn hoard_until_stopped(limit: fn(), fitting: usize) -> Exhausted {
     });
     assert_eq!(told.recv(), Ok(true));
     let after = heap::wait_until_exhausted(before);
-    assert!(told.try_recv().is_err());
+    told.try_recv().unwrap_err();
     assert_eq!(heap::exhausted(), after);
     after
 }

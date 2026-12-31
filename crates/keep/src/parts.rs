@@ -67,7 +67,7 @@ struct Side<'p, 'a> {
 }
 
 impl<'p, 'a> Side<'p, 'a> {
-    fn new(package: &'p Package<'a>, part: &'p str) -> Side<'p, 'a> {
+    fn new(package: &'p Package<'a>, part: &'p str) -> Self {
         Side {
             package,
             part,
@@ -116,7 +116,7 @@ impl<'p, 'a> Side<'p, 'a> {
 
     fn words(&self, i: usize) -> (String, String) {
         let tree = self.rels[i].part.as_ref().and_then(|p| self.package.tree(p).ok());
-        tree.map(|t| (label(&t, ROOT), t.src().to_string()))
+        tree.map(|t| (label(&t, ROOT), t.src().to_owned()))
             .unwrap_or_default()
     }
 
@@ -315,25 +315,25 @@ fn pair(x: &mut Side, y: &mut Side, from: Between) -> Pairs {
 }
 
 fn kind_of(rel: &Rel) -> (String, bool) {
-    (rel.short().to_string(), rel.part.is_none())
+    (rel.short().to_owned(), rel.part.is_none())
 }
 
 impl<'p, 'a> Parts<'p, 'a> {
-    pub fn new(o: &'p Package<'a>, b: &'p Package<'a>, n: &'p Package<'a>) -> Parts<'p, 'a> {
+    pub fn new(o: &'p Package<'a>, b: &'p Package<'a>, n: &'p Package<'a>) -> Self {
         Parts::from([o, b, n], Between::Session)
     }
 
-    pub fn of_result(seen: &'p Package<'a>, wanted: &'p Package<'a>) -> Parts<'p, 'a> {
+    pub fn of_result(seen: &'p Package<'a>, wanted: &'p Package<'a>) -> Self {
         Parts::from([seen, seen, wanted], Between::Result)
     }
 
-    fn from([o, b, n]: [&'p Package<'a>; 3], from: Between) -> Parts<'p, 'a> {
+    fn from([o, b, n]: [&'p Package<'a>; 3], from: Between) -> Self {
         let mut parts = Parts::unpaired([o, b, n], from);
         parts.pair_all();
         parts
     }
 
-    fn unpaired([o, b, n]: [&'p Package<'a>; 3], from: Between) -> Parts<'p, 'a> {
+    fn unpaired([o, b, n]: [&'p Package<'a>; 3], from: Between) -> Self {
         Parts {
             o,
             b,
@@ -396,7 +396,7 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     pub fn pairs(&self, b: &str, n: &str) -> Pairs {
-        let key = (b.to_string(), n.to_string());
+        let key = (b.to_owned(), n.to_owned());
         if let Some(known) = self.paired.borrow().get(&key) {
             return known.clone();
         }
@@ -406,7 +406,7 @@ impl<'p, 'a> Parts<'p, 'a> {
     }
 
     pub fn original(&mut self, b: &str) -> Option<String> {
-        let mut path = vec![b.to_string()];
+        let mut path = vec![b.to_owned()];
         while let Some(unknown) = path.last().filter(|p| !self.o_of_b.contains_key(*p)) {
             path.push(self.above.get(unknown)?.clone());
         }
@@ -470,7 +470,7 @@ impl<'p, 'a> Parts<'p, 'a> {
     pub fn current(&mut self, o_part: &str) -> &mut Vec<Rel> {
         let o = self.o;
         self.rels
-            .entry(o_part.to_string())
+            .entry(o_part.to_owned())
             .or_insert_with(|| o.rels(o_part).to_vec())
     }
 
@@ -519,7 +519,7 @@ impl<'p, 'a> Parts<'p, 'a> {
             return Ok(());
         };
         self.rough = true;
-        self.install(n_part, self.o.written_name(&own).to_string())
+        self.install(n_part, self.o.written_name(&own).to_owned())
             .map(drop)
     }
 
@@ -538,14 +538,14 @@ impl<'p, 'a> Parts<'p, 'a> {
 
     fn install(&mut self, n_part: &str, written: String) -> Result<String, Error> {
         let name = written.to_lowercase();
-        self.copied.insert(n_part.to_string(), name.clone());
+        self.copied.insert(n_part.to_owned(), name.clone());
         self.changes.parts.insert(name.clone(), self.n.read(n_part)?);
         if let Some(kind) = self.n.content_type(n_part) {
             self.changes.types.insert(written.clone(), kind.clone());
         }
         self.changes.names.insert(name.clone(), written);
         self.rels.insert(name.clone(), Vec::new());
-        self.unread.push(n_part.to_string());
+        self.unread.push(n_part.to_owned());
         Ok(name)
     }
 
@@ -593,8 +593,8 @@ impl<'p, 'a> Parts<'p, 'a> {
             let low = name.to_lowercase();
             self.o.has(&low) || self.changes.parts.contains_key(&low)
         };
-        if !taken(&wanted.to_string()) {
-            return wanted.to_string();
+        if !taken(&wanted.to_owned()) {
+            return wanted.to_owned();
         }
         let (stem, extension) = wanted.rsplit_once('.').unwrap_or((wanted, "bin"));
         let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -738,8 +738,8 @@ mod tests {
              <sectPr><footerReference r:id=\"b\"/><headerReference type=\"first\" r:id=\"a\"/></sectPr>",
         );
         let wanted = [
-            ("a", "headerReference first 1".to_string()),
-            ("b", "footerReference  2".to_string()),
+            ("a", "headerReference first 1".to_owned()),
+            ("b", "footerReference  2".to_owned()),
         ];
         assert_eq!(keys, owned(&wanted));
         assert_eq!(order, owned(&[("a", 1), ("b", 2), ("x", 0)]));
@@ -748,7 +748,7 @@ mod tests {
     #[test]
     fn sheets_are_known_by_their_number() {
         let (keys, _) = looked("<sheet sheetId=\"7\" r:id=\"a\"/><other sheetId=\"8\" r:id=\"b\"/>");
-        assert_eq!(keys, owned(&[("a", "sheet 7".to_string())]));
+        assert_eq!(keys, owned(&[("a", "sheet 7".to_owned())]));
     }
 
     type Link<'l> = (&'l str, &'l str, &'l str, &'l str);
@@ -873,7 +873,7 @@ mod tests {
                 (&list(order), &theirs),
                 Between::Session,
             );
-            got.contains(&("b".to_string(), "n".to_string()))
+            got.contains(&("b".to_owned(), "n".to_owned()))
         };
         assert!(met(&["a", "n", "c", "d"]));
         assert!(!met(&["a", "c", "n", "d"]));

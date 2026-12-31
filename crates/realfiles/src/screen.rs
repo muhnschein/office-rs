@@ -65,9 +65,9 @@ pub struct Screen {
 }
 
 impl Screen {
-    pub fn new() -> Screen {
+    pub fn new() -> Self {
         let pixels = (WIDTH * HEIGHT) as usize;
-        Screen {
+        Self {
             rgba: vec![128; pixels * PIXEL],
             painted: vec![false; pixels],
         }

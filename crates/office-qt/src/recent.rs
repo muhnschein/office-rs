@@ -160,7 +160,7 @@ struct Arranged {
 }
 
 impl From<&RecentFiles> for Arranged {
-    fn from(recent: &RecentFiles) -> Arranged {
+    fn from(recent: &RecentFiles) -> Self {
         let is_unsaved = |file: &RecentFile| recent.is_unsaved(&file.path);
         let mut files = recent.files().to_vec();
         if let Some(others) = files.get_mut(1..) {
@@ -168,7 +168,7 @@ impl From<&RecentFiles> for Arranged {
         }
         let unsaved = files.iter().filter(|file| is_unsaved(file));
         let below = files.iter().skip(1).filter(|file| is_unsaved(file)).count();
-        Arranged {
+        Self {
             above: files.len().min(1) + below,
             unsaved: unsaved.map(|file| file.path.clone()).collect(),
             files,
@@ -181,7 +181,7 @@ impl Arranged {
         self.files.get(self.above..).unwrap_or_default()
     }
 
-    fn difference(&self, new: &Arranged) -> Difference {
+    fn difference(&self, new: &Self) -> Difference {
         let is_first = |file: &RecentFile| self.files.first().is_some_and(|top| top.path == file.path);
         if new.files.iter().skip(1).any(is_first) {
             return Difference::Other;
@@ -405,7 +405,7 @@ fn cancel_pictures(paths: &[String]) {
     PICTURES.with(|pictures| {
         pictures
             .borrow_mut()
-            .cancel(|path| paths.iter().any(|gone| gone == path))
+            .cancel(|path| paths.iter().any(|gone| gone == path));
     });
 }
 

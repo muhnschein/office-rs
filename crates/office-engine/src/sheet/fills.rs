@@ -12,7 +12,7 @@ const HATCH_SIDE: u16 = 4;
 const FADED: u16 = 85;
 const BELOW_ZERO: [u8; 3] = [0xFF, 0, 0];
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Texture {
     Hatch {
         rows: [u8; 4],
@@ -99,16 +99,16 @@ fn hatch(pattern: PatternType) -> Option<[u8; 4]> {
 }
 
 impl Texture {
-    pub fn of(fill: &Fill, theme: &Theme) -> Option<Texture> {
+    pub fn of(fill: &Fill, theme: &Theme) -> Option<Self> {
         let (front, back) = colours(fill, theme);
         if let PatternType::Gradient(run) = fill.pattern {
-            return Some(Texture::Gradient {
+            return Some(Self::Gradient {
                 run,
                 from: front,
                 to: back,
             });
         }
-        hatch(fill.pattern).map(|rows| Texture::Hatch { rows, front, back })
+        hatch(fill.pattern).map(|rows| Self::Hatch { rows, front, back })
     }
 
     pub fn paint(&self, ink: &mut Ink, pixels: &Pixels, rect: Rect) {
@@ -117,12 +117,12 @@ impl Texture {
             return;
         }
         match self {
-            Texture::Hatch { rows, front, back } => {
+            Self::Hatch { rows, front, back } => {
                 let dot = pixels.size(1.0);
                 let placed = Affine::translate(pixels.sheet.to_vec2()) * Affine::scale(dot);
                 ink.painted(&seen, tiles(*rows, *front, *back), placed);
             }
-            Texture::Gradient { run, from, to } => {
+            Self::Gradient { run, from, to } => {
                 let (gradient, placed) = gradient(*run, *from, *to, rect);
                 ink.painted(&seen, gradient, placed);
             }
@@ -176,7 +176,7 @@ fn gradient(run: Gradient, from: [u8; 3], to: [u8; 3], rect: Rect) -> (peniko::G
 }
 
 impl Bar {
-    pub fn of(look: &CfLook) -> Option<Bar> {
+    pub fn of(look: &CfLook) -> Option<Self> {
         let (part, colour, fades) = look.bar?;
         let place = |part: f32| {
             let part = f64::from(part);
@@ -187,7 +187,7 @@ impl Bar {
             }
         };
         let (from, to) = look.bar_axis.unwrap_or((0.0, part));
-        Some(Bar {
+        Some(Self {
             from: place(from),
             to: place(to),
             colour: if to < from { BELOW_ZERO } else { colour },

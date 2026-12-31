@@ -209,9 +209,9 @@ fn a_file_that_cannot_be_opened_is_told_by_its_reason() {
         Failure::TooOld
     );
     assert_eq!(failure("a.xls", b"no\0workbook"), Failure::Damaged);
-    assert!(view_of("a.xls", b"a table\tas text", Limits::for_memory(0)).is_ok());
+    view_of("a.xls", b"a table\tas text", Limits::for_memory(0)).unwrap();
     let wide: Vec<u8> = "\u{feff}a\tb".encode_utf16().flat_map(u16::to_le_bytes).collect();
-    assert!(view_of("a.xls", &wide, Limits::for_memory(0)).is_ok());
+    view_of("a.xls", &wide, Limits::for_memory(0)).unwrap();
     assert_eq!(failure("vast.ods", &sample("vast.ods")), Failure::TooLarge);
     assert_eq!(failure("talk.odp", b"PK"), Failure::NotYet);
     assert_eq!(failure("photo.jpg", b"PK"), Failure::Unknown);

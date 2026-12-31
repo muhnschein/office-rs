@@ -79,7 +79,7 @@ fn a_split_paragraph_keeps_the_look_of_both_halves() {
     );
     let saved = themed().save(&word(&original), |parts| swap(parts, MAIN, &edit.0, &edit.1));
     assert_eq!(saved.how, How::Woven);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert!(text.contains("one</w:t></w:r></w:p><w:p>"), "{text}");
     assert!(
         text.contains(&format!("{THEMED}</w:rPr><w:t xml:space=\"preserve\">one<")),
@@ -134,7 +134,7 @@ fn an_edit_across_a_dropped_smart_tag_loses_no_letter() {
                     </w:smartTag><w:r><w:t> now</w:t></w:r></w:p>";
     let engine = Engine::new(&["<w:smartTag w:element=\"State\">", "</w:smartTag>"]);
     let saved = engine.save(&word(original), |parts| swap(parts, MAIN, "CA", "NY"));
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     let letters: String = text
         .split("<w:t")
         .skip(1)
@@ -188,7 +188,7 @@ fn a_new_bookmark_gets_one_free_number_for_both_ends() {
     let saved = Engine::default()
         .turning("w:id=\"2\" w:name=\"here\"", "w:id=\"1\" w:name=\"here\"")
         .save(&word(&original), edit);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert!(
         text.contains("<w:bookmarkStart w:id=\"3\" w:name=\"new\"/>"),
         "{text}"
@@ -327,7 +327,7 @@ fn a_comment_mark_between_paragraphs_survives() {
     let engine = Engine::default().turning(&format!("{mark}<w:p><w:pPr/>"), &format!("<w:p><w:pPr/>{mark}"));
     let saved = engine.save(&word(&original), |parts| swap(parts, MAIN, "<w:t>b<", "<w:t>bc<"));
     assert_eq!(saved.how, How::Woven);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert!(
         text.contains(&format!(
             "<w:p><w:pPr/>{mark}<w:r><w:t xml:space=\"preserve\">bc</w:t></w:r></w:p>"
@@ -365,7 +365,7 @@ fn a_new_prefix_is_declared_at_the_root_and_ignorable() {
         );
     };
     let saved = Engine::default().save(&word(&original), edit);
-    let text = text_of(&unzip(&saved.bytes), MAIN).to_string();
+    let text = text_of(&unzip(&saved.bytes), MAIN).to_owned();
     assert_eq!(saved.how, How::Woven, "{text}");
     let root = &text[..text.find('>').unwrap()];
     for wanted in ["xmlns:w14=\"urn:w14\"", "mc:Ignorable=\"w14\"", "xmlns:mc=\"http"] {

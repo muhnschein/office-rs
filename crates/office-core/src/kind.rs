@@ -8,25 +8,27 @@ pub enum DocumentKind {
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 3] = [DocumentKind::Text, DocumentKind::Sheet, DocumentKind::Slides];
+    pub const ALL: [Self; 3] = [Self::Text, Self::Sheet, Self::Slides];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            DocumentKind::Text => "text",
-            DocumentKind::Sheet => "sheet",
-            DocumentKind::Slides => "slides",
+            Self::Text => "text",
+            Self::Sheet => "sheet",
+            Self::Slides => "slides",
         }
     }
 
+    #[must_use]
     pub fn of_new_files(self) -> Format {
         match self {
-            DocumentKind::Text => Format::Docx,
-            DocumentKind::Sheet => Format::Xlsx,
-            DocumentKind::Slides => Format::Pptx,
+            Self::Text => Format::Docx,
+            Self::Sheet => Format::Xlsx,
+            Self::Slides => Format::Pptx,
         }
     }
 
-    pub fn of_file_name(name: &str) -> Option<DocumentKind> {
+    pub fn of_file_name(name: &str) -> Option<Self> {
         Format::of_file_name(name).map(Format::kind)
     }
 }
@@ -47,57 +49,61 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 11] = [
-        Format::Docx,
-        Format::Odt,
-        Format::Doc,
-        Format::Rtf,
-        Format::Txt,
-        Format::Xlsx,
-        Format::Ods,
-        Format::Xls,
-        Format::Csv,
-        Format::Pptx,
-        Format::Ppt,
+    pub const ALL: [Self; 11] = [
+        Self::Docx,
+        Self::Odt,
+        Self::Doc,
+        Self::Rtf,
+        Self::Txt,
+        Self::Xlsx,
+        Self::Ods,
+        Self::Xls,
+        Self::Csv,
+        Self::Pptx,
+        Self::Ppt,
     ];
 
+    #[must_use]
     pub fn extension(self) -> &'static str {
         match self {
-            Format::Docx => "docx",
-            Format::Odt => "odt",
-            Format::Doc => "doc",
-            Format::Rtf => "rtf",
-            Format::Txt => "txt",
-            Format::Xlsx => "xlsx",
-            Format::Ods => "ods",
-            Format::Xls => "xls",
-            Format::Csv => "csv",
-            Format::Pptx => "pptx",
-            Format::Ppt => "ppt",
+            Self::Docx => "docx",
+            Self::Odt => "odt",
+            Self::Doc => "doc",
+            Self::Rtf => "rtf",
+            Self::Txt => "txt",
+            Self::Xlsx => "xlsx",
+            Self::Ods => "ods",
+            Self::Xls => "xls",
+            Self::Csv => "csv",
+            Self::Pptx => "pptx",
+            Self::Ppt => "ppt",
         }
     }
 
+    #[must_use]
     pub fn kind(self) -> DocumentKind {
         match self {
-            Format::Docx | Format::Odt | Format::Doc | Format::Rtf | Format::Txt => DocumentKind::Text,
-            Format::Xlsx | Format::Ods | Format::Xls | Format::Csv => DocumentKind::Sheet,
-            Format::Pptx | Format::Ppt => DocumentKind::Slides,
+            Self::Docx | Self::Odt | Self::Doc | Self::Rtf | Self::Txt => DocumentKind::Text,
+            Self::Xlsx | Self::Ods | Self::Xls | Self::Csv => DocumentKind::Sheet,
+            Self::Pptx | Self::Ppt => DocumentKind::Slides,
         }
     }
 
-    pub fn saved_as(self) -> Option<Format> {
+    #[must_use]
+    pub fn saved_as(self) -> Option<Self> {
         match self {
-            Format::Docx | Format::Doc | Format::Rtf | Format::Txt => Some(Format::Docx),
-            Format::Odt => Some(Format::Odt),
-            Format::Xlsx | Format::Xls | Format::Csv => Some(Format::Xlsx),
-            Format::Pptx | Format::Ppt => Some(Format::Pptx),
-            Format::Ods => None,
+            Self::Docx | Self::Doc | Self::Rtf | Self::Txt => Some(Self::Docx),
+            Self::Odt => Some(Self::Odt),
+            Self::Xlsx | Self::Xls | Self::Csv => Some(Self::Xlsx),
+            Self::Pptx | Self::Ppt => Some(Self::Pptx),
+            Self::Ods => None,
         }
     }
 
-    pub fn of_file_name(name: &str) -> Option<Format> {
+    #[must_use]
+    pub fn of_file_name(name: &str) -> Option<Self> {
         let extension = extension_of(name)?;
-        Format::ALL
+        Self::ALL
             .into_iter()
             .find(|format| format.extension().eq_ignore_ascii_case(extension))
     }
@@ -109,6 +115,7 @@ pub fn known_extensions() -> impl Iterator<Item = &'static str> {
     Format::ALL.into_iter().map(Format::extension).chain(NOT_YET)
 }
 
+#[must_use]
 pub fn is_not_yet_readable(name: &str) -> bool {
     extension_of(name).is_some_and(|own| NOT_YET.iter().any(|known| known.eq_ignore_ascii_case(own)))
 }

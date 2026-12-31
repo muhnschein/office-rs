@@ -178,7 +178,7 @@ fn places(list: &str) -> Places {
         for name in slot.replace("FILL", FILL).replace("EFFECT", EFFECT).split('|') {
             let single = name.trim_end_matches('*');
             out.insert(
-                single.to_string(),
+                single.to_owned(),
                 Place {
                     rank,
                     repeats: single != name,

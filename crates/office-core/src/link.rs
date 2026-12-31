@@ -89,10 +89,11 @@ pub enum Link {
 }
 
 impl Link {
-    pub fn read(target: &str, words: &str) -> Link {
+    #[must_use]
+    pub fn read(target: &str, words: &str) -> Self {
         let target = target.trim();
         if let Some(place) = target.strip_prefix('#') {
-            return Link::Place(place.to_owned());
+            return Self::Place(place.to_owned());
         }
         let known = (target.len() <= LONGEST_ADDRESS)
             .then(|| Url::parse(target).ok())
@@ -102,7 +103,7 @@ impl Link {
                 "mailto" => mail(&url, words),
                 _ => None,
             });
-        known.unwrap_or_else(|| Link::Unknown {
+        known.unwrap_or_else(|| Self::Unknown {
             address: shown(target.chars().take(LONGEST_SHOWN)),
         })
     }
@@ -211,18 +212,18 @@ enum Name {
 impl Name {
     fn host(&self) -> &str {
         match self {
-            Name::Site(host) => host,
-            Name::Mail(address) => domain(address),
+            Self::Site(host) => host,
+            Self::Mail(address) => domain(address),
         }
     }
 
     fn into_text(self) -> String {
         match self {
-            Name::Site(text) | Name::Mail(text) => text,
+            Self::Site(text) | Self::Mail(text) => text,
         }
     }
 
-    fn mailbox(user: &str, host: &str, mut after: Chars) -> Option<Name> {
+    fn mailbox(user: &str, host: &str, mut after: Chars) -> Option<Self> {
         let mut user = user.trim_start_matches('.');
         while let Some(first) = user.chars().next().filter(|c| !c.is_alphanumeric()) {
             let closed = after.next() == Some(if first == '{' { '}' } else { first });
@@ -232,10 +233,10 @@ impl Name {
             user = user.strip_prefix(first)?;
         }
         let host = host_of(&format!("http://{host}"))?;
-        (host.contains('.') && !user.is_empty()).then(|| Name::Mail(format!("{user}@{host}")))
+        (host.contains('.') && !user.is_empty()).then(|| Self::Mail(format!("{user}@{host}")))
     }
 
-    fn of(token: &str, after_scheme: bool, alone: bool) -> Option<Name> {
+    fn of(token: &str, after_scheme: bool, alone: bool) -> Option<Self> {
         let token = token.trim_matches(|c: char| !c.is_alphanumeric());
         let site = |host: &str| host_of(&format!("http://{host}")).map(Name::Site);
         let small = token.to_lowercase();
@@ -378,6 +379,7 @@ fn in_a_mailbox(c: char) -> bool {
     in_a_name(c) || "!#$%&'*/=?^`{|}~".contains(c)
 }
 
+#[must_use]
 pub fn goes_on_in_a_name(c: char) -> bool {
     let dot = "．｡。․﹒＠".contains(c);
     in_a_name(c) && !unspaced(c) || dot || !c.is_whitespace() && (is_unseen(c) || adds_nothing(c))

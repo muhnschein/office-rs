@@ -80,18 +80,18 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(text: &str, caret: usize) -> Rig {
-        Rig::selecting(text, caret, caret)
+    fn new(text: &str, caret: usize) -> Self {
+        Self::selecting(text, caret, caret)
     }
 
-    fn selecting(text: &str, anchor: usize, caret: usize) -> Rig {
-        let mut rig = Rig {
+    fn selecting(text: &str, anchor: usize, caret: usize) -> Self {
+        let mut rig = Self {
             page: Page {
                 text: text.chars().collect(),
                 caret,
                 anchor,
             },
-            ..Rig::default()
+            ..Self::default()
         };
         rig.answer();
         rig

@@ -76,7 +76,7 @@ fn copied_row(engine: &Engine, cell: &str) -> String {
         swap(parts, MAIN, "</w:tbl>", &new);
     });
     assert_eq!(saved.how, How::Woven);
-    text_of(&unzip(&saved.bytes), MAIN).to_string()
+    text_of(&unzip(&saved.bytes), MAIN).to_owned()
 }
 
 #[test]

@@ -13,7 +13,7 @@ struct Picture {
 }
 
 impl Picture {
-    fn of_slide(page: usize) -> Picture {
+    fn of_slide(page: usize) -> Self {
         let bytes = include_bytes!("../../../tests/documents/charts.pptx");
         let view = view_of("charts.pptx", bytes, Limits::for_memory(0)).unwrap();
         let (width, height) = view.page_size(page);
@@ -30,7 +30,7 @@ impl Picture {
             let tile = &tiles[(y / TILE) as usize][(x / TILE) as usize];
             tile.pixel(x % TILE, y % TILE).unwrap()
         };
-        Picture {
+        Self {
             pixels: (0..height)
                 .map(|y| (0..width).map(|x| pixel(x, y)).collect())
                 .collect(),

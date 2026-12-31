@@ -23,7 +23,7 @@ fn read(tree: &Tree) -> Option<Chart> {
             "order" => out.orders.push(tree.get(id, "val")?.parse().ok()?),
             "f" | "sqref" if tree.is_leaf(id) && tree.leaf_text(id).contains('!') => {
                 let role = above.and_then(|up| tree.parent(up)).unwrap_or(ROOT);
-                out.places.push((series, tree.local(role).to_string()));
+                out.places.push((series, tree.local(role).to_owned()));
                 out.links.push(id);
             }
             name if name.ends_with("Chart") => {

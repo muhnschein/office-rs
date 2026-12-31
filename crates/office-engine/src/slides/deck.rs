@@ -47,13 +47,13 @@ pub struct Deck {
 }
 
 impl Deck {
-    pub fn new(slides: Presentation) -> Deck {
+    pub fn new(slides: Presentation) -> Self {
         let mut session = Session::new();
         session.prefs.autocorrect = false;
         session.prefs.smart_quotes = false;
         session.prefs.ac_lists = false;
         session.add_document(DocState::new(slides, None, String::new()));
-        Deck {
+        Self {
             session,
             composed: 0,
             hold: Hold::Nothing,

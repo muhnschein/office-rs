@@ -21,7 +21,7 @@ fn usual(path: &str) -> String {
         .find_map(|(old, new)| Some(format!("{}{new}", rest.strip_suffix(old)?)));
     format!(
         "{USUAL}{family}/2006/{}",
-        renamed.unwrap_or_else(|| rest.to_string())
+        renamed.unwrap_or_else(|| rest.to_owned())
     )
 }
 

@@ -189,7 +189,7 @@ fn words_pasted_right_before_closing_are_in_the_draft() {
     letter.borrow().paste("Pasted last. ".into());
     assert!(letter.borrow().isMoving());
     letter.borrow_mut().keepDraft();
-    assert!(office_engine::finish_owed_work(Duration::from_secs(60)));
+    assert!(office_engine::finish_owed_work(Duration::from_mins(1)));
     let draft = letter.borrow().draft.clone().unwrap();
     let kept = draft.read().unwrap();
     let view = view_of("letter.docx", &kept.edited, Limits::for_meminfo("")).unwrap();

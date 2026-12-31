@@ -64,42 +64,43 @@ pub enum Failure {
 }
 
 impl Failure {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Failure::Unknown => "unknown",
-            Failure::NotYet => "not-yet",
-            Failure::Missing => "missing",
-            Failure::CardOut => "card-out",
-            Failure::Unreadable => "unreadable",
-            Failure::Empty => "empty",
-            Failure::TooLarge => "too-large",
-            Failure::Locked => "locked",
-            Failure::TooOld => "too-old",
-            Failure::Damaged => "damaged",
-            Failure::Draft => "draft",
-            Failure::Refused => "refused",
+            Self::Unknown => "unknown",
+            Self::NotYet => "not-yet",
+            Self::Missing => "missing",
+            Self::CardOut => "card-out",
+            Self::Unreadable => "unreadable",
+            Self::Empty => "empty",
+            Self::TooLarge => "too-large",
+            Self::Locked => "locked",
+            Self::TooOld => "too-old",
+            Self::Damaged => "damaged",
+            Self::Draft => "draft",
+            Self::Refused => "refused",
         }
     }
 
-    fn of_name(name: &str) -> Failure {
+    fn of_name(name: &str) -> Self {
         if is_not_yet_readable(name) {
-            Failure::NotYet
+            Self::NotYet
         } else {
-            Failure::Unknown
+            Self::Unknown
         }
     }
 
-    fn from_engine(name: &str, message: &str) -> Failure {
+    fn from_engine(name: &str, message: &str) -> Self {
         let message = message.replace(name, "");
         let says = |words: &[&str]| words.iter().any(|word| message.contains(word));
         if says(&LOCKED) {
-            Failure::Locked
+            Self::Locked
         } else if says(&TOO_OLD) {
-            Failure::TooOld
+            Self::TooOld
         } else if says(&TOO_LARGE) && !says(&TOO_DEEP) {
-            Failure::TooLarge
+            Self::TooLarge
         } else {
-            Failure::Damaged
+            Self::Damaged
         }
     }
 }
@@ -140,22 +141,22 @@ pub struct Refusal(pub String);
 impl Change {
     fn alters(&self) -> bool {
         match self {
-            Change::Cell { .. } | Change::Lend { .. } | Change::Sheets { .. } => true,
-            Change::Area { tool, .. } => tool != edit::COPY,
-            Change::TakeBack | Change::Undo | Change::Redo => false,
-            Change::Text(step) => step.alters(),
-            Change::Slide(step) => step.alters(),
+            Self::Cell { .. } | Self::Lend { .. } | Self::Sheets { .. } => true,
+            Self::Area { tool, .. } => tool != edit::COPY,
+            Self::TakeBack | Self::Undo | Self::Redo => false,
+            Self::Text(step) => step.alters(),
+            Self::Slide(step) => step.alters(),
         }
     }
 
     fn is_typed(&self) -> bool {
-        matches!(self, Change::Cell { .. } | Change::Lend { .. } | Change::TakeBack)
+        matches!(self, Self::Cell { .. } | Self::Lend { .. } | Self::TakeBack)
     }
 }
 
 impl Refusal {
-    pub(crate) fn from_engine(error: impl Display) -> Refusal {
-        Refusal(error.to_string())
+    pub(crate) fn from_engine(error: impl Display) -> Self {
+        Self(error.to_string())
     }
 }
 
@@ -181,7 +182,7 @@ impl Open {
         format: Format,
         bytes: &[u8],
         locale: &Locale,
-    ) -> Result<(Open, Option<Note>), Failure> {
+    ) -> Result<(Self, Option<Note>), Failure> {
         look_at(format, bytes)?;
         let failed = |error: &dyn Display| Failure::from_engine(name, &error.to_string());
         Ok(match format.kind() {
@@ -195,7 +196,7 @@ impl Open {
                 session.prefs.paste_adjusts_spacing = false;
                 session.clipboard_exports = false;
                 session.view.mode = wordcraft_layout::ViewMode::Web;
-                (Open::Text(Box::new(session)), note)
+                (Self::Text(Box::new(session)), note)
             }
             DocumentKind::Sheet => {
                 let mut session = gridcraft_engine::Session::new();
@@ -210,32 +211,32 @@ impl Open {
                     document.saved = Arc::clone(&document.wb);
                 }
                 session.journal.clear();
-                (Open::Book(Box::new(session)), note)
+                (Self::Book(Box::new(session)), note)
             }
             DocumentKind::Slides => {
                 let (slides, damage) =
                     deckcraft_engine::cmd::file::open_checked(name, bytes).map_err(|e| failed(&e))?;
                 let note = (!damage.is_empty()).then_some(Note::PartsMissing);
-                (Open::Slides(Box::new(Deck::new(slides))), note)
+                (Self::Slides(Box::new(Deck::new(slides))), note)
             }
         })
     }
 
     fn to_bytes(&self, format: Format, original: &[u8]) -> Result<Edited, Failure> {
         let bytes = match self {
-            Open::Text(session) if format == Format::Odt => {
+            Self::Text(session) if format == Format::Odt => {
                 let written = opendocument::save(&session.doc, original).ok_or(Failure::Refused)?;
                 return Ok(Edited {
                     lost: Some(written.losses()),
                     bytes: tight(written.bytes),
                 });
             }
-            Open::Text(session) => wordcraft_engine::io::save_bytes("document.docx", &session.doc).ok(),
-            Open::Book(session) => session
+            Self::Text(session) => wordcraft_engine::io::save_bytes("document.docx", &session.doc).ok(),
+            Self::Book(session) => session
                 .doc()
                 .ok()
                 .and_then(|document| gridcraft_engine::io::save_bytes(&document.wb, "document.xlsx").ok()),
-            Open::Slides(deck) => deck
+            Self::Slides(deck) => deck
                 .slides()
                 .and_then(|slides| deckcraft_engine::cmd::file::save_bytes(slides, "pptx").ok()),
         };
@@ -247,35 +248,35 @@ impl Open {
 
     fn weight(&self) -> u64 {
         match self {
-            Open::Text(session) => session.doc.body.iter().map(|block| weight_of(block)).sum(),
-            Open::Slides(deck) => deck.weight(),
-            Open::Book(_) => 0,
+            Self::Text(session) => session.doc.body.iter().map(|block| weight_of(block)).sum(),
+            Self::Slides(deck) => deck.weight(),
+            Self::Book(_) => 0,
         }
     }
 
     fn highest_sheet_id(&self) -> u32 {
         match self {
-            Open::Book(session) => edit::book(session).map_or(0, |book| edit::highest_sheet_id(book)),
-            Open::Text(_) | Open::Slides(_) => 0,
+            Self::Book(session) => edit::book(session).map_or(0, |book| edit::highest_sheet_id(book)),
+            Self::Text(_) | Self::Slides(_) => 0,
         }
     }
 
     fn version(&self) -> Result<Version, Failure> {
         Ok(match self {
-            Open::Text(session) => Version::Text(session.rev(), Box::new(session.doc.clone())),
-            Open::Book(session) => Version::Book(workbook(session)?),
-            Open::Slides(deck) => Version::Slides(presentation(deck)?),
+            Self::Text(session) => Version::Text(session.rev(), Box::new(session.doc.clone())),
+            Self::Book(session) => Version::Book(workbook(session)?),
+            Self::Slides(deck) => Version::Slides(presentation(deck)?),
         })
     }
 
     fn mark(&self) -> Result<Mark, Failure> {
         Ok(match self {
-            Open::Text(session) => Mark::Text {
+            Self::Text(session) => Mark::Text {
                 edits: session.rev(),
                 width: session.view.web_width,
             },
-            Open::Book(session) => Mark::Book(workbook(session)?),
-            Open::Slides(deck) => Mark::Slides {
+            Self::Book(session) => Mark::Book(workbook(session)?),
+            Self::Slides(deck) => Mark::Slides {
                 slides: presentation(deck)?,
                 edited: deck.edited(),
             },
@@ -290,16 +291,16 @@ impl Open {
         before: Option<&Content>,
     ) -> Result<Content, Failure> {
         Ok(match self {
-            Open::Text(session) => {
+            Self::Text(session) => {
                 let layout = session.layout();
                 Content::Text(Box::new(TextView::new(session.doc.clone(), layout, pictures)))
             }
-            Open::Book(session) => Content::Book(Box::new(BookView::with_pictures(
+            Self::Book(session) => Content::Book(Box::new(BookView::with_pictures(
                 workbook(session)?,
                 limits.cell_characters,
                 before.and_then(Content::decoded).unwrap_or_default(),
             ))),
-            Open::Slides(deck) => {
+            Self::Slides(deck) => {
                 let before = before.and_then(|content| match content {
                     Content::Slides(before) => Some(before.as_ref()),
                     Content::Text(_) | Content::Book(_) => None,
@@ -313,31 +314,31 @@ impl Open {
 
     fn history(&self) -> (bool, bool) {
         match self {
-            Open::Text(session) => (session.can_undo(), session.can_redo()),
-            Open::Book(session) => session.doc().map_or((false, false), |document| {
+            Self::Text(session) => (session.can_undo(), session.can_redo()),
+            Self::Book(session) => session.doc().map_or((false, false), |document| {
                 (!document.undo.is_empty(), !document.redo.is_empty())
             }),
-            Open::Slides(deck) => deck.history(),
+            Self::Slides(deck) => deck.history(),
         }
     }
 
     fn run(&mut self, command: &str) -> Result<(), Refusal> {
         match self {
-            Open::Text(session) => session
+            Self::Text(session) => session
                 .run_ime(command, &json!({}))
                 .map_err(Refusal::from_engine)?,
-            Open::Book(session) => session
+            Self::Book(session) => session
                 .execute(command, json!({}))
                 .map_err(Refusal::from_engine)?,
-            Open::Slides(deck) => return deck.run(command),
+            Self::Slides(deck) => return deck.run(command),
         };
         Ok(())
     }
 
     fn book(&mut self) -> Result<&mut gridcraft_engine::Session, Refusal> {
         match self {
-            Open::Book(session) => Ok(session),
-            Open::Text(_) | Open::Slides(_) => Err(Refusal::default()),
+            Self::Book(session) => Ok(session),
+            Self::Text(_) | Self::Slides(_) => Err(Refusal::default()),
         }
     }
 }
@@ -423,21 +424,21 @@ pub(crate) enum Mark {
 }
 
 impl Mark {
-    fn same(&self, other: &Mark) -> bool {
+    fn same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Mark::Text { edits, width }, Mark::Text { edits: e, width: w }) => edits == e && width == w,
-            (Mark::Book(book), Mark::Book(other)) => Arc::ptr_eq(book, other),
-            (Mark::Slides { slides, edited }, Mark::Slides { slides: s, edited: e }) => {
+            (Self::Text { edits, width }, Self::Text { edits: e, width: w }) => edits == e && width == w,
+            (Self::Book(book), Self::Book(other)) => Arc::ptr_eq(book, other),
+            (Self::Slides { slides, edited }, Self::Slides { slides: s, edited: e }) => {
                 Arc::ptr_eq(slides, s) && edited == e
             }
             _ => false,
         }
     }
 
-    pub fn same_edit(&self, other: &Mark) -> bool {
+    pub fn same_edit(&self, other: &Self) -> bool {
         match (self, other) {
-            (Mark::Text { edits, .. }, Mark::Text { edits: other, .. }) => edits == other,
-            (Mark::Slides { slides, .. }, Mark::Slides { slides: other, .. }) => Arc::ptr_eq(slides, other),
+            (Self::Text { edits, .. }, Self::Text { edits: other, .. }) => edits == other,
+            (Self::Slides { slides, .. }, Self::Slides { slides: other, .. }) => Arc::ptr_eq(slides, other),
             _ => self.same(other),
         }
     }
@@ -453,17 +454,17 @@ enum Version {
 impl Version {
     fn is_of(&mut self, open: &Open) -> bool {
         match (self, open) {
-            (Version::Text(edits, saved), Open::Text(session)) => {
+            (Self::Text(edits, saved), Open::Text(session)) => {
                 let same = *edits == session.rev() || same_document(saved, &session.doc);
                 if same {
                     *edits = session.rev();
                 }
                 same
             }
-            (Version::Book(saved), Open::Book(session)) => session
+            (Self::Book(saved), Open::Book(session)) => session
                 .doc()
                 .is_ok_and(|document| Arc::ptr_eq(saved, &document.wb)),
-            (Version::Slides(saved), Open::Slides(deck)) => {
+            (Self::Slides(saved), Open::Slides(deck)) => {
                 deck.slides().is_some_and(|slides| Arc::ptr_eq(saved, slides))
             }
             _ => false,
@@ -477,7 +478,7 @@ fn same_document(one: &Document, other: &Document) -> bool {
 }
 
 impl Session {
-    pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits, locale: &Locale) -> Result<Session, Failure> {
+    pub fn from_bytes(name: &str, bytes: &[u8], limits: Limits, locale: &Locale) -> Result<Self, Failure> {
         let format = format_of(name)?;
         let (mut open, note) = Open::from_bytes(name, format, bytes, locale)?;
         if let Open::Slides(deck) = &mut open {
@@ -487,7 +488,7 @@ impl Session {
             Open::Text(_) => Some(Pictures::InText),
             Open::Slides(_) | Open::Book(_) => Some(Pictures::in_slides(&limits)),
         };
-        Ok(Session {
+        Ok(Self {
             first_weight: open.weight(),
             saved: open.version()?,
             highest_sheet_id: open.highest_sheet_id(),
@@ -506,19 +507,19 @@ impl Session {
         })
     }
 
-    pub fn with_stamp(self, stamp: Stamp) -> Session {
-        Session {
+    pub fn with_stamp(self, stamp: Stamp) -> Self {
+        Self {
             stamp: Some(stamp),
             ..self
         }
     }
 
-    pub fn with_changes(self, original: &[u8]) -> Session {
+    pub fn with_changes(self, original: &[u8]) -> Self {
         let in_file = match self.open {
             Open::Book(_) => keep::highest_sheet_id(original),
             Open::Text(_) | Open::Slides(_) => 0,
         };
-        Session {
+        Self {
             saved: Version::Elsewhere,
             highest_sheet_id: self.highest_sheet_id.max(in_file),
             ..self

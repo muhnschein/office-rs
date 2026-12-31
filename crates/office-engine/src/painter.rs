@@ -57,7 +57,7 @@ impl Painter {
         threads: usize,
         on_start: fn(),
         tell: impl Fn(Drawn) + Clone + Send + 'static,
-    ) -> std::io::Result<Painter> {
+    ) -> std::io::Result<Self> {
         let board = Arc::new(Board::default());
         for _ in 0..threads {
             let (board, tell) = (Arc::clone(&board), tell.clone());
@@ -75,7 +75,7 @@ impl Painter {
                 .stack_size(STACK_BYTES)
                 .spawn(work)?;
         }
-        Ok(Painter { board })
+        Ok(Self { board })
     }
 
     pub fn wish(&self, viewer: u64, stamp: Stamp, view: Arc<View>, tiles: Vec<Tile>) {

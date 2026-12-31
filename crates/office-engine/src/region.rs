@@ -242,9 +242,9 @@ struct DateCode {
 }
 
 impl DateCode {
-    fn of(pattern: &str) -> DateCode {
+    fn of(pattern: &str) -> Self {
         let pattern = readable(pattern);
-        let mut date = DateCode::default();
+        let mut date = Self::default();
         let mut quoted = false;
         let mut letters = pattern.chars().peekable();
         while let Some(letter) = letters.next() {
@@ -340,14 +340,14 @@ struct Currency {
 }
 
 impl Currency {
-    fn of(locale: &Locale) -> Currency {
+    fn of(locale: &Locale) -> Self {
         let mut symbol = readable(&locale.currency).replace('"', "");
         if symbol.is_empty() {
             "\u{a4}".clone_into(&mut symbol);
         }
         let sample = readable(&locale.one_in_currency);
         let one = sample.replacen(&symbol, "", 1);
-        Currency {
+        Self {
             first: sample.starts_with(&symbol),
             gap: if one.contains(char::is_whitespace) {
                 " "
@@ -361,7 +361,7 @@ impl Currency {
 
     fn around(&self, with_cents: &str, whole: &str) -> String {
         let number = if self.cents { with_cents } else { whole };
-        let Currency { symbol, gap, .. } = self;
+        let Self { symbol, gap, .. } = self;
         if self.first {
             format!("\"{symbol}\"{gap}{number}")
         } else {

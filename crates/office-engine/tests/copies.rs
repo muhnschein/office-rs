@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 
 const MIB: u64 = 1024 * 1024;
 const NO_ROOM: u64 = 4096 * MIB;
@@ -33,7 +33,7 @@ struct Place {
 }
 
 impl Place {
-    fn with(names: &[&str]) -> Place {
+    fn with(names: &[&str]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/documents");
         for name in names {
@@ -41,7 +41,7 @@ impl Place {
         }
         let (mut drafts, _) = Drafts::load(Some(folder.path()));
         let draft = drafts.place("").unwrap();
-        Place { folder, draft }
+        Self { folder, draft }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -111,14 +111,14 @@ impl Desk {
         (engine.unwrap(), news)
     }
 
-    fn open(request: Request) -> Desk {
-        let (engine, news) = Desk::start(request);
+    fn open(request: Request) -> Self {
+        let (engine, news) = Self::start(request);
         let shown = match news.recv_timeout(HANG).unwrap() {
             News::Shown(shown) => shown,
             News::Failed(failure) => panic!("{failure:?}"),
             _ => panic!("expected a view"),
         };
-        Desk { engine, news, shown }
+        Self { engine, news, shown }
     }
 
     fn next(&mut self) -> News {
@@ -467,7 +467,7 @@ fn a_file_being_made_is_waited_for() {
     assert!(!finish_owed_work(Duration::ZERO));
     go_on.send(()).unwrap();
     assert!(finish_owed_work(HANG));
-    assert!(told.try_recv().is_ok());
+    told.try_recv().unwrap();
 }
 
 #[test]

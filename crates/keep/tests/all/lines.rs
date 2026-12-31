@@ -60,7 +60,7 @@ fn typed_words_take_the_nearest_run_that_looks_the_same() {
             &[
                 run(&odd, &text("ab")),
                 mark.clone(),
-                x.to_string(),
+                x.to_owned(),
                 mark,
                 run(&more, &text("c")),
             ]
@@ -91,7 +91,7 @@ fn runs_between_two_changes_keep_their_very_bytes() {
 #[test]
 fn what_the_engine_never_showed_stays_in_a_cut_out_piece() {
     let odd = "<w:thing w:val=\"1\"/>";
-    let line = |a: &str, c: &str| para(&[run("", &text(a)), odd.to_string(), run("", &text(c))].concat());
+    let line = |a: &str, c: &str| para(&[run("", &text(a)), odd.to_owned(), run("", &text(c))].concat());
     let cut = |parts: &mut Parts| {
         let both = [run("", &text("ab")), run("", &text("cd"))].concat();
         let left = [run("", &text("a")), run("", &text("d"))].concat();

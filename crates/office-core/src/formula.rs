@@ -20,10 +20,12 @@ pub struct Pointed {
     pub caret: usize,
 }
 
+#[must_use]
 pub fn is_formula(text: &str) -> bool {
     text.starts_with('=')
 }
 
+#[must_use]
 pub fn references(text: &str) -> Vec<Reference> {
     let mut found: Vec<Reference> = Vec::new();
     if !is_formula(text) {
@@ -64,6 +66,7 @@ pub fn references(text: &str) -> Vec<Reference> {
     found
 }
 
+#[must_use]
 pub fn point(text: &str, caret: usize, last: Option<usize>, name: &str) -> Option<Pointed> {
     if !is_formula(text) {
         return None;

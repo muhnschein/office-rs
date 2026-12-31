@@ -30,27 +30,28 @@ pub enum SaveProblem {
 }
 
 impl SaveProblem {
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
-            SaveProblem::Changed => "changed",
-            SaveProblem::Lossy(_) => "lossy",
-            SaveProblem::Memory => "memory",
-            SaveProblem::ReadOnly => "read-only",
-            SaveProblem::Full => "full",
-            SaveProblem::Unwritable => "unwritable",
-            SaveProblem::Refused => "refused",
-            SaveProblem::Taken => "taken",
-            SaveProblem::Name => "name",
+            Self::Changed => "changed",
+            Self::Lossy(_) => "lossy",
+            Self::Memory => "memory",
+            Self::ReadOnly => "read-only",
+            Self::Full => "full",
+            Self::Unwritable => "unwritable",
+            Self::Refused => "refused",
+            Self::Taken => "taken",
+            Self::Name => "name",
         }
     }
 }
 
 impl From<io::Error> for SaveProblem {
-    fn from(error: io::Error) -> SaveProblem {
+    fn from(error: io::Error) -> Self {
         match error.kind() {
-            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => SaveProblem::ReadOnly,
-            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => SaveProblem::Full,
-            _ => SaveProblem::Unwritable,
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => Self::ReadOnly,
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::Full,
+            _ => Self::Unwritable,
         }
     }
 }
@@ -64,8 +65,8 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn new(about: &Metadata, bytes: &[u8]) -> Stamp {
-        Stamp {
+    fn new(about: &Metadata, bytes: &[u8]) -> Self {
+        Self {
             inode: about.ino(),
             modified: about.modified().ok(),
             length: bytes.len() as u64,
@@ -82,8 +83,8 @@ impl Stamp {
 struct Print(u64);
 
 impl Print {
-    fn new() -> Print {
-        Print(0xcbf2_9ce4_8422_2325)
+    fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
     }
 }
 
@@ -121,16 +122,16 @@ pub(crate) struct OnDisk {
 }
 
 impl OnDisk {
-    pub fn read(path: &Path, most: u64) -> Result<(OnDisk, Vec<u8>), Failure> {
+    pub fn read(path: &Path, most: u64) -> Result<(Self, Vec<u8>), Failure> {
         let path = path.canonicalize().map_err(|_| absence(path))?;
         let (about, bytes) = read(&path, most)?;
         let stamp = Stamp::new(&about, &bytes);
-        Ok((OnDisk { path, stamp }, bytes))
+        Ok((Self { path, stamp }, bytes))
     }
 
-    pub fn of_draft(source: &Source) -> OnDisk {
+    pub fn of_draft(source: &Source) -> Self {
         let path = PathBuf::from(&source.path);
-        OnDisk {
+        Self {
             path: path.canonicalize().unwrap_or(path),
             stamp: Stamp {
                 inode: 0,
@@ -297,7 +298,7 @@ impl Draft {
         path: PathBuf,
         permissions: Option<Permissions>,
         fill: impl FnOnce(&mut File) -> io::Result<()>,
-    ) -> Result<Draft, SaveProblem> {
+    ) -> Result<Self, SaveProblem> {
         match fs::remove_file(&path) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
             _ => {}
@@ -312,7 +313,7 @@ impl Draft {
             .create_new(true)
             .mode(mode)
             .open(&path)?;
-        let mut draft = Draft {
+        let mut draft = Self {
             path,
             file,
             renamed: false,
@@ -381,7 +382,7 @@ mod tests {
     fn a_file_is_read_up_to_the_limit() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("five");
-        std::fs::write(&path, b"12345").unwrap();
+        fs::write(&path, b"12345").unwrap();
         assert_eq!(read(&path, 5).unwrap().1, b"12345");
         assert_eq!(read(&path, 4).err(), Some(Failure::TooLarge));
     }
@@ -389,7 +390,7 @@ mod tests {
     #[test]
     fn a_file_longer_than_it_says_is_refused_too() {
         let path = Path::new("/proc/self/status");
-        assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
+        assert_eq!(fs::metadata(path).unwrap().len(), 0);
         assert_eq!(read(path, 10).err(), Some(Failure::TooLarge));
         assert!(read(path, 1 << 20).unwrap().1.len() > 10);
     }

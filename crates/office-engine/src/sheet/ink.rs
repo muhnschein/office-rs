@@ -39,29 +39,29 @@ pub struct Line {
 }
 
 impl Line {
-    pub fn set(text: &str, font: &Font, most: usize) -> Line {
+    pub fn set(text: &str, font: &Font, most: usize) -> Self {
         let text = text
             .char_indices()
             .nth(most)
             .map_or(text, |(end, _)| &text[..end]);
-        let mut line = Line::empty(font);
+        let mut line = Self::empty(font);
         for (range, backwards) in stretches(text, None) {
             line.push(&text[range], font, backwards);
         }
         line
     }
 
-    pub fn stretch(text: &str, font: &Font, backwards: bool) -> Line {
-        let mut line = Line::empty(font);
+    pub fn stretch(text: &str, font: &Font, backwards: bool) -> Self {
+        let mut line = Self::empty(font);
         line.push(text, font, backwards);
         line
     }
 
-    fn empty(font: &Font) -> Line {
+    fn empty(font: &Font) -> Self {
         let main = resolve(font.family, font.bold, font.italic);
         let (up, down) = line_metrics(main.face.get());
         let k = font.size / main.face.get().upem.max(1.0);
-        Line {
+        Self {
             glyphs: Vec::new(),
             faces: vec![main],
             size: font.size,
@@ -175,14 +175,14 @@ pub struct Ink {
 }
 
 impl Ink {
-    pub fn new(width: u32, height: u32, view: Affine) -> Ink {
+    pub fn new(width: u32, height: u32, view: Affine) -> Self {
         let side = |v: u32| u16::try_from(v).unwrap_or(u16::MAX).max(1);
         let (width, height) = (side(width), side(height));
         let settings = RenderSettings {
             num_threads: 0,
             ..Default::default()
         };
-        Ink {
+        Self {
             ctx: RenderContext::new_with(width, height, settings),
             width,
             height,
@@ -221,14 +221,14 @@ impl Ink {
         self.lay(self.bounds(), &pixels);
     }
 
-    pub fn within(&mut self, inner: Affine, draw: impl FnOnce(&mut Ink)) {
+    pub fn within(&mut self, inner: Affine, draw: impl FnOnce(&mut Self)) {
         let outer = self.view;
         self.view = outer * inner;
         draw(self);
         self.view = outer;
     }
 
-    pub fn clipped(&mut self, clip: &Rect, draw: impl FnOnce(&mut Ink)) {
+    pub fn clipped(&mut self, clip: &Rect, draw: impl FnOnce(&mut Self)) {
         self.ctx.set_transform(self.view);
         self.ctx.push_clip_path(&clip.to_path(0.1));
         let seen = self.view.transform_rect_bbox(*clip).intersect(self.seen);

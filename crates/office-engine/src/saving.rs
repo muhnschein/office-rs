@@ -19,7 +19,8 @@ pub struct Accepted {
 }
 
 impl Accepted {
-    pub fn and(mut self, problem: SaveProblem) -> Accepted {
+    #[must_use]
+    pub fn and(mut self, problem: SaveProblem) -> Self {
         match problem {
             SaveProblem::Changed => self.changes = true,
             SaveProblem::Lossy(lost) => self.losses.extend(lost),
@@ -45,7 +46,7 @@ pub(crate) struct Saver {
 }
 
 impl Saver {
-    pub fn open(request: &Request) -> Result<(Session, Saver), Failure> {
+    pub fn open(request: &Request) -> Result<(Session, Self), Failure> {
         let name = name(&request.path);
         let format = format_of(&name)?;
         let draft = request.drafting.as_ref().map(|drafting| drafting.draft.clone());
@@ -82,7 +83,7 @@ impl Saver {
             kept: u64::try_from((request.heap_taken_here)() - before).unwrap_or(0),
         };
         let session = session.with_stamp(disk.stamp());
-        let saver = Saver {
+        let saver = Self {
             name,
             path: request.path.to_string_lossy().into_owned(),
             disk,
@@ -126,7 +127,7 @@ impl Saver {
     }
 
     pub fn can_write(&mut self, format: Format, grown: u64) -> bool {
-        let fits = |saver: &Saver| {
+        let fits = |saver: &Self| {
             let used = (saver.heap_used)();
             let opens = format != Format::Odt || saver.room.can_open_again(saver.room.first, grown, used);
             opens && saver.room.can_write(grown, used)

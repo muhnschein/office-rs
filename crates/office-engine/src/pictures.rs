@@ -9,17 +9,17 @@ pub enum Pictures {
 }
 
 impl Pictures {
-    pub fn in_slides(limits: &Limits) -> Pictures {
+    pub fn in_slides(limits: &Limits) -> Self {
         limit_pictures(usize::try_from(limits.picture_bytes).unwrap_or(usize::MAX));
-        Pictures::InSlides
+        Self::InSlides
     }
 }
 
 impl Drop for Pictures {
     fn drop(&mut self) {
         match self {
-            Pictures::InText => forget_closed_pictures(),
-            Pictures::InSlides => forget_pictures(),
+            Self::InText => forget_closed_pictures(),
+            Self::InSlides => forget_pictures(),
         }
     }
 }

@@ -10,9 +10,9 @@ pub struct Pixels {
 }
 
 impl Pixels {
-    pub fn of(ink: &Ink) -> Pixels {
+    pub fn of(ink: &Ink) -> Self {
         let [zoom, _, _, _, left, top] = ink.view.as_coeffs();
-        Pixels {
+        Self {
             zoom,
             sheet: Point::new(left, top),
             tile: ink.bounds(),
@@ -41,7 +41,7 @@ pub fn nearest(place: f64) -> f64 {
 }
 
 impl Ink {
-    pub fn in_pixels(&mut self, draw: impl FnOnce(&mut Ink)) {
+    pub fn in_pixels(&mut self, draw: impl FnOnce(&mut Self)) {
         let view = std::mem::replace(&mut self.view, Affine::IDENTITY);
         draw(self);
         self.view = view;

@@ -45,7 +45,7 @@ pub enum Job {
     CountPages,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
     pub page: usize,
     pub cell: String,
@@ -54,7 +54,7 @@ pub struct Question {
 
 impl Job {
     fn must_finish(&self) -> bool {
-        matches!(self, Job::Save(_) | Job::SaveCopy(..) | Job::KeepDraft)
+        matches!(self, Self::Save(_) | Self::SaveCopy(..) | Self::KeepDraft)
     }
 }
 
@@ -68,9 +68,9 @@ struct Owed {
 }
 
 impl Owed {
-    fn new(open: Option<&Wanted>) -> Owed {
+    fn new(open: Option<&Wanted>) -> Self {
         *owed() += 1;
-        Owed { _open: open.cloned() }
+        Self { _open: open.cloned() }
     }
 }
 
@@ -121,7 +121,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn open(request: Request, tell: impl Fn(News) + Send + 'static) -> std::io::Result<Engine> {
+    pub fn open(request: Request, tell: impl Fn(News) + Send + 'static) -> io::Result<Self> {
         let (orders, waiting) = channel();
         let open = Wanted::default();
         let watch = open.watch();
@@ -144,9 +144,10 @@ impl Engine {
             })?;
             None
         };
-        Ok(Engine { orders, sketch, open })
+        Ok(Self { orders, sketch, open })
     }
 
+    #[must_use]
     pub fn send(&self, job: Job) -> bool {
         if let (Some(sketch), Job::Step(number, change)) = (&self.sketch, &job) {
             drop(sketch.send(Hint::Step(*number, change.clone())));
@@ -155,6 +156,7 @@ impl Engine {
         self.orders.send(Order { job, owed }).is_ok()
     }
 
+    #[must_use]
     pub fn ask(&self, number: u64, question: Question) -> bool {
         let asked = Hint::Ask(number, question);
         self.sketch
@@ -168,7 +170,7 @@ fn is_changeable_sheet(path: &Path) -> bool {
         .is_some_and(|format| format.kind() == DocumentKind::Sheet && format.saved_as() == Some(format))
 }
 
-fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+fn start(name: &str, on_start: fn(), work: impl FnOnce() + Send + 'static) -> io::Result<()> {
     let work = move || {
         on_start();
         work();

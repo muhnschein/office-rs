@@ -22,7 +22,7 @@ struct Span<'a> {
 }
 
 impl<'a> Span<'a> {
-    fn new(end: usize, font: &'a model::Font, theme: &Theme) -> Span<'a> {
+    fn new(end: usize, font: &'a model::Font, theme: &Theme) -> Self {
         let size = f64::from(font.size) * PIXELS_PER_POINT;
         let (part, raise) = match font.vert {
             VertAlign::Baseline => (1.0, 0.0),
@@ -53,7 +53,7 @@ pub struct Words<'a> {
 }
 
 impl<'a> Words<'a> {
-    pub fn plain(text: &'a str, backwards: bool, font: &'a model::Font, theme: &Theme) -> Words<'a> {
+    pub fn plain(text: &'a str, backwards: bool, font: &'a model::Font, theme: &Theme) -> Self {
         Words {
             text,
             backwards,
@@ -67,7 +67,7 @@ impl<'a> Words<'a> {
         font: &'a model::Font,
         runs: &'a [TextRun],
         theme: &Theme,
-    ) -> Words<'a> {
+    ) -> Self {
         let mut spans: Vec<Span> = Vec::new();
         let mut end = 0;
         for run in runs.iter().filter(|run| run.bytes > 0) {
@@ -90,7 +90,7 @@ impl<'a> Words<'a> {
         }
     }
 
-    pub fn coloured(mut self, colour: Option<[u8; 3]>) -> Words<'a> {
+    pub fn coloured(mut self, colour: Option<[u8; 3]>) -> Self {
         if let Some(colour) = colour {
             for span in &mut self.spans {
                 span.colour = colour;
@@ -180,7 +180,7 @@ impl Row {
         });
     }
 
-    pub fn join(&mut self, other: Row, x: f64) {
+    pub fn join(&mut self, other: Self, x: f64) {
         self.up = self.up.max(other.up);
         self.down = self.down.max(other.down);
         self.width = x + other.width;

@@ -358,6 +358,7 @@ fn signed_problem(input: &str) -> Option<String> {
     is_sum.then(|| mistake.to_string())
 }
 
+#[must_use]
 pub fn functions() -> Vec<(String, String)> {
     let text = |function: &Json, key: &str| function[key].as_str().map(str::to_owned);
     let list = function_list();

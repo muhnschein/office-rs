@@ -39,7 +39,7 @@ fn an_engine_that_reads_the_result_differently_gets_its_own_save() {
     )];
     let more = [
         (MAIN, document(&para("a"))),
-        ("word/theme1.xml", "<t/>".to_string()),
+        ("word/theme1.xml", "<t/>".to_owned()),
     ];
     let all: Vec<(&str, &str)> = theme.iter().chain(&more).map(|(n, t)| (*n, t.as_str())).collect();
     let original = with_main(MAIN, &all);
@@ -204,7 +204,7 @@ fn a_strict_file_becomes_a_usual_one() {
         format!("{R}/officeDocument"),
         format!("{R}/extended-properties"),
         format!("{R}/custom-properties"),
-        "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail".to_string(),
+        "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail".to_owned(),
     ] {
         assert!(links.contains(&format!("Type=\"{kind}\"")), "{links}");
     }
@@ -291,7 +291,7 @@ fn an_original_part_that_cannot_be_read_is_unknown() {
             parts,
             "word/_rels/document.xml.rels",
             &rels(&[("rId1", "x", "odd.xml")]),
-        )
+        );
     };
     let mut original = word(&para("a"));
     links(&mut original);

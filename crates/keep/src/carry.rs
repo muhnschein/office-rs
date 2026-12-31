@@ -69,7 +69,7 @@ fn linked_part(package: &Package, from: &str, id: &str) -> Option<String> {
 
 fn filter(sheet: &Tree) -> Option<String> {
     let own = sheet.kid(ROOT, "autoFilter")?;
-    sheet.get(own, "ref").map(|at| at.into_owned())
+    sheet.get(own, "ref").map(std::borrow::Cow::into_owned)
 }
 
 struct Job<'p, 'a> {
@@ -198,7 +198,7 @@ impl Job<'_, '_> {
             return Ok(false);
         };
         let new = splice(old.src(), edits)?.into_bytes();
-        self.parts.changes.parts.insert(o_part.to_string(), new);
+        self.parts.changes.parts.insert(o_part.to_owned(), new);
         Ok(true)
     }
 
@@ -215,7 +215,7 @@ impl Job<'_, '_> {
             return self.weave(o_part, b_part, n_part);
         }
         let bytes = self.parts.n.read(n_part)?;
-        self.parts.changes.parts.insert(o_part.to_string(), bytes);
+        self.parts.changes.parts.insert(o_part.to_owned(), bytes);
         Ok(true)
     }
 
@@ -306,7 +306,7 @@ impl Job<'_, '_> {
         let listed = self.twins.clone();
         let mut senses = (
             Sense::new(b_pack, b_part, looks.as_ref().map(|l| &l.0), &|p| {
-                Some(p.to_string())
+                Some(p.to_owned())
             }),
             Sense::new(n_pack, n_part, looks.as_ref().map(|l| &l.1), &|p| {
                 twins.get(p).cloned()
@@ -319,8 +319,8 @@ impl Job<'_, '_> {
             parts,
             ids,
             book,
-            o_part: o_part.to_string(),
-            n_part: n_part.to_string(),
+            o_part: o_part.to_owned(),
+            n_part: n_part.to_owned(),
         };
         let mut weave = Weave::new([&o, &b, &n], &senses.0, &senses.1, &mut refs);
         if weave.same() {
@@ -341,7 +341,7 @@ impl Job<'_, '_> {
         }
         let new = weave.finish()?;
         if filter(&b) != filter(&n) {
-            self.refiltered.insert(n_part.to_string());
+            self.refiltered.insert(n_part.to_owned());
         }
         let after = if sheet {
             After::Sheet(SheetAfter::of(&o, (&b, &senses.0), (&n, &senses.1)))
@@ -361,7 +361,7 @@ impl Job<'_, '_> {
         if sheet {
             self.sheets = true;
         }
-        self.parts.changes.parts.insert(o_part.to_string(), new);
+        self.parts.changes.parts.insert(o_part.to_owned(), new);
         Ok(true)
     }
 
@@ -427,7 +427,7 @@ impl Job<'_, '_> {
                 .o
                 .tree(&part)?
                 .get(ROOT, "id")
-                .map(|id| id.into_owned());
+                .map(std::borrow::Cow::into_owned);
             own.into_iter().for_each(|id| self.ids.take(Space::Table, id));
         }
         Ok(())
@@ -654,7 +654,7 @@ impl Job<'_, '_> {
         let edits = unfiltered(&book, &places);
         if !edits.is_empty() {
             let new = splice(book.src(), edits)?.into_bytes();
-            self.parts.changes.parts.insert(main.to_string(), new);
+            self.parts.changes.parts.insert(main.to_owned(), new);
         }
         Ok(())
     }

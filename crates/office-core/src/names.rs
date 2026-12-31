@@ -12,16 +12,18 @@ pub enum NameProblem {
 }
 
 impl NameProblem {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            NameProblem::Empty => "empty",
-            NameProblem::Unusable => "unusable",
-            NameProblem::TooLong => "too-long",
-            NameProblem::Taken => "taken",
+            Self::Empty => "empty",
+            Self::Unusable => "unusable",
+            Self::TooLong => "too-long",
+            Self::Taken => "taken",
         }
     }
 }
 
+#[must_use]
 pub fn file_name(typed: &str, extension: &str) -> String {
     let typed = typed.trim();
     let has_it = typed

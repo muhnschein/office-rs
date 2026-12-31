@@ -33,9 +33,10 @@ pub struct Loss {
 }
 
 impl Loss {
-    pub fn new(kind: &'static str, count: usize) -> Loss {
+    #[must_use]
+    pub fn new(kind: &'static str, count: usize) -> Self {
         let kind = kind.into();
-        Loss { kind, count }
+        Self { kind, count }
     }
 }
 
@@ -59,6 +60,7 @@ pub struct Draft {
 }
 
 impl Draft {
+    #[must_use]
     pub fn exists(&self) -> bool {
         self.folder.is_dir()
     }
@@ -110,6 +112,7 @@ impl Draft {
         clean_up(&new, put(&new, &[&print], &self.folder.join(SAVING)))
     }
 
+    #[must_use]
     pub fn announced(&self) -> Option<u64> {
         serde_json::from_slice(&fs::read(self.folder.join(SAVING)).ok()?).ok()
     }
@@ -178,6 +181,7 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
+#[must_use]
 pub fn wait_for_the_app_before(data: &Path, within: Duration) -> Option<File> {
     DirBuilder::new().recursive(true).mode(0o700).create(data).ok()?;
     let lock = File::create(data.join(LOCK)).ok()?;
@@ -205,7 +209,8 @@ pub struct Drafts {
 }
 
 impl Drafts {
-    pub fn load(data: Option<&Path>) -> (Drafts, Vec<Unsaved>) {
+    #[must_use]
+    pub fn load(data: Option<&Path>) -> (Self, Vec<Unsaved>) {
         let folder = data.map(|data| data.join(FOLDER));
         let inside = folder.as_ref().and_then(|folder| fs::read_dir(folder).ok());
         let mut found = Vec::new();
@@ -222,7 +227,7 @@ impl Drafts {
             .iter()
             .map(|(unsaved, draft)| (unsaved.path.clone(), draft.clone()))
             .collect();
-        let drafts = Drafts {
+        let drafts = Self {
             folder,
             known,
             last_number: 0,
@@ -230,10 +235,12 @@ impl Drafts {
         (drafts, found.into_iter().map(|(unsaved, _)| unsaved).collect())
     }
 
+    #[must_use]
     pub fn has(&self, path: &str) -> bool {
         self.find(path).is_some()
     }
 
+    #[must_use]
     pub fn find(&self, path: &str) -> Option<&Draft> {
         let (_, draft) = self.known.iter().find(|(known, _)| known == path)?;
         Some(draft)
@@ -285,7 +292,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    const HANG: Duration = Duration::from_secs(120);
+    const HANG: Duration = Duration::from_mins(2);
 
     fn source(path: &str) -> Source {
         Source {
@@ -309,7 +316,7 @@ mod tests {
     #[test]
     fn a_folder_that_is_gone_cannot_be_written_to_disk() {
         let folder = tempfile::tempdir().unwrap();
-        assert!(sync_folder(&folder.path().join("draft")).is_ok());
+        sync_folder(&folder.path().join("draft")).unwrap();
         assert!(sync_folder(&folder.path().join("gone/draft")).is_err());
     }
 

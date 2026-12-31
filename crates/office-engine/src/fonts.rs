@@ -2,6 +2,7 @@
 use craft_font_catalog::Catalog;
 use std::path::Path;
 
+#[must_use]
 pub fn add_fonts(folder: &Path) -> bool {
     let folders = vec![folder.to_owned()];
     let first = wordcraft_fonts::set_app_font_dirs(folders.clone());

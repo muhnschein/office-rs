@@ -110,7 +110,7 @@ mod tests {
         let main = [("officeDocument", "book.xml")];
         let mut list = String::new();
         let mut own = Vec::new();
-        let mut parts = vec![("_rels/.rels".to_string(), links(&main))];
+        let mut parts = vec![("_rels/.rels".to_owned(), links(&main))];
         for (at, (name, number)) in sheets.iter().enumerate() {
             list.push_str(&format!(
                 "<sheet name=\"{name}\" sheetId=\"{number}\" r:id=\"r{at}\"/>"
@@ -128,19 +128,19 @@ mod tests {
             ));
             parts.push((
                 format!("s{at}.xml"),
-                "<worksheet><c><v>1</v></c></worksheet>".to_string(),
+                "<worksheet><c><v>1</v></c></worksheet>".to_owned(),
             ));
-            parts.push((table, "<table/>".to_string()));
-            parts.push((cache, "<cache/>".to_string()));
+            parts.push((table, "<table/>".to_owned()));
+            parts.push((cache, "<cache/>".to_owned()));
         }
         own.extend((0..sheets.len()).map(|at| ("pivotCacheDefinition", format!("c{at}.xml"))));
         let own: Vec<(&str, &str)> = own.iter().map(|(kind, part)| (*kind, part.as_str())).collect();
-        parts.push(("_rels/book.xml.rels".to_string(), links(&own)));
+        parts.push(("_rels/book.xml.rels".to_owned(), links(&own)));
         parts.push((
-            "book.xml".to_string(),
+            "book.xml".to_owned(),
             format!("<workbook xmlns:r=\"{RELATIONSHIPS}\"><sheets>{list}</sheets></workbook>"),
         ));
-        parts.push(("[Content_Types].xml".to_string(), "<Types/>".to_string()));
+        parts.push(("[Content_Types].xml".to_owned(), "<Types/>".to_owned()));
         let parts: Vec<(&str, &str)> = parts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
         zipped(&parts)
     }

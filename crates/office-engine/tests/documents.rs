@@ -13,7 +13,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const HANG: Duration = Duration::from_secs(120);
+const HANG: Duration = Duration::from_mins(2);
 const WHITE: [u8; 4] = [255; 4];
 
 struct Desk {
@@ -41,10 +41,10 @@ fn request(path: PathBuf) -> Request {
 }
 
 impl Desk {
-    fn open(path: PathBuf) -> Desk {
+    fn open(path: PathBuf) -> Self {
         let (tell, news) = channel();
         let engine = Engine::open(request(path), move |event| tell.send(event).unwrap_or_default()).unwrap();
-        Desk { engine, news }
+        Self { engine, news }
     }
 
     fn next(&self) -> News {
@@ -578,10 +578,7 @@ fn a_place_in_a_file_that_shrank_is_the_nearest_one_left() {
     let height = view.page_size(0).1;
     let last = view.reading(0, 0.0, height);
     let line = |spot: Spot| view.find(&Spot { y: 0.0, ..spot }).unwrap().2;
-    let last_line = line(Spot {
-        letter: 0,
-        ..last.clone()
-    });
+    let last_line = line(Spot { letter: 0, ..last });
     assert!(last_line > height * 0.8);
     let lost = Spot {
         paragraph: vec![100_000, 3, 1, 0],
@@ -621,7 +618,7 @@ fn a_place_in_a_sheet_or_a_talk_is_kept_as_it_is() {
     let renamed = Spot {
         page: 0,
         name: "Costs".to_owned(),
-        ..spot.clone()
+        ..spot
     };
     assert_eq!(sheet.find(&renamed), Some((0, 20.0, 40.0)));
     let nowhere = sheet.reading(0, f64::NAN, f64::INFINITY);

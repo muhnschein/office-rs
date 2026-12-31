@@ -46,8 +46,9 @@ impl Parts {
         self.held = self.held.saturating_add(held);
     }
 
-    pub fn or_larger(self, other: Parts) -> Parts {
-        Parts {
+    #[must_use]
+    pub fn or_larger(self, other: Self) -> Self {
+        Self {
             xml: self.xml.max(other.xml),
             media: self.media.max(other.media),
             held: self.held.max(other.held),
@@ -87,14 +88,17 @@ impl Room {
         reading.max(writing).saturating_add(parts.held)
     }
 
+    #[must_use]
     pub fn can_write(self, grown: u64, used: u64) -> bool {
         self.left(used) >= self.take(&to_write(self.kind), self.first, grown)
     }
 
+    #[must_use]
     pub fn can_open_again(self, parts: Parts, grown: u64, used: u64) -> bool {
         self.left(used) >= self.to_open_again(parts, grown)
     }
 
+    #[must_use]
     pub fn for_comparing(self, parts: Parts, grown: u64, copies: u64, used: u64) -> Option<u64> {
         self.left(used)
             .checked_sub(self.to_open_again(parts, grown))?
