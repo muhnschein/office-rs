@@ -116,6 +116,7 @@ Text:
 - Style = whole paragraph, also with part of it held. Engine alone would give held words linked character style.
 - App comes back from Home → `KeyTarget` gets active focus again → keyboard shown, as Jolla's Notes.
 - Title and Undo/Redo stand still above text, so pull-down menu is in reach everywhere.
+- Pull-down menu hangs in a Flickable around whole page (`pulley`) in texts, sheets, slides: from grid or text alone, its last entries fall off a small turned screen. Finger on `NumberPad` stops it (`touched`), else sliding over keys pulls it.
 
 Sheets:
 
