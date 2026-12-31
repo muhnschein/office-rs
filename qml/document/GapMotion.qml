@@ -74,7 +74,7 @@ Item {
     }
 
     function keepInSight() {
-        if (open && !moving)
+        if (open && !animation.running)
             flick.contentY = Math.max(0, flick.contentY, lowestView())
     }
 
@@ -166,6 +166,7 @@ Item {
 
         onStopped: {
             motion.fitting = false
+            motion.keepInSight()
             if (motion.open || motion.size > 0)
                 return
             motion.reserved = 0

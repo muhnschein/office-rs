@@ -321,6 +321,11 @@ Item {
         Find.same(motion.at + motion.size <= grid.contentY + motion.room, true, "tools of a tall selection in sight")
         var bright = Find.named(body, "spotlight").areas[0]
         near(bright.y + bright.height, under("B" + last) + motion.size, "bright rows below the tools")
+        var upper = Find.named(body, "heldAbove").area
+        var lower = Find.named(body, "heldBelow").area
+        near((upper.y + upper.height) * body.zoom, motion.at, "colour of the held cells ends at the tools")
+        near(motion.toView(lower.y * body.zoom), motion.at + motion.size, "colour of the held cells goes on below the tools")
+        near((lower.y + lower.height) * body.zoom, under("B" + last), "colour of the last held row")
         motion.reset()
         grid.contentY = 0
         var low = (motion.room - tools.fullHeight) / body.zoom

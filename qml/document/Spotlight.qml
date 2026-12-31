@@ -71,7 +71,7 @@ Item {
 
                     objectName: index === 0 ? "above" : "below"
                     x: -light.flick.width
-                    y: index === 0 ? light.menuTop - height : light.menuBottom
+                    y: index === 0 ? light.menuTop - height : light.menuBottom - Math.min(1, light.menuBottom - light.menuTop)
                     width: light.flick.contentWidth + 2 * light.flick.width
                     height: 2 * light.flick.height
                     hole: light.hole

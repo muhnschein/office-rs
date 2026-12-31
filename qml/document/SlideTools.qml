@@ -159,7 +159,8 @@ Item {
         Row {
             ToolChoice {
                 objectName: "size"
-                width: tools.wide ? buttons.part : tools.width / 5
+                width: tools.wide ? buttons.part * 1.1 : tools.width / 5
+                inset: tools.wide ? Theme.paddingMedium : Theme.horizontalPageMargin
                 enabled: tools.inText
                 label: qsTrId("office-text-size")
                 value: tools.inText ? String(textActions.look.size || "") : ""
@@ -167,7 +168,8 @@ Item {
             }
             ToolChoice {
                 objectName: "font"
-                width: tools.wide ? buttons.part * 1.8 : tools.width * 0.3
+                width: tools.wide ? buttons.part * 1.6 : tools.width * 0.3
+                inset: tools.wide ? Theme.paddingMedium : Theme.horizontalPageMargin
                 enabled: tools.inText
                 label: qsTrId("office-text-font")
                 value: tools.inText ? textActions.look.font || "" : ""
@@ -175,7 +177,8 @@ Item {
             }
             ToolChoice {
                 objectName: "background"
-                width: tools.wide ? buttons.part * 2.2 : tools.width * 0.3
+                width: tools.wide ? buttons.part * 2.3 : tools.width * 0.3
+                inset: tools.wide ? Theme.paddingMedium : Theme.horizontalPageMargin
                 //% "Background"
                 label: qsTrId("office-slide-background")
                 value: swatch.length > 0 ? "" : tools.backgroundName(tools.slide.backgroundKind)

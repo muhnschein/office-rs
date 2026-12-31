@@ -795,7 +795,12 @@ Item {
                 if (body.atHit && !body.occupied && body.finder.fresh && body.finder.count > 0)
                     body.goToHit()
             }
-            onSeenWidthChanged: if (body.typing && body.cellArea) body.showCell()
+            onSeenWidthChanged: {
+                if (!body.typing || !body.cellArea)
+                    return
+                body.showCell()
+                contentY = Math.min(contentY, body.cellArea.y * body.zoom)
+            }
 
             Item {
                 id: space
@@ -811,13 +816,12 @@ Item {
                     onTapped: body.tap(px, py)
                     onHeld: body.hold(px, py)
                 }
-                CellFrame {
+                HeldCells {
                     objectName: "selection"
                     area: body.selecting ? body.block.area : undefined
                     zoom: body.zoom
                     toView: motion.toView
-                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
-                    border.width: 0
+                    cut: motion.cut
                 }
                 Repeater {
                     model: body.typing ? body.references.slice(0, 60) : []

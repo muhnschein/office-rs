@@ -246,6 +246,9 @@ ApplicationWindow {
         var width = longest.width
         longest.width = 1.1 * line.implicitWidth
         Find.same(line.lineCount + " " + line.text.indexOf("Continue at sheet “Rows”, "), "2 0", "short sheet name shown whole on a small phone")
+        longest.file = { presence: "here", kind: "sheet", fileName: "a", place: "Budget 2026", seen: now.getTime() / 1000 }
+        longest.width = 0.7 * width
+        Find.same(line.text.indexOf("Continue at sheet “Budget 2026”, ") + " " + line.truncated, "0 false", "sheet name shown whole in a narrow column (" + line.text + ")")
         longest.width = width
     }
 

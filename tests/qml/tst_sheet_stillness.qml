@@ -15,7 +15,8 @@ Item {
         scrolled, held, letGo, stoodStill, typed, doneTyping, stoodStill, held, leftForAnotherPage, stoodStill,
         hardlyScrolled, typedAbove, dropped, stoodStill, heldAbove, heldAnother, dropped, stoodStill, atTheTop, typedAbove, dropped,
         stoodStill, turned, hardlyScrolled, typedAbove, heldAnother, dropped, stoodStill,
-        hardlyScrolled, heldAbove, handleTaken, dropped
+        hardlyScrolled, heldAbove, handleTaken, dropped, uprightAgain, heldLow, turnedWithTools, dropped,
+        stoodStillAtTop, typedAbove, turnedOutOfSight, dropped
     ]
     readonly property var pageStack: ({ panelSize: 0 })
     readonly property var motion: Find.named(body, "motion")
@@ -89,6 +90,49 @@ Item {
         page.width = 1200
         page.height = 900
         body.turned = true
+    }
+
+    function uprightAgain() {
+        if (!settled || head.opacity < 1)
+            return false
+        page.width = 540
+        page.height = 960
+        body.turned = false
+        grid.contentY = 0
+    }
+
+    function heldLow() {
+        if (!settled || head.opacity < 1)
+            return false
+        body.select("B8")
+        motion.arrive()
+        Find.same(grid.contentY, 0, "place of a sheet whose tools fit below the cell")
+        body.turned = true
+        Find.same(motion.moving, true, "tools change their height when the phone is turned")
+        page.width = 960
+        page.height = 400
+    }
+
+    function turnedWithTools() {
+        if (!settled)
+            return false
+        Find.same(motion.at + motion.size <= grid.contentY + grid.height, true, "tools in sight after turning the phone (" + (motion.at + motion.size) + ", " + grid.contentY + ", " + grid.height + ")")
+        grid.contentY = 0
+    }
+
+    function stoodStillAtTop() {
+        if (!settled || head.opacity < 1)
+            return false
+    }
+
+    function turnedOutOfSight() {
+        if (!settled || head.visible)
+            return false
+        var top = body.cellArea.y * body.zoom
+        grid.contentY = top + 300
+        page.width = 900
+        Find.same(grid.contentY <= top, true, "open cell in sight after turning the phone")
+        grid.contentY = 0
     }
 
     function atTheTop() {

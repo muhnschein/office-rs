@@ -40,7 +40,7 @@ Item {
             Find.same(bright("above", "between"), "20 200 400 60", "bright lines between")
             Find.same(bright("above", "last"), "20 260 90 30", "bright last line")
             Find.same(onPage(edge("above")), "-5 145 450 165", "place of the painted edge")
-            Find.same(bottomOf("above") + " " + topOf("below"), "310 430", "bright place of the tools")
+            Find.same(bottomOf("above") + " " + topOf("below"), "310 429", "bright place of the tools")
             Find.same(edge("below").visible, false, "edge below the tools")
             flick.contentY = 40
             Find.same(bright("above", "first") + " " + bottomOf("above"), "80 140 200 30 280", "bright places follow the page")
@@ -48,7 +48,7 @@ Item {
             Find.same(bright("above", "first") + " " + bright("below", "last"), "20 80 30 400 20 80 30 400", "a selection on both sides of the tools")
             Find.same(edge("below").visible, true, "edge below the tools of a tall selection")
             gap.height = 50
-            Find.same(topOf("below") - bottomOf("above"), 30, "bright place of tools that are still opening")
+            Find.same(topOf("below") - bottomOf("above"), 29, "bright place of tools that are still opening")
             gap.height = 10
             Find.same(topOf("below") - bottomOf("above"), 0, "bright place before the tools are in sight")
             light.shown = false

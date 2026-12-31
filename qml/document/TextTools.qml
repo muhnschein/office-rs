@@ -143,6 +143,7 @@ Item {
                 ToolChoice {
                     objectName: modelData.name
                     width: tools.wide ? writingTools.part * modelData.parts : tools.width / 4
+                    inset: tools.wide ? Theme.paddingMedium : Theme.horizontalPageMargin
                     label: modelData.label
                     value: String(textActions.look[modelData.name] || "")
                     onClicked: textActions.choose(modelData.name, pageStack.currentPage)

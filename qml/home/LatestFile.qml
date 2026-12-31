@@ -109,7 +109,7 @@ BackgroundItem {
 
         font: bare.font
         elide: Text.ElideRight
-        elideWidth: Math.max(0, Math.min(1.5 * texts.width - bare.advanceWidth, texts.width - 0.65 * bare.advanceWidth))
+        elideWidth: Math.max(Math.min(1.5 * texts.width - bare.advanceWidth, texts.width - 0.65 * bare.advanceWidth), texts.width / 2)
         text: latest.file.place || ""
     }
     SelectionFrame {
