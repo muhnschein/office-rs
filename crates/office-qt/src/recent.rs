@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 use crate::heap;
 use office_core::drafts::{self, Draft};
-use office_core::recent::{data_folder, Difference, Found, Presence, RecentFile, RecentFiles, Spot, Stamp};
+use office_core::recent::{
+    data_folder, Difference, Folders, Found, Presence, RecentFile, RecentFiles, Spot, Stamp,
+};
 use office_core::requests::Requests;
 use office_core::DocumentKind;
 use office_engine::{Raster, STACK_BYTES};
@@ -15,9 +17,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const ROLES: [&str; 11] = [
+const ROLES: [&str; 13] = [
     "path", "fileName", "kind", "seen", "place", "page", "pages", "presence", "picture", "selected",
-    "unsaved",
+    "unsaved", "folders", "onCard",
 ];
 
 const PICTURE_BYTES: i64 = 64 * 1024 * 1024;
@@ -33,6 +35,11 @@ thread_local! {
 fn folder() -> Option<PathBuf> {
     let variable = |name| std::env::var_os(name).map(PathBuf::from);
     data_folder(variable("XDG_DATA_HOME"), variable("HOME"))
+}
+
+fn folders(path: &str) -> Folders {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    Folders::of(Path::new(path), home.as_deref())
 }
 
 pub fn wait_for_the_app_before(within: Duration) -> Option<File> {
@@ -303,6 +310,12 @@ impl Recent {
                 text(&picture.map_or_else(String::new, |path| format!("file://{}", path.display())))
             }
             "unsaved" => self.is_unsaved(&file.path).into(),
+            "folders" => {
+                let names = folders(&file.path).names.into_iter();
+                let names: QVariantList = names.map(|name| QVariant::from(QString::from(name))).collect();
+                names.into()
+            }
+            "onCard" => folders(&file.path).on_card.into(),
             _ => self.is_selected(file).into(),
         }
     }

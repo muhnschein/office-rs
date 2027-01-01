@@ -85,7 +85,7 @@ BackgroundItem {
             textFormat: Text.PlainText
             font.pixelSize: Theme.fontSizeExtraSmall
             color: latest.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
-            text: FileText.folder(latest.file.path || "")
+            text: FileText.folders(latest.file).join(" \u203a ")
         }
         Label {
             objectName: "unsavedLine"

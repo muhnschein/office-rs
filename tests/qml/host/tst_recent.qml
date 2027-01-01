@@ -19,6 +19,8 @@ Window {
             same(Recent.count + " " + rows.count, "3 2", "files and rows below the latest")
             same(place(Recent.latest), "Why now 0 1 1798455600", "place in the first file")
             same(place(rows.itemAt(1).file), " 2 5 1609459200", "place in the last file")
+            same(folder(Recent.latest), "nowhere false", "folder of the first file")
+            same(folder(rows.itemAt(0).file), " true", "folder of a file on a card")
             same(sheet.recall().page, undefined, "place in a file never opened")
             sheet.remember(1, 20, 40)
             sheet.picture(1, 20, 40, 300)
@@ -200,6 +202,10 @@ Window {
             return true
         }
     ]
+
+    function folder(file) {
+        return file.folders.join("/") + " " + file.onCard
+    }
 
     function same(found, wanted, what) {
         if (found !== wanted)

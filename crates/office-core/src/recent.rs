@@ -132,6 +132,30 @@ impl Presence {
     }
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Folders {
+    pub names: Vec<String>,
+    pub on_card: bool,
+}
+
+impl Folders {
+    #[must_use]
+    pub fn of(file: &Path, home: Option<&Path>) -> Self {
+        let folder = file.parent().unwrap_or(file);
+        let from_home = home.and_then(|home| folder.strip_prefix(home).ok());
+        let from_cards = folder.strip_prefix(CARDS).ok();
+        let on_card = from_home.is_none() && from_cards.is_some();
+        let shown = from_home.or(from_cards).unwrap_or(folder).iter();
+        let names = shown
+            .skip(if on_card { 2 } else { 0 })
+            .filter(|name| *name != "/");
+        Self {
+            names: names.map(|name| name.to_string_lossy().into_owned()).collect(),
+            on_card,
+        }
+    }
+}
+
 #[must_use]
 pub fn data_folder(data_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     data_home
@@ -664,6 +688,29 @@ mod tests {
         let value = |key: &str| desktop.lines().find_map(|line| line.strip_prefix(key)).unwrap();
         let folder = format!("{}/{}", value("OrganizationName="), value("ApplicationName="));
         assert_eq!(folder, FOLDER);
+    }
+
+    #[test]
+    fn folders_are_told_from_home_or_from_the_card() {
+        let home = Some(Path::new("/home/u"));
+        let shown = |path: &str| {
+            let folders = Folders::of(Path::new(path), home);
+            (folders.on_card, folders.names.join("/"))
+        };
+        let told = |on_card: bool, names: &str| (on_card, names.to_owned());
+        assert_eq!(shown("/home/u/a.docx"), told(false, ""));
+        assert_eq!(
+            shown("/home/u/Documents/Club/a.docx"),
+            told(false, "Documents/Club")
+        );
+        assert_eq!(shown("/home/ulla/a.docx"), told(false, "home/ulla"));
+        assert_eq!(shown("/run/media/u/1234-ABCD/a.docx"), told(true, ""));
+        assert_eq!(shown("/run/media/u/1234-ABCD/Club/a.docx"), told(true, "Club"));
+        assert_eq!(shown("/opt/files/a.docx"), told(false, "opt/files"));
+        assert_eq!(
+            Folders::of(Path::new("/home/u/a.docx"), None).names,
+            ["home", "u"]
+        );
     }
 
     #[test]

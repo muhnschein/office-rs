@@ -273,21 +273,20 @@ ApplicationWindow {
     }
 
     function checkFolders() {
-        var home = StandardPaths.home
         var seen = new Date().getTime() / 1000
         var shown = [
-            [home + "/Documents/a.docx", "Documents", "Documents"],
-            [home + "/Documents/Club/2027/a.docx", "Documents \u203a Club \u203a 2027", "2027"],
-            ["/run/media/someone/1234-ABCD/Club/a.docx", "Memory card \u203a Club", "Club"],
-            ["/run/media/someone/1234-ABCD/a.docx", "Memory card", "Memory card"],
-            ["/opt/files/a.docx", "opt \u203a files", "files"],
-            [home + "/a.docx", "", FileText.shortTime(seen, new Date())]
+            [["Documents", "Club"], false, "Club"],
+            [["Club"], true, "Club"],
+            [[], true, "Memory card"],
+            [[], false, FileText.shortTime(seen, new Date())]
         ]
         shown.forEach(function(row) {
-            Find.same(FileText.folder(row[0]), row[1], "folder of " + row[0])
-            Find.same(FileText.shortLine({ path: row[0], presence: "here", seen: seen }, new Date()), row[2], "short line of " + row[0])
+            var file = { folders: row[0], onCard: row[1], presence: "here", seen: seen }
+            Find.same(FileText.shortLine(file, new Date()), row[2], "short line of a file in " + row[0] + ", on a card: " + row[1])
         })
-        longest.file = { path: home + "/Documents/Club/a.docx", presence: "here", fileName: "a", unsaved: true }
+        longest.file = { folders: ["Club"], onCard: true, presence: "here", fileName: "a" }
+        Find.same(text(longest, "folder"), "Memory card \u203a Club", "folder on a card")
+        longest.file = { folders: ["Documents", "Club"], onCard: false, presence: "here", fileName: "a", unsaved: true }
         Find.same(text(longest, "folder"), "Documents \u203a Club", "folder under the name")
         Find.same(Find.named(longest, "unsavedLine").visible, true, "mark of an unsaved file")
         var page = Find.named(longest, "picture").mapToItem(longest, longest.side, 0).x
