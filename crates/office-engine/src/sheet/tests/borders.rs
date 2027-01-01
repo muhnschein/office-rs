@@ -252,7 +252,7 @@ fn the_heavier_of_two_borders_on_one_edge_wins() {
             .collect();
         let red = colours.iter().all(|pixel| *pixel == [255, 0, 0, 255]);
         let blue = colours.iter().all(|pixel| *pixel == [0, 0, 255, 255]);
-        assert!(!colours.is_empty());
+        assert_ne!(colours.len(), 0);
         (red, blue)
     };
     for pair in EVERY_STYLE.windows(2) {

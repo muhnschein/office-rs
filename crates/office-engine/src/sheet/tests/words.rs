@@ -270,8 +270,8 @@ fn indented_text_runs_over_too() {
         indent: 3,
         ..Alignment::default()
     };
-    assert!(!dark(&cell_of(&written("indented", align), 2, 0)).is_empty());
-    assert!(dark(&cell_of(&written("in", align), 2, 0)).is_empty());
+    assert_ne!(dark(&cell_of(&written("indented", align), 2, 0)).len(), 0);
+    assert_eq!(dark(&cell_of(&written("in", align), 2, 0)).len(), 0);
 }
 
 #[test]
@@ -318,10 +318,10 @@ fn a_number_and_shrunk_text_have_the_room_of_all_cells_they_are_centred_across()
     let all = ["A1", "B1", "C1"];
     let date = |number: f64, cells: &[&str]| drawn(Value::Number(number), cells, across(false));
     let (september, november) = (46280.0, 46341.0);
-    assert!(date(september, &all[..1]) == date(november, &all[..1]));
-    assert!(date(september, &all) != date(november, &all));
+    assert_eq!(date(september, &all[..1]), date(november, &all[..1]));
+    assert_ne!(date(september, &all), date(november, &all));
     let words = |shrink: bool| drawn(Value::text("Quarter one 26"), &all, across(shrink));
-    assert!(words(true) == words(false));
+    assert_eq!(words(true), words(false));
     let (left, _, right, _) = bounds(&words(true));
     assert!((left + right).abs_diff(360) < 8 && right - left > 120);
 }
@@ -348,7 +348,7 @@ fn text_asked_to_shrink_fits_its_cell() {
     };
     let words = "nnnnnnnnnnnnnnnnnn|";
     let book = written(words, align);
-    assert!(dark(&cell_of(&book, 2, 0)).is_empty());
+    assert_eq!(dark(&cell_of(&book, 2, 0)).len(), 0);
     let (_, small_top, right, small_bottom) = bounds(&cell_of(&book, 1, 0));
     assert!((105..118).contains(&right));
     let (_, top, _, bottom) = bounds(&cell_of(&written("n|", align), 1, 0));
@@ -487,7 +487,7 @@ fn runs_that_do_not_fit_their_text_are_left_out() {
     let odd = "<si><r><rPr><b/></rPr><t>_x0041</t></r><r><t>_x00e4_</t></r><r><t>_x00e4</t></r><r><t>_x0041_</t></r></si>";
     for strings in [odd.to_owned(), format!("<si>{}</si>", split.concat())] {
         let book = with_strings(&format!("{strings}<si><t>two</t></si><si><t>three</t></si>"));
-        assert!(!dark(&cell_of(&book, 0, 0)).is_empty());
+        assert_ne!(dark(&cell_of(&book, 0, 0)).len(), 0);
     }
     let short = |bytes: usize| TextRun { bytes, font: None };
     let font = Letters::default();
@@ -511,7 +511,7 @@ fn a_formatted_string_shown_as_another_text_is_plain() {
     };
     styled(Arc::make_mut(&mut book.book), "A1", shown);
     let raster = cell_of(&book, 0, 0);
-    assert!(!dark(&raster).is_empty());
+    assert_ne!(dark(&raster).len(), 0);
     assert_eq!(red_in(&raster), 0);
 }
 
@@ -541,7 +541,7 @@ fn only_text_that_may_wrap_takes_several_lines() {
     let words = || Value::text("one\ntwo");
     assert!(height(words(), true) > 40 && height(words(), false) < 34);
     let shown = |words: &str| cell_of(&written(words, Alignment::default()), 1, 0);
-    assert!(shown("one\ntwo") == shown("one two"));
+    assert_eq!(shown("one\ntwo"), shown("one two"));
     assert!(height(Value::Number(1.234_567_89e-7), true) < 34);
 }
 

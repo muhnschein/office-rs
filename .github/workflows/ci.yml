@@ -49,9 +49,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
-          tool: cargo-nextest@0.9.148
+          tool: cargo-nextest@0.9.154
       - name: Install dependencies
         run: ./tools/ci/install-host-deps.sh nextest
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -71,16 +71,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
-          tool: cargo-mutants@25.0.1,cargo-nextest@0.9.148
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.154
       - name: Install Rust
         run: rustup toolchain install
       - name: Mutation check
         run: |
           git diff HEAD^1 HEAD -- $(make -s mutants-paths) > "$RUNNER_TEMP/pr.diff"
           ./tools/ci/memory-cap.sh 12G make mutants-diff MUTANTS_DIFF="$RUNNER_TEMP/pr.diff"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: mutants
@@ -108,7 +108,7 @@ jobs:
           key: rpm-${{ env.TARGET }}
       - name: Build the RPM in the Sailfish SDK
         run: make rpm
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harbour-alcedo-aarch64
           path: RPMS/harbour-alcedo-*.rpm
@@ -117,7 +117,7 @@ jobs:
       - name: Tool that opens the real files on a phone
         if: github.event_name == 'workflow_dispatch' && !inputs.package_only
         run: make realfiles-phone
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'workflow_dispatch' && !inputs.package_only
         with:
           name: realfiles-aarch64
@@ -142,7 +142,7 @@ jobs:
           umask 0002
           CARGO_HOME="$RUNNER_TEMP/cargo" REBUILD_REPO="$GITHUB_WORKSPACE" \
             ./tools/rebuild-rpm.sh --ref "$GITHUB_SHA" "$RUNNER_TEMP/rebuilt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rebuilt-harbour-alcedo
           path: ${{ runner.temp }}/rebuilt/*.rpm
@@ -188,9 +188,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
-          tool: zizmor@1.30.1
+          tool: zizmor@1.33.1
       - run: zizmor --offline .
 
   supply-chain:
@@ -202,9 +202,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.22.3
       - name: Engines
         run: ./tools/engines.sh
       - name: Advisories, yanked crates, licences, duplicates, sources

@@ -41,7 +41,7 @@ impl Board {
         loop {
             if let Some(task) = pinned.wishes.start_next() {
                 let viewer = pinned.viewers.get(&task.viewer);
-                let watch = viewer.map(Wanted::watch).unwrap_or_default();
+                let watch = viewer.map_or_default(Wanted::watch);
                 return (task, watch);
             }
             pinned = self.changed.wait(pinned).unwrap_or_else(PoisonError::into_inner);

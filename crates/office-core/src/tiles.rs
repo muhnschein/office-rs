@@ -317,12 +317,18 @@ mod tests {
 
     #[test]
     fn a_window_past_the_paper_shows_nothing() {
-        assert!(scene(Area::new(0.0, 5000.0, 1080.0, 700.0), NO_GAP)
-            .pieces()
-            .is_empty());
-        assert!(scene(Area::new(1080.0, 0.0, 1080.0, 700.0), NO_GAP)
-            .pieces()
-            .is_empty());
+        assert_eq!(
+            scene(Area::new(0.0, 5000.0, 1080.0, 700.0), NO_GAP)
+                .pieces()
+                .len(),
+            0
+        );
+        assert_eq!(
+            scene(Area::new(1080.0, 0.0, 1080.0, 700.0), NO_GAP)
+                .pieces()
+                .len(),
+            0
+        );
     }
 
     #[test]
@@ -414,9 +420,10 @@ mod tests {
             at: 1000.0,
             height: 900.0,
         };
-        assert!(scene(Area::new(0.0, 1000.0, 1080.0, 900.0), gap)
-            .pieces()
-            .is_empty());
+        assert_eq!(
+            scene(Area::new(0.0, 1000.0, 1080.0, 900.0), gap).pieces().len(),
+            0
+        );
     }
 
     #[test]

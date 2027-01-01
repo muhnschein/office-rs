@@ -435,7 +435,7 @@ impl After {
 
 fn plain_id(tree: &Tree, id: Id) -> String {
     let own = tree.attrs(id).iter().find(|a| tree.attr_name(a) == "id");
-    own.map(|a| tree.attr_value(a).into_owned()).unwrap_or_default()
+    own.map_or_default(|a| tree.attr_value(a).into_owned())
 }
 
 fn priorities(tree: &Tree) -> Vec<(&Attr, i64)> {

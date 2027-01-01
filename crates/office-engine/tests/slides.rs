@@ -996,7 +996,7 @@ fn every_part_of_a_slide_is_drawn_where_it_belongs() {
     for (column, row) in [(0, 0), (1, 0), (0, 1)] {
         let tile = office_core::tiles::Tile { column, row };
         let drawn = desk.view.paint(1, 2.0, tile).rgba;
-        let pixels = || drawn.chunks_exact(4);
+        let pixels = || drawn.as_chunks::<4>().0.iter();
         assert!(pixels().all(|pixel| pixel[3] == 255), "{column} {row}");
         assert!(
             pixels().filter(|pixel| pixel[0] < 100).count() > 100,
@@ -1314,7 +1314,7 @@ fn a_deck_that_would_change_its_format_takes_no_changes_but_can_be_copied_from()
             desk.writing().selecting
         })
         .unwrap();
-    assert!(!desk.view.selected_text().is_empty());
+    assert_ne!(desk.view.selected_text(), "");
     desk.step(TextStep::Copy(desk.view.selected_text()));
     let other_format = || Err(Refusal("other format".to_owned()));
     let count = desk.view.page_count();

@@ -63,7 +63,7 @@ fn a_heading_at_the_right_ends_before_its_button() {
         assert!(one != words("Quarter 4", h), "{h:?}");
         assert_eq!(inked(&one, 2, 1), 0, "{h:?}");
     }
-    assert!(words("Q1", HAlign::Right) != words("Q4", HAlign::Right));
+    assert_ne!(words("Q1", HAlign::Right), words("Q4", HAlign::Right));
     let short = |h: HAlign| {
         (60..104)
             .filter(|x| (22..38).any(|y| words("Q4", h).pixel(*x, y).unwrap()[0] < 110))
@@ -71,14 +71,14 @@ fn a_heading_at_the_right_ends_before_its_button() {
     };
     assert!(short(HAlign::Center).unwrap() > 78);
     let number = |number: f64, change| drawn(Value::Number(number), HAlign::General, change);
-    assert!(number(2021.0, as_is) != number(2024.0, as_is));
+    assert_ne!(number(2021.0, as_is), number(2024.0, as_is));
     let whole: fn(&mut Style) = |style| style.num_fmt = NumFmt::new("0");
-    assert!(number(1_000_000.0, whole) != number(2_000_000.0, whole));
+    assert_ne!(number(1_000_000.0, whole), number(2_000_000.0, whole));
     let shrunk: fn(&mut Style) = |style| style.align.shrink = true;
-    assert!(number(1_000_001.0, shrunk) != number(1_000_004.0, shrunk));
+    assert_ne!(number(1_000_001.0, shrunk), number(1_000_004.0, shrunk));
     let wrapped: fn(&mut Style) = |style| style.align.wrap = true;
     let last = |words: &str| drawn(Value::text(words), HAlign::Right, wrapped);
-    assert!(last("Quarter 1") != last("Quarter 4"));
+    assert_ne!(last("Quarter 1"), last("Quarter 4"));
 }
 
 #[test]

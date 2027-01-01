@@ -78,6 +78,6 @@ fuzz_target!(|data: &[u8]| {
     let saved = keep::save(&original, &edited, usize::MAX, &reopen);
     if saved.how == How::Untouched {
         assert_eq!(saved.bytes, original);
-        assert!(saved.lost.is_empty());
+        assert_eq!(saved.lost.len(), 0);
     }
 });

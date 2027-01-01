@@ -170,7 +170,7 @@ fn a_picture_that_cannot_be_written_is_the_tools_failure() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(!output.stderr.is_empty());
+    assert_ne!(output.stderr.len(), 0);
 }
 
 #[test]

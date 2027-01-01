@@ -2,14 +2,24 @@
 
 use image::codecs::jpeg::JpegEncoder;
 use image::ExtendedColorType;
+use std::fmt;
 
 const JPEG_QUALITY: u8 = 88;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Raster {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl fmt::Debug for Raster {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Raster")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Raster {
@@ -78,6 +88,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_comparison_names_the_size_not_every_pixel() {
+        let raster = Raster {
+            width: 2,
+            height: 1,
+            rgba: vec![7; 8],
+        };
+        assert_eq!(format!("{raster:?}"), "Raster { width: 2, height: 1, .. }");
+    }
+
+    #[test]
     fn pixels_are_read_by_place_and_handed_over_in_qts_order() {
         let mut raster = Raster {
             width: 2,
@@ -97,7 +117,7 @@ mod tests {
     fn a_piece_is_put_in_its_place_and_cut_at_the_edge() {
         let mut raster = Raster::filled(3, 2, [9; 4]);
         raster.put(&Raster::filled(2, 2, [1; 4]), 2, 1);
-        let shown: Vec<u8> = raster.rgba.chunks_exact(4).map(|c| c[0]).collect();
+        let shown: Vec<u8> = raster.rgba.as_chunks::<4>().0.iter().map(|c| c[0]).collect();
         assert_eq!(shown, [9, 9, 9, 9, 9, 1]);
         let before = raster.clone();
         raster.put(&Raster::filled(2, 2, [1; 4]), 3, 0);

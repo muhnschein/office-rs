@@ -572,7 +572,7 @@ fn anchor(kind: &str, from: u32, to: Option<u32>, inside: &str) -> String {
     let corner = |name: &str, at: u32| {
         format!("<xdr:{name}><xdr:col>{at}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{at}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:{name}>")
     };
-    let end = to.map(|at| corner("to", at)).unwrap_or_default();
+    let end = to.map_or_default(|at| corner("to", at));
     format!(
         "<xdr:{kind}>{}{end}{inside}<xdr:clientData/></xdr:{kind}>",
         corner("from", from)

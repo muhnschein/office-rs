@@ -49,7 +49,7 @@ fn a_wished_tile_arrives_as_the_view_paints_it() {
     let drawn = studio.next();
     assert_eq!((drawn.viewer, drawn.stamp, drawn.tile), (7, NOW, SECOND));
     assert_eq!((drawn.raster.width, drawn.raster.height), (TILE, TILE));
-    assert!(drawn.raster == studio.view.paint(0, 2.0, SECOND));
+    assert_eq!(drawn.raster, studio.view.paint(0, 2.0, SECOND));
 }
 
 #[test]

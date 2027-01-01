@@ -277,7 +277,7 @@ fn a_draft_that_is_gone_is_forgotten_once_the_letter_is_open_or_failed() {
         draft.discard().unwrap();
         assert_eq!(recent::draft_place(&path), Some(draft.clone()));
         end(letter.pinned());
-        assert!(recent::draft_place(&path) != Some(draft));
+        assert_ne!(recent::draft_place(&path), Some(draft));
     }
 }
 

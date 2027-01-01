@@ -59,8 +59,7 @@ impl Saver {
         let mut kept = kept.transpose().ok().ok_or(Failure::Draft)?;
         let (losses, steps) = kept
             .as_mut()
-            .map(|kept| (std::mem::take(&mut kept.losses), std::mem::take(&mut kept.steps)))
-            .unwrap_or_default();
+            .map_or_default(|kept| (std::mem::take(&mut kept.losses), std::mem::take(&mut kept.steps)));
         let failed = draft.as_ref().is_some_and(Draft::has_given_up_steps);
         let steps = if failed { Vec::new() } else { from_values(steps) };
         let (disk, original, edited) = if let Some(kept) = kept {

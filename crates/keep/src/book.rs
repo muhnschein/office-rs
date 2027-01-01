@@ -64,7 +64,7 @@ impl Sheetful {
     fn read(package: &Package) -> Result<Self, Error> {
         let part = |kind| book_part(package, kind).map(|p| package.tree(&p)).transpose();
         let styles = part("styles")?;
-        let hashes = styles.as_ref().map(|t| t.hashes(&Plain)).unwrap_or_default();
+        let hashes = styles.as_ref().map_or_default(|t| t.hashes(&Plain));
         let strings = part("sharedStrings")?;
         let entries = strings.iter().flat_map(|t| t.kids(ROOT)).collect();
         let mut out = Self {
@@ -88,9 +88,7 @@ impl Sheetful {
         let Some(tree) = &self.styles else {
             return Vec::new();
         };
-        tree.kid(ROOT, name)
-            .map(|s| tree.kids(s).collect())
-            .unwrap_or_default()
+        tree.kid(ROOT, name).map_or_default(|s| tree.kids(s).collect())
     }
 
     fn numbered(&self, section: &str, name: &str) -> HashMap<usize, Id> {
@@ -156,9 +154,7 @@ impl Sheetful {
                 .iter()
                 .map(|id| known(self.hashes.get(*id)))
                 .collect(),
-            strings: strings
-                .map(|(t, h)| t.kids(ROOT).map(|k| known(h.get(k))).collect())
-                .unwrap_or_default(),
+            strings: strings.map_or_default(|(t, h)| t.kids(ROOT).map(|k| known(h.get(k))).collect()),
         }
     }
 }
@@ -491,7 +487,7 @@ impl Book {
             .as_ref()
             .map(|t| t.prefix(ROOT))
             .filter(|p| !p.is_empty());
-        let prefix = prefix.map(|p| format!("{p}:")).unwrap_or_default();
+        let prefix = prefix.map_or_default(|p| format!("{p}:"));
         self.add(
             "numFmts",
             format!(

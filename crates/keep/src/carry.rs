@@ -401,8 +401,7 @@ impl Job<'_, '_> {
                 Ok(part
                     .map(|p| package.tree(&p))
                     .transpose()?
-                    .map(|t| entries(&t))
-                    .unwrap_or_default())
+                    .map_or_default(|t| entries(&t)))
             };
             let (ours, old, new) = (read(self.parts.o)?, read(self.parts.b)?, read(self.parts.n)?);
             for (id, _) in &ours {

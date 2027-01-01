@@ -4,9 +4,9 @@ What Alcedo is: `PROJECT.md`.
 
 ## Toolchain
 
-- Rust **1.95** everywhere (`rust-toolchain.toml`); storytold engines need it too. 5.2 SDK target ships rustc 1.75, so RPM's binary is cross-built with host cargo against SDK's gcc, Qt, sysroot (`tools/ci/lift-sdk.sh`, `tools/ci/cross-build.sh`); `mb2` only packages it.
+- Rust **1.101** everywhere (`rust-toolchain.toml`); storytold engines need at least 1.95. 5.2 SDK target ships rustc 1.75, so RPM's binary is cross-built with host cargo against SDK's gcc, Qt, sysroot (`tools/ci/lift-sdk.sh`, `tools/ci/cross-build.sh`); `mb2` only packages it.
 - `Cargo.lock` from current stable cargo honouring `.cargo/config.toml`'s `incompatible-rust-versions = "fallback"`: `cargo +stable update -p <crate>`.
-- `deny.toml` (cargo-deny 0.20.2): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below. Banned by name: video decoders, symphonia, HTTP, TLS. Weekly (`scheduled.yml`): advisories again, clippy of newest stable Rust.
+- `deny.toml` (cargo-deny 0.22.3): no advisory or yanked crate, licences beyond MIT and Apache-2.0 named per crate, one version per crate, crates.io only, plus engines below. Banned by name: video decoders, symphonia, HTTP, TLS. Weekly (`scheduled.yml`): advisories again, clippy of newest stable Rust.
 - RPM reproducible: same commit, same RPM, byte for byte. No build path, time or host reaches it; every input pinned. CI checks it in hand-started runs only (`VERIFYING.md`).
 
 ## Engines

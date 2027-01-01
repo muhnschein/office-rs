@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn a_phone_tells_its_locale() {
         let phone = of_the_phone();
-        assert!(!phone.tag.is_empty());
+        assert_ne!(phone.tag, "");
         if std::env::var_os(ASKED).is_some() {
             println!("{phone:?}");
         }
