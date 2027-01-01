@@ -8,10 +8,13 @@ Page {
     property QtObject document
     property var alignments: []
     readonly property var look: document && document.look ? document.look : ({})
+    readonly property bool words: !!document && document.selecting === true
     readonly property bool table: look.table === true
 
     signal asked(string name)
     signal chosen(string name, string value)
+    signal searched()
+    signal shared()
 
     allowedOrientations: Orientation.All
 
@@ -46,6 +49,20 @@ Page {
                 //% "Clear formatting"
                 text: qsTrId("office-text-clear")
                 onClicked: page.chosen("clear", "")
+            }
+            SignRow {
+                objectName: "searchHeld"
+                visible: page.words
+                sign: "image://theme/icon-m-search"
+                text: qsTrId("office-document-search")
+                onClicked: page.searched()
+            }
+            SignRow {
+                objectName: "shareHeld"
+                visible: page.words
+                sign: "image://theme/icon-m-share"
+                text: qsTrId("office-text-share")
+                onClicked: page.shared()
             }
             SectionHeader {
                 //% "Paragraph"

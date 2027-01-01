@@ -30,13 +30,14 @@ Page {
             readonly property var look: modelData.look || ({})
 
             name: modelData.name
+            number: modelData.number || ""
             font {
                 family: look.font || Theme.fontFamily
                 pixelSize: page.fontSize(look)
                 bold: look.bold === true
                 italic: look.italic === true
             }
-            current: name === page.current
+            current: (modelData.number ? modelData.id : name) === page.current
             onClicked: page.chosen(modelData.id)
         }
 

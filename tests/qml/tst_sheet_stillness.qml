@@ -37,7 +37,7 @@ Item {
     function scrolled() {
         if (body.revision === 0 || !settled || head.opacity < 1)
             return false
-        Find.same(Find.named(head, "tabs").visible, true, "names of the sheets in the header")
+        Find.same(Find.named(head, "header").description, body.document.pageName(body.page), "name of the sheet in the header")
         grid.contentY = 200
         seenAt = rowAt()
         roomBefore = panes.roomDown
@@ -82,7 +82,7 @@ Item {
     function hardlyScrolled() {
         if (!settled || head.opacity < 1)
             return false
-        startAt(40)
+        startAt(20)
     }
 
     function turned() {

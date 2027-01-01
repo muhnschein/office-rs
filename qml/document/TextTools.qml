@@ -16,6 +16,11 @@ Item {
     function chooseMore(home) {
         var page = pageStack.push(Qt.resolvedUrl("MorePage.qml"), { document: document, alignments: textActions.alignments })
         page.asked.connect(function(what) { textActions.choose(what, home) })
+        page.shared.connect(textActions.share)
+        page.searched.connect(function() {
+            pageStack.pop(home)
+            tools.search(tools.document.selectedText())
+        })
         page.chosen.connect(function(name, value) { textActions.apply(name, value, home) })
     }
 

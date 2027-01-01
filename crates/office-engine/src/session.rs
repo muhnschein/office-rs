@@ -328,6 +328,14 @@ impl Open {
         })
     }
 
+    fn is_protected(&self) -> bool {
+        let Self::Text(session) = self else {
+            return false;
+        };
+        let kept = session.doc.settings.protection.as_deref();
+        matches!(kept, Some("readOnly" | "comments" | "forms"))
+    }
+
     fn history(&self) -> (bool, bool) {
         match self {
             Self::Text(session) => (session.can_undo(), session.can_redo()),
@@ -593,7 +601,7 @@ impl Session {
             unsaved: !self.saved.is_of(&self.open),
             stamp: self.stamp,
             note: self.note,
-            fixed: !self.is_saved_as_itself(),
+            fixed: !self.is_saved_as_itself() || self.open.is_protected(),
             content,
             writing,
         })

@@ -147,15 +147,21 @@ impl SlidesView {
 }
 
 fn name_of(slide: &Slide) -> String {
-    let title = slide.title();
-    if !title.trim().is_empty() {
+    let title = one_line(&slide.title());
+    if !title.is_empty() {
         return title;
     }
     let texts = slide.shapes.iter().filter_map(|shape| shape.text.as_ref());
     let first = texts
         .flat_map(|text| &text.paragraphs)
         .find(|words| is_written(words));
-    first.map_or_else(String::new, |words| words.runs.iter().flat_map(shown).collect())
+    first.map_or_else(String::new, |words| {
+        one_line(&words.runs.iter().flat_map(shown).collect::<String>())
+    })
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn is_written(paragraph: &Paragraph) -> bool {

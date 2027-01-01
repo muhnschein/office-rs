@@ -1137,6 +1137,7 @@ fn a_protected_document_refuses_and_stays_as_it_was() {
     let document = made("one two", &[("review.restrict", json!({"mode": "readOnly"}))]);
     let mut desk = Desk::with_document(&document);
     desk.tap_after("two");
+    assert!(desk.view.fixed);
     for input in [
         written("", "s", 0, 0),
         Input::Backspace,
@@ -1159,6 +1160,7 @@ fn a_protected_document_refuses_and_stays_as_it_was() {
 fn a_word_can_be_composed_and_corrected_while_changes_are_tracked() {
     let document = made("one two", &[("review.trackChanges", json!({"value": true}))]);
     let mut desk = Desk::with_document(&document);
+    assert!(!desk.view.fixed);
     desk.tap_after("two");
     desk.key(written("", " ", 0, 0));
     desk.compose("helo");

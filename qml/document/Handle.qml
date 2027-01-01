@@ -19,15 +19,17 @@ MouseArea {
     property real startX
     property real startY
     property bool dragged
-    property bool ringed
+    property color ink: Theme.darkPrimaryColor
+    property var window
     property real room: Theme.itemSizeSmall
-    property bool centred: true
+    property bool bare
+    property bool eager
+    property bool thin: held
     readonly property real size: Math.round(Theme.iconSizeSmall / 4) * 2
-    readonly property real overlap: centred ? Math.max(Theme.paddingMedium, (length + size) / 2) : 0
+    readonly property real overlap: bare ? length : Math.max(Theme.paddingMedium, (length + size) / 2)
     readonly property real edge: above ? height - overlap : overlap
-    readonly property real middle: !centred ? edge + size / 2 : above ? edge + length / 2 : edge - length / 2
+    readonly property real middle: above ? edge + length / 2 : edge - length / 2
     readonly property real length: area ? area.height * zoom : 0
-    readonly property color ink: Theme.colorScheme === Theme.DarkOnLight ? Theme.highlightColor : Theme.highlightDimmerColor
 
     signal taken(real px, real py)
     signal movedTo(real px, real py)
@@ -38,15 +40,25 @@ MouseArea {
         var point = mapToItem(space, x, y)
         return Qt.point(point.x - grabX, point.y - grabY + (above ? Theme.paddingMedium : -Theme.paddingMedium))
     }
+    function appear() {
+        arrival.restart()
+    }
+    function lineArea() {
+        return { x: width / 2, y: above ? edge : edge - length, height: length }
+    }
     function reaches(x, y) {
         var beside = other && Math.abs(other.y - area.y) < Math.max(area.height, other.height) / 2
         var inwards = (x - width / 2) * (beside ? other.x < area.x ? -1 : 1 : above ? 1 : -1)
         var reach = beside ? Math.min(Theme.paddingLarge, Math.abs(other.x - area.x) * zoom / 2) : Theme.paddingLarge
-        return !centred || (above ? y < edge : y > edge) || inwards <= reach
+        return bare || (above ? y < edge : y > edge) || inwards <= reach
     }
-    function isKnob(x, y) {
-        return Math.abs(x - width / 2) <= Theme.paddingLarge + Theme.paddingSmall
-                && Math.abs(y - middle) <= Theme.paddingLarge + 2 * Theme.paddingMedium
+    function isOn(x, y) {
+        return Math.abs(x - width / 2) <= Theme.paddingMedium && y <= edge + Theme.paddingMedium
+    }
+    function isNear(x, y) {
+        var top = edge - (above ? 0 : length)
+        return Math.abs(x - width / 2) < Theme.itemSizeExtraSmall / 2
+                && y > top && y < top + Math.max(length, Theme.itemSizeExtraSmall)
     }
     function take(x, y) {
         grabX = x - width / 2 + (above ? -inset : inset)
@@ -54,15 +66,30 @@ MouseArea {
         startX = x
         startY = y
         dragged = false
+        if (eager && isNear(x, y))
+            begin(x, y)
+    }
+    function begin(x, y) {
+        var from = line(x, y)
+        finger = mapToItem(space, x, y)
+        dragged = true
+        taken(from.x, from.y)
+        if (enlarger.ready)
+            enlarger.start(handle, Qt.point(x, y), lineArea())
+        held = true
     }
     function move(x, y) {
         if (!dragged && Math.max(Math.abs(x - startX), Math.abs(y - startY)) < Theme.startDragDistance)
             return
-        if (!dragged) {
-            var from = line(startX, startY)
-            dragged = true
-            taken(from.x, from.y)
-            held = true
+        if (!dragged)
+            begin(startX, startY)
+        if (enlarger.settling)
+            return
+        if (enlarger.ready) {
+            var place = enlarger.follow(handle, Qt.point(x, y), lineArea())
+            finger = mapToItem(space, place.x, place.y)
+            movedTo(finger.x, finger.y - enlarger.lifted)
+            return
         }
         var at = line(x, y)
         finger = mapToItem(space, x, y)
@@ -72,7 +99,7 @@ MouseArea {
         if (dragged)
             return
         var point = mapToItem(space, x, y)
-        if (!centred && isKnob(x, y))
+        if (bare && isOn(x, y))
             tapped()
         else
             missed(point.x, point.y)
@@ -81,7 +108,7 @@ MouseArea {
     x: area ? area.x * zoom - width / 2 : 0
     y: area ? motion.toView(area.y * zoom) + (above ? 0 : length) - edge : 0
     width: Theme.itemSizeSmall
-    height: room + overlap
+    height: bare ? Math.max(length, Theme.itemSizeExtraSmall) : room + overlap
     preventStealing: true
     onPressed: {
         mouse.accepted = reaches(mouse.x, mouse.y)
@@ -95,17 +122,63 @@ MouseArea {
     }
     onClicked: click(mouse.x, mouse.y)
 
+    Enlarger {
+        id: enlarger
+
+        window: handle.window
+        active: handle.held
+    }
     Rectangle {
+        id: dot
+
+        property real slide
+
         objectName: "dot"
-        x: Math.round((handle.width - width) / 2)
-        y: Math.round(handle.held ? handle.edge - (handle.above ? 0 : handle.length) : handle.middle - handle.size / 2)
-        width: handle.held ? 2 : handle.size
-        height: handle.held ? handle.length : width
-        radius: handle.held ? 0 : width / 2
-        color: handle.held && handle.ringed ? Theme.highlightBackgroundColor : handle.ink
-        border {
-            width: handle.ringed && !handle.held ? Math.max(2, Theme.paddingSmall / 4) : 0
-            color: Theme.highlightBackgroundColor
+        x: Math.round((handle.width - width) / 2) + slide
+        y: Math.round(handle.middle - height / 2)
+        width: handle.size
+        height: width
+        radius: width / 2
+        visible: !handle.bare
+        color: handle.ink
+
+        states: State {
+            name: "line"
+            when: handle.thin
+
+            PropertyChanges {
+                target: dot
+                width: 2
+                height: handle.length
+                radius: 0
+            }
+        }
+        transitions: Transition {
+            to: "line"
+            reversible: true
+
+            SequentialAnimation {
+                NumberAnimation { property: "width"; duration: 100 }
+                PropertyAction { property: "radius" }
+                NumberAnimation { property: "height"; duration: 100 }
+            }
+        }
+        ParallelAnimation {
+            id: arrival
+
+            FadeAnimation {
+                target: dot
+                from: 0
+                to: 1
+            }
+            NumberAnimation {
+                target: dot
+                property: "slide"
+                from: handle.above ? -Theme.itemSizeExtraLarge : Theme.itemSizeExtraLarge
+                to: 0
+                duration: 200
+                easing.type: Easing.InOutQuad
+            }
         }
     }
 }

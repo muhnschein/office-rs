@@ -34,7 +34,6 @@ Item {
     readonly property var file: body.document
     readonly property var motion: Find.named(body, "motion")
     readonly property var grid: Find.named(body, "grid")
-    readonly property var sheets: Find.named(body, "tabs")
     readonly property var pulley: Find.named(body, "pulley")
 
     function names() {
@@ -66,7 +65,7 @@ Item {
             return false
         Find.same(root.names(), names, "sheets " + what)
         Find.same(body.page, page, "sheet shown " + what)
-        Find.same(sheets.names[sheets.currentIndex], file.pageName(page), "name shown " + what)
+        Find.same(Find.named(body, "header").description, file.pageCount > 1 ? file.pageName(page) : "", "name shown " + what)
         return true
     }
 
@@ -132,14 +131,14 @@ Item {
         Find.named(upper, "add").clicked(null)
         Find.same(opened.length, 0, "pages open after adding a sheet")
         Find.same(body.blocked, true, "sheet waits for the new one")
-        Find.same(Find.named(body, "other").enabled + " " + sheets.enabled, "false false", "ways to other sheets while one is added")
+        Find.same(Find.named(body, "other").enabled, false, "way to other sheets while one is added")
     }
 
     function added() {
         if (!shown("Budget,Sheet1,Rows", 1, "after adding one"))
             return false
         Find.same(grid.contentY, 0, "place on the new sheet")
-        Find.same(Find.named(body, "other").enabled + " " + sheets.enabled, "true true", "ways to other sheets again")
+        Find.same(Find.named(body, "other").enabled, true, "way to other sheets again")
         body.select("C4")
         menu = openList()[1].openMenu()
     }
@@ -237,9 +236,8 @@ Item {
     function deletedOther() {
         if (!shown("Budget,Sheet1,Rows", 1, "after bringing a sheet back"))
             return false
-        sheets.forceLayout()
-        Find.named(sheets, "tab2").clicked(null)
-        Find.same(body.page, 2, "sheet chosen on its tab")
+        openList()[2].clicked(null)
+        Find.same(Find.named(body, "header").description, "Rows", "name of the chosen sheet under the title")
         choose(2, "delete")
     }
 
@@ -281,7 +279,7 @@ Item {
     function menuItemsLeft() {
         if (!shown("Sheet1", 0, "after deleting all but one"))
             return false
-        Find.same(sheets.visible, false, "tabs for the only sheet")
+        Find.same(Find.named(body, "header").description, "", "name of the only sheet under the title")
         menu = openList()[0].openMenu()
     }
 

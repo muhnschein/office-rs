@@ -28,7 +28,8 @@ GuideWindow {
         { until: found, check: startsWhereTheWordWas },
         { until: found, check: closeFarFromTheHit },
         { until: wordHeld, check: liftFinger },
-        { until: gapOpen, check: searchHeldWord },
+        { until: gapOpen, check: openMore },
+        { until: moreShown, check: searchHeldWord },
         { until: found, check: heldWordIsTheFirstHit },
         { until: found, check: writingEndsTheSearch },
         { until: writing, check: searchShut },
@@ -219,8 +220,16 @@ GuideWindow {
         body.letGo()
     }
 
+    function openMore() {
+        Find.named(body, "more").clicked(null)
+    }
+
+    function moreShown() {
+        return !!Find.named(pageStack.currentPage, "searchHeld") && !pageStack.busy
+    }
+
     function searchHeldWord() {
-        Find.named(body, "searchWords").clicked(null)
+        Find.named(pageStack.currentPage, "searchHeld").clicked(null)
         Find.same([field.text, bar.typing, body.occupied].join(), "crossbeams,false,true", "word held in the text")
     }
 

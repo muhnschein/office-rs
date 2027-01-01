@@ -71,7 +71,7 @@ ApplicationWindow {
                 return false
             var at = body().position()
             Find.same(at.page + " " + Math.round(at.y), "1 300", "place after opening the file again")
-            Find.same(Find.named(current, "tabs").currentIndex, 1, "sheet named after opening the file again")
+            Find.same(Find.named(current, "header").description, body().document.pageName(1), "sheet named after opening the file again")
             Find.same(Math.round(opened.y), 300, "place the file was left at")
             pageStack.pop()
             return true

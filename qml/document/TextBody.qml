@@ -26,10 +26,11 @@ Item {
     readonly property real shownGapAt: waiting ? oldGapAt * zoom : motion.at
     readonly property alias writing: keys.focus
     readonly property alias scrolling: scroller.running
-    property bool editing
-    property bool resting
     property bool warned
     property var heldSpot
+    property bool arriving
+    property bool pointing
+    property var appWindow: typeof __silica_applicationwindow_instance === "undefined" ? null : __silica_applicationwindow_instance
     property real pulledFrom
     readonly property bool selecting: document.writing && document.selecting
     readonly property bool caretTools: (motion.open || motion.next >= 0) && tools.editing && !selecting && !tale
@@ -255,9 +256,9 @@ Item {
 
     function write(at) {
         warned = false
+        pointing = false
         Qt.inputMethod.commit()
         document.tap(at.x, at.y)
-        caretHandle.wanted = true
         type()
     }
 
@@ -267,10 +268,11 @@ Item {
         var at = spot(px, py)
         warned = false
         rest()
-        tools.editing = editing
+        tools.editing = !document.isFixed()
         tale = null
         motion.close(py > motion.at)
         pullFrom(py)
+        arriving = true
         document.holdWord(at.x, at.y)
         heldSpot = at
         return true
@@ -284,9 +286,9 @@ Item {
             document.drag(at.x, at.y)
     }
 
-    function pull(px, py) {
+    function pull(px, py, finger) {
         follow(px, py)
-        var y = py - flick.contentY
+        var y = finger - flick.contentY
         scroller.px = px
         scroller.py = py
         scroller.speed = towardsEdge(y, y - pulledFrom)
@@ -329,6 +331,8 @@ Item {
             type()
             return
         }
+        if (document.isFixed())
+            return
         warned = false
         rest()
         tools.editing = true
@@ -338,10 +342,8 @@ Item {
     function rest() {
         if (!writing)
             return
-        resting = true
         Qt.inputMethod.commit()
         keys.focus = false
-        resting = false
         Qt.inputMethod.hide()
     }
 
@@ -389,6 +391,25 @@ Item {
         return lowest() * zoom
     }
 
+    function point(at) {
+        if (document.isFixed()) {
+            write(at)
+            return
+        }
+        pointing = true
+        document.tap(at.x, at.y)
+    }
+
+    function showMarkers() {
+        if (!arriving || document.moving)
+            return
+        arriving = false
+        if (!selecting)
+            return
+        startHandle.appear()
+        endHandle.appear()
+    }
+
     function refold() {
         if (dragging || stretching || waiting || document.moving)
             return
@@ -398,7 +419,13 @@ Item {
         if (wanted)
             heldSpot = undefined
         if (wanted && held && !holdsWord()) {
-            write(held)
+            point(held)
+            return
+        }
+        if (pointing && !selecting) {
+            pointing = false
+            tools.editing = true
+            motion.openAt(gapPlace())
             return
         }
         if (tale && (selecting || taleAreas.length === 0))
@@ -527,7 +554,6 @@ Item {
 
     onLayoutWidthChanged: if (!stretching) keep()
     onWaitingChanged: refold()
-    onWritingChanged: editing = writing || resting
     onWidthChanged: {
         if (!stretching)
             pinch.held = undefined
@@ -545,6 +571,12 @@ Item {
         pageWidth = document.pageWidth(0)
     }
 
+    Ink {
+        id: ink
+
+        text: body.document.look ? body.document.look.color || "" : ""
+    }
+
     Connections {
         target: body.document
         onRevisionChanged: {
@@ -556,6 +588,7 @@ Item {
         }
         onStepped: {
             var now = body.stamp(body.document.revision)
+            body.showMarkers()
             body.refold()
             if (now !== body.seen) {
                 body.seen = now
@@ -678,7 +711,7 @@ Item {
                     anchors.fill: parent
                     onTapped: body.tap(px, py)
                     onHeld: holding = body.hold(px, py)
-                    onDragged: body.pull(px, py)
+                    onDragged: body.pull(px, py, py)
                 }
                 SearchMarks {
                     finder: body.finder
@@ -694,7 +727,7 @@ Item {
                     list: body.marks
                     zoom: body.zoom
                     motion: motion
-                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+                    color: ink.wash
                 }
                 Areas {
                     objectName: "taleMarks"
@@ -721,21 +754,22 @@ Item {
                     objectName: "keys"
                     x: area ? area.x * body.zoom : 0
                     y: area ? motion.toView(area.y * body.zoom) : 0
-                    width: Math.max(2, Theme.paddingSmall / 3)
+                    width: Math.floor(Theme.dp(2))
                     height: area ? area.height * body.zoom : 0
                     document: body.document.number
                     active: body.document.writing
-                    onTyped: caretHandle.wanted = false
                     onActiveFocusChanged: {
                         if (activeFocus && body.visible)
                             Qt.inputMethod.show()
                     }
 
-                    Rectangle {
+                    Caret {
                         objectName: "caret"
                         anchors.fill: parent
                         visible: (body.writing || body.caretTools) && !body.selecting && !body.waiting
-                        color: Theme.highlightBackgroundColor
+                        color: ink.color
+                        place: keys.area
+                        blinks: body.writing && !caretHandle.held
                     }
                 }
                 Gap {
@@ -778,12 +812,10 @@ Item {
                 Handle {
                     id: caretHandle
 
-                    property bool wanted
-
                     objectName: "caretHandle"
-                    centred: false
-                    room: motion.open ? gap.paperAbove : Theme.itemSizeSmall
-                    visible: held || body.caretTools || wanted && body.writing && !body.selecting
+                    bare: true
+                    window: body.appWindow
+                    visible: held || body.caretTools || body.writing && !body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting
                     space: space
@@ -792,7 +824,7 @@ Item {
                     area: keys.area
                     onTaken: {
                         Qt.inputMethod.commit()
-                        body.pullFrom(py)
+                        body.pullFrom(finger.y)
                         body.document.grab(true)
                     }
                     onHeldChanged: {
@@ -801,13 +833,17 @@ Item {
                     }
                     onTapped: body.toggleTools()
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py)
+                    onMovedTo: body.pull(px, py, finger.y)
                 }
                 Handle {
                     id: startHandle
 
                     objectName: "startHandle"
                     above: true
+                    window: body.appWindow
+                    eager: true
+                    thin: startHandle.held || endHandle.held
+                    ink: ink.color
                     visible: held || body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting
@@ -817,17 +853,21 @@ Item {
                     area: !body.selecting ? null : held ? body.heldEnd : endHandle.held ? body.fixedEnd : body.document.start
                     other: endHandle.area
                     onTaken: {
-                        body.pullFrom(py)
+                        body.pullFrom(finger.y)
                         body.grab(false)
                     }
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py)
+                    onMovedTo: body.pull(px, py, finger.y)
                 }
                 Handle {
                     id: endHandle
 
                     objectName: "endHandle"
                     room: motion.open ? gap.paperAbove : Theme.itemSizeSmall
+                    window: body.appWindow
+                    eager: true
+                    thin: startHandle.held || endHandle.held
+                    ink: ink.color
                     visible: held || body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting
@@ -837,11 +877,11 @@ Item {
                     area: !body.selecting ? null : held ? body.heldEnd : startHandle.held ? body.fixedEnd : body.document.end
                     other: startHandle.area
                     onTaken: {
-                        body.pullFrom(py)
+                        body.pullFrom(finger.y)
                         body.grab(true)
                     }
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py)
+                    onMovedTo: body.pull(px, py, finger.y)
                 }
             }
 

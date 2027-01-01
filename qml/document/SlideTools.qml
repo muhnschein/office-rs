@@ -48,9 +48,9 @@ Item {
     function choosePlace(home) {
         var places = []
         for (var i = 0; i < document.pageCount; ++i)
-            places.push({ id: String(i), name: (i + 1) + "  " + document.pageName(i) })
+            places.push({ id: String(i), number: String(i + 1), name: document.pageName(i) })
         var page = pageStack.push(Qt.resolvedUrl("ChoicePage.qml"), {
-            title: qsTrId("office-slide-move"), choices: places, current: places[slide.page].name
+            title: qsTrId("office-slide-move"), choices: places, current: places[slide.page].id
         })
         page.chosen.connect(function(place) { tools.change("move", place, home) })
     }

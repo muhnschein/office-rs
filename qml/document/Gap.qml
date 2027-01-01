@@ -8,7 +8,6 @@ Item {
     property string place
     property string content
     property bool cutsPaper: true
-    property bool covers
     default property alias tools: tools.data
     readonly property real paperAbove: cutsPaper ? Theme.itemSizeExtraSmall * 0.6 : 0
     readonly property real toolsHeight: tools.childrenRect.height
@@ -25,11 +24,6 @@ Item {
         width: parent.width
         height: gap.toolsHeight
 
-        Rectangle {
-            anchors.fill: parent
-            visible: gap.covers
-            color: Theme.overlayBackgroundColor
-        }
         Rectangle {
             objectName: "gapGround"
             anchors.fill: parent

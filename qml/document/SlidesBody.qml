@@ -41,6 +41,8 @@ Item {
     readonly property bool toolsFit: step + motion.fullSize + Theme.paddingLarge <= room
     readonly property real toolsAt: toolsFit ? motion.at
                                                 : Math.max(held * step, Math.min(motion.at, flick.contentY + room - motion.size))
+    readonly property bool cutOff: !toolsFit && motion.size > 0 && !gap.holdsNotes
+    readonly property real cutAt: cutOff ? Math.max(0, toolsAt - held * step) : step
     readonly property alias writing: keys.focus
     property int startsAfter: -1
     property bool seeking
@@ -48,6 +50,8 @@ Item {
     property bool resting
     property bool warned
     property var fixedEnd
+    property bool arriving
+    property var appWindow: typeof __silica_applicationwindow_instance === "undefined" ? null : __silica_applicationwindow_instance
     readonly property var movingEnd: fixedEnd && isSame(document.start, fixedEnd) ? document.end : document.start
     property bool atHit
     property bool searching
@@ -250,7 +254,6 @@ Item {
     function write(at) {
         Qt.inputMethod.commit()
         document.tap(at.x, at.y)
-        caretHandle.wanted = true
         type()
     }
 
@@ -267,7 +270,6 @@ Item {
 
     function typeHere() {
         document.changeSlide("type", "")
-        caretHandle.wanted = true
         type()
     }
 
@@ -318,6 +320,7 @@ Item {
         noted = -1
         motion.close(py > motion.at)
         document.touchedPage = slide
+        arriving = true
         document.holdWord(word.x, word.y)
         return true
     }
@@ -342,6 +345,16 @@ Item {
         return one.x === other.x && one.y === other.y
     }
 
+    function showMarkers() {
+        if (!arriving || document.moving)
+            return
+        arriving = false
+        if (!selecting)
+            return
+        startHandle.appear()
+        endHandle.appear()
+    }
+
     function refold() {
         if (dragging)
             return
@@ -359,6 +372,7 @@ Item {
 
     function follow() {
         keys.refresh()
+        showMarkers()
         if (document.moving)
             return
         if (held >= 0)
@@ -403,6 +417,12 @@ Item {
 
     function seen(from, room, first, last, most) {
         return Math.max(0, Math.min(first, Math.max(from, last - room), most - room))
+    }
+
+    Ink {
+        id: ink
+
+        text: body.document.look ? body.document.look.color || "" : ""
     }
 
     onPullingChanged: {
@@ -518,13 +538,15 @@ Item {
 
                     readonly property int number: body.first + (index - body.first % body.atOnce + body.atOnce) % body.atOnce
                     readonly property real above: Math.floor(flick.contentY - y)
+                    readonly property real leftOver: number === body.held ? body.cutAt : body.step
                     readonly property bool inReach: number < body.count && above < body.slideHeight + body.near && above + flick.height > -body.near
 
                     visible: number < body.count
                     x: flick.contentX
                     y: body.top(number)
                     width: flick.width
-                    height: body.step
+                    height: leftOver
+                    clip: leftOver < body.step
 
                     Paper {
                         id: paper
@@ -615,7 +637,8 @@ Item {
                 visible: body.held >= 0
                 y: visible ? body.top(body.held) : 0
                 width: body.slideWidth
-                height: body.slideHeight
+                height: Math.min(body.slideHeight, body.cutAt)
+                clip: body.cutOff
 
                 Rectangle {
                     readonly property var area: body.on.frame
@@ -656,7 +679,7 @@ Item {
                           ? body.document.marks(0, body.document.pageHeight(body.held)) : []
                     zoom: body.zoom
                     motion: sheet
-                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.35)
+                    color: ink.wash
                 }
                 Areas {
                     objectName: "composed"
@@ -674,32 +697,31 @@ Item {
                     objectName: "keys"
                     x: area ? area.x * body.zoom : 0
                     y: area ? area.y * body.zoom : 0
-                    width: Math.max(2, Theme.paddingSmall / 3, area ? area.width * body.zoom : 0)
+                    width: Math.max(Math.floor(Theme.dp(2)), area ? area.width * body.zoom : 0)
                     height: area ? Math.max(2, area.height * body.zoom) : 0
                     document: body.document.number
                     active: body.inText
-                    onTyped: caretHandle.wanted = false
                     onActiveFocusChanged: {
                         if (activeFocus && body.visible)
                             Qt.inputMethod.show()
                     }
 
-                    Rectangle {
+                    Caret {
                         objectName: "caret"
                         anchors.fill: parent
                         visible: body.inText && !body.selecting
-                        color: Theme.highlightBackgroundColor
+                        color: ink.color
+                        place: keys.area
+                        blinks: body.writing && !caretHandle.held
                     }
                 }
                 Handle {
                     id: caretHandle
 
-                    property bool wanted
-
                     objectName: "caretHandle"
-                    centred: false
-                    ringed: true
-                    visible: held || body.inText && !body.selecting && (wanted || !body.writing)
+                    bare: true
+                    window: body.appWindow
+                    visible: held || body.inText && !body.selecting
                     space: sheet
                     motion: sheet
                     zoom: body.zoom
@@ -718,7 +740,10 @@ Item {
                     objectName: "startHandle"
                     above: true
                     visible: held || body.selecting
-                    ringed: true
+                    window: body.appWindow
+                    eager: true
+                    thin: startHandle.held || endHandle.held
+                    ink: ink.color
                     space: sheet
                     motion: sheet
                     zoom: body.zoom
@@ -733,7 +758,10 @@ Item {
 
                     objectName: "endHandle"
                     visible: held || body.selecting
-                    ringed: true
+                    window: body.appWindow
+                    eager: true
+                    thin: startHandle.held || endHandle.held
+                    ink: ink.color
                     space: sheet
                     motion: sheet
                     zoom: body.zoom
@@ -766,7 +794,6 @@ Item {
 
                 objectName: "gap"
                 cutsPaper: false
-                covers: !body.toolsFit
                 x: flick.contentX
                 y: body.toolsAt
                 width: flick.width

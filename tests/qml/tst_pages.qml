@@ -22,10 +22,12 @@ Item {
         property string given
 
         visible: true
-        document: QtObject { property var look: ({ highlight: "#ffff00", table: true, align: "right" }) }
+        document: QtObject { property bool selecting; property var look: ({ highlight: "#ffff00", table: true, align: "right" }) }
         alignments: [{ id: "left", name: "Left" }, { id: "right", name: "Right" }]
         onAsked: question = name
         onChosen: given = name + " " + value
+        onSearched: given = "searched"
+        onShared: given = "shared"
     }
     SizePage {
         id: sizes
@@ -46,6 +48,19 @@ Item {
             { id: "Title", name: "Title", look: { font: "Calibri", size: 26, bold: true, italic: false } },
             { id: "Quote", name: "Quote", look: { font: "Cambria", size: 9, bold: false, italic: true } },
             { id: "3", name: "Third slide" }
+        ]
+    }
+    ChoicePage {
+        id: places
+
+        width: 540
+        height: 960
+        visible: true
+        current: "1"
+        choices: [
+            { id: "0", number: "1", name: "Spring" },
+            { id: "1", number: "2", name: "What we found below the waterline of the eastern jetty and what it means for everybody who keeps a boat there" },
+            { id: "2", number: "3", name: "Spring" }
         ]
     }
     FontPage {
@@ -82,6 +97,31 @@ Item {
         more.document.look = { highlight: "", table: false }
         Find.same(Find.named(highlight, "value").text, "None", "word for no highlight")
         Find.same(Find.named(more, "delete").visible, false, "rows of a table outside a table")
+        Find.same(Find.named(more, "searchHeld").visible || Find.named(more, "shareHeld").visible, false, "search and share without held words")
+        more.document.selecting = true
+        var words = ["searchHeld", "shareHeld"].map(function(name) {
+            var row = Find.named(more, name)
+            Find.same(row.visible, true, name + " with held words")
+            row.clicked(null)
+            return more.given
+        })
+        Find.same(words.join(), "searched,shared", "what the rows for held words do")
+    }
+
+    function checkPlaces() {
+        var list = Find.named(places, "choices")
+        list.forceLayout()
+        var rows = [0, 1, 2].map(function(place) {
+            list.currentIndex = place
+            return list.currentItem
+        })
+        var title = Find.named(rows[1], "name")
+        Find.same(title.lineCount > 1 && !title.truncated, true, "long title in several lines")
+        Find.same(rows[1].height >= title.height + 2 * Theme.paddingMedium, true, "row as high as its title")
+        Find.same(rows[0].height, Theme.itemSizeSmall, "row with a short title")
+        Find.same(rows[2].y, rows[1].y + rows[1].height, "next row below the long title")
+        Find.same(rows.map(function(row) { return row.current }).join(), "false,true,false", "place of the slide among equal titles")
+        Find.same(rows.map(function(row) { return Find.named(row, "number").text }).join(), "1,2,3", "numbers of the slides")
     }
 
     function checkSizes() {
@@ -173,6 +213,7 @@ Item {
             checkMore()
             checkSizes()
             checkStyles()
+            checkPlaces()
         checkFonts()
             checkColors()
             checkWords()

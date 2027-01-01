@@ -23,7 +23,9 @@ ApplicationWindow {
     property var spotBefore
     readonly property var steps: [
         { until: opened, check: holdWhileReading },
-        { until: gapOpen, check: onlyCopyAndShare },
+        { until: gapOpen, check: toolsFromTheFirstHold },
+        { until: moreShown, check: shareFromMore },
+        { until: backOnPage, check: tapAfterReading },
         { until: gapShutAfterTap, check: caretStands },
         { until: gapOpen, check: wordHeld },
         { until: gapOpen, check: passageStretched },
@@ -44,12 +46,13 @@ ApplicationWindow {
         { until: gapOpen, check: holdNearTheEdge },
         { until: scrolledAway, check: fingerIsTakenAway },
         { until: gapOpen, check: takeHandleNearTheEdge },
+        { until: enlarged, check: pullToTheEdge },
         { until: scrolledAway, check: handleIsTakenAway },
         { until: gapOpen, check: tapAtTheTop },
         { until: answered, check: breakLine },
         { until: answered, check: breakLineAgain },
         { until: answered, check: holdEmptyLine },
-        { until: answered, check: emptyLineTakesCaret },
+        { until: gapOpen, check: emptyLineTakesCaret },
         { until: answered, check: keyboardSwipedAway },
         { until: gapOpen, check: readingAgain },
         { until: farDown, check: caretStaysInSight },
@@ -137,18 +140,25 @@ ApplicationWindow {
         holdWord()
     }
 
-    function onlyCopyAndShare() {
-        Find.same(Find.named(tools, "writingTools").visible, false, "tools for writing while reading")
-        Find.same(Find.named(tools, "readingTools").visible, true, "tools for reading while reading")
-        Find.same(motion.size, motion.fullSize, "height of the gap while reading")
-        Find.same(tools.height, Theme.itemSizeSmall, "height of the tools while reading")
-        Clipboard.text = ""
-        Find.named(tools, "copyOnly").clicked(null)
-        Find.same(Clipboard.text, "The", "text copied while reading")
+    function toolsFromTheFirstHold() {
+        Find.same(Find.named(tools, "readingTools").visible, false, "tools for reading in a text that can be changed")
+        Find.same(Find.named(tools, "writingTools").visible, true, "tools for writing before the keyboard was ever shown")
+        Find.same(motion.size, motion.fullSize, "height of the gap after the first hold")
+        Find.same(tools.height, 3 * Theme.itemSizeSmall, "height of the tools after the first hold")
         tools.sharing = shares
-        Find.named(tools, "share").clicked(null)
+        Find.named(tools, "more").clicked(null)
+    }
+
+    function shareFromMore() {
+        Find.same(Find.named(current, "searchHeld").visible, true, "search for the held words among the rarer tools")
+        Find.named(current, "shareHeld").clicked(null)
         Find.same(shares.asked, 1, "times shared")
         Find.same(shares.resources[0].data, "The", "shared text")
+        pageStack.pop()
+    }
+
+    function tapAfterReading() {
+        Find.same(motion.open, true, "tools after sharing")
         send(function() {
             var touch = Find.named(body, "touch")
             var word = 40 * body.zoom
@@ -165,13 +175,11 @@ ApplicationWindow {
         var handle = Find.named(body, "caretHandle")
         var keys = Find.named(body, "keys")
         Find.same(keys.focus, true, "keyboard's focus after a tap")
-        Find.same(handle.wanted, true, "caret handle after a tap")
+        Find.same(handle.visible, true, "caret can be dragged after a tap")
         Find.same(keys.x, file.caret.x * body.zoom, "caret's place across")
         Find.same(keys.y, file.caret.y * body.zoom, "caret's place down")
         Find.same(strip.shown + " " + strip.visible, "false false", "undo before any change")
         Find.same(motion.open, false, "gap after a tap")
-        keys.typed()
-        Find.same(handle.wanted, false, "caret handle while typing")
         holdWord()
         Find.same(keys.focus, false, "keyboard's focus while a word is held")
     }
@@ -388,17 +396,31 @@ ApplicationWindow {
         placeBefore = flick.contentY
         var x = handle.width / 2
         send(function() {
-            handle.take(x, 5)
-            handle.move(x, 6)
-            Find.same(body.scrolling, false, "scrolling after a handle near the edge was touched")
-            handle.move(x, 7 + Theme.startDragDistance)
-            Find.same(body.scrolling, true, "scrolling after a handle was pulled to the edge")
+            handle.take(x, handle.middle)
+            Find.same(handle.held, true, "marker held as soon as it is touched")
+            Find.same(body.scrolling, false, "scrolling after a marker near the edge was touched")
         })
+    }
+
+    function enlarged() {
+        return !window._contentScale.animationRunning && answered()
+    }
+
+    function pullToTheEdge() {
+        var handle = Find.named(body, "endHandle")
+        Find.same(window._contentScale.xScale + " " + window._contentScale.yScale, "2 2", "size of the page while a marker is held")
+        Find.same(Find.named(Find.named(body, "startHandle"), "dot").width, 2, "width of the other marker while one is held")
+        for (var i = 0; i < 20 && !body.scrolling; ++i) {
+            var at = handle.mapFromItem(body, body.width / 2, body.height - 5)
+            handle.move(at.x, at.y)
+        }
+        Find.same(body.scrolling, true, "scrolling after a marker was pulled to the edge")
     }
 
     function handleIsTakenAway() {
         Find.named(body, "endHandle").held = false
         Find.same(body.scrolling, false, "scrolling without a finger on the handle")
+        Find.same(Find.named(body, "endHandle").ink.toString(), Theme.darkPrimaryColor.toString(), "colour of the markers on white paper")
     }
 
     function tapAtTheTop() {
@@ -427,13 +449,10 @@ ApplicationWindow {
     }
 
     function emptyLineTakesCaret() {
-        if (!body.writing)
-            return false
         Find.same(file.selecting, false, "selection after holding an empty line")
-        Find.same(motion.open, false, "gap after holding an empty line")
+        Find.same(body.caretTools + " " + body.writing, "true false", "tools at the caret after holding an empty line")
+        Find.same(Find.named(tools, "paste").visible && Find.named(tools, "writingTools").visible, true, "way to paste into an empty line")
         Find.same(file.caret.y < placeBefore && placeBefore < file.caret.y + file.caret.height, true, "caret on the held empty line")
-        stepBefore = file.lastStep - 1
-        return true
     }
 
     function keyboardSwipedAway() {
@@ -444,7 +463,7 @@ ApplicationWindow {
     }
 
     function readingAgain() {
-        Find.same(Find.named(tools, "readingTools").visible, true, "tools for reading after the keyboard was swiped away")
+        Find.same(Find.named(tools, "writingTools").visible, true, "tools for writing after the keyboard was swiped away")
         page.height = 400
         send(function() { body.tap(40 * body.zoom, motion.toView(1200 * body.zoom)) })
     }

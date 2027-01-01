@@ -14,13 +14,13 @@ ApplicationWindow {
     readonly property string path: Qt.resolvedUrl("../documents/" + fileName).toString().replace("file://", "")
     readonly property Item page: pageStack.currentPage
     property Item body
-    readonly property var stages: [tapText, write, tapAgain, writeAgain, holdWord, checkTools]
+    readonly property var stages: [holdAtOnce, toolsAtOnce, write, tapAgain, writeAgain, holdWord, checkTools]
 
     function answered() {
         return !body.document.working && !body.document.moving && !Find.named(body, "motion").moving
     }
 
-    function tapText() {
+    function holdAtOnce() {
         var found = page ? Find.named(page, "body") : null
         if (!found || !found.item || !found.item.document.writing)
             return false
@@ -29,6 +29,15 @@ ApplicationWindow {
             if (problem.length > 0)
                 ++window.refusals
         })
+        body.hold(40 * body.zoom, 40 * body.zoom)
+        body.letGo()
+        return true
+    }
+
+    function toolsAtOnce() {
+        if (!checkTools())
+            return false
+        reachedEnd = false
         body.tap(40 * body.zoom, 40 * body.zoom)
         return true
     }

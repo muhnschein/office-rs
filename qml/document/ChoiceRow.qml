@@ -8,23 +8,36 @@ BackgroundItem {
     property alias name: label.text
     property alias note: explanation.text
     property alias font: label.font
+    property alias number: numberLabel.text
     property bool current
 
-    height: note.length > 0 ? Theme.itemSizeMedium : Theme.itemSizeSmall
+    height: Math.max(note.length > 0 ? Theme.itemSizeMedium : Theme.itemSizeSmall, words.height + 2 * Theme.paddingMedium)
     highlighted: down || current
 
-    Column {
+    Label {
+        id: numberLabel
+
+        objectName: "number"
         x: Theme.horizontalPageMargin
-        width: parent.width - 2 * x
+        y: words.y
+        visible: text.length > 0
+        color: row.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
+    }
+    Column {
+        id: words
+
+        x: Theme.horizontalPageMargin + (numberLabel.visible ? Math.max(numberLabel.width, Theme.iconSizeSmall) + Theme.paddingLarge : 0)
+        width: parent.width - x - Theme.horizontalPageMargin
         anchors.verticalCenter: parent.verticalCenter
 
         Label {
             id: label
 
+            objectName: "name"
             width: parent.width
             color: row.highlighted ? Theme.highlightColor : Theme.primaryColor
             textFormat: Text.PlainText
-            truncationMode: TruncationMode.Fade
+            wrapMode: Text.Wrap
         }
         Label {
             id: explanation
@@ -34,7 +47,7 @@ BackgroundItem {
             visible: text.length > 0
             font.pixelSize: Theme.fontSizeExtraSmall
             color: row.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
-            truncationMode: TruncationMode.Fade
+            wrapMode: Text.Wrap
         }
     }
 }

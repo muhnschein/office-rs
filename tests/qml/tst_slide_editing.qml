@@ -431,7 +431,6 @@ ApplicationWindow {
     function keyboardSwipedAway() {
         gapUnder(2, "after the keyboard was swiped away")
         Find.same(named("caret").visible, true, "caret while the tools are open")
-        named("caretHandle").wanted = false
         Find.same(named("caretHandle").visible, true, "caret handle while the tools are open")
         clickCaretHandle(named("caretHandle").width / 2, Theme.paddingLarge)
     }
@@ -466,7 +465,7 @@ ApplicationWindow {
 
     function pickLastPlace() {
         var list = Find.named(current, "choices")
-        Find.same(current.current, "3  Winter", "place of the slide in the list")
+        Find.same(current.current + " " + current.choices[current.current].name, "2 Winter", "place of the slide in the list")
         list.currentIndex = 5
         send(function() { list.currentItem.clicked(null) })
     }
@@ -581,6 +580,9 @@ ApplicationWindow {
         near(tools + motion.size, body.room, "tools at the bottom of a turned phone")
         var word = named("heldSlide").mapToItem(flick, 0, (file.end.y + file.end.height) * body.zoom).y
         Find.same(word > 0 && word <= tools, true, "held word above the tools on a turned phone")
+        near(named("heldSlide").height, body.toolsAt - body.top(body.held), "held slide ends where the tools cover it")
+        Find.same(named("heldSlide").clip, true, "marks end where the tools cover the slide")
+        near(row(body.held).height, body.toolsAt - body.top(body.held), "picture of the slide ends where the tools cover it")
         var top = flick.contentY + tools
         Find.same(body.coveredAt(top + 5), true, "tools take the finger")
         stepBefore = file.lastStep

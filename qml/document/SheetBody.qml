@@ -46,10 +46,11 @@ Item {
     readonly property bool dragging: handled || pinch.active
     readonly property real plainZoom: Theme.fontSizeMedium / (11 * 96 / 72)
     readonly property real barHeight: Theme.itemSizeSmall
-    readonly property real headRoom: header.folded ? 0 : mode === "" ? header.height + (several ? tabs.height : 0) : turned && typing ? 0 : barHeight
+    readonly property real headRoom: header.folded ? 0 : mode === "" ? header.height : turned && typing ? 0 : barHeight
     readonly property bool pending: typing && field.editing && field.text !== original
     readonly property bool fixed: revision > 0 && document.isFixed()
     readonly property bool several: document.pageCount > 1
+    readonly property string sheetName: revision > 0 ? document.pageName(page) : ""
 
     property real headHeight: headRoom
     property var shown: ({})
@@ -346,13 +347,6 @@ Item {
         grid.contentY = 0
     }
 
-    function sheetNames() {
-        var names = []
-        for (var sheet = 0; sheet < document.pageCount; ++sheet)
-            names.push(document.pageName(sheet))
-        return names
-    }
-
     function showNew() {
         follow()
         revision = document.revision
@@ -579,15 +573,16 @@ Item {
             ready: body.commit
             onSearch: body.searchAsked("")
             //% "Sheets"
-            other: body.fixed ? "" : qsTrId("office-sheets-title")
+            other: body.fixed && !body.several ? "" : qsTrId("office-sheets-title")
             otherEnabled: !body.blocked
             onOtherChosen: body.listSheets()
         }
-        Column {
+        Item {
             id: head
 
             objectName: "head"
             width: parent.width
+            height: header.height
             opacity: body.mode === "" ? 1 : 0
             visible: opacity > 0 && !header.folded
 
@@ -599,21 +594,11 @@ Item {
                 objectName: "header"
                 leftMargin: strip.shown ? strip.x + strip.width : Theme.horizontalPageMargin
                 title: body.title
+                description: body.several ? body.sheetName : ""
                 note: body.document.note
                 sideBySide: body.turned && !strip.shown
                 yields: body.searching && body.mode === ""
-                space: body.height - (body.several ? tabs.height : 0) - letters.height
-            }
-            SheetTabs {
-                id: tabs
-
-                objectName: "tabs"
-                visible: body.several
-                width: parent.width
-                enabled: !body.blocked
-                names: body.revision > 0 ? body.sheetNames() : []
-                page: body.page
-                onChosen: body.show(sheet)
+                space: body.height - letters.height
             }
         }
         Item {
@@ -748,7 +733,7 @@ Item {
             stirred: (touch.pressed || grid.dragging) && !pinch.active
             leastZoom: pinch.least
             roomAcross: body.width - numbers.width
-            roomDown: header.space - header.height + (header.folded && body.several ? tabs.height : 0)
+            roomDown: header.space - header.height
         }
 
         SheetMarks {

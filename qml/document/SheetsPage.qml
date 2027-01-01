@@ -8,6 +8,7 @@ Page {
 
     property Document document: Document { }
     property int current
+    readonly property bool fixed: document.revision > 0 && document.isFixed()
 
     signal picked(int sheet)
     signal changed(int sheet, string tool, string value)
@@ -40,6 +41,8 @@ Page {
         }
 
         PullDownMenu {
+            visible: !page.fixed
+
             MenuItem {
                 objectName: "add"
                 //% "New sheet"
@@ -55,21 +58,7 @@ Page {
 
             objectName: "sheet"
             contentHeight: Theme.itemSizeSmall
-            menu: ContextMenu {
-                MenuItem {
-                    objectName: "rename"
-                    //% "Rename"
-                    text: qsTrId("office-sheets-rename")
-                    onClicked: page.rename(row.sheet)
-                }
-                MenuItem {
-                    objectName: "delete"
-                    //% "Delete"
-                    text: qsTrId("office-sheets-delete")
-                    visible: page.document.pageCount > 1
-                    onClicked: page.change(row.sheet, "delete")
-                }
-            }
+            menu: page.fixed ? null : changes
             onClicked: {
                 page.picked(row.sheet)
                 pageStack.pop()
@@ -84,6 +73,25 @@ Page {
                 truncationMode: TruncationMode.Fade
                 color: row.highlighted || row.sheet === page.current ? Theme.highlightColor : Theme.primaryColor
                 text: page.document.pageName(row.sheet)
+            }
+            Component {
+                id: changes
+
+                ContextMenu {
+                    MenuItem {
+                        objectName: "rename"
+                        //% "Rename"
+                        text: qsTrId("office-sheets-rename")
+                        onClicked: page.rename(row.sheet)
+                    }
+                    MenuItem {
+                        objectName: "delete"
+                        //% "Delete"
+                        text: qsTrId("office-sheets-delete")
+                        visible: page.document.pageCount > 1
+                        onClicked: page.change(row.sheet, "delete")
+                    }
+                }
             }
         }
 

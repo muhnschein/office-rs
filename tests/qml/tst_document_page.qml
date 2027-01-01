@@ -76,7 +76,7 @@ Item {
     }
 
     function checkBudget(page, body) {
-        if (!Find.named(body, "tabs").visible)
+        if (Find.named(body, "header").description === "")
             return false
         Find.same(body.headHeight, body.headRoom, "room above a sheet that was just opened")
         comesBack(body, 1, 0, 300, "place on the second sheet")
@@ -136,7 +136,7 @@ Item {
         grid.locked = Flickable.VerticalFlick
         grid.movementEnded()
         Find.same(grid.locked, Flickable.HorizontalAndVerticalFlick, "ways to scroll after a swipe has ended")
-        Find.named(body, "tab1").clicked(null)
+        body.show(1)
         Find.same(motion.moving, false, "gap moving after another sheet was chosen")
         Find.same(motion.reserved, 0, "room for the gap on another sheet")
         Find.same(grid.contentY, 0, "scroll position on another sheet")
@@ -511,7 +511,7 @@ Item {
         Find.same(Find.named(body, "gapPlace").text + " " + Find.named(body, "gapContent").text, "B3 820", "what a cell that can't be changed holds")
         Find.same(Find.named(body, "title").visible, false, "cell named only once")
         Find.same(Notices._currentNotice.text, "Only xlsx files can be edited", "words about a sheet that can't be changed")
-        Find.same(Find.named(body, "other").text, "", "adding and renaming sheets in a sheet that can't be changed")
+        Find.same(Find.named(body, "other").text, "Sheets", "way to the other sheets of a file that can't be changed")
         Notices.show("before another tap")
         tapCell(body, "B4")
         Find.same(Find.named(body, "gapPlace").text, "B4", "cell after another tap")
