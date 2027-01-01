@@ -238,6 +238,7 @@ Item {
             return false
         openList()[2].clicked(null)
         Find.same(Find.named(body, "header").description, "Rows", "name of the chosen sheet under the title")
+        Find.same(Find.named(body, "header").children[0]._descriptionLabel.textFormat, Text.PlainText, "a name is no markup")
         choose(2, "delete")
     }
 

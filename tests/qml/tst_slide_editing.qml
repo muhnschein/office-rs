@@ -76,7 +76,8 @@ ApplicationWindow {
         { until: gapOpen, check: gapFollowsTheSlides },
         { until: opening, check: turnWithAWordHeld },
         { until: viewMoved, check: toolsAndWordInSight },
-        { until: gapOpen, check: movedSlideInSight }
+        { until: gapOpen, check: movedSlideInSight },
+        { until: left, check: slideStaysCut }
     ]
 
     function answered() {
@@ -597,6 +598,15 @@ ApplicationWindow {
     function movedSlideInSight() {
         Find.same(body.held, 5, "place of the slide moved on a turned phone")
         near(flick.contentY, body.top(5), "slide moved on a turned phone in sight")
+        send(function() { body.leave() })
+    }
+
+    function slideStaysCut() {
+        motion.cut = 6
+        motion.size = 100
+        Find.same(body.held, -1, "slide held while the tools close")
+        near(row(5).height, body.toolsAt - 5 * body.step, "picture of the slide ends at tools that still close")
+        Find.same(row(5).height < body.step, true, "tools over the slide while they close")
     }
 
     function look() {

@@ -17,6 +17,8 @@ ApplicationWindow {
         { until: atRest, check: belowTheEdge },
         { until: atRest, check: takeAgain },
         { until: atRest, check: pullDown },
+        { until: shrinking, check: takeAtOnce },
+        { until: atRest, check: letGo },
         { until: atRest, check: pageGone }
     ]
 
@@ -77,11 +79,24 @@ ApplicationWindow {
         take(100)
     }
 
+    function shrinking() {
+        return lens().animationRunning && lens().xScale < 1.9
+    }
+
+    function takeAtOnce() {
+        take(400)
+    }
+
+    function letGo() {
+        Find.same(lens().xScale, 2, "size of the page after a quick second touch")
+        marker.held = false
+    }
+
     function pullDown() {
         var height = window._rotatingItem.height
         for (var i = 0; i < 30; ++i) {
             touch(200, height - 5)
-            marker.area = Qt.rect(200, Math.min(height - lineHeight, movedTo.y), 0, lineHeight)
+            marker.area = Qt.rect(200, Math.min(height - lineHeight, movedTo.y - lineHeight / 2), 0, lineHeight)
         }
         Find.same(movedTo.y > height - Theme.itemSizeLarge, true, "way to the lower end of the page (" + movedTo.y + " of " + height + ")")
         Find.same(line().y + 2 * lineHeight <= height + 1, true, "line in sight at the lower end")

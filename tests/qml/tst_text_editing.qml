@@ -21,6 +21,7 @@ ApplicationWindow {
     property QtObject file
     property real placeBefore
     property var spotBefore
+    property var touchedAt
     readonly property var steps: [
         { until: opened, check: holdWhileReading },
         { until: gapOpen, check: toolsFromTheFirstHold },
@@ -48,6 +49,8 @@ ApplicationWindow {
         { until: gapOpen, check: takeHandleNearTheEdge },
         { until: enlarged, check: pullToTheEdge },
         { until: scrolledAway, check: handleIsTakenAway },
+        { until: gapOpen, check: whiten },
+        { until: gapOpen, check: lightMarkers },
         { until: gapOpen, check: tapAtTheTop },
         { until: answered, check: breakLine },
         { until: answered, check: breakLineAgain },
@@ -65,7 +68,9 @@ ApplicationWindow {
         { until: gapShutAfterTap, check: openToolsAgain },
         { until: gapOpen, check: shutToolsByHandle },
         { until: gapOpen, check: dragHandleWithTools },
-        { until: gapShutAfterTap, check: writingAfterDrag }
+        { until: gapShutAfterTap, check: writingAfterDrag },
+        { until: gapShutAfterTap, check: holdAtTheCaret },
+        { until: gapOpen, check: wordAtTheCaretHeld }
     ]
 
     function answered() {
@@ -154,7 +159,6 @@ ApplicationWindow {
         Find.named(current, "shareHeld").clicked(null)
         Find.same(shares.asked, 1, "times shared")
         Find.same(shares.resources[0].data, "The", "shared text")
-        pageStack.pop()
     }
 
     function tapAfterReading() {
@@ -395,6 +399,7 @@ ApplicationWindow {
         flick.contentY = file.end.y * body.zoom + handle.height - flick.height
         placeBefore = flick.contentY
         var x = handle.width / 2
+        touchedAt = handle.mapToItem(window._rotatingItem, x, handle.middle)
         send(function() {
             handle.take(x, handle.middle)
             Find.same(handle.held, true, "marker held as soon as it is touched")
@@ -410,6 +415,12 @@ ApplicationWindow {
         var handle = Find.named(body, "endHandle")
         Find.same(window._contentScale.xScale + " " + window._contentScale.yScale, "2 2", "size of the page while a marker is held")
         Find.same(Find.named(Find.named(body, "startHandle"), "dot").width, 2, "width of the other marker while one is held")
+        Find.same(Find.named(body, "pinch").enabled, false, "zoom by two fingers while a marker is held")
+        for (var tremble = 0; tremble < 3; ++tremble) {
+            var near = handle.mapFromItem(window._rotatingItem, touchedAt.x, touchedAt.y + tremble)
+            handle.move(near.x, near.y)
+        }
+        Find.same(body.scrolling, false, "scrolling after a tremble of the finger near the edge")
         for (var i = 0; i < 20 && !body.scrolling; ++i) {
             var at = handle.mapFromItem(body, body.width / 2, body.height - 5)
             handle.move(at.x, at.y)
@@ -420,7 +431,22 @@ ApplicationWindow {
     function handleIsTakenAway() {
         Find.named(body, "endHandle").held = false
         Find.same(body.scrolling, false, "scrolling without a finger on the handle")
-        Find.same(Find.named(body, "endHandle").ink.toString(), Theme.darkPrimaryColor.toString(), "colour of the markers on white paper")
+        Find.same(inks(), new Array(4).join(Theme.darkPrimaryColor + " "), "colours of the markers and the caret beside dark letters")
+    }
+
+    function inks() {
+        return [Find.named(body, "startHandle").ink, Find.named(body, "endHandle").ink, Find.named(body, "caret").color].map(function(color) {
+            return color + " "
+        }).join("")
+    }
+
+    function whiten() {
+        send(function() { file.format("color", "#ffffff") })
+    }
+
+    function lightMarkers() {
+        Find.same(inks(), new Array(4).join(Theme.lightPrimaryColor + " "), "colours of the markers and the caret beside white letters")
+        send(function() { file.undo() })
     }
 
     function tapAtTheTop() {
@@ -567,12 +593,27 @@ ApplicationWindow {
         })
         Find.same(handle.held, true, "caret handle dragged")
         Find.same(motion.open, false, "tools while the caret is dragged")
+        Find.same(Find.named(body, "caret").visible, true, "caret while it is dragged from its tools")
         handle.held = false
         handle.click(handle.width / 2, Theme.paddingLarge)
     }
 
     function writingAfterDrag() {
         Find.same(body.writing, true, "writing after the caret was dragged")
+        send(function() { body.tap(40 * body.zoom, 40 * body.zoom) })
+    }
+
+    function holdAtTheCaret() {
+        var handle = Find.named(body, "caretHandle")
+        send(function() {
+            handle.take(handle.width / 2, handle.middle)
+            handle.stay(handle.width / 2, handle.middle)
+            handle.kept = false
+        })
+    }
+
+    function wordAtTheCaretHeld() {
+        Find.same(file.selecting && /^\S+$/.test(file.selectedText()), true, "word held at the caret (" + file.selectedText() + ")")
     }
 
     function draw() {

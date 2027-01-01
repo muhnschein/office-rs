@@ -34,7 +34,7 @@ Item {
     property real pulledFrom
     readonly property bool selecting: document.writing && document.selecting
     readonly property bool caretTools: (motion.open || motion.next >= 0) && tools.editing && !selecting && !tale
-    readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
+    readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || caretHandle.kept || touch.holding
     readonly property bool dragging: pulling || pinch.active
     readonly property real band: Screen.height / Math.max(0.01, zoom)
     readonly property int firstBand: Math.floor(flick.contentY / Screen.height) - 1
@@ -267,6 +267,7 @@ Item {
             return false
         var at = spot(px, py)
         warned = false
+        pointing = false
         rest()
         tools.editing = !document.isFixed()
         tale = null
@@ -280,18 +281,18 @@ Item {
 
     function follow(px, py) {
         var at = spot(px, py)
-        if (touch.holding)
+        if (touch.holding || caretHandle.kept)
             document.stretch(at.x, at.y)
         else
             document.drag(at.x, at.y)
     }
 
-    function pull(px, py, finger) {
+    function pull(px, py, finger, travelled) {
         follow(px, py)
         var y = finger - flick.contentY
         scroller.px = px
         scroller.py = py
-        scroller.speed = towardsEdge(y, y - pulledFrom)
+        scroller.speed = towardsEdge(y, travelled === undefined ? y - pulledFrom : travelled)
     }
 
     function towardsEdge(y, travelled) {
@@ -766,7 +767,7 @@ Item {
                     Caret {
                         objectName: "caret"
                         anchors.fill: parent
-                        visible: (body.writing || body.caretTools) && !body.selecting && !body.waiting
+                        visible: (body.writing || body.caretTools || caretHandle.held) && !body.selecting && !body.waiting
                         color: ink.color
                         place: keys.area
                         blinks: body.writing && !caretHandle.held
@@ -815,7 +816,7 @@ Item {
                     objectName: "caretHandle"
                     bare: true
                     window: body.appWindow
-                    visible: held || body.caretTools || body.writing && !body.selecting
+                    visible: held || kept || body.caretTools || body.writing && !body.selecting
                     opacity: body.waiting ? 0 : 1
                     enabled: !body.waiting
                     space: space
@@ -831,9 +832,11 @@ Item {
                         if (!held && !body.writing)
                             body.type()
                     }
+                    onStayed: body.hold(px, py)
+                    onStretched: body.pull(px, py, py)
                     onTapped: body.toggleTools()
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py, finger.y)
+                    onMovedTo: body.pull(px, py, finger.y, travelled)
                 }
                 Handle {
                     id: startHandle
@@ -857,7 +860,7 @@ Item {
                         body.grab(false)
                     }
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py, finger.y)
+                    onMovedTo: body.pull(px, py, finger.y, travelled)
                 }
                 Handle {
                     id: endHandle
@@ -881,7 +884,7 @@ Item {
                         body.grab(true)
                     }
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py, finger.y)
+                    onMovedTo: body.pull(px, py, finger.y, travelled)
                 }
             }
 
@@ -891,6 +894,7 @@ Item {
             id: pinch
 
             objectName: "pinch"
+            enabled: !startHandle.held && !endHandle.held && !caretHandle.held
             anchors.fill: flick
             flick: flick
             floats: true

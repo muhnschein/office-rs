@@ -15,7 +15,7 @@ Item {
     property real enlarged: 1
     readonly property real fit: width / Math.max(1, document.revision > 0 ? document.pageWidth(0) : 0)
     readonly property real zoom: fit * enlarged
-    readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || touch.holding
+    readonly property bool pulling: startHandle.held || endHandle.held || caretHandle.held || caretHandle.kept || touch.holding
     readonly property bool dragging: pulling || pinch.active
     readonly property int count: document.pageCount
     readonly property real slideWidth: size(zoom).x
@@ -40,9 +40,10 @@ Item {
     readonly property real room: Math.max(flick.height, (width > Screen.width ? Screen.width : Screen.height) - header.height)
     readonly property bool toolsFit: step + motion.fullSize + Theme.paddingLarge <= room
     readonly property real toolsAt: toolsFit ? motion.at
-                                                : Math.max(held * step, Math.min(motion.at, flick.contentY + room - motion.size))
+                                                : Math.max(gapSlide * step, Math.min(motion.at, flick.contentY + room - motion.size))
+    readonly property int gapSlide: Math.round(motion.cut) - 1
     readonly property bool cutOff: !toolsFit && motion.size > 0 && !gap.holdsNotes
-    readonly property real cutAt: cutOff ? Math.max(0, toolsAt - held * step) : step
+    readonly property real cutAt: cutOff ? Math.max(0, toolsAt - gapSlide * step) : step
     readonly property alias writing: keys.focus
     property int startsAfter: -1
     property bool seeking
@@ -538,7 +539,7 @@ Item {
 
                     readonly property int number: body.first + (index - body.first % body.atOnce + body.atOnce) % body.atOnce
                     readonly property real above: Math.floor(flick.contentY - y)
-                    readonly property real leftOver: number === body.held ? body.cutAt : body.step
+                    readonly property real leftOver: number === body.gapSlide ? body.cutAt : body.step
                     readonly property bool inReach: number < body.count && above < body.slideHeight + body.near && above + flick.height > -body.near
 
                     visible: number < body.count
@@ -637,8 +638,8 @@ Item {
                 visible: body.held >= 0
                 y: visible ? body.top(body.held) : 0
                 width: body.slideWidth
-                height: Math.min(body.slideHeight, body.cutAt)
-                clip: body.cutOff
+                height: body.held === body.gapSlide ? Math.min(body.slideHeight, body.cutAt) : body.slideHeight
+                clip: height < body.slideHeight
 
                 Rectangle {
                     readonly property var area: body.on.frame
@@ -721,7 +722,7 @@ Item {
                     objectName: "caretHandle"
                     bare: true
                     window: body.appWindow
-                    visible: held || body.inText && !body.selecting
+                    visible: held || kept || body.inText && !body.selecting
                     space: sheet
                     motion: sheet
                     zoom: body.zoom
@@ -731,6 +732,8 @@ Item {
                         body.document.grab(true)
                     }
                     onTapped: body.toggleTools()
+                    onStayed: body.hold(px, body.top(body.held) + py)
+                    onStretched: body.stretch(px, body.top(body.held) + py)
                     onMissed: body.tap(px, body.held * body.step + py)
                     onMovedTo: body.drag(px, py)
                 }
@@ -828,6 +831,7 @@ Item {
             id: pinch
 
             objectName: "pinch"
+            enabled: !startHandle.held && !endHandle.held && !caretHandle.held
             anchors.fill: flick
             flick: flick
             zoom: body.zoom

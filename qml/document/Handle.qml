@@ -25,6 +25,8 @@ MouseArea {
     property bool bare
     property bool eager
     property bool thin: held
+    property bool kept
+    readonly property var travelled: enlarger.ready ? enlarger.travelled : undefined
     readonly property real size: Math.round(Theme.iconSizeSmall / 4) * 2
     readonly property real overlap: bare ? length : Math.max(Theme.paddingMedium, (length + size) / 2)
     readonly property real edge: above ? height - overlap : overlap
@@ -35,6 +37,8 @@ MouseArea {
     signal movedTo(real px, real py)
     signal tapped()
     signal missed(real px, real py)
+    signal stayed(real px, real py)
+    signal stretched(real px, real py)
 
     function line(x, y) {
         var point = mapToItem(space, x, y)
@@ -81,6 +85,11 @@ MouseArea {
     function move(x, y) {
         if (!dragged && Math.max(Math.abs(x - startX), Math.abs(y - startY)) < Theme.startDragDistance)
             return
+        if (kept) {
+            var to = mapToItem(space, x, y)
+            stretched(to.x, to.y)
+            return
+        }
         if (!dragged)
             begin(startX, startY)
         if (enlarger.settling)
@@ -94,6 +103,15 @@ MouseArea {
         var at = line(x, y)
         finger = mapToItem(space, x, y)
         movedTo(at.x, at.y)
+    }
+    function stay(x, y) {
+        if (!bare || dragged)
+            return
+        var point = mapToItem(space, x, y)
+        kept = true
+        startX = x
+        startY = y
+        stayed(point.x, point.y)
     }
     function click(x, y) {
         if (dragged)
@@ -117,9 +135,12 @@ MouseArea {
     }
     onPositionChanged: move(mouse.x, mouse.y)
     onPressedChanged: {
-        if (!pressed)
-            held = false
+        if (pressed)
+            return
+        held = false
+        kept = false
     }
+    onPressAndHold: stay(mouse.x, mouse.y)
     onClicked: click(mouse.x, mouse.y)
 
     Enlarger {

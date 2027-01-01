@@ -52,6 +52,16 @@ Item {
         finger.mouseClick(caret, caret.width / 2 + Theme.paddingMedium + 1, caret.middle, Qt.LeftButton, Qt.NoModifier, -1)
         Find.same(heard.join(), "start 200 330,caret,caret " + (301 + Theme.paddingMedium) + " 330", "taps near the markers")
         heard = []
+        caret.take(caret.width / 2, caret.middle)
+        caret.stay(caret.width / 2, caret.middle)
+        caret.move(caret.width / 2 + 1, caret.middle)
+        caret.move(caret.width / 2 + Theme.startDragDistance, caret.middle)
+        Find.same(heard.join() + " " + caret.held, "stayed 300 330,stretched " + (300 + Theme.startDragDistance) + " false", "finger that stays on the caret, then moves")
+        caret.kept = false
+        start.take(start.width / 2, start.middle)
+        start.stay(start.width / 2, start.middle)
+        Find.same(start.kept, false, "finger that stays on a marker")
+        heard = []
         start.eager = true
         finger.mouseClick(start, start.width / 2, start.middle, Qt.LeftButton, Qt.NoModifier, -1)
         Find.same(heard.join(), "taken start", "a tap on a marker of held words leaves them held")
@@ -217,6 +227,8 @@ Item {
             zoom: 2
             area: Qt.rect(150, 150, 0, 30)
             onTapped: root.heard.push("caret")
+            onStayed: root.heard.push("stayed " + Math.round(px) + " " + Math.round(py))
+            onStretched: root.heard.push("stretched " + Math.round(px))
             onMissed: root.heard.push("caret " + Math.round(px) + " " + Math.round(py))
         }
         Handle {
