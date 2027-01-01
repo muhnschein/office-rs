@@ -19,6 +19,8 @@ ApplicationWindow {
         { until: atRest, check: pullDown },
         { until: shrinking, check: takeAtOnce },
         { until: atRest, check: letGo },
+        { until: atRest, check: takeAtPicture },
+        { until: atRest, check: closeToTheFinger },
         { until: atRest, check: pageGone }
     ]
 
@@ -100,6 +102,19 @@ ApplicationWindow {
         }
         Find.same(movedTo.y > height - Theme.itemSizeLarge, true, "way to the lower end of the page (" + movedTo.y + " of " + height + ")")
         Find.same(line().y + 2 * lineHeight <= height + 1, true, "line in sight at the lower end")
+        marker.held = false
+    }
+
+    function takeAtPicture() {
+        marker.area = Qt.rect(200, 100, 0, 110)
+        marker.take(marker.width / 2, marker.middle)
+    }
+
+    function closeToTheFinger() {
+        var y = window._rotatingItem.height - 10
+        touch(230, y)
+        var way = y - space.mapToItem(window._rotatingItem, movedTo.x, movedTo.y).y
+        Find.same(way <= 1.5 * Theme.itemSizeSmall + 1, true, "place close to the finger beside a picture (" + way + ")")
         marker.held = false
     }
 

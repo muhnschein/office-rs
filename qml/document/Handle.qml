@@ -48,7 +48,8 @@ MouseArea {
         arrival.restart()
     }
     function lineArea() {
-        return { x: width / 2, y: above ? edge : edge - length, height: length }
+        var height = Math.min(length, Theme.itemSizeSmall)
+        return { x: width / 2, y: middle - height / 2, height: height }
     }
     function reaches(x, y) {
         var beside = other && Math.abs(other.y - area.y) < Math.max(area.height, other.height) / 2
