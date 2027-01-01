@@ -21,7 +21,6 @@ ApplicationWindow {
     property QtObject file
     property real placeBefore
     property var spotBefore
-    property var touchedAt
     readonly property var steps: [
         { until: opened, check: holdWhileReading },
         { until: gapOpen, check: toolsFromTheFirstHold },
@@ -399,7 +398,6 @@ ApplicationWindow {
         flick.contentY = file.end.y * body.zoom + handle.height - flick.height
         placeBefore = flick.contentY
         var x = handle.width / 2
-        touchedAt = handle.mapToItem(window._rotatingItem, x, handle.middle)
         send(function() {
             handle.take(x, handle.middle)
             Find.same(handle.held, true, "marker held as soon as it is touched")
@@ -416,10 +414,8 @@ ApplicationWindow {
         Find.same(window._contentScale.xScale + " " + window._contentScale.yScale, "2 2", "size of the page while a marker is held")
         Find.same(Find.named(Find.named(body, "startHandle"), "dot").width, 2, "width of the other marker while one is held")
         Find.same(Find.named(body, "pinch").enabled, false, "zoom by two fingers while a marker is held")
-        for (var tremble = 0; tremble < 3; ++tremble) {
-            var near = handle.mapFromItem(window._rotatingItem, touchedAt.x, touchedAt.y + tremble)
-            handle.move(near.x, near.y)
-        }
+        var flick = Find.named(body, "flick")
+        body.pull(file.end.x * body.zoom, file.end.y * body.zoom, flick.contentY + flick.height - 5, 2)
         Find.same(body.scrolling, false, "scrolling after a tremble of the finger near the edge")
         for (var i = 0; i < 20 && !body.scrolling; ++i) {
             var at = handle.mapFromItem(body, body.width / 2, body.height - 5)
