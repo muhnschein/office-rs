@@ -10,9 +10,8 @@ Item {
     property bool cutsPaper: true
     default property alias tools: tools.data
     readonly property real paperAbove: cutsPaper ? Theme.itemSizeExtraSmall * 0.6 : 0
-    readonly property real paperBelow: cutsPaper ? Theme.paddingSmall : 0
-    readonly property real toolsHeight: tools.y + tools.childrenRect.height + Theme.paddingSmall
-    readonly property real fullHeight: paperAbove + toolsHeight + paperBelow
+    readonly property real toolsHeight: tools.childrenRect.height
+    readonly property real fullHeight: paperAbove + toolsHeight
 
     clip: true
 
@@ -26,22 +25,15 @@ Item {
         height: gap.toolsHeight
 
         Rectangle {
+            objectName: "gapGround"
             anchors.fill: parent
-            color: Theme.overlayBackgroundColor
-        }
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0; color: Theme.rgba(Theme.highlightBackgroundColor, 0.45) }
-                GradientStop { position: 0.6; color: Theme.rgba(Theme.highlightBackgroundColor, 0.2) }
-                GradientStop { position: 1; color: Theme.rgba(Theme.highlightBackgroundColor, 0.45) }
-            }
+            color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
         }
         Row {
             id: title
 
             x: Theme.horizontalPageMargin
-            height: gap.place.length > 0 ? Theme.itemSizeExtraSmall : 0
+            height: gap.place.length > 0 ? Theme.itemSizeSmall : 0
             visible: height > 0
             spacing: Theme.paddingMedium
 
@@ -56,7 +48,7 @@ Item {
             }
             Label {
                 objectName: "gapContent"
-                width: gap.width - 2 * title.x - title.spacing - name.width
+                width: gap.width - 2 * title.x - 2 * title.spacing - name.width - Theme.itemSizeMedium
                 height: parent.height
                 verticalAlignment: Text.AlignVCenter
                 truncationMode: TruncationMode.Fade
@@ -67,23 +59,7 @@ Item {
         Item {
             id: tools
 
-            y: title.height
             width: parent.width
         }
-        Repeater {
-            model: [0, parent.height]
-
-            Rectangle {
-                y: modelData - height / 2
-                width: gap.width
-                height: Math.max(2, Theme.paddingSmall / 6)
-                color: Theme.highlightColor
-            }
-        }
-    }
-    Rectangle {
-        y: gap.paperAbove + gap.toolsHeight
-        width: parent.width
-        height: gap.paperBelow
     }
 }

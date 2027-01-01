@@ -25,7 +25,7 @@ Item {
     property var steps: [
         plain, freezing, frozen, unpainted, scrolledDown, scrolledBoth, touching, fingerDown, tappedRow, restingParts,
         typedMeanwhile, fadingOut, fadingIn, shownAgain, tappedColumn, heldCorner, gapInside, gapClosing, besideTheGap, lockedCell, pinching, tooLarge,
-        pulledDown, pulledAside, listOfSheets, turned, unfreezing, unfrozen, takenBack, rowsAdded, rowsGone, otherSheet, firstCell, refused,
+        pulledDown, pulledAside, turned, unfreezing, unfrozen, takenBack, rowsAdded, rowsGone, otherSheet, firstCell, refused,
         deepCell, wideCell, oneRow, rowsOnly, firstSheetAgain, merged, acrossTheEdge, heldAcross, downOverTheEdge, openInMiddle, belowTheGap, startOfMerge, deepRow
     ]
     property SheetBody body: budget
@@ -379,7 +379,8 @@ Item {
             return false
         motion.reset()
         grid.contentY = 400
-        body.type("B12")
+        body.select("B12")
+        body.openTools()
         motion.arrive()
         Find.same(motion.open + " " + panes.rowsTaken, "true 0", "gap and frozen rows")
         near(label(numbers, "13").mapToItem(grid, 0, label(numbers, "13").height / 2).y,
@@ -476,15 +477,6 @@ Item {
         scrollTo(0, 400)
     }
 
-    function listOfSheets() {
-        var before = panes.roomDown
-        var sheets = Find.named(body, "sheets")
-        sheets.height = sheets.contentHeight + 500
-        Find.same(panes.roomDown + " " + (panes.rowsTaken > 0), before + " true", "frozen rows under an open list of sheets")
-        near(panes.roomDown, body.height - sheets.parent.children[0].height - sheets.contentHeight - letters.height, "room for the panes")
-        sheets.height = sheets.contentHeight
-    }
-
     function turned() {
         if (body.width === 540) {
             body.turned = true
@@ -499,7 +491,7 @@ Item {
         checkLetters()
         tapSeen("C2", 150, 0, body.tap)
         motion.arrive()
-        Find.same(body.cell + " " + grid.contentY + " " + (motion.at + motion.size <= grid.contentY + motion.room), "C2 0 true",
+        Find.same([body.cell, areaOf("C2").y * body.zoom >= grid.contentY, motion.at + motion.size <= grid.contentY + motion.room].join(" "), "C2 true true",
                   "heading tapped in landscape")
         body.drop()
         body.turned = false

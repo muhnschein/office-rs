@@ -48,7 +48,6 @@ Page {
             }
         }
         delegate: ChoiceRow {
-            height: Theme.itemSizeExtraSmall
             name: modelData
             current: name === page.current
             onClicked: page.chosen(modelData)

@@ -48,11 +48,11 @@ GuideWindow {
         Find.same([finder.at, finder.hit.page, hitInSight()].join(), "1,0,true", "first cell")
         Find.same(finder.count > 2, true, "several cells")
         headerGivesWay(grid)
-        Find.same(named("head").visible, true, "list of sheets once there is room again")
-        page.height = bar.height + Find.named(body, "header").fullHeight + 3 * Theme.itemSizeExtraSmall + Find.named(body, "letters").height
-        Find.same([body.headRoom, named("head").visible].join(), "0,false", "list of sheets without room for it")
+        Find.same(named("head").visible, true, "title once there is room again")
+        page.height = bar.height + Find.named(body, "header").fullHeight + 3 * Theme.itemSizeExtraSmall + Find.named(body, "letters").height - 1
+        Find.same([body.headRoom, named("head").visible].join(), "0,false", "title without room for it")
         page.height = 960
-        Find.same(body.headRoom > 0, true, "header and list of sheets once there is room again")
+        Find.same(body.headRoom > 0, true, "header once there is room again")
         for (var i = 1; finder.at < finder.count - 1; ++i) {
             finder.step(1)
             Find.same([finder.at, body.page, hitInSight()].join(), (i + 1) + ",0,true", "next cell")

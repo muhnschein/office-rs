@@ -12,14 +12,15 @@ CoverBench {
         function() {
             if (!shown())
                 return false
-            Find.same(lines(), "talk||Slide 1 of 3", "lines for slides")
+            Find.same(lines(), "talk|", "lines for slides")
+            Find.same(papers().map(function(paper) { return paper.page }).join(), "0,1", "slides on the cover")
+            Find.same(papers()[1].y >= papers()[0].y + papers()[0].fullHeight, true, "second slide below the first")
             leave(1, 0, 0)
             return true
         },
         function() {
             if (!shown())
                 return false
-            Find.same(lines(), "talk||Slide 2 of 3", "lines for the second slide")
             Find.same(paper().page, 1, "slide on the cover")
             cover.live = false
             pageStack.push(Qt.resolvedUrl("../../qml/document/SizePage.qml"), { current: "2" }, PageStackAction.Immediate)
@@ -31,7 +32,7 @@ CoverBench {
             cover.live = true
             if (!Find.named(cover, "coverDocument").item || paper().revision === 0)
                 return false
-            Find.same(lines(), "talk||Slide 2 of 3", "lines for slides under a list of sizes")
+            Find.same(paper().page, 1, "slide on the cover under a list of sizes")
             cover.live = false
             pageStack.pop(undefined, PageStackAction.Immediate)
             return true
@@ -49,7 +50,24 @@ CoverBench {
             if (!Find.named(cover, "coverDocument").item || paper().revision === 0)
                 return false
             Find.same(Find.named(cover, "coverHome").visible, false, "kingfisher behind a slide on the full screen")
-            Find.same(lines(), "talk||Slide 3 of 3", "lines for a slide on the full screen")
+            Find.same(papers().map(function(paper) { return paper.page }).join(), "2", "slides on the cover behind the full screen")
+            cover.live = false
+            open("notes.pptx")
+            return true
+        },
+        function() {
+            if (!page.view)
+                return false
+            page.view.show(1)
+            return true
+        },
+        function() {
+            if (page.slides === undefined)
+                return false
+            cover.live = true
+            if (!Find.named(cover, "coverDocument").item || paper().revision === 0)
+                return false
+            Find.same(papers().map(function(paper) { return paper.page }).join(), "1,3", "a hidden slide stays off the cover during a show")
             close()
             return true
         },

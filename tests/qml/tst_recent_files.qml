@@ -29,6 +29,7 @@ ApplicationWindow {
             Find.same(Find.named(tile(0), "picture").mapToItem(current, 0, 0).x, 0, "start of the first picture in a row")
             Find.same(Find.helper(current, "sharing").urlOf("/a b/100 % #1?.docx"), "file:///a%20b/100%20%25%20%231%3F.docx", "address of a shared file")
             checkTimes()
+            checkFolders()
             Find.same(Find.named(current, "empty").enabled, false, "hint of an empty list beside files")
             Find.same(Find.named(current, "clear").wanted, true, "menu entry to clear the list")
             tap(0)
@@ -70,7 +71,7 @@ ApplicationWindow {
                 return false
             var at = body().position()
             Find.same(at.page + " " + Math.round(at.y), "1 300", "place after opening the file again")
-            Find.same(Find.named(current, "sheets").currentIndex, 1, "sheet named after opening the file again")
+            Find.same(Find.named(current, "header").description, body().document.pageName(1), "sheet named after opening the file again")
             Find.same(Math.round(opened.y), 300, "place the file was left at")
             pageStack.pop()
             return true
@@ -236,19 +237,26 @@ ApplicationWindow {
             var place = new Array(letters + 1).join("w")
             longest.file = { presence: "here", kind: "text", fileName: "a", place: place, seen: now.getTime() / 1000 }
             Find.same(line.text.slice(-end.length), end, "end of the line for a heading of " + letters + " letters")
-            Find.same(line.implicitWidth <= line.width, true, "line fits for a heading of " + letters + " letters")
+            Find.same(line.lineCount <= 2 && !line.truncated, true, "words fit in two lines for a heading of " + letters + " letters")
         }
         var shown = line.text.split("w").length - 1
         Find.same(shown > 5 && shown < 79, true, "long heading cut short, " + line.text)
         longest.file = { presence: "here", kind: "sheet", fileName: "a", place: "Rows", seen: now.getTime() / 1000 }
         Find.same(line.text.indexOf("Continue at sheet “Rows”, "), 0, "short sheet name shown whole")
+        var width = longest.width
+        longest.width = 1.1 * line.implicitWidth
+        Find.same(line.lineCount + " " + line.text.indexOf("Continue at sheet “Rows”, "), "2 0", "short sheet name shown whole on a small phone")
+        longest.file = { presence: "here", kind: "sheet", fileName: "a", place: "Budget 2026", seen: now.getTime() / 1000 }
+        longest.width = 0.7 * width
+        Find.same(line.text.indexOf("Continue at sheet “Budget 2026”, ") + " " + line.truncated, "0 false", "sheet name shown whole in a narrow column (" + line.text + ")")
+        longest.width = width
     }
 
     function checkTimes() {
         var now = new Date(2027, 2, 1, 0, 30)
         var line = function(year, month, day, hour) {
             var seen = new Date(year, month, day, hour, 15).getTime() / 1000
-            var file = { presence: "here", kind: "text", place: "100 %2", seen: seen }
+            var file = { path: "/a.docx", presence: "here", kind: "text", place: "100 %2", seen: seen }
             return FileText.shortLine(file, now) + " / " + FileText.longLine(file, now, file.place)
         }
         var today = line(2027, 2, 1, 0).split(" / ")
@@ -262,6 +270,30 @@ ApplicationWindow {
         Find.same(line(2026, 11, 31, 12).split("2026").length, 3, "years in the line of a file seen last year")
         Find.same(FileText.longLine({ presence: "here", kind: "text", place: "", seen: now.getTime() / 1000 }, now, "").indexOf("Continue reading, today "), 0, "line of a text without a heading")
         Find.same(FileText.longLine({ presence: "here", kind: "sheet", place: "", seen: now.getTime() / 1000 }, now, "").indexOf("Continue reading, today "), 0, "line of a sheet without a name")
+    }
+
+    function checkFolders() {
+        var seen = new Date().getTime() / 1000
+        var shown = [
+            [["Documents", "Club"], false, "Club"],
+            [["Club"], true, "Club"],
+            [[], true, "Memory card"],
+            [[], false, FileText.shortTime(seen, new Date())]
+        ]
+        shown.forEach(function(row) {
+            var file = { folders: row[0], onCard: row[1], presence: "here", seen: seen }
+            Find.same(FileText.shortLine(file, new Date()), row[2], "short line of a file in " + row[0] + ", on a card: " + row[1])
+        })
+        longest.file = { folders: ["Club"], onCard: true, presence: "here", fileName: "a" }
+        Find.same(text(longest, "folder"), "Memory card \u203a Club", "folder on a card")
+        longest.file = { folders: ["Documents", "Club"], onCard: false, presence: "here", fileName: "a", unsaved: true }
+        Find.same(text(longest, "folder"), "Documents \u203a Club", "folder under the name")
+        Find.same(Find.named(longest, "unsavedLine").visible, true, "mark of an unsaved file")
+        var page = Find.named(longest, "picture").mapToItem(longest, longest.side, 0).x
+        Find.same(Find.named(longest, "name").mapToItem(longest, 0, 0).x > page, true, "words beside the page")
+        longest.half = true
+        Find.same(Find.named(longest, "name").mapToItem(longest, 0, 0).y > longest.height / 2, true, "words below the page in half a screen")
+        longest.half = false
     }
 
     function grid() {
@@ -334,7 +366,8 @@ ApplicationWindow {
     LatestFile {
         id: longest
 
-        width: 1080
+        width: 1800
+        height: half ? width : implicitHeight
     }
 
     initialPage: Qt.resolvedUrl("../../qml/pages/HomePage.qml")

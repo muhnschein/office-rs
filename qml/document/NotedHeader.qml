@@ -25,6 +25,7 @@ Item {
 
         x: beside ? line.x + line.width : 0
         width: parent.width - x
+        on_DescriptionLabelChanged: if (_descriptionLabel) _descriptionLabel.textFormat = Text.PlainText
     }
     FileNote {
         id: line

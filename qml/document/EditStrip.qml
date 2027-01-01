@@ -6,11 +6,12 @@ Row {
     id: strip
 
     property QtObject document
-    property bool writing
     property bool blocked
     property bool pending
     property var ready: function() { return true }
-    readonly property bool shown: writing || !!document && (document.canUndo || document.canRedo)
+    readonly property bool undoes: !!document && document.canUndo
+    readonly property bool redoes: !!document && document.canRedo
+    readonly property bool shown: undoes || redoes
 
     signal used(int step)
 
@@ -22,31 +23,26 @@ Row {
 
     visible: shown
 
-    Repeater {
-        model: [
-            //% "Undo"
-            qsTrId("office-edit-undo"),
-            //% "Redo"
-            qsTrId("office-edit-redo")
-        ]
-
-        BackgroundItem {
-            id: button
-
-            objectName: ["undo", "redo"][index]
-            width: name.width + 2 * Theme.paddingMedium
-            height: Theme.itemSizeExtraSmall
-            enabled: !strip.blocked && !!strip.document && (index === 0 ? strip.document.canUndo : strip.document.canRedo && !strip.pending)
-            onClicked: strip.use(index === 1)
-
-            Label {
-                id: name
-
-                objectName: "name"
-                anchors.centerIn: parent
-                opacity: button.enabled ? 1 : Theme.opacityLow
-                text: modelData
-            }
-        }
+    SignButton {
+        objectName: "undo"
+        width: Theme.itemSizeExtraSmall
+        height: Theme.itemSizeExtraSmall
+        opacity: strip.undoes ? 1 : 0
+        enabled: strip.undoes && !strip.blocked
+        sign: "../icons/undo.svg"
+        //% "Undo"
+        name: qsTrId("office-edit-undo")
+        onClicked: strip.use(false)
+    }
+    SignButton {
+        objectName: "redo"
+        width: Theme.itemSizeExtraSmall
+        height: Theme.itemSizeExtraSmall
+        visible: strip.redoes
+        enabled: strip.redoes && !strip.blocked && !strip.pending
+        sign: "../icons/redo.svg"
+        //% "Redo"
+        name: qsTrId("office-edit-redo")
+        onClicked: strip.use(true)
     }
 }

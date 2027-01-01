@@ -8,6 +8,7 @@ BackgroundItem {
     property alias label: name.text
     property string value
     property string swatch
+    property real inset: Theme.horizontalPageMargin
 
     height: Theme.itemSizeSmall
     Accessible.role: Accessible.Button
@@ -15,7 +16,7 @@ BackgroundItem {
 
     Column {
         anchors.verticalCenter: parent.verticalCenter
-        x: Theme.horizontalPageMargin
+        x: choice.inset
         width: parent.width - x
         opacity: choice.enabled ? 1 : Theme.opacityLow
 

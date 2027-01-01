@@ -13,6 +13,7 @@ Item {
     property real cut
     readonly property real at: cut * zoom
     property real size
+    readonly property real rounding: 0.1
     property real reserved
     property bool open
     property bool fitting
@@ -23,7 +24,7 @@ Item {
     readonly property bool moving: animation.running
 
     function toView(y) {
-        return y < at ? y : y + size
+        return y < at - rounding ? y : y + size
     }
 
     function toPaper(y) {
@@ -57,7 +58,7 @@ Item {
     }
 
     function openView() {
-        return Math.max(0, flick.contentY + lift, lowestView())
+        return Math.max(0, flick.contentY > 0 ? flick.contentY + lift : 0, lowestView())
     }
 
     function follow(place, seen, below) {
@@ -74,7 +75,7 @@ Item {
     }
 
     function keepInSight() {
-        if (open && !moving)
+        if (open && !animation.running)
             flick.contentY = Math.max(0, flick.contentY, lowestView())
     }
 
@@ -166,6 +167,7 @@ Item {
 
         onStopped: {
             motion.fitting = false
+            motion.keepInSight()
             if (motion.open || motion.size > 0)
                 return
             motion.reserved = 0

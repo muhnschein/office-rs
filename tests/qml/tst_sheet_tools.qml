@@ -171,11 +171,14 @@ Item {
     function checkStrip() {
         var undo = Find.named(strip, "undo")
         var redo = Find.named(strip, "redo")
-        Find.same(undo.enabled + " " + redo.enabled, "false false", "undo and redo without a change")
+        Find.same(strip.shown + " " + undo.enabled + " " + redo.enabled, "false false false", "undo and redo without a change")
         steps.canUndo = true
-        Find.same(undo.enabled + " " + redo.enabled, "true false", "undo and redo after a change")
-        Find.same(Find.named(undo, "name").opacity + " " + (Find.named(redo, "name").opacity < 1), "1 true", "redo is dimmed without something to redo")
+        Find.same(undo.enabled + " " + redo.visible, "true false", "undo and redo after a change")
         steps.canRedo = true
+        Find.same(redo.visible, true, "redo once there is something to redo")
+        steps.canUndo = false
+        Find.same([undo.enabled, undo.opacity, undo.visible].join(" "), "false 0 true", "undo keeps its place without something to undo")
+        steps.canUndo = true
         strip.blocked = true
         Find.same(undo.enabled + " " + redo.enabled, "false false", "undo and redo while the sheet is at work")
         strip.blocked = false

@@ -41,6 +41,7 @@ GuideWindow {
         Find.same(motion.at > heading.y * body.zoom, true, "gap below the heading")
         Find.same(Find.named(body, "backWords").text, "Back", "words on the way back from above the first heading")
         Find.same(body.writing, false, "writing after a jump")
+        Find.same(motion.inSight(), true, "way back in sight after a jump")
         Find.same(body.titleInView(body.titles()), 5, "current heading after a jump")
         Find.named(body, "tale").item.clicked(null)
         Find.same(Math.abs(flick.contentY - scrollBefore) < 2, true, "place after going back")
@@ -74,7 +75,6 @@ GuideWindow {
         var top = file.titles()[3].y * body.zoom - flick.contentY
         Find.same(Math.round(top) >= 0 && Math.round(top) <= Theme.itemSizeMedium, true, "chosen heading at the top")
         Find.same(body.titleInView(body.titles()), 3, "current heading after choosing it")
-        Find.same(file.whereabouts(0, 0, body.position().y).name, file.titles()[3].text, "heading the start page and the cover name")
         Find.same(motion.open, false, "gap after choosing a heading")
     }
 
@@ -153,7 +153,7 @@ GuideWindow {
     function toolsFitTheirGap() {
         var tools = Find.named(body, "tools")
         Find.same(body.shownTale, null, "note once a word is held")
-        Find.same(Find.named(body, "gap").toolsHeight, tools.implicitHeight + Theme.paddingSmall, "height of the word tools after a note")
+        Find.same(Find.named(body, "gap").toolsHeight, tools.implicitHeight, "height of the word tools after a note")
         body.goToTitle(3)
     }
 

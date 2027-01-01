@@ -26,15 +26,7 @@ SilicaItem {
     }
     Rectangle {
         anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0; color: Theme.rgba(bar.palette.highlightBackgroundColor, 0.45) }
-            GradientStop { position: 1; color: Theme.rgba(bar.palette.highlightBackgroundColor, 0.2) }
-        }
-    }
-    Rectangle {
-        width: parent.width
-        height: Math.max(2, Theme.paddingSmall / 6)
-        color: bar.palette.highlightColor
+        color: Theme.rgba(bar.palette.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
     }
     IconButton {
         objectName: "close"

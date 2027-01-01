@@ -30,7 +30,7 @@ ApplicationWindow {
         { until: backOnPage, check: holdWord },
         { until: gapOpen, check: wordHeld },
         { until: gapOpen, check: boldPressed },
-        { until: answered, check: othersDimmed },
+        { until: answered, check: allStayBright },
         { until: gapOpen, check: holdBelowTheGap },
         { until: answered, check: slideStaysUnderTheFinger },
         { until: gapOpen, check: lowerSlideHeld },
@@ -76,7 +76,8 @@ ApplicationWindow {
         { until: gapOpen, check: gapFollowsTheSlides },
         { until: opening, check: turnWithAWordHeld },
         { until: viewMoved, check: toolsAndWordInSight },
-        { until: gapOpen, check: movedSlideInSight }
+        { until: gapOpen, check: movedSlideInSight },
+        { until: left, check: slideStaysCut }
     ]
 
     function answered() {
@@ -204,7 +205,7 @@ ApplicationWindow {
         Find.same(file.selectedText(), "Built", "held word")
         gapUnder(1, "after a hold")
         Find.same(motion.size, motion.fullSize, "height of the open gap")
-        near(motion.fullSize, 3 * Theme.itemSizeSmall + Theme.paddingSmall, "height of the tools")
+        near(motion.fullSize, 3 * Theme.itemSizeSmall, "height of the tools")
         near(body.top(2), 2 * body.step + motion.size, "place of the next slide")
         near(body.top(1), body.step, "place of the held slide")
         var frame = named("frame")
@@ -241,10 +242,8 @@ ApplicationWindow {
         return null
     }
 
-    function othersDimmed() {
-        if (Find.named(row(2), "slide").opacity > 0.46)
-            return false
-        Find.same(Find.named(row(1), "slide").opacity, 1, "held slide in full colour")
+    function allStayBright() {
+        Find.same(Find.named(row(2), "slide").opacity + " " + Find.named(row(1), "slide").opacity, "1 1", "slides beside the held one stay as bright as it")
         stepBefore = file.lastStep - 1
         return true
     }
@@ -433,7 +432,6 @@ ApplicationWindow {
     function keyboardSwipedAway() {
         gapUnder(2, "after the keyboard was swiped away")
         Find.same(named("caret").visible, true, "caret while the tools are open")
-        named("caretHandle").wanted = false
         Find.same(named("caretHandle").visible, true, "caret handle while the tools are open")
         clickCaretHandle(named("caretHandle").width / 2, Theme.paddingLarge)
     }
@@ -468,7 +466,7 @@ ApplicationWindow {
 
     function pickLastPlace() {
         var list = Find.named(current, "choices")
-        Find.same(current.current, "3  Winter", "place of the slide in the list")
+        Find.same(current.current + " " + current.choices[current.current].name, "2 Winter", "place of the slide in the list")
         list.currentIndex = 5
         send(function() { list.currentItem.clicked(null) })
     }
@@ -583,6 +581,9 @@ ApplicationWindow {
         near(tools + motion.size, body.room, "tools at the bottom of a turned phone")
         var word = named("heldSlide").mapToItem(flick, 0, (file.end.y + file.end.height) * body.zoom).y
         Find.same(word > 0 && word <= tools, true, "held word above the tools on a turned phone")
+        near(named("heldSlide").height, body.toolsAt - body.top(body.held), "held slide ends where the tools cover it")
+        Find.same(named("heldSlide").clip, true, "marks end where the tools cover the slide")
+        near(row(body.held).height, body.toolsAt - body.top(body.held), "picture of the slide ends where the tools cover it")
         var top = flick.contentY + tools
         Find.same(body.coveredAt(top + 5), true, "tools take the finger")
         stepBefore = file.lastStep
@@ -597,6 +598,15 @@ ApplicationWindow {
     function movedSlideInSight() {
         Find.same(body.held, 5, "place of the slide moved on a turned phone")
         near(flick.contentY, body.top(5), "slide moved on a turned phone in sight")
+        send(function() { body.leave() })
+    }
+
+    function slideStaysCut() {
+        motion.cut = 6
+        motion.size = 100
+        Find.same(body.held, -1, "slide held while the tools close")
+        near(row(5).height, body.toolsAt - 5 * body.step, "picture of the slide ends at tools that still close")
+        Find.same(row(5).height < body.step, true, "tools over the slide while they close")
     }
 
     function look() {

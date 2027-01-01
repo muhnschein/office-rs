@@ -503,6 +503,7 @@ Page {
                 anchors.top: header.bottom
                 width: Math.floor(parent.width / 2)
                 height: parent.height - header.height
+                half: true
                 drag: dragSelect
                 now: homePage.now
                 onChosen: homePage.choose(path, fileName)

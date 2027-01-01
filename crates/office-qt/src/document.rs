@@ -11,8 +11,8 @@ use office_core::tiles::Area;
 use office_core::typing::{Input, Step, Typing};
 use office_core::DocumentKind;
 use office_engine::{
-    Accepted, Block, Change, Drafting, Engine, Job, Line, Mark, News, Note, Place, PrintedPages, Question,
-    Refusal, Request, Spot, TextStep, View, Writing,
+    Accepted, Block, Change, Drafting, Engine, Job, Line, Mark, News, Note, Place, Question, Refusal,
+    Request, Spot, TextStep, View, Writing,
 };
 use qmetaobject::prelude::*;
 use qmetaobject::{queued_callback, QPointer};
@@ -52,9 +52,7 @@ pub struct Document {
     revision: qt_property!(i32; NOTIFY changed),
     pageCount: qt_property!(i32; NOTIFY changed),
     firstPage: qt_property!(i32; NOTIFY changed),
-    printedPages: qt_property!(i32; NOTIFY counted),
     changed: qt_signal!(),
-    counted: qt_signal!(),
     undrawn: qt_signal!(),
     lastStep: qt_property!(i32; NOTIFY stepped),
     canUndo: qt_property!(bool; NOTIFY stepped),
@@ -143,8 +141,6 @@ pub struct Document {
     remember: qt_method!(fn(&self, page: i32, x: f64, y: f64)),
     picture: qt_method!(fn(&mut self, page: i32, x: f64, y: f64, width: f64)),
     recall: qt_method!(fn(&self) -> QVariantMap),
-    countPages: qt_method!(fn(&self)),
-    whereabouts: qt_method!(fn(&self, page: i32, x: f64, y: f64) -> QVariantMap),
     keep: qt_method!(fn(&mut self, page: i32, x: f64, y: f64)),
     kept: qt_method!(fn(&self) -> QVariantMap),
     hasNotes: qt_method!(fn(&self, page: i32) -> bool),
@@ -172,7 +168,6 @@ pub struct Document {
     told_unsaved: Cell<bool>,
     asked: Cell<u64>,
     held: Option<Reading>,
-    printed: Option<Arc<PrintedPages>>,
 }
 
 impl Document {
@@ -256,7 +251,6 @@ impl Document {
             News::Checked { as_read } => self.end_checking(as_read),
             News::Drafted { kept, asked } => self.end_draft(kept, asked),
             News::Outdated => self.outdated(),
-            News::Counted(pages) => self.count(Some(pages)),
         }
     }
 
@@ -265,12 +259,6 @@ impl Document {
             self.post(change);
         }
         self.tell_working();
-    }
-
-    fn count(&mut self, pages: Option<Arc<PrintedPages>>) {
-        self.printedPages = whole(pages.as_ref().map_or(0, |pages| pages.count()));
-        self.printed = pages;
-        self.counted();
     }
 
     fn undo(&self) -> i32 {
@@ -503,7 +491,6 @@ impl Document {
         if self.status.to_string() != READY {
             self.note_draft();
         }
-        let recount = self.printed.is_some() && !view.counted;
         self.status = READY.into();
         self.note = view.note.map_or("", Note::name).into();
         self.revision = revision;
@@ -526,9 +513,6 @@ impl Document {
         self.send_held();
         if new {
             self.changed();
-        }
-        if recount {
-            self.count(None);
         }
         self.stepped();
         self.tell_unsaved();
@@ -726,24 +710,6 @@ impl Document {
 
     fn recall(&self) -> QVariantMap {
         recent::find(&self.path.to_string()).map_or_else(QVariantMap::default, |spot| self.find(&spot))
-    }
-
-    fn countPages(&self) {
-        let room = heap::has_drawing_room(heap::used());
-        if let Some(engine) = self.engine.as_ref().filter(|_| room) {
-            engine.send(Job::CountPages);
-        }
-    }
-
-    fn whereabouts(&self, page: i32, x: f64, y: f64) -> QVariantMap {
-        self.on_page(page, |view, page| {
-            let spot = self.named(view, page, (x, y));
-            let printed = self.printed.as_ref().map_or(0, |pages| pages.page_of(&spot));
-            QVariantMap::from([
-                ("name", QString::from(spot.name).into()),
-                ("printed", QVariant::from(whole(printed))),
-            ])
-        })
     }
 
     fn keep(&mut self, page: i32, x: f64, y: f64) {

@@ -390,6 +390,7 @@ Page {
             document: file
             finder: searcher
             title: documentPage.fileName
+            wide: documentPage.isLandscape
             leastPageWidth: documentPage.leastTextWidth
             textZoom: documentPage.textZoom
             onZoomed: documentPage.textZoom = to

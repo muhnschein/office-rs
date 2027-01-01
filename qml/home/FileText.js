@@ -57,6 +57,11 @@ function presence(file) {
     return file.presence === "changed" && file.unsaved ? "here" : file.presence
 }
 
+function folders(file) {
+    //% "Memory card"
+    return (file.onCard ? [qsTrId("office-recent-card")] : []).concat(file.folders || [])
+}
+
 function shortLine(file, now) {
     switch (presence(file)) {
     case "gone":
@@ -69,7 +74,7 @@ function shortLine(file, now) {
         //% "Changed"
         return qsTrId("office-recent-short-changed")
     default:
-        return shortTime(file.seen, now)
+        return folders(file).pop() || shortTime(file.seen, now)
     }
 }
 

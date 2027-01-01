@@ -23,7 +23,9 @@ ApplicationWindow {
     property var spotBefore
     readonly property var steps: [
         { until: opened, check: holdWhileReading },
-        { until: gapOpen, check: onlyCopyAndShare },
+        { until: gapOpen, check: toolsFromTheFirstHold },
+        { until: moreShown, check: shareFromMore },
+        { until: backOnPage, check: tapAfterReading },
         { until: gapShutAfterTap, check: caretStands },
         { until: gapOpen, check: wordHeld },
         { until: gapOpen, check: passageStretched },
@@ -35,8 +37,7 @@ ApplicationWindow {
         { until: laidOutAgain, check: gapFollowsNarrowPage },
         { until: colorPageShown, check: pickAutomatic },
         { until: backOnPage, check: openMore },
-        { until: moreShown, check: askForAlignment },
-        { until: alignmentsShown, check: pickRight },
+        { until: moreShown, check: pickRight },
         { until: rightPicked, check: cutWord },
         { until: answered, check: wordIsCut },
         { until: answered, check: cutIsUndone },
@@ -45,12 +46,15 @@ ApplicationWindow {
         { until: gapOpen, check: holdNearTheEdge },
         { until: scrolledAway, check: fingerIsTakenAway },
         { until: gapOpen, check: takeHandleNearTheEdge },
+        { until: enlarged, check: pullToTheEdge },
         { until: scrolledAway, check: handleIsTakenAway },
+        { until: gapOpen, check: whiten },
+        { until: gapOpen, check: lightMarkers },
         { until: gapOpen, check: tapAtTheTop },
         { until: answered, check: breakLine },
         { until: answered, check: breakLineAgain },
         { until: answered, check: holdEmptyLine },
-        { until: answered, check: emptyLineTakesCaret },
+        { until: gapOpen, check: emptyLineTakesCaret },
         { until: answered, check: keyboardSwipedAway },
         { until: gapOpen, check: readingAgain },
         { until: farDown, check: caretStaysInSight },
@@ -63,12 +67,10 @@ ApplicationWindow {
         { until: gapShutAfterTap, check: openToolsAgain },
         { until: gapOpen, check: shutToolsByHandle },
         { until: gapOpen, check: dragHandleWithTools },
-        { until: gapShutAfterTap, check: writingAfterDrag }
+        { until: gapShutAfterTap, check: writingAfterDrag },
+        { until: gapShutAfterTap, check: holdAtTheCaret },
+        { until: gapOpen, check: wordAtTheCaretHeld }
     ]
-
-    function brightness(name) {
-        return Find.named(Find.named(body, name), "name").opacity
-    }
 
     function answered() {
         return file.lastStep > stepBefore && !file.moving && !motion.moving
@@ -142,18 +144,24 @@ ApplicationWindow {
         holdWord()
     }
 
-    function onlyCopyAndShare() {
-        Find.same(Find.named(tools, "writingTools").visible, false, "tools for writing while reading")
-        Find.same(Find.named(tools, "readingTools").visible, true, "tools for reading while reading")
-        Find.same(motion.size, motion.fullSize, "height of the gap while reading")
-        Find.same(tools.height, Theme.itemSizeSmall, "height of the tools while reading")
-        Clipboard.text = ""
-        Find.named(tools, "copyOnly").clicked(null)
-        Find.same(Clipboard.text, "The", "text copied while reading")
+    function toolsFromTheFirstHold() {
+        Find.same(Find.named(tools, "readingTools").visible, false, "tools for reading in a text that can be changed")
+        Find.same(Find.named(tools, "writingTools").visible, true, "tools for writing before the keyboard was ever shown")
+        Find.same(motion.size, motion.fullSize, "height of the gap after the first hold")
+        Find.same(tools.height, 3 * Theme.itemSizeSmall, "height of the tools after the first hold")
         tools.sharing = shares
-        Find.named(tools, "share").clicked(null)
+        Find.named(tools, "more").clicked(null)
+    }
+
+    function shareFromMore() {
+        Find.same(Find.named(current, "searchHeld").visible, true, "search for the held words among the rarer tools")
+        Find.named(current, "shareHeld").clicked(null)
         Find.same(shares.asked, 1, "times shared")
         Find.same(shares.resources[0].data, "The", "shared text")
+    }
+
+    function tapAfterReading() {
+        Find.same(motion.open, true, "tools after sharing")
         send(function() {
             var touch = Find.named(body, "touch")
             var word = 40 * body.zoom
@@ -166,19 +174,15 @@ ApplicationWindow {
         var header = Find.named(body, "header")
         var strip = Find.named(body, "strip")
         Find.same(Find.named(body, "flick").y, header.height, "top of the text below the title")
-        Find.same(strip.y >= 0 && strip.y + strip.height <= header.height, true, "undo beside the title")
-        Find.same(header.leftMargin, strip.x + strip.width, "room for the title beside undo")
+        Find.same(header.leftMargin, Theme.horizontalPageMargin, "room for the title without undo")
         var handle = Find.named(body, "caretHandle")
         var keys = Find.named(body, "keys")
         Find.same(keys.focus, true, "keyboard's focus after a tap")
-        Find.same(handle.wanted, true, "caret handle after a tap")
+        Find.same(handle.visible, true, "caret can be dragged after a tap")
         Find.same(keys.x, file.caret.x * body.zoom, "caret's place across")
         Find.same(keys.y, file.caret.y * body.zoom, "caret's place down")
-        Find.same(Find.named(body, "strip").shown, true, "undo strip while writing")
-        Find.same(brightness("undo"), Theme.opacityLow, "brightness of undo before any change")
+        Find.same(strip.shown + " " + strip.visible, "false false", "undo before any change")
         Find.same(motion.open, false, "gap after a tap")
-        keys.typed()
-        Find.same(handle.wanted, false, "caret handle while typing")
         holdWord()
         Find.same(keys.focus, false, "keyboard's focus while a word is held")
     }
@@ -290,20 +294,10 @@ ApplicationWindow {
         return current !== page && !!Find.named(current, "clear") && !pageStack.busy
     }
 
-    function askForAlignment() {
-        Find.same(Find.named(Find.named(current, "align"), "value").text, "Left", "alignment on the page with more")
-        Find.same(Find.named(current, "above").visible, false, "rows of a table outside a table")
-        Find.named(current, "align").clicked(null)
-    }
-
-    function alignmentsShown() {
-        return !!current.choices && !pageStack.busy
-    }
-
     function pickRight() {
-        var list = Find.named(current, "choices")
-        list.currentIndex = 2
-        send(function() { list.currentItem.clicked(null) })
+        Find.same(Find.named(current, "align").value, "Left", "alignment on the page with more")
+        Find.same(Find.named(current, "above").visible, false, "rows of a table outside a table")
+        send(function() { Find.named(current, "align").menu._contentColumn.children[2].clicked() })
     }
 
     function rightPicked() {
@@ -332,7 +326,10 @@ ApplicationWindow {
     function cutIsUndone() {
         Find.same(file.canRedo, true, "redo after an undo")
         Find.same(Find.named(body, "redo").enabled, true, "redo button after an undo")
-        Find.same(brightness("redo"), 1, "brightness of redo after an undo")
+        var header = Find.named(body, "header")
+        var strip = Find.named(body, "strip")
+        Find.same(strip.y >= 0 && strip.y + strip.height <= header.height, true, "redo beside the title")
+        Find.same(header.leftMargin, strip.x + strip.width, "room for the title beside redo")
         send(function() { body.tap(40 * body.zoom, motion.toView(40 * body.zoom)) })
         holdWord()
     }
@@ -402,17 +399,53 @@ ApplicationWindow {
         placeBefore = flick.contentY
         var x = handle.width / 2
         send(function() {
-            handle.take(x, 5)
-            handle.move(x, 6)
-            Find.same(body.scrolling, false, "scrolling after a handle near the edge was touched")
-            handle.move(x, 7 + Theme.startDragDistance)
-            Find.same(body.scrolling, true, "scrolling after a handle was pulled to the edge")
+            handle.take(x, handle.middle)
+            Find.same(handle.held, true, "marker held as soon as it is touched")
+            Find.same(body.scrolling, false, "scrolling after a marker near the edge was touched")
         })
+    }
+
+    function enlarged() {
+        return !window._contentScale.animationRunning && answered()
+    }
+
+    function pullToTheEdge() {
+        var handle = Find.named(body, "endHandle")
+        Find.same(window._contentScale.xScale + " " + window._contentScale.yScale, "2 2", "size of the page while a marker is held")
+        Find.same(Find.named(Find.named(body, "startHandle"), "dot").width, 2, "width of the other marker while one is held")
+        Find.same(Find.named(body, "pinch").enabled, false, "zoom by two fingers while a marker is held")
+        var flick = Find.named(body, "flick")
+        var low = flick.contentY + flick.height - 5
+        body.pull(file.end.x * body.zoom, file.end.y * body.zoom, low)
+        Find.same(body.scrolling, true, "scrolling with the finger near the edge of a page in its own size")
+        body.pull(file.end.x * body.zoom, file.end.y * body.zoom, low, 0)
+        Find.same(body.scrolling, false, "scrolling with the finger away from the edge of the screen")
+        for (var i = 0; i < 20 && !body.scrolling; ++i) {
+            var at = handle.mapFromItem(body, body.width / 2, body.height - 5 + i)
+            handle.move(at.x, at.y)
+        }
+        Find.same(body.scrolling, true, "scrolling after a marker was pulled to the edge")
     }
 
     function handleIsTakenAway() {
         Find.named(body, "endHandle").held = false
         Find.same(body.scrolling, false, "scrolling without a finger on the handle")
+        Find.same(inks(), new Array(4).join(Theme.darkPrimaryColor + " "), "colours of the markers and the caret beside dark letters")
+    }
+
+    function inks() {
+        return [Find.named(body, "startHandle").ink, Find.named(body, "endHandle").ink, Find.named(body, "caret").color].map(function(color) {
+            return color + " "
+        }).join("")
+    }
+
+    function whiten() {
+        send(function() { file.format("color", "#ffffff") })
+    }
+
+    function lightMarkers() {
+        Find.same(inks(), new Array(4).join(Theme.lightPrimaryColor + " "), "colours of the markers and the caret beside white letters")
+        send(function() { file.undo() })
     }
 
     function tapAtTheTop() {
@@ -441,13 +474,10 @@ ApplicationWindow {
     }
 
     function emptyLineTakesCaret() {
-        if (!body.writing)
-            return false
         Find.same(file.selecting, false, "selection after holding an empty line")
-        Find.same(motion.open, false, "gap after holding an empty line")
+        Find.same(body.caretTools + " " + body.writing, "true false", "tools at the caret after holding an empty line")
+        Find.same(Find.named(tools, "paste").visible && Find.named(tools, "writingTools").visible, true, "way to paste into an empty line")
         Find.same(file.caret.y < placeBefore && placeBefore < file.caret.y + file.caret.height, true, "caret on the held empty line")
-        stepBefore = file.lastStep - 1
-        return true
     }
 
     function keyboardSwipedAway() {
@@ -458,7 +488,7 @@ ApplicationWindow {
     }
 
     function readingAgain() {
-        Find.same(Find.named(tools, "readingTools").visible, true, "tools for reading after the keyboard was swiped away")
+        Find.same(Find.named(tools, "writingTools").visible, true, "tools for writing after the keyboard was swiped away")
         page.height = 400
         send(function() { body.tap(40 * body.zoom, motion.toView(1200 * body.zoom)) })
     }
@@ -562,12 +592,27 @@ ApplicationWindow {
         })
         Find.same(handle.held, true, "caret handle dragged")
         Find.same(motion.open, false, "tools while the caret is dragged")
+        Find.same(Find.named(body, "caret").visible, true, "caret while it is dragged from its tools")
         handle.held = false
         handle.click(handle.width / 2, Theme.paddingLarge)
     }
 
     function writingAfterDrag() {
         Find.same(body.writing, true, "writing after the caret was dragged")
+        send(function() { body.tap(40 * body.zoom, 40 * body.zoom) })
+    }
+
+    function holdAtTheCaret() {
+        var handle = Find.named(body, "caretHandle")
+        send(function() {
+            handle.take(handle.width / 2, handle.middle)
+            handle.stay(handle.width / 2, handle.middle)
+            handle.kept = false
+        })
+    }
+
+    function wordAtTheCaretHeld() {
+        Find.same(file.selecting && /^\S+$/.test(file.selectedText()), true, "word held at the caret (" + file.selectedText() + ")")
     }
 
     function draw() {

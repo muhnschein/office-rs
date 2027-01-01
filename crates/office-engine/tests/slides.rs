@@ -635,6 +635,17 @@ fn a_new_slide_after_one_without_boxes_for_text_gets_some() {
 }
 
 #[test]
+fn a_title_in_several_lines_names_its_slide_in_one() {
+    let mut desk = Desk::open("notes.pptx");
+    desk.hold(1, NOWHERE);
+    desk.change(SlideStep::New);
+    desk.step(typed("Winter"));
+    desk.step(typed("\n"));
+    desk.step(typed("and  spring"));
+    assert_eq!(desk.view.page_name(2), "Winter and spring");
+}
+
+#[test]
 fn slides_are_copied_moved_hidden_and_deleted() {
     let mut desk = Desk::open("notes.pptx");
     let first = [

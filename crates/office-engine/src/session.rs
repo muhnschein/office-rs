@@ -5,7 +5,6 @@ use crate::keeping::Dropped;
 use crate::note::{self, Note};
 use crate::opendocument;
 use crate::pictures::Pictures;
-use crate::printed::PrintedPages;
 use crate::region::Locale;
 use crate::saving::{quietly, Accepted, Saver};
 use crate::sheet::loan::Lender;
@@ -329,6 +328,14 @@ impl Open {
         })
     }
 
+    fn is_protected(&self) -> bool {
+        let Self::Text(session) = self else {
+            return false;
+        };
+        let kept = session.doc.settings.protection.as_deref();
+        matches!(kept, Some("readOnly" | "comments" | "forms"))
+    }
+
     fn history(&self) -> (bool, bool) {
         match self {
             Self::Text(session) => (session.can_undo(), session.can_redo()),
@@ -427,7 +434,6 @@ pub(crate) struct Session {
     highest_sheet_id: u32,
     lender: Lender,
     stamp: Option<Stamp>,
-    printed: Option<(u64, Arc<PrintedPages>)>,
 }
 
 pub(crate) enum Mark {
@@ -524,7 +530,6 @@ impl Session {
             revision: 0,
             last_step: 0,
             stamp: None,
-            printed: None,
         })
     }
 
@@ -594,28 +599,11 @@ impl Session {
             can_undo,
             can_redo,
             unsaved: !self.saved.is_of(&self.open),
-            counted: self.counted().is_some(),
             stamp: self.stamp,
             note: self.note,
-            fixed: !self.is_saved_as_itself(),
+            fixed: !self.is_saved_as_itself() || self.open.is_protected(),
             content,
             writing,
-        })
-    }
-
-    fn counted(&self) -> Option<Arc<PrintedPages>> {
-        let (edits, pages) = self.printed.as_ref()?;
-        matches!(&self.open, Open::Text(session) if session.rev() == *edits).then(|| Arc::clone(pages))
-    }
-
-    pub fn printed_pages(&mut self) -> Option<Arc<PrintedPages>> {
-        let Open::Text(session) = &self.open else {
-            return None;
-        };
-        self.counted().or_else(|| {
-            let pages = Arc::new(quietly(|| PrintedPages::of(&session.doc)).unwrap_or_default());
-            self.printed = Some((session.rev(), Arc::clone(&pages)));
-            Some(pages)
         })
     }
 

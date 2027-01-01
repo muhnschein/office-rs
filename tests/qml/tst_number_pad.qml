@@ -12,8 +12,10 @@ Item {
     property bool closing
     property int popped
     property string picked
-    readonly property var order: ["letters", "SUM", "AVERAGE", "IF", "more", "7", "8", "9", "/", "(", "delete", "4", "5", "6", "*", ")", "%",
-                                  "1", "2", "3", "-", ":", ",", "0", "decimal", "=", "+", "enter"]
+    readonly property var upright: ["SUM", "AVERAGE", "IF", "more", "1", "2", "3", "/", "(", "%", "4", "5", "6", "*", ")", ":",
+                                    "7", "8", "9", "-", ",", "delete", "letters", "0", "decimal", "=", "+", "enter"]
+    readonly property var lying: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "+", "-", "*", "/", "=", "(", ")", ":", ",", "%",
+                                  "letters", "SUM", "AVERAGE", "IF", "more", "decimal", "delete", "enter"]
     readonly property var pageStack: ({ pop: function() { root.popped += 1 } })
 
     function listen(text) {
@@ -21,11 +23,8 @@ Item {
     }
 
     function middle(name) {
-        var index = order.indexOf(name)
-        var place = index - 5
-        if (place < 0)
-            return Qt.point((index + 0.5) * pad.width / 5, pad.wordHeight / 2)
-        return Qt.point((place % 6 + 0.5) * pad.width / 6, pad.wordHeight + (Math.floor(place / 6) + 0.5) * pad.keyHeight)
+        var button = Find.named(pad, "button" + pad.names.indexOf(name))
+        return Qt.point(button.x + button.width / 2, button.y + button.height / 2)
     }
 
     function press(id, name) {
@@ -42,23 +41,39 @@ Item {
         return text
     }
 
-    function checkKeys() {
-        Find.same(pad.fullSize > 0 && pad.fullSize <= 0.55 * height, true, "pad leaves room for the sheet")
-        Find.same(pad.y + pad.height, height, "low edge of the pad")
-        order.forEach(function(name) {
+    function pressAll(names) {
+        names.forEach(function(name) {
             press(1, name)
             pad.finish(1)
         })
-        Find.same(heardSince(), "abc word:SUM word:AVERAGE word:IF more 7 8 9 / ( delete 4 5 6 * ) % 1 2 3 - : , 0 decimal = + enter",
+    }
+
+    function shownFaces() {
+        var place = 0
+        return pad.lines.map(function(line) {
+            return line.map(function() { return Find.named(Find.named(pad, "button" + place++), "face").text }).join(" ")
+        }).join("|")
+    }
+
+    function withPart(part) {
+        return pad.names.filter(function(name, place) {
+            return Find.named(Find.named(pad, "button" + place), part).visible
+        }).join(" ")
+    }
+
+    function checkKeys() {
+        Find.same(pad.fullSize > 0 && pad.fullSize <= 0.55 * height, true, "pad leaves room for the sheet")
+        Find.same(pad.y + pad.height, height, "low edge of the pad")
+        Find.same(pad.names.join(" "), upright.join(" "), "keys from the top left")
+        pressAll(upright)
+        Find.same(heardSince(), "word:SUM word:AVERAGE word:IF more 1 2 3 / ( % 4 5 6 * ) : 7 8 9 - , delete abc 0 decimal = + enter",
                   "every key in turn")
-        var shown = []
-        for (var i = 1; i < order.length; ++i)
-            shown.push(Find.named(Find.named(pad, "button" + i), "face").text)
-        Find.same(shown.slice(4).join(" "), "7 8 9 ÷ (  4 5 6 × ) % 1 2 3 − : , 0 . = + ", "signs on the keys")
-        Find.same(shown.slice(0, 3).join(" "), "SUM AVERAGE IF", "words on the keys")
-        pad.touch(1, pad.width - 2, pad.height - 2)
+        Find.same(shownFaces(), "SUM AVERAGE IF More|1 2 3 ÷ ( %|4 5 6 × ) :|7 8 9 − , |ABC 0 . = + ", "words and signs on the keys")
+        Find.same(withPart("ground"), "letters enter", "keys with a ground, as on the keyboard of the phone")
+        Find.same(withPart("divider"), "2 3 / ( % 5 6 * ) : 8 9 - , decimal = +", "keys with a line at their left")
+        pad.touch(1, pad.width - 2, pad.height - 1)
         pad.finish(1)
-        Find.same(heardSince(), "enter", "right half of the wide key")
+        Find.same(heardSince(), "enter", "low right corner")
         Find.same(pad.faces.decimal, ".", "decimal key")
         pad.decimal = ","
         Find.same(pad.faces.decimal, ",", "decimal key with a comma")
@@ -92,13 +107,27 @@ Item {
         pad.open = true
     }
 
-    function checkBeside() {
-        pad.beside = true
-        Find.same([pad.x, pad.y, pad.width, pad.height].join(), [width / 2, 0, width / 2, height].join(), "place of the pad beside the sheet")
+    function checkTurned() {
         press(1, "enter")
+        root.width = 960
+        root.height = 540
+        pad.turned = true
         pad.finish(1)
-        Find.same(heardSince(), "enter", "low right key beside the sheet")
-        pad.beside = false
+        Find.same(heardSince(), "", "key held while the phone was turned")
+        Find.same(pad.names.join(" "), lying.join(" "), "keys on a turned phone")
+        pressAll(lying)
+        Find.same(heardSince(), "1 2 3 4 5 6 7 8 9 0 + - * / = ( ) : , % abc word:SUM word:AVERAGE word:IF more decimal delete enter",
+                  "every key on a turned phone")
+        Find.same(pad.fullSize < 0.4 * height, true, "a turned pad leaves most of the room to the sheet")
+        Find.same([pad.x, pad.y + pad.height, pad.width].join(), [0, height, width].join(), "turned pad below the sheet")
+        pad.touch(1, 1, pad.height - 1)
+        pad.finish(1)
+        pad.touch(1, pad.width - 1, 1)
+        pad.finish(1)
+        Find.same(heardSince(), "abc 0", "keys reach to the edges of the phone")
+        pad.turned = false
+        root.width = 540
+        root.height = 960
     }
 
     function checkFunctions() {
@@ -117,7 +146,7 @@ Item {
         if (state === "" && pad.shown === 1) {
             checkKeys()
             checkFingers()
-            checkBeside()
+            checkTurned()
             checkFunctions()
             press(1, "delete")
             Find.same(pad.pause, 500, "time before the held key repeats")

@@ -6,31 +6,43 @@ Rectangle {
     id: pad
 
     property bool open
-    property bool beside
+    property bool turned
     property real roomWidth
     property real roomHeight
     property string decimal: "."
-    readonly property real fullSize: beside ? roomWidth / 2 : wordHeight + 4 * Theme.itemSizeSmall
-    readonly property var names: [
-        "letters", "SUM", "AVERAGE", "IF", "more",
-        "7", "8", "9", "/", "(", "delete",
-        "4", "5", "6", "*", ")", "%",
-        "1", "2", "3", "-", ":", ",",
-        "0", "decimal", "=", "+", "enter"
+    readonly property color ground: Qt.tint(Theme.highlightDimmerColor, Theme.rgba(Theme.highlightBackgroundColor, 0.15))
+    readonly property var lines: turned ? [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["+", "-", "*", "/", "=", "(", ")", ":", ",", "%"],
+        ["letters", "SUM", "AVERAGE", "IF", "more", "decimal", "delete", "enter"]
+    ] : [
+        ["SUM", "AVERAGE", "IF", "more"],
+        ["1", "2", "3", "/", "(", "%"],
+        ["4", "5", "6", "*", ")", ":"],
+        ["7", "8", "9", "-", ",", "delete"],
+        ["letters", "0", "decimal", "=", "+", "enter"]
     ]
+    readonly property var parts: turned ? ({ letters: 1.45, SUM: 1.3, AVERAGE: 1.6, more: 1.3, decimal: 0.9, enter: 1.45 }) : ({})
+    readonly property var names: [].concat.apply([], lines)
+    readonly property var words: ["SUM", "AVERAGE", "IF", "more"]
+    readonly property var solid: ["letters", "enter"]
     readonly property var faces: ({
-        //% "abc"
+        //% "ABC"
         letters: qsTrId("office-pad-letters"),
         //% "More"
         more: qsTrId("office-pad-more"),
         decimal: decimal, "/": "÷", "*": "×", "-": "−"
     })
     readonly property var pictures: ({
-        "delete": "image://theme/icon-m-backspace-keypad",
-        enter: "image://theme/icon-m-enter"
+        "delete": "image://theme/icon-m-backspace",
+        enter: "image://theme/icon-m-enter-next"
     })
-    readonly property real wordHeight: Theme.itemSizeExtraSmall
-    readonly property real keyHeight: (board.height - wordHeight) / 4
+    readonly property real side: turned ? roomWidth * 0.03 : 0
+    readonly property real lineHeight: turned ? roomWidth * 0.055 : roomWidth / 6
+    readonly property real wordHeight: turned ? lineHeight : roomWidth * 0.116
+    readonly property real margin: lineHeight * (turned ? 0.08 : 0.12)
+    readonly property real fullSize: wordHeight + (lines.length - 1) * lineHeight + margin
+    readonly property var keys: laidOut()
     property real shown: open ? 1 : 0
     property var fingers: ({})
     property var pressed: []
@@ -43,13 +55,36 @@ Rectangle {
     signal letters()
     signal more()
 
+    function laidOut() {
+        var keys = [], y = 0
+        lines.forEach(function(line, row) {
+            var height = row === 0 ? wordHeight : lineHeight
+            var part = function(name) { return parts[name] || 1 }
+            var unit = (roomWidth - 2 * side) / line.reduce(function(sum, name) { return sum + part(name) }, 0)
+            var x = side
+            line.forEach(function(name, place) {
+                keys.push({ x: x, y: y, width: unit * part(name), height: height,
+                            divided: place > 0 && isPlain(name) && isPlain(line[place - 1]) })
+                x += unit * part(name)
+            })
+            y += height
+        })
+        return keys
+    }
+
+    function isPlain(name) {
+        return !(name in pictures) && words.indexOf(name) < 0 && solid.indexOf(name) < 0
+    }
+
     function keyAt(x, y) {
-        if (x < 0 || y < 0 || x >= board.width || y >= board.height)
+        if (x < 0 || y < 0 || x >= roomWidth || y >= fullSize)
             return -1
-        if (y < wordHeight)
-            return Math.floor(x / board.width * 5)
-        var row = Math.floor((y - wordHeight) / keyHeight)
-        return Math.min(names.length - 1, 5 + 6 * row + Math.floor(x / board.width * 6))
+        var place = Math.max(side, Math.min(roomWidth - side - 1, x))
+        for (var i = names.length - 1; i > 0; --i) {
+            if (y >= keys[i].y && place >= keys[i].x)
+                return i
+        }
+        return 0
     }
 
     function send(index) {
@@ -58,7 +93,7 @@ Rectangle {
             letters()
         else if (name === "more")
             more()
-        else if (index < 5)
+        else if (words.indexOf(name) >= 0)
             word(name)
         else
             key(name)
@@ -113,14 +148,17 @@ Rectangle {
         key("delete")
     }
 
-    x: roomWidth - width
     y: roomHeight - height
-    width: beside ? fullSize * shown : roomWidth
-    height: beside ? roomHeight : fullSize * shown
+    width: roomWidth
+    height: fullSize * shown
     visible: shown > 0
     clip: shown < 1
-    color: Qt.tint(Theme.overlayBackgroundColor, Theme.rgba(Theme.highlightBackgroundColor, 0.12))
+    gradient: Gradient {
+        GradientStop { position: 0; color: pad.ground }
+        GradientStop { position: 1; color: Qt.tint(Theme.highlightDimmerColor, Theme.rgba(Theme.highlightBackgroundColor, 0.25)) }
+    }
     onOpenChanged: drop()
+    onTurnedChanged: drop()
     onRepeatingChanged: pause = 500
 
     Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
@@ -128,59 +166,58 @@ Rectangle {
     Item {
         id: board
 
-        width: pad.beside ? pad.fullSize : pad.width
-        height: pad.beside ? pad.height : pad.fullSize
+        width: pad.width
+        height: pad.fullSize
 
         Repeater {
             model: pad.names
 
-            Rectangle {
+            Item {
                 id: button
 
-                readonly property bool isWord: index < 5
-                readonly property bool isEnter: modelData === "enter"
-                readonly property bool isDigit: "0123456789decimal".indexOf(modelData) >= 0
+                readonly property var place: pad.keys[index]
+                readonly property bool isSolid: pad.solid.indexOf(modelData) >= 0
+                readonly property bool isWord: isSolid || pad.words.indexOf(modelData) >= 0
                 readonly property bool isPressed: pad.pressed.indexOf(index) >= 0
-                readonly property int place: index - 5
-                readonly property real across: board.width / (isWord ? 5 : 6)
-                readonly property real gap: Theme.paddingSmall / 3
 
                 objectName: "button" + index
-                x: across * (isWord ? index : place % 6) + gap
-                y: (isWord ? 0 : pad.wordHeight + pad.keyHeight * Math.floor(place / 6)) + gap
-                width: across * (isEnter ? 2 : 1) - 2 * gap
-                height: (isWord ? pad.wordHeight : pad.keyHeight) - 2 * gap
-                color: {
-                    if (isPressed)
-                        return Theme.rgba(Theme.highlightBackgroundColor, 0.8)
-                    if (isWord)
-                        return "transparent"
-                    if (isEnter)
-                        return Theme.rgba(Theme.highlightBackgroundColor, 0.5)
-                    if (isDigit)
-                        return Theme.rgba(Theme.lightPrimaryColor, Theme.colorScheme === Theme.LightOnDark ? 0.2 : 0.6)
-                    return Theme.rgba(Theme.highlightBackgroundColor, 0.2)
-                }
+                x: place.x
+                y: place.y
+                width: place.width
+                height: place.height
 
+                Rectangle {
+                    objectName: "ground"
+                    anchors { fill: parent; margins: pad.margin }
+                    radius: Theme.paddingSmall
+                    visible: button.isSolid || button.isPressed
+                    color: button.isPressed ? Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
+                                            : Theme.rgba(Theme.primaryColor, 0.17)
+                }
+                Rectangle {
+                    objectName: "divider"
+                    visible: button.place.divided
+                    width: Math.max(1, Math.round(Theme.pixelRatio))
+                    height: parent.height / 2
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Theme.rgba(Theme.primaryColor, 0.33) }
+                        GradientStop { position: 0.1; color: Theme.rgba(Theme.primaryColor, 0.06) }
+                        GradientStop { position: 1; color: Theme.rgba(Theme.primaryColor, 0) }
+                    }
+                }
                 Label {
                     objectName: "face"
                     width: parent.width
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    font.pixelSize: button.isWord ? Theme.fontSizeExtraSmall : Theme.fontSizeMedium
-                    color: {
-                        if (modelData === "letters")
-                            return Theme.secondaryColor
-                        return button.isWord || button.isDigit ? Theme.primaryColor : Theme.highlightColor
-                    }
+                    truncationMode: TruncationMode.Fade
+                    font.pixelSize: button.isWord ? Theme.fontSizeSmall : Theme.fontSizeLarge
+                    color: button.isPressed ? Theme.highlightColor : Theme.primaryColor
                     text: modelData in pad.pictures ? "" : pad.faces[modelData] || modelData
                 }
                 Icon {
                     anchors.centerIn: parent
-                    width: Theme.iconSizeSmallPlus
-                    height: width
-                    color: Theme.highlightColor
+                    highlighted: button.isPressed
                     source: pad.pictures[modelData] || ""
                 }
             }

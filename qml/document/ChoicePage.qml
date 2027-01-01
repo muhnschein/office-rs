@@ -8,8 +8,14 @@ Page {
     property string title
     property string current
     property var choices: []
+    readonly property real usualSize: choices.length > 0 && choices[0].look ? choices[0].look.size : 0
 
     signal chosen(string id)
+
+    function fontSize(look) {
+        var size = Theme.fontSizeMedium * (look.size > 0 && usualSize > 0 ? look.size / usualSize : 1)
+        return Math.round(Math.max(Theme.fontSizeSmall, Math.min(Theme.fontSizeExtraLarge, size)))
+    }
 
     allowedOrientations: Orientation.All
 
@@ -21,8 +27,17 @@ Page {
             title: page.title
         }
         delegate: ChoiceRow {
+            readonly property var look: modelData.look || ({})
+
             name: modelData.name
-            current: name === page.current
+            number: modelData.number || ""
+            font {
+                family: look.font || Theme.fontFamily
+                pixelSize: page.fontSize(look)
+                bold: look.bold === true
+                italic: look.italic === true
+            }
+            current: (modelData.number ? modelData.id : name) === page.current
             onClicked: page.chosen(modelData.id)
         }
 
