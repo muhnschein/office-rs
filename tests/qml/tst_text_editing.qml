@@ -418,7 +418,7 @@ ApplicationWindow {
         body.pull(file.end.x * body.zoom, file.end.y * body.zoom, flick.contentY + flick.height - 5, 2)
         Find.same(body.scrolling, false, "scrolling after a tremble of the finger near the edge")
         for (var i = 0; i < 20 && !body.scrolling; ++i) {
-            var at = handle.mapFromItem(body, body.width / 2, body.height - 5)
+            var at = handle.mapFromItem(body, body.width / 2, body.height - 5 + i)
             handle.move(at.x, at.y)
         }
         Find.same(body.scrolling, true, "scrolling after a marker was pulled to the edge")
