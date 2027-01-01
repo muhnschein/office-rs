@@ -19,6 +19,10 @@ ApplicationWindow {
         { until: atRest, check: pullDown },
         { until: shrinking, check: takeAtOnce },
         { until: atRest, check: letGo },
+        { until: atRest, check: takeForTheWayDown },
+        { until: atRest, check: wayDownBeforeTheEdge },
+        { until: atRest, check: takeNearTheEdge },
+        { until: atRest, check: trembleNearTheEdge },
         { until: atRest, check: takeAtPicture },
         { until: atRest, check: closeToTheFinger },
         { until: atRest, check: pageGone }
@@ -102,6 +106,39 @@ ApplicationWindow {
         }
         Find.same(movedTo.y > height - Theme.itemSizeLarge, true, "way to the lower end of the page (" + movedTo.y + " of " + height + ")")
         Find.same(line().y + 2 * lineHeight <= height + 1, true, "line in sight at the lower end")
+        marker.held = false
+    }
+
+    function takeForTheWayDown() {
+        take(60)
+    }
+
+    function drag(y) {
+        touch(200, y)
+        marker.area = Qt.rect(200, movedTo.y - lineHeight / 2, 0, lineHeight)
+        return Math.round(lens().origin.y)
+    }
+
+    function wayDownBeforeTheEdge() {
+        var height = window._rotatingItem.height
+        var before = drag(height - Theme.itemSizeLarge)
+        var halfway = drag(height - Theme.itemSizeLarge / 2)
+        Find.same(halfway > before && halfway < height, true, "page follows before the finger is at the edge (" + [before, halfway, height] + ")")
+        Find.same(drag(height - Theme.itemSizeLarge / 2 - 5), halfway, "page while the finger goes back")
+        Find.same(drag(height - 2 * Theme.paddingLarge), height, "end of the page in sight before the finger is at the edge")
+        marker.held = false
+    }
+
+    function takeNearTheEdge() {
+        take(window._rotatingItem.height - 110)
+    }
+
+    function trembleNearTheEdge() {
+        var height = window._rotatingItem.height
+        var before = Math.round(lens().origin.y)
+        touch(200, height - 90)
+        touch(200, height - 88)
+        Find.same(Math.round(lens().origin.y), before, "page after a tremble near the edge")
         marker.held = false
     }
 

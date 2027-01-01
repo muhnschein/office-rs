@@ -15,6 +15,7 @@ Item {
     property real lifted
     property real takenAt
     property real travelled
+    property real seenAt
 
     function start(item, finger, line) {
         var screen = window._rotatingItem
@@ -22,6 +23,7 @@ Item {
         var top = item.mapToItem(screen, line.x, line.y).y
         lifted = liftFor(at.y, line.height)
         takenAt = at.y
+        seenAt = at.y
         var below = top + line.height + distance
         var highest = (factor - 1) * line.height + distance + Theme.paddingLarge
         put(at.x, top < highest ? factor * top - Theme.paddingLarge : below)
@@ -33,15 +35,23 @@ Item {
         var top = item.mapToItem(screen, line.x, line.y).y
         var bottom = screen.height - window.pageStack.panelSize
         var before = window.contentItem.parent.mapToItem(screen, lens.origin.x, lens.origin.y).y
-        var step = factor * line.height
         travelled = at.y - takenAt
         lifted = Math.max(lifted, liftFor(at.y, line.height))
         if (top < Theme.paddingLarge)
-            before = Math.max(0, before - step)
-        else if (Math.max(top + step, at.y) + Theme.paddingMedium > bottom)
-            before = Math.min(bottom, before + step)
+            before = Math.max(0, before - factor * line.height)
+        else if (travelled > Theme.startDragDistance)
+            before += (bottom - before) * wayToEdge(seenAt, at.y, bottom)
+        seenAt = at.y
         put(at.x, before)
         return screen.mapToItem(item, at.x, at.y)
+    }
+
+    function wayToEdge(from, to, bottom) {
+        var end = bottom - 2 * Theme.paddingLarge
+        var start = Math.max(from, bottom - Theme.itemSizeLarge)
+        if (to <= start)
+            return 0
+        return to >= end ? 1 : (to - start) / (end - start)
     }
 
     function liftFor(y, height) {
