@@ -26,7 +26,7 @@ MouseArea {
     property bool eager
     property bool thin: held
     property bool kept
-    readonly property var travelled: enlarger.ready ? enlarger.travelled : undefined
+    readonly property var brink: enlarger.ready ? enlarger.brink : undefined
     readonly property real size: Math.round(Theme.iconSizeSmall / 4) * 2
     readonly property real overlap: bare ? length : Math.max(Theme.paddingMedium, (length + size) / 2)
     readonly property real edge: above ? height - overlap : overlap

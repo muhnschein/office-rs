@@ -14,7 +14,7 @@ Item {
     readonly property bool settling: !!lens && lens.animationRunning
     property real lifted
     property real takenAt
-    property real travelled
+    property int brink
     property real seenAt
 
     function start(item, finger, line) {
@@ -23,6 +23,7 @@ Item {
         var top = item.mapToItem(screen, line.x, line.y).y
         lifted = liftFor(at.y, line.height)
         takenAt = at.y
+        brink = 0
         seenAt = at.y
         var below = top + line.height + distance
         var highest = (factor - 1) * line.height + distance + Theme.paddingLarge
@@ -35,23 +36,35 @@ Item {
         var top = item.mapToItem(screen, line.x, line.y).y
         var bottom = screen.height - window.pageStack.panelSize
         var before = window.contentItem.parent.mapToItem(screen, lens.origin.x, lens.origin.y).y
-        travelled = at.y - takenAt
+        brink = brinkAt(at.y, bottom)
         lifted = Math.max(lifted, liftFor(at.y, line.height))
         if (top < Theme.paddingLarge)
             before = Math.max(0, before - factor * line.height)
-        else if (travelled > Theme.startDragDistance)
-            before += (bottom - before) * wayToEdge(seenAt, at.y, bottom)
+        else if (brink > 0)
+            before += Math.min((bottom - before) * wayToEdge(seenAt, at.y, bottom), roomAbove(top))
         seenAt = at.y
         put(at.x, before)
         return screen.mapToItem(item, at.x, at.y)
     }
 
+    function brinkAt(y, bottom) {
+        if (Math.abs(y - takenAt) <= Theme.startDragDistance)
+            return 0
+        if (y < takenAt)
+            return y < Theme.itemSizeLarge ? -1 : 0
+        return y > bottom - Theme.itemSizeLarge ? 1 : 0
+    }
+
+    function roomAbove(top) {
+        return Math.max(0, top - 2 * Theme.paddingLarge) / (factor - 1)
+    }
+
     function wayToEdge(from, to, bottom) {
         var end = bottom - 2 * Theme.paddingLarge
         var start = Math.max(from, bottom - Theme.itemSizeLarge)
-        if (to <= start)
-            return 0
-        return to >= end ? 1 : (to - start) / (end - start)
+        if (to >= end)
+            return 1
+        return to > start ? (to - start) / (end - start) : 0
     }
 
     function liftFor(y, height) {

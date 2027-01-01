@@ -415,8 +415,11 @@ ApplicationWindow {
         Find.same(Find.named(Find.named(body, "startHandle"), "dot").width, 2, "width of the other marker while one is held")
         Find.same(Find.named(body, "pinch").enabled, false, "zoom by two fingers while a marker is held")
         var flick = Find.named(body, "flick")
-        body.pull(file.end.x * body.zoom, file.end.y * body.zoom, flick.contentY + flick.height - 5, 2)
-        Find.same(body.scrolling, false, "scrolling after a tremble of the finger near the edge")
+        var low = flick.contentY + flick.height - 5
+        body.pull(file.end.x * body.zoom, file.end.y * body.zoom, low)
+        Find.same(body.scrolling, true, "scrolling with the finger near the edge of a page in its own size")
+        body.pull(file.end.x * body.zoom, file.end.y * body.zoom, low, 0)
+        Find.same(body.scrolling, false, "scrolling with the finger away from the edge of the screen")
         for (var i = 0; i < 20 && !body.scrolling; ++i) {
             var at = handle.mapFromItem(body, body.width / 2, body.height - 5 + i)
             handle.move(at.x, at.y)

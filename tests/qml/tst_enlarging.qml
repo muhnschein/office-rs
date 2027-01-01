@@ -21,6 +21,8 @@ ApplicationWindow {
         { until: atRest, check: letGo },
         { until: atRest, check: takeForTheWayDown },
         { until: atRest, check: wayDownBeforeTheEdge },
+        { until: atRest, check: takeForTheWayDown },
+        { until: atRest, check: lineThatStaysBehind },
         { until: atRest, check: takeNearTheEdge },
         { until: atRest, check: trembleNearTheEdge },
         { until: atRest, check: takeAtPicture },
@@ -125,7 +127,21 @@ ApplicationWindow {
         var halfway = drag(height - Theme.itemSizeLarge / 2)
         Find.same(halfway > before && halfway < height, true, "page follows before the finger is at the edge (" + [before, halfway, height] + ")")
         Find.same(drag(height - Theme.itemSizeLarge / 2 - 5), halfway, "page while the finger goes back")
-        Find.same(drag(height - 2 * Theme.paddingLarge), height, "end of the page in sight before the finger is at the edge")
+        for (var i = 1; i < 4; ++i)
+            drag(height - 2 * Theme.paddingLarge + i)
+        Find.same(drag(height - 2 * Theme.paddingLarge + i), height, "end of the page in sight before the finger is at the edge")
+        marker.held = false
+    }
+
+    function lineThatStaysBehind() {
+        var height = window._rotatingItem.height
+        var places = []
+        for (var i = 0; i < 8; ++i) {
+            touch(200, height - Theme.itemSizeLarge + 15 * i)
+            places.push(Math.round(lens().origin.y))
+        }
+        Find.same(places.join(), places.slice().sort(function(one, other) { return one - other }).join(), "page goes down without jumping back")
+        Find.same(line().y >= Theme.paddingLarge, true, "line that can't follow stays in sight (" + line().y + ")")
         marker.held = false
     }
 
@@ -138,7 +154,13 @@ ApplicationWindow {
         var before = Math.round(lens().origin.y)
         touch(200, height - 90)
         touch(200, height - 88)
-        Find.same(Math.round(lens().origin.y), before, "page after a tremble near the edge")
+        Find.same(Math.round(lens().origin.y) + " " + marker.brink, before + " 0", "page after a tremble near the edge")
+        touch(200, height - 70)
+        Find.same(marker.brink, 1, "finger near the lower edge")
+        touch(200, height - Theme.itemSizeLarge - 5)
+        Find.same(marker.brink, 0, "finger away from the edges")
+        touch(200, Theme.itemSizeLarge - 5)
+        Find.same(marker.brink, -1, "finger near the upper edge")
         marker.held = false
     }
 

@@ -287,12 +287,12 @@ Item {
             document.drag(at.x, at.y)
     }
 
-    function pull(px, py, finger, travelled) {
+    function pull(px, py, finger, brink) {
         follow(px, py)
         var y = finger - flick.contentY
         scroller.px = px
         scroller.py = py
-        scroller.speed = towardsEdge(y, travelled === undefined ? y - pulledFrom : travelled)
+        scroller.speed = brink === undefined ? towardsEdge(y, y - pulledFrom) : brink
     }
 
     function towardsEdge(y, travelled) {
@@ -836,7 +836,7 @@ Item {
                     onStretched: body.pull(px, py, py)
                     onTapped: body.toggleTools()
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py, finger.y, travelled)
+                    onMovedTo: body.pull(px, py, finger.y, brink)
                 }
                 Handle {
                     id: startHandle
@@ -860,7 +860,7 @@ Item {
                         body.grab(false)
                     }
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py, finger.y, travelled)
+                    onMovedTo: body.pull(px, py, finger.y, brink)
                 }
                 Handle {
                     id: endHandle
@@ -884,7 +884,7 @@ Item {
                         body.grab(true)
                     }
                     onMissed: body.tap(px, py)
-                    onMovedTo: body.pull(px, py, finger.y, travelled)
+                    onMovedTo: body.pull(px, py, finger.y, brink)
                 }
             }
 
