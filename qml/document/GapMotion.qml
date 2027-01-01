@@ -13,6 +13,7 @@ Item {
     property real cut
     readonly property real at: cut * zoom
     property real size
+    readonly property real rounding: 0.1
     property real reserved
     property bool open
     property bool fitting
@@ -23,7 +24,7 @@ Item {
     readonly property bool moving: animation.running
 
     function toView(y) {
-        return y < at ? y : y + size
+        return y < at - rounding ? y : y + size
     }
 
     function toPaper(y) {

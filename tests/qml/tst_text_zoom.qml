@@ -99,12 +99,22 @@ ApplicationWindow {
         Find.same(flick.interactive, false, "scrolling during a pinch")
         placeBefore = file.start.y * body.zoom - flick.contentY
         gapPlace = motion.at - flick.contentY
+        fingersStayOverTools()
         fingers.ended()
         Find.same(body.stretching, true, "large page shown until the text is wrapped anew")
         Find.same(motion.open, true, "gap during a pinch")
         body.unfolding = true
         body.refold()
         Find.same(body.unfolding, true, "gap waits for the text wrapped anew")
+    }
+
+    function fingersStayOverTools() {
+        var pinch = Find.named(body, "pinch")
+        var place = pinch.toContent(pinch.held).y
+        var cut = motion.cut
+        motion.cut = cut + 0.01
+        near(pinch.toContent(pinch.held).y, place, "fingers over the tools after a rounding error")
+        motion.cut = cut
     }
 
     function oldPictureStaysWhole() {
@@ -136,7 +146,8 @@ ApplicationWindow {
         Find.same(file.selecting, true, "word held after the pinch")
         Find.same(motion.open, true, "gap after the pinch")
         near(motion.at, body.lowest() * body.zoom, "gap below the held word")
-        Find.same(Math.abs(file.start.y * body.zoom - flick.contentY - placeBefore) < 40 * body.zoom, true, "held word stays near its place on screen")
+        var place = file.start.y * body.zoom - flick.contentY
+        Find.same(Math.abs(place - placeBefore) < 40 * body.zoom, true, "held word stays near its place on screen (" + place + ", before " + placeBefore + ")")
         Find.same(page.backNavigation, true, "back swipe after the pinch")
         widthBefore = body.pageWidth
         stretch(1.2).ended()
