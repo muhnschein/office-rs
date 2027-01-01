@@ -80,7 +80,7 @@ jobs:
         run: |
           git diff HEAD^1 HEAD -- $(make -s mutants-paths) > "$RUNNER_TEMP/pr.diff"
           ./tools/ci/memory-cap.sh 12G make mutants-diff MUTANTS_DIFF="$RUNNER_TEMP/pr.diff"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: mutants
@@ -108,7 +108,7 @@ jobs:
           key: rpm-${{ env.TARGET }}
       - name: Build the RPM in the Sailfish SDK
         run: make rpm
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harbour-alcedo-aarch64
           path: RPMS/harbour-alcedo-*.rpm
@@ -117,7 +117,7 @@ jobs:
       - name: Tool that opens the real files on a phone
         if: github.event_name == 'workflow_dispatch' && !inputs.package_only
         run: make realfiles-phone
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'workflow_dispatch' && !inputs.package_only
         with:
           name: realfiles-aarch64
@@ -142,7 +142,7 @@ jobs:
           umask 0002
           CARGO_HOME="$RUNNER_TEMP/cargo" REBUILD_REPO="$GITHUB_WORKSPACE" \
             ./tools/rebuild-rpm.sh --ref "$GITHUB_SHA" "$RUNNER_TEMP/rebuilt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rebuilt-harbour-alcedo
           path: ${{ runner.temp }}/rebuilt/*.rpm
