@@ -539,12 +539,6 @@ Item {
                         zooming: pinch.active
                         viewX: flick.contentX
                         viewY: y
-                        opacity: body.held < 0 || body.held === slide.number || spotlight.shown ? 1 : 0.45
-
-                        Behavior on opacity {
-                            enabled: !flick.moving
-                            FadeAnimation { }
-                        }
                     }
                     Item {
                         id: slideTop
@@ -796,17 +790,6 @@ Item {
 
             VerticalScrollDecorator { }
             HorizontalScrollDecorator { }
-        }
-        Spotlight {
-            id: spotlight
-
-            objectName: "spotlight"
-            shown: body.front && body.held >= 0 && motion.open && motion.inSight()
-            flick: flick
-            menu: gap
-            areas: (body.held < 0 ? [] : body.selecting ? marks.list : [body.on.frame || Qt.rect(0, 0, body.slideWidth / body.zoom, body.slideHeight / body.zoom)]).map(function(area) {
-                return Qt.rect(area.x * body.zoom, body.top(body.held) + area.y * body.zoom, area.width * body.zoom, area.height * body.zoom)
-            })
         }
         SlideHint {
             id: hint

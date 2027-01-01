@@ -389,7 +389,6 @@ Page {
         TextBody {
             document: file
             finder: searcher
-            front: documentPage.status === PageStatus.Active
             title: documentPage.fileName
             wide: documentPage.isLandscape
             leastPageWidth: documentPage.leastTextWidth
@@ -403,7 +402,6 @@ Page {
         SheetBody {
             document: file
             finder: searcher
-            front: documentPage.status === PageStatus.Active
             title: documentPage.fileName
             turned: documentPage.isLandscape
         }

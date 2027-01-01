@@ -241,8 +241,6 @@ OpenedSheet {
         Find.same(motion.at < under("B" + last), true, "gap inside a tall selection")
         Find.same(motion.at > under("B3"), true, "gap below its first row")
         Find.same(motion.at + motion.size <= grid.contentY + motion.room, true, "tools of a tall selection in sight")
-        var bright = Find.named(body, "spotlight").areas[0]
-        near(bright.y + bright.height, under("B" + last) + motion.size, "bright rows below the tools")
         var upper = Find.named(body, "heldAbove").area
         var lower = Find.named(body, "heldBelow").area
         near((upper.y + upper.height) * body.zoom, motion.at, "colour of the held cells ends at the tools")

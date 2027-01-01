@@ -41,8 +41,7 @@ GuideWindow {
         Find.same(motion.at > heading.y * body.zoom, true, "gap below the heading")
         Find.same(Find.named(body, "backWords").text, "Back", "words on the way back from above the first heading")
         Find.same(body.writing, false, "writing after a jump")
-        body.front = true
-        Find.same(motion.inSight() + " " + Find.named(body, "spotlight").shown, "true false", "page to read after a jump isn't dimmed")
+        Find.same(motion.inSight(), true, "way back in sight after a jump")
         Find.same(body.titleInView(body.titles()), 5, "current heading after a jump")
         Find.named(body, "tale").item.clicked(null)
         Find.same(Math.abs(flick.contentY - scrollBefore) < 2, true, "place after going back")

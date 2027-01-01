@@ -9,6 +9,15 @@ Item {
 
     property bool reachedEnd
     property var heard: []
+    readonly property var months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    property var changes: [
+        { after: "among many", next: function() { tabs.width = 540 } },
+        { after: "once the phone is upright", next: function() { tabs.names = months.slice(0, 11).concat("The last month") } },
+        { after: "with a new name", next: function() { tabs.names = tabs.names.concat("Next year") } },
+        { after: "before a new one", next: function() { tabs.width = 960 } },
+        { after: "once the phone is turned", next: function() { tabs.names = months.concat(months).map(function(month) { return "Costs of " + month }) } },
+        { after: "among longer names", next: function() { } }
+    ]
 
     width: 540
     height: 960
@@ -40,7 +49,28 @@ Item {
         if (!last || last.mapToItem(tabs, last.width, 0).x > tabs.width + 1)
             return
         Find.same(last.width <= tabs.width / 2 + 2 * Theme.paddingLarge, true, "a very long name leaves room for others")
-        reachedEnd = true
+        tabs.width = 960
+        tabs.names = months
+        tabs.page = 11
+        state = "months"
+    }
+
+    function pageInSight(what) {
+        var tab = tabs.currentItem
+        if (!tab || tabs.moving || Math.abs(tabs.highlightItem.x - tab.x) >= 1 || Math.abs(tabs.highlightItem.width - tab.width) >= 1)
+            return false
+        var left = tab.mapToItem(tabs, 0, 0).x
+        Find.same(Find.named(tab, "name").text, tabs.names[11], "open sheet " + what)
+        Find.same(left >= -1 && left + tab.width <= tabs.width + 1, true, "open sheet in sight " + what + " (" + left + " to " + (left + tab.width) + " of " + tabs.width + ")")
+        return true
+    }
+
+    function changeMonths() {
+        if (!pageInSight(changes[0].after))
+            return
+        changes[0].next()
+        changes = changes.slice(1)
+        reachedEnd = changes.length === 0
     }
 
     SheetTabs {
@@ -53,7 +83,7 @@ Item {
     Timer {
         interval: 5
         repeat: true
-        running: root.state === "last" && !root.reachedEnd
-        onTriggered: root.step()
+        running: root.state !== "" && !root.reachedEnd
+        onTriggered: root.state === "last" ? root.step() : root.changeMonths()
     }
 }

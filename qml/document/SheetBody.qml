@@ -6,7 +6,6 @@ import Alcedo 1.0
 Item {
     id: body
 
-    property bool front: true
     property Document document: Document { }
     property Finder finder: Finder { }
     property string title
@@ -943,20 +942,6 @@ Item {
             }
         }
 
-        Spotlight {
-            objectName: "spotlight"
-            shown: body.front && tools.visible && motion.open && motion.inSight()
-            flick: grid
-            menu: gap
-            areas: {
-                var area = body.selecting ? body.block.area : undefined
-                if (!area)
-                    return []
-                var top = motion.toView(area.y * body.zoom)
-                var bottom = motion.toView((area.y + area.height) * body.zoom - 1) + 1
-                return [Qt.rect(area.x * body.zoom, top, area.width * body.zoom, bottom - top)]
-            }
-        }
         SheetSummary {
             id: summary
 

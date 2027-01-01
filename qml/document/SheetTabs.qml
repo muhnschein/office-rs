@@ -26,6 +26,7 @@ SilicaListView {
     model: names
     onModelChanged: lightPage()
     onPageChanged: lightPage()
+    onWidthChanged: positionViewAtIndex(page, ListView.Contain)
 
     highlight: Item {
         Rectangle {

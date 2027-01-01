@@ -56,11 +56,8 @@ OpenedSheet {
         var middleOf = handle.x + handle.width / 2
         press(handle)
         Find.same(motion.open, true, "gap under a finger that rests on a handle")
-        body.front = true
-        Find.same(Find.named(body, "spotlight").shown, true, "everything but the cells dimmed behind the tools")
         pullOff(handle)
         Find.same(motion.open, false, "gap while a handle is dragged")
-        Find.same(Find.named(body, "spotlight").shown, false, "dimmed sheet while a handle is dragged")
         Find.same(page.backNavigation, false, "way back while a handle is held")
         motion.arrive()
         moveStraight(handle, middleOf, "B5")

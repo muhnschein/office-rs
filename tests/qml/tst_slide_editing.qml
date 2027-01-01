@@ -30,7 +30,7 @@ ApplicationWindow {
         { until: backOnPage, check: holdWord },
         { until: gapOpen, check: wordHeld },
         { until: gapOpen, check: boldPressed },
-        { until: answered, check: othersDimmed },
+        { until: answered, check: allStayBright },
         { until: gapOpen, check: holdBelowTheGap },
         { until: answered, check: slideStaysUnderTheFinger },
         { until: gapOpen, check: lowerSlideHeld },
@@ -241,16 +241,8 @@ ApplicationWindow {
         return null
     }
 
-    function othersDimmed() {
-        if (named("spotlight").opacity < 1)
-            return false
-        Find.same(Find.named(row(2), "slide").opacity + " " + Find.named(row(1), "slide").opacity, "1 1", "slides dimmed once, not twice")
-        Find.same(named("spotlight").lit.length, 1, "bright places for one held word")
-        Find.same(named("spotlight").shown, true, "everything but the word dimmed")
-        named("endHandle").held = true
-        Find.same(named("spotlight").shown, false, "dimmed while a finger pulls at the end")
-        named("endHandle").held = false
-        near(named("spotlight").lit[0].y, body.step + file.marks(0, file.pageHeight(1))[0].y * body.zoom, "bright place of the held word")
+    function allStayBright() {
+        Find.same(Find.named(row(2), "slide").opacity + " " + Find.named(row(1), "slide").opacity, "1 1", "slides beside the held one stay as bright as it")
         stepBefore = file.lastStep - 1
         return true
     }

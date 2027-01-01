@@ -6,7 +6,6 @@ import Alcedo 1.0
 Item {
     id: body
 
-    property bool front: true
     property Document document: Document { }
     property Finder finder: Finder { }
     property string title
@@ -847,15 +846,6 @@ Item {
             }
 
             VerticalScrollDecorator { }
-        }
-        Spotlight {
-            objectName: "spotlight"
-            shown: body.front && motion.open && motion.inSight() && !body.waiting && body.told.kind !== "back" && !(body.shownTale && body.finder.active)
-            flick: flick
-            menu: gap
-            areas: (body.shownTale ? body.taleAreas : body.selecting ? body.marks : keys.area ? [keys.area] : []).map(function(area) {
-                return Qt.rect(area.x * body.zoom, motion.toView(area.y * body.zoom), area.width * body.zoom, area.height * body.zoom)
-            })
         }
         PinchZoom {
             id: pinch

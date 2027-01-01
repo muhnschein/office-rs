@@ -243,12 +243,6 @@ ApplicationWindow {
     function gapFollowsTallerLine() {
         Find.same(file.look.size, 72, "picked size")
         Find.same(motion.open, true, "gap after picking a size")
-        body.front = true
-        Find.named(body, "flick").contentY = motion.at - 200
-        Find.same(Find.named(body, "spotlight").shown, true, "everything but the words dimmed")
-        Find.named(body, "endHandle").held = true
-        Find.same(Find.named(body, "spotlight").shown, false, "dimmed while a finger pulls at the end")
-        Find.named(body, "endHandle").held = false
         Find.same(file.selectedText(), "The", "word held after picking a size")
         Find.same(motion.at > cutBefore, true, "gap goes down with the taller line")
         Find.same(motion.at >= lowest(), true, "gap below the taller line")
